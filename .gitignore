@@ -1,0 +1,50 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Database
+*.db
+*.db-wal
+*.db-shm
+
+# Data
+data/
+backups/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Testing
+coverage/
+
+# 历史探索目录（旧版本/原型，不纳入当前版本库）
+backend/
+frontend/
+linggan-gdd-agent/
+.trae/
+
+# 临时文件
+*.tmp
+*.temp
+dashboard.html
+config.yaml
+--css-path
