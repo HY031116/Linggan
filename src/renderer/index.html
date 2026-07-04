@@ -348,13 +348,17 @@ input, textarea { font-family: inherit; }
                   <button class="mode-btn active" data-mode="qa">问答</button>
                   <button class="mode-btn" data-mode="generate">生成 GDD</button>
                 </div>
+                <div class="command-suggestions" id="commandSuggestions">
+                  <div class="command-suggestions-header">可用命令</div>
+                  <div class="command-list" id="commandList"></div>
+                </div>
                 <div class="input-row">
                   <textarea 
                     id="chatInput" 
-                    placeholder="输入消息... (Enter 发送, Shift+Enter 换行)"
+                    placeholder="输入消息... (Enter 发送, Shift+Enter 换行, / 查看命令)"
                     rows="1"
                     onkeydown="handleChatKeydown(event)"
-                    oninput="autoResizeTextarea(this)"
+                    oninput="handleChatInput(event)"
                   ></textarea>
                   <button class="send-btn" id="sendBtn" onclick="sendMessage()">
                     <i data-lucide="send" style="width:18px;height:18px;color:var(--color-text-inverse);"></i>
@@ -1353,6 +1357,7 @@ input, textarea { font-family: inherit; }
 .chat-input-wrapper {
   max-width: 800px;
   margin: 0 auto;
+  position: relative;
 }
 .mode-toggle {
   display: inline-flex;
@@ -1411,6 +1416,78 @@ input, textarea { font-family: inherit; }
 }
 .send-btn:hover { box-shadow: var(--glow-accent); }
 .send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.command-suggestions {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  margin-bottom: var(--space-2);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  overflow: hidden;
+  z-index: 100;
+}
+.command-suggestions.show {
+  display: block;
+}
+.command-suggestions-header {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-tertiary);
+}
+.command-list {
+  max-height: 240px;
+  overflow-y: auto;
+}
+.command-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+.command-item:hover,
+.command-item.selected {
+  background: var(--color-bg-tertiary);
+}
+.command-icon {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  background: var(--color-accent-dim);
+  color: var(--color-accent);
+  flex-shrink: 0;
+}
+.command-info {
+  flex: 1;
+  min-width: 0;
+}
+.command-name {
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+  color: var(--color-text-primary);
+  font-family: 'SF Mono', 'Consolas', monospace;
+}
+.command-desc {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .chat-context-panel {
   width: 320px;
@@ -1655,8 +1732,38 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       documents: [],
       conversations: 0,
       isLoading: false,
-      chatMode: 'qa'
+      chatMode: 'qa',
+      commandSuggestionsVisible: false,
+      selectedCommandIndex: 0,
+      filteredCommands: []
     };
+
+    const SLASH_COMMANDS = [
+      {
+        command: '/gdd',
+        icon: 'sparkles',
+        title: '/gdd',
+        description: '快速生成迷你版 GDD（直接描述游戏想法）'
+      },
+      {
+        command: '/gdd mini',
+        icon: 'file-text',
+        title: '/gdd mini',
+        description: '生成迷你版 GDD（可带描述）'
+      },
+      {
+        command: '/gdd standard',
+        icon: 'file-plus-2',
+        title: '/gdd standard',
+        description: '生成标准版完整 GDD（可带描述）'
+      },
+      {
+        command: '/cancel',
+        icon: 'x-circle',
+        title: '/cancel',
+        description: '取消当前引导模式'
+      }
+    ];
 
     const $ = (id) => document.getElementById(id);
 
@@ -1664,7 +1771,163 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       lucide.createIcons();
       loadProjects();
       setupModeToggle();
+      setupCommandSuggestions();
+      document.addEventListener('click', (e) => {
+        const wrapper = $('chatInputWrapper');
+        if (wrapper && !wrapper.contains(e.target)) {
+          hideCommandSuggestions();
+        }
+      });
     });
+
+    function setupCommandSuggestions() {
+      const input = $('chatInput');
+      if (input) {
+        input.addEventListener('blur', () => {
+          setTimeout(hideCommandSuggestions, 150);
+        });
+      }
+    }
+
+    function showCommandSuggestions(filter = '') {
+      const suggestionsEl = $('commandSuggestions');
+      const listEl = $('commandList');
+      if (!suggestionsEl || !listEl) return;
+
+      const searchTerm = filter.toLowerCase();
+      state.filteredCommands = SLASH_COMMANDS.filter(cmd => {
+        if (!filter || filter === '/') return true;
+        return cmd.command.toLowerCase().includes(searchTerm) || 
+               cmd.description.toLowerCase().includes(searchTerm);
+      });
+
+      if (state.filteredCommands.length === 0) {
+        hideCommandSuggestions();
+        return;
+      }
+
+      state.selectedCommandIndex = 0;
+      state.commandSuggestionsVisible = true;
+
+      listEl.innerHTML = state.filteredCommands.map((cmd, i) => `
+        <div class="command-item ${i === 0 ? 'selected' : ''}" 
+             data-index="${i}" 
+             data-command="${escapeHtml(cmd.command)}"
+             onmousedown="selectCommandByIndex(${i}); return false;"
+             onmouseenter="hoverCommand(${i})">
+          <div class="command-icon">
+            <i data-lucide="${cmd.icon}" style="width:16px;height:16px;"></i>
+          </div>
+          <div class="command-info">
+            <div class="command-name">${escapeHtml(cmd.title)}</div>
+            <div class="command-desc">${escapeHtml(cmd.description)}</div>
+          </div>
+        </div>
+      `).join('');
+
+      suggestionsEl.classList.add('show');
+      lucide.createIcons();
+    }
+
+    function hideCommandSuggestions() {
+      const suggestionsEl = $('commandSuggestions');
+      if (suggestionsEl) {
+        suggestionsEl.classList.remove('show');
+      }
+      state.commandSuggestionsVisible = false;
+      state.selectedCommandIndex = 0;
+    }
+
+    function hoverCommand(index) {
+      state.selectedCommandIndex = index;
+      updateCommandSelection();
+    }
+
+    function updateCommandSelection() {
+      const items = document.querySelectorAll('.command-item');
+      items.forEach((item, i) => {
+        item.classList.toggle('selected', i === state.selectedCommandIndex);
+        if (i === state.selectedCommandIndex) {
+          item.scrollIntoView({ block: 'nearest' });
+        }
+      });
+    }
+
+    function selectCommandByIndex(index) {
+      if (index < 0 || index >= state.filteredCommands.length) return;
+      const cmd = state.filteredCommands[index];
+      const input = $('chatInput');
+      if (input) {
+        input.value = cmd.command + ' ';
+        input.focus();
+        autoResizeTextarea(input);
+      }
+      hideCommandSuggestions();
+    }
+
+    function handleCommandKeydown(e) {
+      if (!state.commandSuggestionsVisible) return false;
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        state.selectedCommandIndex = Math.min(
+          state.selectedCommandIndex + 1,
+          state.filteredCommands.length - 1
+        );
+        updateCommandSelection();
+        return true;
+      }
+
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        state.selectedCommandIndex = Math.max(state.selectedCommandIndex - 1, 0);
+        updateCommandSelection();
+        return true;
+      }
+
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        selectCommandByIndex(state.selectedCommandIndex);
+        return true;
+      }
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        hideCommandSuggestions();
+        return true;
+      }
+
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        selectCommandByIndex(state.selectedCommandIndex);
+        return true;
+      }
+
+      return false;
+    }
+
+    function handleChatInput(e) {
+      autoResizeTextarea(e.target);
+      
+      const value = e.target.value;
+      const slashIndex = value.lastIndexOf('/');
+      const spaceAfterSlash = slashIndex !== -1 && value.indexOf(' ', slashIndex) !== -1;
+      
+      if (slashIndex === 0 && !spaceAfterSlash) {
+        const currentSlashCmd = value.substring(slashIndex);
+        showCommandSuggestions(currentSlashCmd);
+      } else if (slashIndex === 0 && spaceAfterSlash) {
+        const cmdPart = value.substring(0, value.indexOf(' '));
+        const matchingCmd = SLASH_COMMANDS.find(c => c.command === cmdPart || c.command.startsWith(cmdPart));
+        if (matchingCmd && value.length <= matchingCmd.command.length + 1) {
+          showCommandSuggestions(cmdPart);
+        } else {
+          hideCommandSuggestions();
+        }
+      } else {
+        hideCommandSuggestions();
+      }
+    }
 
     const formatTime = (timestamp) => {
       if (!timestamp) return '';
@@ -2446,6 +2709,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     }
 
     function handleChatKeydown(e) {
+      if (handleCommandKeydown(e)) {
+        return;
+      }
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         sendMessage();
