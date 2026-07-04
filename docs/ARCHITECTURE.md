@@ -1,33 +1,45 @@
 # GDD Agent 架构设计文档
 
-## 1. 系统概述
+## 1. 概述
 
-GDD Agent 是一个面向中小游戏团队的游戏设计文档（Game Design Document）智能助手，以飞书机器人为交互入口，支持本地/内网部署。
+### 1.1 产品定位
 
-### 1.1 核心设计原则
+**GDD Agent** 是一款面向游戏制作人/主策划的**桌面端本地 AI 助手**，核心能力是生成、管理和迭代游戏设计文档（GDD）。
 
-基于第一性原则推导的设计决策：
+- **形态**：Electron 桌面应用（Windows / macOS / Linux）
+- **用户**：游戏制作人、主策划、资深策划
+- **数据存储**：完全本地（SQLite + Markdown 文件）
+- **AI 能力**：接入大语言模型 API，支持 GDD 生成、智能问答、文档迭代
 
-| 设计选择 | 底层原理 | 为什么传统方案次优 |
-|----------|----------|-------------------|
-| 本地部署 + SQLite | 数据主权 + 零运维成本 | 云服务需要持续付费，且游戏策划数据敏感 |
-| 飞书机器人作为入口 | 团队已有协作工具，零学习成本 | 独立 App 需要额外下载、账号体系、培训 |
-| 本地 Markdown 存文档 | 文本可读、Git 可管理、工具链成熟 | 富文本/专有格式锁定，迁移成本高 |
-| RAG + 模板双模式 | 生成靠模板保结构，问答靠检索保准确 | 纯生成容易幻觉，纯检索不够灵活 |
-| 无状态 Agent + DB 持久化 | 内存快、易扩展，数据落盘可靠 | 全内存方案丢数据，全落盘方案性能差 |
+### 1.2 设计原则（第一性原则推导）
 
-### 1.2 技术栈
+| 原则 | 推导过程 |
+|------|----------|
+| **本地优先** | 事实1：GDD 是游戏团队的核心资产，数据敏感<br>事实2：本地应用不需要服务器，部署成本为零<br>结论：数据完全本地，只在调用 LLM 时联网 |
+| **单用户聚焦** | 事实1：制作人/主策划是个人深度使用，不是团队协同工具<br>事实2：多用户体系会大幅增加复杂度<br>结论：第一版只做单用户，把体验做到极致 |
+| **对话即操作** | 事实1：AI 时代最自然的交互是对话<br>事实2：GDD 是文本，对话生成文本是最优解<br>结论：以聊天为主界面，所有操作都可以通过对话完成 |
+| **文档常驻** | 事实1：用户的核心工作对象是 GDD 文档<br>事实2：每次生成/迭代后，用户都想看文档<br>结论：右侧文档预览常驻，减少切换成本 |
+| **渐进式复杂度** | 事实1：新用户需要简单上手<br>事实2：老用户需要深度功能<br>结论：基础功能直接可见，高级功能通过菜单/快捷键/对话指令触达 |
+
+### 1.3 技术栈选择
 
 | 层 | 技术 | 选择理由 |
 |----|------|----------|
-| 运行时 | Node.js 20+ | 前后端统一语言，生态成熟 |
-| 语言 | TypeScript | 类型安全，减少运行时错误 |
-| Web 框架 | Fastify | 高性能，插件体系清晰 |
+| 桌面框架 | Electron | 100% 复用现有 Node.js 代码，开发速度最快 |
+| 主进程 | Node.js + TypeScript | 现有的后端代码直接搬过来 |
+| 渲染进程 | 原生 HTML/CSS/JS | 界面复杂度不高，零构建，开发速度快 |
 | 数据库 | SQL.js (SQLite WASM) | 纯文件数据库，零部署，兼容 Windows 无编译环境 |
 | LLM 接入 | OpenAI 兼容协议 | 通用于 DeepSeek/OpenAI/本地 Ollama 等 |
 | Embedding | @xenova/transformers | 本地运行，不依赖外部 Embedding API |
-| 飞书 SDK | @larksuiteoapi/node-sdk | 官方 SDK，功能完整 |
-| 前端 | 原生 HTML/CSS/JS | 管理后台轻量，无需构建工具链 |
+| Markdown 渲染 | marked.js + highlight.js | 轻量，CDN 引入，零构建 |
+| 打包工具 | electron-builder | 社区最成熟，支持多平台打包 |
+
+> **为什么不选 Tauri？**
+> 第一性原则推导：
+> - 事实1：我们的后端全是 Node.js，Tauri 需要用 Rust 重写
+> - 事实2：当前阶段的核心目标是「快速验证产品」，不是「优化安装包体积」
+> - 事实3：游戏制作人的电脑都是 512GB/1TB 起步，100MB 的安装包完全不是问题
+> - 结论：Electron 的开发效率优势（≈快 3-5 倍）远大于体积劣势
 
 ---
 
@@ -36,403 +48,381 @@ GDD Agent 是一个面向中小游戏团队的游戏设计文档（Game Design D
 ### 2.1 总体架构图
 
 ```
-┌─────────────────────────────────────────────────────────┐
-│                     飞书平台                              │
-│  ┌──────────┐    ┌───────────┐    ┌─────────────────┐   │
-│  │ 用户对话  │───▶│ 飞书服务器 │───▶│ 事件回调 Webhook│   │
-│  └──────────┘    └───────────┘    └────────┬────────┘   │
-└─────────────────────────────────────────────│────────────┘
-                                              │
-                      HTTPS (公网/内网穿透)   │
-                                              ▼
-┌─────────────────────────────────────────────────────────┐
-│                  GDD Agent 服务 (Node.js)                │
-│                                                          │
-│  ┌──────────────────────────────────────────────────┐   │
-│  │                   接入层                           │   │
-│  │  ┌───────────┐  ┌────────────┐  ┌────────────┐ │   │
-│  │  │ 飞书 Webhook │  │ 管理后台 API │  │ 健康检查  │ │   │
-│  │  └─────┬─────┘  └──────┬─────┘  └────────────┘ │   │
-│  └────────┼───────────────┼──────────────────────────┘   │
-│           │               │                              │
-│  ┌────────▼───────────────▼──────────────────────────┐   │
-│  │                   服务层                            │   │
-│  │                                                      │   │
-│  │  ┌─────────────┐  ┌─────────────┐  ┌────────────┐ │   │
-│  │  │ 消息处理器   │  │ Agent 编排   │  │ 工具系统   │ │   │
-│  │  │ (message-   │  │  (ReAct     │  │ (动态注册) │ │   │
-│  │  │  handler)   │  │   循环)     │  │            │ │   │
-│  │  └──────┬──────┘  └──────┬──────┘  └─────┬──────┘ │   │
-│  │         │                │                 │        │   │
-│  │  ┌──────▼──────┐  ┌──────▼──────┐  ┌──────▼──────┐ │   │
-│  │  │ GDD 生成器   │  │ LLM 服务     │  │ RAG 检索    │ │   │
-│  │  │ (模板+引导)  │  │ (统一接口)   │  │ (向量检索)  │ │   │
-│  │  └──────┬──────┘  └─────────────┘  └──────┬──────┘ │   │
-│  └─────────┼─────────────────────────────────┼──────────┘   │
-│            │                                 │              │
-│  ┌─────────▼─────────────────────────────────▼──────────┐   │
-│  │                    数据层                             │   │
-│  │                                                        │   │
-│  │  ┌─────────────┐  ┌─────────────┐  ┌────────────┐ │   │
-│  │  │ SQLite      │  │ Embedding   │  │ Markdown   │ │   │
-│  │  │ (sql.js)    │  │ (本地模型)  │  │ 文件存储    │ │   │
-│  │  └─────────────┘  └─────────────┘  └────────────┘ │   │
-│  └──────────────────────────────────────────────────┘   │
-│                                                          │
-│  ┌──────────────────────────────────────────────────┐   │
-│  │                管理后台 (静态页面)                  │   │
-│  │  统计概览 · 项目管理 · 模型配置 · 白名单 · 日志    │   │
-│  └──────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────┐
+│                        Electron 主进程                              │
+│  （Node.js 环境，业务逻辑全在这里）                                │
+│                                                                     │
+│  ┌─────────────────────────────────────────────────────────────┐   │
+│  │                      业务服务层                              │   │
+│  │                                                             │   │
+│  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────┐     │   │
+│  │  │ Agent 编排   │  │ GDD 生成器   │  │ 项目/文档管理    │     │   │
+│  │  │ ReAct 循环  │  │ 模板系统    │  │ CRUD + 搜索     │     │   │
+│  │  └──────┬──────┘  └──────┬──────┘  └───────┬─────────┘     │   │
+│  │         │                │                 │               │   │
+│  │  ┌──────▼──────┐  ┌──────▼──────┐  ┌───────▼─────────┐     │   │
+│  │  │ 工具系统      │  │ LLM 服务     │  │ RAG 检索        │     │   │
+│  │  │ (动态注册)   │  │ (统一接口)   │  │ (向量检索)      │     │   │
+│  │  └─────────────┘  └─────────────┘  └─────────────────┘     │   │
+│  └─────────────────────────────────────────────────────────────┘   │
+│                           │                                         │
+│  ┌────────────────────────▼───────────────────────────────────┐   │
+│  │                      数据层                                 │   │
+│  │                                                             │   │
+│  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────┐     │   │
+│  │  │ SQLite      │  │ Embedding   │  │ Markdown        │     │   │
+│  │  │ (sql.js)    │  │ (本地模型)  │  │ 文件存储         │     │   │
+│  │  └─────────────┘  └─────────────┘  └─────────────────┘     │   │
+│  └─────────────────────────────────────────────────────────────┘   │
+│                           │                                         │
+│  ┌────────────────────────▼───────────────────────────────────┐   │
+│  │                   IPC 服务层                                │   │
+│  │  （把业务能力封装成 IPC 通道，供渲染进程调用）              │   │
+│  └─────────────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────────┘
+                              │
+                     IPC (进程间通信)
+                              │
+┌─────────────────────────────────────────────────────────────────────┐
+│                      Electron 渲染进程                              │
+│  （Chromium 环境，负责 UI 渲染和用户交互）                        │
+│                                                                     │
+│  ┌─────────────────────────────────────────────────────────────┐   │
+│  │                      三栏布局                                │   │
+│  │                                                             │   │
+│  │  ┌─────────┐  ┌──────────────────┐  ┌─────────────────┐   │   │
+│  │  │ 左栏     │  │   中栏            │  │   右栏          │   │   │
+│  │  │ 项目/文档 │  │   AI 对话         │  │   文档预览/编辑  │   │   │
+│  │  │ 导航     │  │   (聊天界面)       │  │   (Markdown)    │   │   │
+│  │  └─────────┘  └──────────────────┘  └─────────────────┘   │   │
+│  └─────────────────────────────────────────────────────────────┘   │
+│                                                                     │
+│  ┌─────────────────────────────────────────────────────────────┐   │
+│  │                   欢迎页 / 设置页 / 关于页                  │   │
+│  └─────────────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────────┘
 ```
 
 ### 2.2 模块职责
 
-| 模块 | 文件 | 核心职责 |
+#### 主进程模块
+
+| 模块 | 路径 | 核心职责 |
 |------|------|----------|
-| **接入层** | | |
-| 飞书 Webhook | `src/app.ts` | 接收飞书事件回调，验证签名，分发消息 |
-| 管理后台 API | `src/routes/index.ts` | 提供管理后台的 REST API |
-| 静态文件服务 | `src/app.ts` | 托管管理后台前端页面 |
-| **服务层** | | |
-| 消息处理器 | `src/services/message-handler.ts` | 指令解析、白名单检查、会话管理、消息分发 |
-| Agent 编排 | `src/agents/agent.ts` | ReAct 循环、思考-行动-观察流程 |
-| 工具系统 | `src/agents/tools.ts` | 工具注册、调用、Function Calling Schema 生成 |
-| 内置工具 | `src/agents/builtin-tools.ts` | search_docs、get_document、list_documents 等 |
-| GDD 生成器 | `src/agents/gdd-generator.ts` | 快速生成 + 引导式问答两种模式 |
-| LLM 服务 | `src/services/llm.ts` | 统一大模型调用接口（OpenAI 兼容协议） |
-| RAG 检索 | `src/services/rag.ts` | 文档切片、向量化、相似度搜索 |
-| Embedding | `src/services/embedding.ts` | 本地 Embedding 模型调用 |
-| 模板服务 | `src/services/template.ts` | GDD 模板加载、变量渲染 |
-| 项目管理 | `src/services/project.ts` | 项目 CRUD |
-| 文档服务 | `src/services/document.ts` | 文档 CRUD、内容读写 |
-| 会话服务 | `src/services/conversation.ts` | 会话状态、消息历史 |
-| **数据层** | | |
-| 数据库 | `src/db/index.ts` | SQLite 初始化、查询封装、自动保存 |
-| **前端** | | |
-| 管理后台 | `public/index.html` | 单页面管理后台 |
+| **应用入口** | `src/main/main.ts` | Electron 应用初始化、窗口管理、生命周期 |
+| **IPC 通信** | `src/main/ipc/` | 注册 IPC 通道，转发调用到业务服务 |
+| **Agent 编排** | `src/main/agents/agent.ts` | ReAct 循环、工具调用、对话管理 |
+| **工具系统** | `src/main/agents/tools.ts` | 工具注册、调用、Function Calling Schema 生成 |
+| **内置工具** | `src/main/agents/builtin-tools.ts` | search_docs、get_document 等核心工具 |
+| **GDD 生成器** | `src/main/agents/gdd-generator.ts` | 快速生成、引导式生成、模板渲染 |
+| **模板系统** | `src/main/services/template.ts` | GDD 模板管理、变量替换、渲染 |
+| **项目管理** | `src/main/services/project.ts` | 项目 CRUD、项目切换、最近项目 |
+| **文档管理** | `src/main/services/document.ts` | 文档 CRUD、内容读写、版本管理 |
+| **LLM 服务** | `src/main/services/llm.ts` | 统一大模型接口，多 Provider 适配 |
+| **数据库** | `src/main/db/index.ts` | SQLite 初始化、查询封装、迁移 |
+| **配置管理** | `src/main/config/index.ts` | 应用配置、模型配置、加载与持久化 |
+| **日志** | `src/main/utils/logger.ts` | 结构化日志输出 |
 
----
+#### 渲染进程模块
 
-## 3. 核心数据流
-
-### 3.1 消息处理流程
-
-```
-飞书用户发消息
-    │
-    ▼
-飞书服务器 → Webhook 回调
-    │
-    ▼
-app.ts: /feishu/webhook
-    │
-    ├─ 签名验证（可选）
-    ├─ URL 验证（首次配置时）
-    └─ 消息事件分发
-          │
-          ▼
-feishu.ts: handleReceivedMessage()
-    │
-    ▼
-message-handler.ts: initMessageHandler()
-    │
-    ├─ 提取文本内容
-    ├─ 白名单检查 ── 不在白名单 → 返回提示
-    ├─ 首次对话欢迎
-    ├─ 指令判断（以 / 开头）
-    │     │
-    │     ├─ /help → 帮助卡片
-    │     ├─ /project → 项目管理
-    │     ├─ /gdd → GDD 生成
-    │     ├─ /clear → 清空会话
-    │     └─ /feedback → 反馈
-    │
-    └─ 普通消息 → handleNormalMessage()
-                │
-                ▼
-          Agent 编排 (ReAct 循环)
-                │
-                ├─ 构造 System Prompt
-                ├─ 调用 LLM
-                ├─ 解析 Function Call
-                ├─ 执行工具（检索文档等）
-                ├─ 结果回传给 LLM
-                └─ 生成最终回答 → 发送给用户
-```
-
-### 3.2 GDD 生成流程
-
-```
-用户: /gdd 做一个像素风 Roguelike
-    │
-    ▼
-handleGDDCommand()
-    │
-    ├─ 有描述 → 快速生成模式 (generateGDDQuick)
-    └─ 无描述 → 引导式生成 (initGuideState)
-
-快速生成模式:
-    │
-    ├─ 1. 调用 LLM 提取关键信息（游戏名、类型、玩法...）
-    ├─ 2. 创建项目
-    ├─ 3. 渲染 GDD 模板（变量替换）
-    ├─ 4. 保存 Markdown 文件
-    ├─ 5. 向量化存储（用于后续问答）
-    └─ 6. 返回生成结果卡片
-
-引导式生成模式:
-    │
-    ├─ 1. 初始化引导状态（按模板章节顺序）
-    ├─ 2. 逐个章节提问
-    ├─ 3. 收集用户回答
-    └─ 4. 全部完成后生成完整 GDD
-```
-
-### 3.3 RAG 问答流程
-
-```
-用户: 游戏的核心玩法是什么？
-    │
-    ▼
-Agent 收到问题
-    │
-    ├─ 构造检索查询
-    ▼
-search_docs 工具被调用
-    │
-    ├─ 1. 问题向量化（本地 Embedding）
-    ├─ 2. 向量相似度搜索（从 doc_chunks 表）
-    ├─ 3. 取 Top-K 相关片段
-    └─ 4. 返回检索结果
-    │
-    ▼
-Agent 拿到上下文
-    │
-    ├─ 把检索结果拼入 Prompt
-    ├─ 调用 LLM 生成回答
-    └─ 返回给用户
-```
-
----
-
-## 4. 数据模型
-
-### 4.1 数据库表结构
-
-```sql
--- 项目表
-CREATE TABLE projects (
-  id TEXT PRIMARY KEY,           -- proj_xxx
-  name TEXT NOT NULL UNIQUE,     -- 项目名称
-  description TEXT DEFAULT '',   -- 项目描述
-  feishu_folder_token TEXT,      -- 飞书文件夹 token（预留）
-  created_at TEXT DEFAULT (datetime('now')),
-  updated_at TEXT DEFAULT (datetime('now'))
-);
-
--- 文档表
-CREATE TABLE documents (
-  id TEXT PRIMARY KEY,           -- doc_xxx
-  project_id TEXT NOT NULL,      -- 所属项目
-  title TEXT NOT NULL,           -- 文档标题
-  feishu_doc_token TEXT,         -- 飞书文档 token（预留）
-  file_path TEXT,                -- 本地文件路径
-  status TEXT DEFAULT 'draft',   -- 状态: draft/active/archived
-  created_at TEXT DEFAULT (datetime('now')),
-  updated_at TEXT DEFAULT (datetime('now'))
-);
-
--- 文档切片表（用于 RAG 检索）
-CREATE TABLE doc_chunks (
-  id TEXT PRIMARY KEY,           -- chunk_xxx
-  doc_id TEXT NOT NULL,          -- 所属文档
-  project_id TEXT NOT NULL,      -- 所属项目
-  content TEXT,                  -- 切片内容
-  embedding TEXT,                -- 向量（JSON 数组字符串）
-  position INTEGER,              -- 在原文中的位置
-  created_at TEXT DEFAULT (datetime('now'))
-);
-
--- 会话表
-CREATE TABLE conversations (
-  id TEXT PRIMARY KEY,           -- conv_xxx
-  user_id TEXT NOT NULL,         -- 飞书用户 ID
-  chat_id TEXT,                  -- 群聊 ID（单聊时为 null）
-  project_id TEXT,               -- 当前关联的项目
-  state TEXT DEFAULT 'idle',     -- 会话状态: idle/gdd_guide/...
-  state_data TEXT,               -- 状态数据（JSON）
-  created_at TEXT DEFAULT (datetime('now')),
-  updated_at TEXT DEFAULT (datetime('now'))
-);
-
--- 消息历史表
-CREATE TABLE messages (
-  id TEXT PRIMARY KEY,
-  conversation_id TEXT NOT NULL, -- 所属会话
-  role TEXT NOT NULL,            -- user/assistant/system/function
-  content TEXT,                  -- 消息内容
-  created_at TEXT DEFAULT (datetime('now'))
-);
-
--- 用户白名单
-CREATE TABLE whitelist (
-  user_id TEXT PRIMARY KEY,      -- 飞书用户 ID
-  name TEXT,                     -- 用户名
-  added_at TEXT DEFAULT (datetime('now'))
-);
-
--- 用户反馈
-CREATE TABLE feedback (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  content TEXT NOT NULL,
-  created_at TEXT DEFAULT (datetime('now'))
-);
-
--- 审计日志
-CREATE TABLE audit_logs (
-  id TEXT PRIMARY KEY,
-  user_id TEXT,
-  action TEXT NOT NULL,          -- 操作类型
-  detail TEXT,                   -- 详情
-  created_at TEXT DEFAULT (datetime('now'))
-);
-
--- 统计数据表
-CREATE TABLE statistics (
-  id TEXT PRIMARY KEY,
-  date TEXT NOT NULL UNIQUE,     -- 日期 YYYY-MM-DD
-  llm_calls INTEGER DEFAULT 0,   -- LLM 调用次数
-  active_users INTEGER DEFAULT 0,-- 活跃用户数
-  tokens_used INTEGER DEFAULT 0  -- Token 消耗量
-);
-
--- 飞书绑定表（预留）
-CREATE TABLE chat_bindings (
-  chat_id TEXT PRIMARY KEY,      -- 飞书 chat_id
-  project_id TEXT,               -- 绑定的项目
-  created_at TEXT DEFAULT (datetime('now'))
-);
-```
-
-### 4.2 文件存储结构
-
-```
-data/
-├── gdd-agent.db          # SQLite 数据库
-├── projects/             # GDD 文档（Markdown）
-│   ├── proj_xxx/
-│   │   └── 游戏设计文档.md
-│   └── proj_yyy/
-│       └── 游戏设计文档.md
-└── indexes/              # 向量索引（预留，当前存在数据库里）
-```
-
----
-
-## 5. Agent 设计
-
-### 5.1 ReAct 循环
-
-Agent 采用 ReAct (Reasoning + Acting) 模式：
-
-```
-思考 (Thought) → 行动 (Action) → 观察 (Observation) → 再思考... → 最终答案
-```
-
-实现位置：`src/agents/agent.ts` → `runAgent()`
-
-最大迭代次数：默认 5 次，可配置。
-
-### 5.2 系统提示词
-
-位置：`src/prompts/system-prompt.md`
-
-核心设定：
-- 你是一个专业的游戏设计文档（GDD）助手
-- 你可以调用工具来检索项目文档
-- 回答要基于检索到的文档内容，不要编造
-- 如果文档中没有相关信息，如实告知
-
-### 5.3 内置工具
-
-| 工具名 | 功能 | 参数 |
-|--------|------|------|
-| `search_docs` | 在当前项目的文档中搜索相关内容 | query: 搜索关键词 |
-| `get_document` | 获取完整文档内容 | doc_id: 文档 ID |
-| `list_documents` | 列出当前项目的所有文档 | 无 |
-| `get_current_project` | 获取当前项目信息 | 无 |
-
-工具系统支持动态注册，新增工具只需：
-1. 定义 `ToolDefinition`（名称、描述、参数 Schema）
-2. 实现执行函数
-3. 调用 `registerTool()` 注册
-
-### 5.4 Function Calling 协议
-
-使用 OpenAI 兼容的 Function Calling 格式：
-
-```json
-{
-  "name": "search_docs",
-  "arguments": {
-    "query": "核心玩法"
-  }
-}
-```
-
-Agent 从 LLM 响应中解析 function_call，然后执行对应工具，把结果以 `function` 角色回传。
-
----
-
-## 6. GDD 模板系统
-
-### 6.1 模板文件
-
-| 模板 | 文件 | 适用场景 |
+| 模块 | 路径 | 核心职责 |
 |------|------|----------|
-| 迷你版 | `src/templates/mini-gdd.md` | 快速原型、小型游戏 |
-| 标准版 | `src/templates/standard-gdd.md` | 正式项目、中型团队 |
-
-### 6.2 模板语法
-
-使用 `{{变量名}}` 进行变量替换：
-
-```markdown
-# {{game_name}} 游戏设计文档
-
-## 1. 游戏概述
-{{one_liner}}
-```
-
-模板渲染引擎：`src/services/template.ts` → `renderTemplate()`
+| **主窗口** | `src/renderer/index.html` | 三栏布局主界面 |
+| **欢迎页** | `src/renderer/welcome.html` | 首次启动、最近项目、快速开始 |
+| **左栏（导航）** | `src/renderer/js/sidebar.js` | 项目列表、文档列表、新建操作 |
+| **中栏（对话）** | `src/renderer/js/chat.js` | 聊天界面、消息渲染、输入处理 |
+| **右栏（文档）** | `src/renderer/js/document.js` | Markdown 渲染、文档编辑、导出 |
+| **设置页** | `src/renderer/settings.html` | 模型配置、应用设置 |
+| **IPC 客户端** | `src/renderer/js/ipc.js` | 封装 IPC 调用，提供 Promise 化接口 |
+| **样式** | `src/renderer/css/` | 全局样式、各组件样式 |
 
 ---
 
-## 7. 扩展点
+## 3. 数据模型
 
-### 7.1 新增 LLM 提供商
+### 3.1 数据存储位置
 
-`src/services/llm.ts` 使用 OpenAI 兼容协议，理论上所有兼容 OpenAI API 的服务都可以直接用（改 base_url 和 api_key 即可）。
+```
+Windows: %APPDATA%/GDD Agent/
+macOS:   ~/Library/Application Support/GDD Agent/
+Linux:   ~/.config/GDD Agent/
+```
 
-已验证：DeepSeek、OpenAI
+目录结构：
+```
+GDD Agent/
+├── config.json              # 应用配置
+├── gdd-agent.db             # SQLite 数据库
+├── projects/                # 项目文档（Markdown 文件）
+│   ├── project-id-1/
+│   │   ├── document-id-1.md
+│   │   └── document-id-2.md
+│   └── project-id-2/
+│       └── document-id-3.md
+├── embeddings/              # 向量索引
+├── logs/                    # 日志文件
+└── models/                  # 本地模型缓存（Embedding 等）
+```
 
-### 7.2 新增 GDD 模板
+### 3.2 数据库表结构
 
-1. 在 `src/templates/` 下新建 `.md` 文件
-2. 在 `src/services/template.ts` 中注册模板
-3. 在生成器中添加对应模板 ID 的支持
+#### projects（项目表）
 
-### 7.3 新增 Agent 工具
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| id | TEXT (UUID) | 项目 ID |
+| name | TEXT | 项目名称 |
+| description | TEXT | 项目描述 |
+| created_at | TEXT | 创建时间 |
+| updated_at | TEXT | 更新时间 |
+| last_opened_at | TEXT | 最后打开时间 |
 
-1. 实现 `Tool` 接口（见 `src/agents/tools.ts`）
-2. 调用 `registerTool()` 注册
-3. 工具会自动出现在 Function Calling Schema 中
+#### documents（文档表）
 
-### 7.4 新增飞书指令
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| id | TEXT (UUID) | 文档 ID |
+| project_id | TEXT | 所属项目 ID |
+| title | TEXT | 文档标题 |
+| template_id | TEXT | 使用的模板 ID |
+| file_path | TEXT | Markdown 文件相对路径 |
+| created_at | TEXT | 创建时间 |
+| updated_at | TEXT | 更新时间 |
+| word_count | INTEGER | 字数统计 |
 
-在 `src/services/message-handler.ts` 的 `handleCommand()` switch 中添加新 case。
+#### conversations（会话表）
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| id | TEXT (UUID) | 会话 ID |
+| project_id | TEXT | 所属项目 ID |
+| title | TEXT | 会话标题 |
+| created_at | TEXT | 创建时间 |
+| updated_at | TEXT | 更新时间 |
+
+#### messages（消息表）
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| id | TEXT (UUID) | 消息 ID |
+| conversation_id | TEXT | 所属会话 ID |
+| role | TEXT | user / assistant / system |
+| content | TEXT | 消息内容 |
+| created_at | TEXT | 创建时间 |
+| token_count | INTEGER | Token 数量 |
+
+#### config（配置表）
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| key | TEXT | 配置键 |
+| value | TEXT | 配置值（JSON 格式） |
+| updated_at | TEXT | 更新时间 |
+
+---
+
+## 4. 核心流程
+
+### 4.1 应用启动流程
+
+```
+用户双击应用图标
+    ↓
+Electron 主进程启动
+    ↓
+初始化配置 → 初始化数据库 → 注册内置工具
+    ↓
+创建主窗口，加载欢迎页
+    ↓
+欢迎页显示最近项目列表
+    ↓
+用户选择项目 / 新建项目
+    ↓
+切换到主界面（三栏布局）
+```
+
+### 4.2 生成 GDD 流程
+
+```
+用户在聊天框输入："做一个像素风 Roguelike 游戏"
+    ↓
+渲染进程 → IPC → 主进程
+    ↓
+消息处理器解析：这是生成 GDD 的请求
+    ↓
+调用 GDD 生成器 → 调用 LLM 提取信息 → 渲染模板
+    ↓
+创建文档 → 写入 Markdown 文件 → 保存数据库
+    ↓
+主进程 → IPC → 渲染进程
+    ↓
+聊天区显示生成结果 + 右栏自动打开生成的文档
+```
+
+### 4.3 智能问答流程
+
+```
+用户提问："主角有哪些技能？"
+    ↓
+渲染进程 → IPC → 主进程
+    ↓
+Agent 编排启动 ReAct 循环
+    ↓
+判断需要检索文档 → 调用 search_docs 工具 → RAG 向量检索
+    ↓
+拿到相关文档片段 → 构建 Prompt → 调用 LLM 生成回答
+    ↓
+主进程 → IPC → 渲染进程
+    ↓
+聊天区显示回答（带引用） + 右栏高亮对应文档位置
+```
+
+### 4.4 文档迭代流程
+
+```
+用户说："把经济系统改成装备驱动"
+    ↓
+渲染进程 → IPC → 主进程
+    ↓
+Agent 理解意图 → 定位到文档中的经济系统章节
+    ↓
+调用 LLM 重写该章节 → 更新 Markdown 文件
+    ↓
+主进程 → IPC → 渲染进程
+    ↓
+聊天区显示修改摘要 + 右栏实时更新文档内容
+```
+
+---
+
+## 5. IPC 接口设计
+
+### 5.1 设计原则
+
+- **Request/Response 模式**：类似 HTTP，渲染进程发请求，主进程返回结果
+- **统一错误处理**：所有 IPC 调用返回 `{ success: boolean, data?: any, error?: string }`
+- **命名约定**：`domain:action`，如 `project:list`、`chat:send`
+- **通道注册**：主进程集中注册，渲染进程统一封装
+
+### 5.2 核心 IPC 通道
+
+| 通道 | 方向 | 说明 |
+|------|------|------|
+| **项目管理** | | |
+| `project:list` | 渲染→主 | 获取项目列表（含最近项目） |
+| `project:create` | 渲染→主 | 创建新项目 |
+| `project:update` | 渲染→主 | 更新项目信息 |
+| `project:delete` | 渲染→主 | 删除项目 |
+| `project:get` | 渲染→主 | 获取单个项目详情 |
+| **文档管理** | | |
+| `document:list` | 渲染→主 | 获取项目下的文档列表 |
+| `document:get` | 渲染→主 | 获取文档内容 |
+| `document:create` | 渲染→主 | 创建新文档 |
+| `document:update` | 渲染→主 | 更新文档内容 |
+| `document:delete` | 渲染→主 | 删除文档 |
+| `document:export` | 渲染→主 | 导出文档（MD/其他格式） |
+| **AI 对话** | | |
+| `chat:send` | 渲染→主 | 发送消息（返回完整回复） |
+| `chat:stream` | 渲染→主 | 发送消息（流式返回，SSE 风格） |
+| `chat:history` | 渲染→主 | 获取对话历史 |
+| `chat:clear` | 渲染→主 | 清空对话 |
+| **配置** | | |
+| `config:get` | 渲染→主 | 获取配置 |
+| `config:set` | 渲染→主 | 保存配置 |
+| **系统** | | |
+| `app:info` | 渲染→主 | 获取应用信息（版本、路径等） |
+| `app:openDataFolder` | 渲染→主 | 打开数据目录 |
+
+---
+
+## 6. 前端界面设计
+
+### 6.1 三栏布局
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│  顶部栏：当前项目 ▾   [文档操作] [设置] [☰ 菜单]              │
+├───────────┬──────────────────────────────┬───────────────────────┤
+│ 左栏 240px│     中栏（自适应）            │   右栏（自适应）      │
+│           │                              │                       │
+│ 🔍 搜索   │  ┌───────────────────────┐   │  📄 文档标题          │
+│           │  │  AI 消息              │   │                       │
+│ 📁 项目A  │  │  (Markdown 渲染)      │   │  ## 1. 游戏概述      │
+│   📄 文档1│  └───────────────────────┘   │  ## 2. 核心玩法      │
+│   📄 文档2│  ┌───────────────────────┐   │  ## 3. 角色系统      │
+│ 📁 项目B  │  │  用户消息             │   │  ...                 │
+│   📄 文档1│  └───────────────────────┘   │                       │
+│           │                              │  [编辑] [导出] [复制]  │
+│ [+ 新建]  │  💬 输入消息...    [发送] │                       │
+└───────────┴──────────────────────────────┴───────────────────────┘
+```
+
+### 6.2 欢迎页
+
+```
+┌─────────────────────────────────────────────────┐
+│                                                   │
+│              🎮 GDD Agent                        │
+│           游戏设计文档智能助手                    │
+│                                                   │
+│  ┌───────────────────────────────────────────┐  │
+│  │  最近打开的项目                             │  │
+│  │                                           │  │
+│  │  📁 我的 Roguelike 项目      2小时前      │  │
+│  │  📁 另一个游戏原型           昨天         │  │
+│  │  📁 测试项目                3天前         │  │
+│  │                                           │  │
+│  └───────────────────────────────────────────┘  │
+│                                                   │
+│         [+ 新建项目]   [打开数据目录]            │
+│                                                   │
+│              v1.0.0 · 本地运行 · 数据安全        │
+└─────────────────────────────────────────────────┘
+```
+
+### 6.3 设计风格
+
+- **主题**：暗色 + 亮色双主题，默认跟随系统
+- **主色**：靛蓝色（#6366f1），专业、科技感
+- **字体**：系统默认无衬线字体，代码用等宽字体
+- **圆角**：8px，温和不锐利
+- **间距**：基于 4px 的倍数，视觉节奏统一
+
+---
+
+## 7. 扩展点与未来规划
+
+### 7.1 可插拔的飞书接入
+
+飞书不作为默认入口，但保留接入能力：
+
+- 配置开关：`FEISHU_ENABLED=false`
+- 开启后：后台运行飞书事件消费，消息处理逻辑复用
+- 适用场景：团队多人使用时，可选择开启飞书入口
+
+### 7.2 文档版本历史
+
+- 每次文档修改自动保存版本快照
+- 支持版本对比、回滚
+- 存储：Git 风格的增量存储，或简单的全量快照
+
+### 7.3 多文档类型
+
+当前只有 GDD，未来可扩展：
+- 角色设定文档
+- 关卡设计文档
+- 数值平衡表
+- 美术需求文档
+- 技术设计文档
+
+每种文档有对应的模板和 AI 生成能力。
+
+### 7.4 系统级集成
+
+- 全局快捷键唤起（如 Ctrl+Shift+G）
+- 系统托盘常驻
+- 通知提醒（如 GDD 生成完成通知）
+- 文件关联（双击 .md 文件用应用打开）
 
 ---
 
@@ -440,7 +430,9 @@ Agent 从 LLM 响应中解析 function_call，然后执行对应工具，把结�
 
 | 决策 | 收益 | 代价 | 适用场景 |
 |------|------|------|----------|
-| SQL.js (WASM) 替代 better-sqlite3 | 无编译依赖，Windows 直接跑 | 性能稍低（但足够） | 中小规模数据 |
-| 本地 Embedding 模型 | 不依赖外部 API，数据不出本地 | 首次启动下载模型，占内存 | 隐私敏感场景 |
-| 原生 HTML 管理后台 | 零构建，打开即用 | 交互复杂时维护成本高 | 简单 CRUD 后台 |
-| 单进程部署 | 简单，适合小团队 | 高并发受限 | 中小团队（<50人） |
+| **Electron 而非 Tauri** | 100% 复用 Node 代码，开发快 3-5 倍 | 安装包大（~100MB） | 快速验证产品阶段 |
+| **原生 JS 而非框架** | 零构建，开发快，无依赖地狱 | 复杂交互时代码组织可能乱 | 界面复杂度中等的应用 |
+| **SQL.js 而非 better-sqlite3** | 无编译依赖，Windows 直接跑 | 性能稍低（但足够） | 中小规模数据，跨平台兼容 |
+| **三栏布局而非纯聊天** | 文档常驻，减少切换，效率高 | 单栏聊天更简洁（但 GDD 场景不需要） | 文档是核心工作对象的场景 |
+| **单用户而非多用户** | 架构简单，无权限/同步问题 | 团队协作受限 | 制作人/主策划个人深度使用 |
+| **本地存储而非云端** | 数据安全，零服务器成本 | 多设备同步需要额外方案 | 单机深度使用场景 |

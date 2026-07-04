@@ -1,387 +1,368 @@
-# GDD Agent 部署与配置指南
+# GDD Agent 部署与开发指南
 
 ## 1. 环境要求
 
 | 依赖 | 最低版本 | 说明 |
 |------|----------|------|
-| Node.js | >= 20.0.0 | 运行时环境 |
+| Node.js | >= 20.0.0 | Electron 主进程运行时 |
 | npm | 随 Node 自带 | 包管理 |
-| 操作系统 | Windows / macOS / Linux | 跨平台 |
-| 内存 | >= 512MB | 基础运行（启用本地 Embedding 建议 >= 2GB） |
-| 磁盘 | >= 100MB | 代码 + 数据库 + 模型 |
+| 操作系统 | Windows 10+ / macOS 11+ / Linux | 桌面应用跨平台 |
+| 内存 | >= 2GB | 开发环境建议 4GB+ |
+| 磁盘 | >= 500MB | 安装包约 100MB，开发环境约 300MB |
 
-> **为什么选 Node.js 20+？**
+> **为什么是 Node.js 20+？**
 > 第一性原则推导：
-> - 事实1：项目使用 ESM 模块（`"type": "module"`）
-> - 事实2：使用了顶级 await、动态 import 等现代特性
-> - 事实3：Fastify v4、sql.js 等依赖要求 Node 18+
-> - 结论：Node 20 是当前 LTS，稳定性和特性平衡最优
+> - 事实1：Electron 28+ 内置 Node.js 18/20
+> - 事实2：项目使用 ESM 模块、顶级 await、动态 import 等现代特性
+> - 事实3：sql.js、Fastify 等依赖要求 Node 18+
+> - 结论：Node 20 LTS 是稳定性和特性的最优平衡点
 
 ---
 
-## 2. 快速开始
+## 2. 快速开始（开发环境）
 
-### 2.1 本地运行
+### 2.1 克隆并安装
 
 ```bash
-# 1. 安装依赖
+# 克隆代码
+git clone <repository-url>
+cd gdd-agent
+
+# 安装依赖
 npm install
-
-# 2. 配置环境变量
-cp .env.example .env
-# 编辑 .env，填入真实配置
-
-# 3. 构建
-npm run build
-
-# 4. 启动
-npm start
 ```
 
-服务启动后：
-- 管理后台：http://localhost:3000/admin/
-- 健康检查：http://localhost:3000/health
-- 飞书 Webhook：http://localhost:3000/feishu/webhook
+### 2.2 配置模型
 
-### 2.2 开发模式
+首次使用需要配置大模型 API：
+
+1. 启动开发模式（见下一节）
+2. 进入应用后，打开「设置」
+3. 填入你的 LLM API Key 和 Base URL
+4. 保存配置
+
+支持的大模型：
+- DeepSeek（推荐，性价比高）
+- OpenAI
+- 任何 OpenAI 兼容 API（如本地 Ollama）
+
+### 2.3 开发模式运行
 
 ```bash
 npm run dev
 ```
 
-使用 `tsx watch` 监听文件变化，自动重启。
+这会同时启动：
+- Electron 主进程（TypeScript 编译 + 监听）
+- 渲染进程（直接加载 HTML，实时刷新）
 
----
+### 2.4 生产构建
 
-## 3. 配置说明
+```bash
+# 只构建当前平台
+npm run build:win     # Windows
+npm run build:mac     # macOS
+npm run build:linux   # Linux
 
-配置优先级：**环境变量 > .env 文件 > config.yaml > 默认值**
-
-### 3.1 环境变量（.env）
-
-完整配置项：
-
-```env
-# ===== 服务配置 =====
-PORT=3000
-HOST=0.0.0.0
-
-# ===== 飞书配置 =====
-FEISHU_APP_ID=cli_xxxxxxxxxxxxxx
-FEISHU_APP_SECRET=xxxxxxxxxxxxxxxxxxxxxxxxxxxx
-FEISHU_WEBHOOK_VERIFY_TOKEN=your_verify_token
-FEISHU_WEBHOOK_ENCRYPT_KEY=your_encrypt_key
-
-# ===== 大模型配置 =====
-LLM_PROVIDER=deepseek
-LLM_API_KEY=sk-xxxxxxxxxxxxxxxxxxxxxxxx
-LLM_BASE_URL=https://api.deepseek.com
-LLM_MODEL=deepseek-chat
-LLM_TEMPERATURE=0.7
-LLM_MAX_TOKENS=2000
-
-# ===== 管理后台认证 =====
-ADMIN_USERNAME=admin
-ADMIN_PASSWORD=admin123
-
-# ===== 数据目录 =====
-DATA_DIR=./data
-BACKUP_DIR=./backups
-
-# ===== 日志 =====
-LOG_LEVEL=info
+# 构建所有平台
+npm run build:all
 ```
 
-### 3.2 配置详解
-
-#### 飞书配置
-
-| 变量 | 必填 | 说明 |
-|------|------|------|
-| `FEISHU_APP_ID` | 是 | 飞书应用 App ID，形如 `cli_xxx` |
-| `FEISHU_APP_SECRET` | 是 | 飞书应用 App Secret |
-| `FEISHU_WEBHOOK_VERIFY_TOKEN` | 否 | 事件订阅验证 Token |
-| `FEISHU_WEBHOOK_ENCRYPT_KEY` | 否 | 事件加密密钥（AES） |
-
-> 💡 验证 Token 和加密密钥在飞书事件订阅页面配置，用于确保回调请求来自飞书。
-
-#### 大模型配置
-
-| 变量 | 默认值 | 说明 |
-|------|--------|------|
-| `LLM_PROVIDER` | `deepseek` | 提供商名称（仅作标识用） |
-| `LLM_API_KEY` | （空） | API 密钥 |
-| `LLM_BASE_URL` | `https://api.deepseek.com` | API 地址（OpenAI 兼容协议） |
-| `LLM_MODEL` | `deepseek-chat` | 模型名称 |
-| `LLM_TEMPERATURE` | `0.7` | 温度（0-1，越高越随机） |
-| `LLM_MAX_TOKENS` | `2000` | 最大生成长度 |
-
-> **OpenAI 兼容协议说明**
-> 本系统使用 OpenAI Chat Completions 协议格式。任何兼容该协议的服务都可以接入，只需修改 `LLM_BASE_URL` 和 `LLM_API_KEY`。
->
-> 已验证可用：DeepSeek、OpenAI、本地 Ollama（设置 `LLM_BASE_URL=http://localhost:11434/v1`）
-
-#### 管理后台
-
-| 变量 | 默认值 | 说明 |
-|------|--------|------|
-| `ADMIN_USERNAME` | `admin` | 管理员用户名 |
-| `ADMIN_PASSWORD` | `change_me_in_production` | 管理员密码 |
-
-> ⚠️ **生产环境必须修改默认密码！**
+构建产物在 `dist/` 目录：
+- Windows: `GDD Agent Setup x.x.x.exe`
+- macOS: `GDD Agent-x.x.x.dmg`
+- Linux: `gdd-agent_x.x.x.AppImage`
 
 ---
 
-## 4. 飞书应用配置
+## 3. 项目结构
 
-### 4.1 创建应用
+```
+gdd-agent/
+├── src/
+│   ├── main/                     # Electron 主进程
+│   │   ├── main.ts               # 应用入口
+│   │   ├── ipc/                  # IPC 通信层
+│   │   │   ├── index.ts          # IPC 注册入口
+│   │   │   ├── project.ts        # 项目相关 IPC
+│   │   │   ├── document.ts       # 文档相关 IPC
+│   │   │   ├── chat.ts           # 聊天相关 IPC
+│   │   │   └── config.ts         # 配置相关 IPC
+│   │   ├── agents/               # Agent 系统
+│   │   │   ├── agent.ts          # Agent 编排（ReAct 循环）
+│   │   │   ├── tools.ts          # 工具系统
+│   │   │   ├── builtin-tools.ts  # 内置工具
+│   │   │   └── gdd-generator.ts  # GDD 生成器
+│   │   ├── services/             # 业务服务
+│   │   │   ├── project.ts        # 项目管理
+│   │   │   ├── document.ts       # 文档管理
+│   │   │   ├── template.ts       # 模板系统
+│   │   │   ├── llm.ts            # LLM 服务
+│   │   │   └── conversation.ts   # 会话管理
+│   │   ├── db/                   # 数据库
+│   │   │   └── index.ts          # SQLite 初始化与查询封装
+│   │   ├── config/               # 配置管理
+│   │   │   └── index.ts          # 配置加载与持久化
+│   │   ├── templates/            # GDD 模板
+│   │   ├── prompts/              # Prompt 模板
+│   │   ├── types/                # 类型定义
+│   │   └── utils/                # 工具函数
+│   └── renderer/                 # Electron 渲染进程
+│       ├── index.html            # 主窗口（三栏布局）
+│       ├── welcome.html          # 欢迎页
+│       ├── settings.html         # 设置页
+│       ├── css/                  # 样式文件
+│       │   ├── main.css          # 全局样式
+│       │   ├── chat.css          # 聊天样式
+│       │   ├── sidebar.css       # 侧边栏样式
+│       │   └── document.css      # 文档样式
+│       └── js/                   # 前端脚本
+│           ├── ipc.js            # IPC 客户端封装
+│           ├── app.js            # 应用主逻辑
+│           ├── sidebar.js        # 侧边栏逻辑
+│           ├── chat.js           # 聊天逻辑
+│           └── document.js       # 文档逻辑
+├── public/                       # 静态资源（图标等）
+├── build/                        # electron-builder 配置资源
+├── package.json
+├── tsconfig.json
+├── electron-builder.yml          # 打包配置
+└── docs/                         # 文档
+```
 
-1. 访问 https://open.feishu.cn/
-2. 登录后点击「创建应用」→「企业自建应用」
-3. 填写应用名称（如「GDD 助手」）和描述
-4. 进入应用后台，获取 **App ID** 和 **App Secret**
+---
 
-### 4.2 添加权限
+## 4. 数据存储
 
-在「权限管理」中开通以下权限：
+### 4.1 数据目录位置
 
-| 权限 | 说明 |
+应用数据存储在系统的用户数据目录：
+
+| 系统 | 路径 |
 |------|------|
-| `im:message` | 获取与发送单聊、群组消息 |
-| `im:message:send_as_bot` | 以应用的身份发消息 |
-| `im:resource` | 获取消息中的资源文件（图片、文件等） |
+| **Windows** | `%APPDATA%\GDD Agent\` |
+| **macOS** | `~/Library/Application Support/GDD Agent/` |
+| **Linux** | `~/.config/GDD Agent/` |
 
-### 4.3 配置事件订阅
+> **为什么存在 AppData 而不是应用目录？**
+> 第一性原则推导：
+> - 事实1：正规桌面应用应该把用户数据和应用程序分开
+> - 事实2：应用升级时不应该覆盖用户数据
+> - 事实3：Windows 的 Program Files 目录默认不可写
+> - 结论：存在系统 AppData 目录是正确的桌面应用做法
 
-1. 进入「事件订阅」
-2. 设置「请求网址」为：`https://你的域名/feishu/webhook`
-3. （可选）设置「验证 Token」和「加密密钥」，同步到 `.env`
-4. 添加事件：`im.message.receive_v1`（接收消息）
-5. 保存配置，等待审核（自建应用一般即时生效）
+### 4.2 数据目录结构
 
-### 4.4 内网开发调试
-
-飞书要求 Webhook 地址必须**公网可访问**。本地开发时可用内网穿透工具：
-
-| 工具 | 免费版 | 说明 |
-|------|--------|------|
-| ngrok | 有流量限制 | 国际知名，速度可能慢 |
-| cpolar | 有免费额度 | 国内节点，速度较快 |
-| 飞书开放平台代理 | - | 飞书官方提供的开发调试代理 |
-
-示例（使用 cpolar）：
-```bash
-cpolar http 3000
-# 得到公网地址，如 https://abc123.cpolar.cn
-# 填入飞书事件订阅: https://abc123.cpolar.cn/feishu/webhook
+```
+GDD Agent/
+├── config.json              # 应用配置（模型、主题等）
+├── gdd-agent.db             # SQLite 数据库
+├── projects/                # 项目文档
+│   ├── <project-id>/
+│   │   ├── <doc-id>.md
+│   │   └── ...
+│   └── ...
+├── embeddings/              # 向量索引
+├── logs/                    # 日志文件
+│   └── main.log
+└── models/                  # 本地模型缓存（Embedding）
 ```
 
-### 4.5 发布版本
+### 4.3 备份与迁移
 
-配置完成后，在飞书开放平台「版本管理与发布」中创建版本并发布：
-- 可用范围：选择「全员可用」或指定部门/人员
-- 审核通过后，用户即可在飞书中搜索到机器人
+**备份**：直接复制整个数据目录即可。
+
+**迁移**：把备份的数据目录放到新电脑的对应位置，启动应用即可。
 
 ---
 
-## 5. Docker 部署
+## 5. 配置说明
 
-### 5.1 Dockerfile
+### 5.1 配置项
 
-```dockerfile
-FROM node:20-alpine
+应用配置存储在 `config.json` 中，也可以在应用的「设置」页面修改。
 
-WORKDIR /app
-
-# 安装依赖
-COPY package*.json ./
-RUN npm ci --only=production
-
-# 复制代码
-COPY . .
-RUN npm run build
-
-# 暴露端口
-EXPOSE 3000
-
-# 数据卷
-VOLUME ["/app/data", "/app/backups"]
-
-# 启动
-CMD ["npm", "start"]
-```
-
-### 5.2 docker-compose.yml
-
-```yaml
-version: '3.8'
-
-services:
-  gdd-agent:
-    build: .
-    ports:
-      - "3000:3000"
-    volumes:
-      - ./data:/app/data
-      - ./backups:/app/backups
-      - ./.env:/app/.env:ro
-    restart: unless-stopped
-    environment:
-      - NODE_ENV=production
-```
-
-启动：
-```bash
-docker-compose up -d
-```
-
----
-
-## 6. 数据管理
-
-### 6.1 数据目录结构
-
-```
-data/
-├── gdd-agent.db          # SQLite 数据库（所有结构化数据）
-├── projects/             # GDD 文档（Markdown 格式）
-│   ├── proj_xxx/
-│   │   └── 游戏名称.md
-│   └── proj_yyy/
-│       └── 游戏名称.md
-└── indexes/              # 预留：向量索引目录
-```
-
-### 6.2 备份
-
-**手动备份**：直接复制 `data/` 目录即可。
-
-```bash
-# 备份整个数据目录
-cp -r data backups/data-$(date +%Y%m%d)
-```
-
-**恢复**：停止服务 → 替换 `data/` 目录 → 启动服务。
-
-### 6.3 数据库说明
-
-使用 **SQL.js**（SQLite 的 WebAssembly 版本），原因：
-- 事实1：Windows 环境下 `better-sqlite3` 需要 Visual Studio 编译环境
-- 事实2：中小团队数据量不大，WASM 性能完全够用
-- 事实3：纯 JS 实现，零原生依赖，跨平台一致
-
-数据库会在每次写入操作后自动保存到文件。
-
----
-
-## 7. 安全建议
-
-### 7.1 必须做
-
-- [ ] 修改默认管理员密码
-- [ ] 飞书 Webhook 配置加密密钥
-- [ ] `.env` 文件权限设置为仅管理员可读
-- [ ] 生产环境使用 HTTPS（反向代理 + SSL）
-
-### 7.2 建议做
-
-- [ ] 配置 Nginx 反向代理（缓存、限流、HTTPS）
-- [ ] 设置定时备份
-- [ ] 监控服务健康状态
-- [ ] 限制管理后台访问 IP
-
-### 7.3 Nginx 反向代理示例
-
-```nginx
-server {
-    listen 443 ssl;
-    server_name gdd-agent.yourcompany.com;
-
-    ssl_certificate /path/to/cert.pem;
-    ssl_certificate_key /path/to/key.pem;
-
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
+```json
+{
+  "llm": {
+    "provider": "deepseek",
+    "apiKey": "sk-xxx",
+    "baseUrl": "https://api.deepseek.com",
+    "model": "deepseek-chat",
+    "temperature": 0.7
+  },
+  "app": {
+    "theme": "auto",
+    "windowSize": {
+      "width": 1200,
+      "height": 800
+    },
+    "lastProjectId": null
+  },
+  "feishu": {
+    "enabled": false
+  }
 }
 ```
+
+### 5.2 配置详解
+
+#### LLM 配置
+
+| 配置项 | 类型 | 默认值 | 说明 |
+|--------|------|--------|------|
+| `llm.provider` | string | `deepseek` | LLM 提供商：deepseek / openai / custom |
+| `llm.apiKey` | string | `""` | API Key |
+| `llm.baseUrl` | string | `https://api.deepseek.com` | API 基础地址 |
+| `llm.model` | string | `deepseek-chat` | 模型名称 |
+| `llm.temperature` | number | `0.7` | 温度（0-1，越高越随机） |
+
+#### 应用配置
+
+| 配置项 | 类型 | 默认值 | 说明 |
+|--------|------|--------|------|
+| `app.theme` | string | `auto` | 主题：light / dark / auto |
+| `app.windowSize.width` | number | `1200` | 窗口宽度 |
+| `app.windowSize.height` | number | `800` | 窗口高度 |
+| `app.lastProjectId` | string \| null | `null` | 最后打开的项目 ID |
+
+#### 飞书配置（可选）
+
+| 配置项 | 类型 | 默认值 | 说明 |
+|--------|------|--------|------|
+| `feishu.enabled` | boolean | `false` | 是否启用飞书接入 |
+| `feishu.appId` | string | `""` | 飞书应用 App ID |
+| `feishu.appSecret` | string | `""` | 飞书应用 App Secret |
+
+> **飞书接入是可选的**
+> 默认关闭，只有团队协作场景才需要开启。个人使用完全不需要配置飞书。
+
+---
+
+## 6. 开发指南
+
+### 6.1 开发命令
+
+| 命令 | 说明 |
+|------|------|
+| `npm run dev` | 启动开发模式（主进程 + 渲染进程热重载） |
+| `npm run build` | 编译 TypeScript |
+| `npm run build:win` | 打包 Windows 安装包 |
+| `npm run build:mac` | 打包 macOS 安装包 |
+| `npm run build:linux` | 打包 Linux 安装包 |
+| `npm run lint` | 代码检查 |
+| `npm run test` | 运行测试 |
+
+### 6.2 添加新功能的一般流程
+
+1. **主进程**：在 `src/main/services/` 添加业务逻辑
+2. **IPC 层**：在 `src/main/ipc/` 注册 IPC 通道
+3. **渲染进程**：在 `src/renderer/js/` 添加前端调用
+4. **UI**：在对应 HTML/CSS 中添加界面
+
+### 6.3 IPC 开发约定
+
+所有 IPC 调用遵循统一格式：
+
+**请求**：
+```javascript
+// 渲染进程
+const result = await ipc.invoke('project:create', { name: '我的游戏' });
+```
+
+**响应**：
+```typescript
+// 主进程返回
+{
+  success: true,
+  data: { id: 'xxx', name: '我的游戏' }
+}
+// 或
+{
+  success: false,
+  error: '项目名称已存在'
+}
+```
+
+### 6.4 调试
+
+**主进程调试**：
+- 使用 VS Code 的「Attach to Electron Main」配置
+- 或查看控制台日志输出
+
+**渲染进程调试**：
+- 打开 DevTools：`Ctrl+Shift+I` (Windows/Linux) / `Cmd+Option+I` (mac)
+- 或者菜单 → 视图 → 切换开发者工具
+
+---
+
+## 7. 打包与发布
+
+### 7.1 electron-builder 配置
+
+配置文件：`electron-builder.yml`
+
+关键配置项：
+- `appId`: 应用唯一标识（如 `com.gddagent.app`）
+- `productName`: 应用显示名称（GDD Agent）
+- `directories.output`: 打包输出目录（`dist`）
+- `win.target`: Windows 目标格式（nsis 安装包）
+- `mac.target`: macOS 目标格式（dmg）
+- `linux.target`: Linux 目标格式（AppImage）
+
+### 7.2 应用图标
+
+图标文件放在 `build/icons/` 目录：
+- `icon.ico` — Windows 图标
+- `icon.icns` — macOS 图标
+- `icon.png` — Linux 图标
 
 ---
 
 ## 8. 故障排查
 
-### 8.1 服务启动失败
+### 8.1 应用启动失败
 
-| 现象 | 可能原因 | 解决方法 |
-|------|----------|----------|
-| 端口被占用 | 3000 端口已被其他进程使用 | 修改 `PORT` 环境变量，或停止占用进程 |
-| 数据库初始化失败 | 数据目录无写入权限 | 检查 `data/` 目录权限 |
-| 缺少依赖 | `node_modules` 未安装 | 运行 `npm install` |
+**检查日志**：
+- Windows: `%APPDATA%\GDD Agent\logs\main.log`
+- macOS: `~/Library/Application Support/GDD Agent/logs/main.log`
 
-### 8.2 飞书机器人不回复
+**常见原因**：
+1. **数据目录损坏**：备份后删除数据目录，重启应用
+2. **配置格式错误**：检查 `config.json` 是否为合法 JSON
+3. **端口占用**：如果启用了内置 HTTP 服务，检查 3000 端口
 
-排查步骤（按顺序）：
+### 8.2 AI 不回复
 
-1. **检查服务是否运行**
-   ```bash
-   curl http://localhost:3000/health
-   # 应该返回 {"status":"ok",...}
-   ```
+排查顺序：
+1. 检查 API Key 是否正确
+2. 检查网络是否能访问 LLM API
+3. 检查 API 余额是否充足
+4. 查看日志中的错误信息
 
-2. **检查 Webhook 是否可达**
-   - 飞书后台「事件订阅」页面是否显示「已验证」
-   - 公网地址是否能正常访问
+### 8.3 文档丢失
 
-3. **查看服务日志**
-   - 收到消息时应该有日志：`收到飞书消息`
-   - 如果没有日志，说明飞书的请求没到服务端
-   - 如果有日志但没回复，检查后续处理报错
-
-4. **检查白名单**
-   - 用户是否在白名单中
-   - 不在白名单会收到提示消息
-
-5. **检查 LLM 配置**
-   - API Key 是否正确
-   - Base URL 是否可访问
-   - 模型名称是否正确
-
-### 8.3 生成 GDD 质量差
-
-- 尝试更详细的描述（玩法、风格、目标用户等）
-- 改用引导式生成（`/gdd` 不带参数），一步步补充信息
-- 调整 `LLM_TEMPERATURE`（0.3-0.5 更严谨，0.7-1.0 更有创意）
-
-### 8.4 问答不相关
-
-- 确保当前项目已生成 GDD 文档
-- 问题尽量具体（避免"这个游戏怎么样"这类太宽泛的）
-- 试试 `/clear` 清空上下文再问
+1. 先检查回收站/废纸篓
+2. 检查数据目录下的 `projects/` 文件夹
+3. 如果有备份，直接替换数据目录
 
 ---
 
-## 9. 常用命令
+## 9. 飞书接入（可选）
 
-```bash
-# 安装依赖
-npm install
+> ⚠️ 这是高级功能，个人使用不需要。只有团队协作场景才需要。
 
-# 开发模式（热重载）
-npm run dev
+### 9.1 启用飞书
 
-# 构建
-npm run build
+1. 打开设置 → 飞书接入 → 开启
+2. 填入飞书应用的 App ID 和 App Secret
+3. 保存并重启应用
 
-# 生产启动
-npm start
+### 9.2 飞书应用配置
 
-# 代码检查
-npm run lint
+需要在飞书开放平台创建应用并配置：
+- 开通机器人能力
+- 订阅消息事件
+- 配置事件回调（或用 lark-cli 模式）
 
-# 运行测试
-node dist/test-demo.js
-```
+详细步骤参考飞书开放平台文档。
