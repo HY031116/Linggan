@@ -2128,6 +2128,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
     }
 
+    function finishStreamingMessage() {
+      const streamingMsg = $('streamingMessage');
+      if (streamingMsg) {
+        streamingMsg.removeAttribute('id');
+      }
+    }
+
     async function loadProjects() {
       try {
         const result = await window.api.project.list();
@@ -2160,6 +2167,50 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
     }
 
+    async function loadChatHistory() {
+      if (!state.currentProjectId) return;
+      
+      try {
+        const result = await window.api.chat.history(state.currentProjectId);
+        const messages = $('chatMessages');
+        messages.innerHTML = '';
+        
+        if (result.success && result.data?.messages?.length > 0) {
+          result.data.messages.forEach(msg => {
+            addChatMessage(msg.role, msg.content);
+          });
+        } else {
+          const project = state.projects.find(p => p.id === state.currentProjectId);
+          const emptyTemplate = `
+            <div class="chat-empty-state" id="chatEmpty">
+              <div class="ai-avatar-large">
+                <img src="assets/ai-avatar.png" alt="AI">
+              </div>
+              <h3>开始对话</h3>
+              <p>正在与「${escapeHtml(project?.name || '项目')}」对话</p>
+              <div class="quick-prompts">
+                <button class="prompt-btn" onclick="useQuickPrompt('帮我生成一份完整的游戏设计文档')">
+                  <i data-lucide="sparkles" style="width:16px;height:16px;"></i>
+                  生成完整 GDD
+                </button>
+                <button class="prompt-btn" onclick="useQuickPrompt('描述这个游戏的核心玩法机制')">
+                  <i data-lucide="gamepad-2" style="width:16px;height:16px;"></i>
+                  核心玩法设计
+                </button>
+                <button class="prompt-btn" onclick="useQuickPrompt('帮我设计游戏的角色系统')">
+                  <i data-lucide="users" style="width:16px;height:16px;"></i>
+                  角色系统设计
+                </button>
+              </div>
+            </div>`;
+          messages.innerHTML = emptyTemplate;
+        }
+        lucide.createIcons();
+      } catch (e) {
+        console.error('加载历史对话失败:', e);
+      }
+    }
+
     async function selectProject(projectId) {
       state.currentProjectId = projectId;
       state.currentDocumentId = null;
@@ -2171,7 +2222,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
       try {
         await window.api.project.switch(projectId);
-        const project = state.projects.find(p => p.id === projectId);
         const projectDocs = state.documents.filter(d => d.project_id === projectId);
         
         if (projectDocs.length > 0) {
@@ -2182,32 +2232,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           renderDocPreview();
         }
 
-        const messages = $('chatMessages');
-        messages.innerHTML = '';
-        const emptyTemplate = `
-          <div class="chat-empty-state" id="chatEmpty">
-            <div class="ai-avatar-large">
-              <img src="assets/ai-avatar.png" alt="AI">
-            </div>
-            <h3>开始对话</h3>
-            <p>正在与「${escapeHtml(project?.name || '项目')}」对话</p>
-            <div class="quick-prompts">
-              <button class="prompt-btn" onclick="useQuickPrompt('帮我生成一份完整的游戏设计文档')">
-                <i data-lucide="sparkles" style="width:16px;height:16px;"></i>
-                生成完整 GDD
-              </button>
-              <button class="prompt-btn" onclick="useQuickPrompt('描述这个游戏的核心玩法机制')">
-                <i data-lucide="gamepad-2" style="width:16px;height:16px;"></i>
-                核心玩法设计
-              </button>
-              <button class="prompt-btn" onclick="useQuickPrompt('帮我设计游戏的角色系统')">
-                <i data-lucide="users" style="width:16px;height:16px;"></i>
-                角色系统设计
-              </button>
-            </div>
-          </div>`;
-        messages.innerHTML = emptyTemplate;
-        lucide.createIcons();
+        await loadChatHistory();
       } catch (e) {
         console.error('切换项目失败:', e);
       }
@@ -2216,8 +2241,23 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     async function selectDocument(docId) {
       state.currentDocumentId = docId;
       renderDocTree();
-      renderDocPreview();
       renderChatContext();
+      
+      try {
+        const result = await window.api.document.get(docId);
+        if (result.success && result.data) {
+          const docIndex = state.documents.findIndex(d => d.id === docId);
+          if (docIndex >= 0) {
+            state.documents[docIndex] = result.data;
+          } else {
+            state.documents.push(result.data);
+          }
+          renderDocPreview();
+        }
+      } catch (e) {
+        console.error('加载文档失败:', e);
+        renderDocPreview();
+      }
     }
 
     function useQuickPrompt(prompt) {
@@ -2230,15 +2270,21 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       sendMessage();
     }
 
-    function newConversation() {
+    async function newConversation() {
       if (!state.currentProjectId) {
         toast('请先选择一个项目', 'error');
         return;
       }
-      const messages = $('chatMessages');
-      messages.innerHTML = '';
-      showChatWelcome();
-      $('chatInput').focus();
+      try {
+        await window.api.chat.clear(state.currentProjectId);
+        const messages = $('chatMessages');
+        messages.innerHTML = '';
+        showChatWelcome();
+        $('chatInput').focus();
+      } catch (e) {
+        console.error('新建对话失败:', e);
+        toast('新建对话失败', 'error');
+      }
     }
 
     async function sendMessage() {
@@ -2255,12 +2301,18 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const sendBtn = $('sendBtn');
       sendBtn.disabled = true;
 
+      const isGddCommand = text.startsWith('/gdd');
+      const parts = text.trim().split(/\s+/);
+      const hasGddDescription = isGddCommand && parts.length > 2;
+      const isQuickGdd = hasGddDescription || (isGddCommand && parts.length === 2 && !['mini', 'standard'].includes(parts[1]));
+
       addChatMessage('user', text);
       input.value = '';
       input.style.height = 'auto';
       addTypingIndicator();
 
       let fullResponse = '';
+      let gddDocumentId = null;
 
       const offToken = window.api.chat.onStreamToken((data) => {
         if (data.content) {
@@ -2270,6 +2322,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       });
 
       const offDone = window.api.chat.onStreamDone((data) => {
+        if (data.type === 'gdd_generated') {
+          gddDocumentId = data.documentId;
+        }
         if (data.content && !fullResponse) {
           fullResponse = data.content;
           updateStreamingMessage(fullResponse);
@@ -2291,25 +2346,70 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         offDone();
         offError();
 
-        const streaming = $('streamingMessage');
-        if (streaming) streaming.remove();
-
         if (result.success) {
           state.conversations++;
-          const refs = [];
-          if (result.data?.document_id) {
-            refs.push('核心玩法');
-            state.currentDocumentId = result.data.document_id;
-            await loadAllDocuments();
+          
+          const docId = gddDocumentId || result.data?.documentId;
+          if (docId) {
+            state.currentDocumentId = docId;
+            try {
+              const docResult = await window.api.document.get(docId);
+              if (docResult.success && docResult.data) {
+                const existingIdx = state.documents.findIndex(d => d.id === docId);
+                if (existingIdx >= 0) {
+                  state.documents[existingIdx] = docResult.data;
+                } else {
+                  state.documents.push(docResult.data);
+                }
+              }
+            } catch (e) {
+              console.error('加载新文档失败:', e);
+              await loadAllDocuments();
+            }
             renderDocTree();
             renderDocPreview();
             renderChatContext();
             renderOverviewProjects();
+            toast('GDD 文档已生成！', 'success');
           }
           
-          const reply = fullResponse || result.data?.reply || '已收到你的消息';
-          addChatMessage('assistant', reply, refs);
+          const reply = fullResponse || result.data?.content;
+          if (reply) {
+            const streaming = $('streamingMessage');
+            if (streaming) {
+              const bubble = streaming.querySelector('.message-bubble');
+              if (bubble) {
+                bubble.innerHTML = renderMarkdown(reply);
+              }
+              const refs = docId ? ['GDD 文档'] : [];
+              if (refs.length > 0) {
+                const existingRefs = streaming.querySelector('.message-source-refs');
+                if (existingRefs) existingRefs.remove();
+                const contentDiv = streaming.querySelector('.message-content');
+                if (contentDiv) {
+                  const refsHtml = `
+                    <div class="message-source-refs">
+                      ${refs.map(ref => `
+                        <span class="source-ref">
+                          <i data-lucide="file-text" style="width:12px;height:12px;"></i>
+                          ${escapeHtml(ref)}
+                        </span>
+                      `).join('')}
+                    </div>
+                  `;
+                  bubble.insertAdjacentHTML('afterend', refsHtml);
+                }
+              }
+              finishStreamingMessage();
+              lucide.createIcons();
+            } else {
+              const refs = docId ? ['GDD 文档'] : [];
+              addChatMessage('assistant', reply, refs);
+            }
+          }
         } else {
+          const streaming = $('streamingMessage');
+          if (streaming) streaming.remove();
           addChatMessage('assistant', '❌ 错误：' + result.error);
         }
       } catch (e) {

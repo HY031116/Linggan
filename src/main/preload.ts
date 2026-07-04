@@ -42,6 +42,10 @@ contextBridge.exposeInMainWorld('api', {
       safeInvoke('chat:send', { message, projectId, conversationId }),
     stream: (message: string, projectId?: string, conversationId?: string) =>
       safeInvoke('chat:stream', { message, projectId, conversationId }),
+    history: (projectId?: string) =>
+      safeInvoke('chat:history', { projectId }),
+    clear: (projectId?: string) =>
+      safeInvoke('chat:clear', { projectId }),
     onStreamToken: (callback: (data: unknown) => void) => safeOn('chat:stream-token', callback),
     onStreamDone: (callback: (data: unknown) => void) => safeOn('chat:stream-done', callback),
     onStreamError: (callback: (data: unknown) => void) => safeOn('chat:stream-error', callback),

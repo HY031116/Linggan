@@ -97,6 +97,32 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     const conv = loadConversationState(pid);
     try {
       initLLMConfig();
+
+      if (message.startsWith('/gdd')) {
+        const result = await handleGddCommand(message, pid, conv, event.sender);
+        if (result.success && result.data) {
+          event.sender.send('chat:stream-done', result.data);
+        } else {
+          event.sender.send('chat:stream-error', { error: result.error });
+        }
+        return result;
+      }
+
+      if (conv.mode === 'guide') {
+        const result = await handleGuideMode(message, pid, conv, event.sender);
+        if (result.success && result.data) {
+          const content = result.data.content as string;
+          for (const char of content) {
+            event.sender.send('chat:stream-token', { content: char });
+            await new Promise(r => setTimeout(r, 10));
+          }
+          event.sender.send('chat:stream-done', result.data);
+        } else {
+          event.sender.send('chat:stream-error', { error: result.error });
+        }
+        return result;
+      }
+
       const llm = getLLMProvider();
       addMessage(conv, 'user', message);
 
