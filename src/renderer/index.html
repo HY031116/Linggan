@@ -1,0 +1,903 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>灵感 Linggan</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    
+    .app {
+      display: flex;
+      height: 100vh;
+      width: 100vw;
+    }
+    
+    .sidebar {
+      width: 280px;
+      background: #1e293b;
+      border-right: 1px solid #334155;
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+    
+    .sidebar-header {
+      padding: 16px;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    
+    .sidebar-header h2 {
+      font-size: 14px;
+      font-weight: 600;
+      color: #f1f5f9;
+    }
+    
+    .btn-icon {
+      width: 28px;
+      height: 28px;
+      border: none;
+      background: #334155;
+      color: #e2e8f0;
+      border-radius: 6px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      transition: all 0.15s;
+    }
+    
+    .btn-icon:hover { background: #475569; }
+    
+    .project-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+    }
+    
+    .project-item {
+      padding: 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      margin-bottom: 4px;
+      transition: background 0.15s;
+    }
+    
+    .project-item:hover { background: #334155; }
+    .project-item.active { background: #4f46e5; }
+    
+    .project-item .name {
+      font-weight: 500;
+      font-size: 13px;
+      margin-bottom: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    
+    .project-item .desc {
+      font-size: 12px;
+      color: #94a3b8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    
+    .project-item.active .desc { color: #c7d2fe; }
+    
+    .sidebar-footer {
+      padding: 12px;
+      border-top: 1px solid #334155;
+      display: flex;
+      gap: 8px;
+    }
+    
+    .sidebar-footer .btn {
+      flex: 1;
+      padding: 8px;
+      font-size: 12px;
+    }
+    
+    .chat-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: #0f172a;
+      min-width: 0;
+    }
+    
+    .chat-header {
+      padding: 14px 20px;
+      border-bottom: 1px solid #1e293b;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    
+    .chat-header h3 {
+      font-size: 15px;
+      font-weight: 600;
+    }
+    
+    .chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+    }
+    
+    .message {
+      margin-bottom: 20px;
+      max-width: 85%;
+    }
+    
+    .message.user {
+      margin-left: auto;
+    }
+    
+    .message .bubble {
+      padding: 12px 16px;
+      border-radius: 12px;
+      line-height: 1.6;
+    }
+    
+    .message.assistant .bubble {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-top-left-radius: 4px;
+    }
+    
+    .message.user .bubble {
+      background: #4f46e5;
+      border-top-right-radius: 4px;
+    }
+    
+    .message .meta {
+      font-size: 11px;
+      color: #64748b;
+      margin-top: 4px;
+    }
+    
+    .message.user .meta {
+      text-align: right;
+    }
+    
+    .chat-input-area {
+      padding: 16px 20px;
+      border-top: 1px solid #1e293b;
+    }
+    
+    .chat-input-wrapper {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+    }
+    
+    .chat-input {
+      flex: 1;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 12px 14px;
+      color: #e2e8f0;
+      font-size: 14px;
+      resize: none;
+      font-family: inherit;
+      line-height: 1.5;
+      max-height: 120px;
+      min-height: 44px;
+    }
+    
+    .chat-input:focus {
+      outline: none;
+      border-color: #6366f1;
+    }
+    
+    .btn {
+      padding: 10px 18px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      transition: all 0.15s;
+      font-family: inherit;
+    }
+    
+    .btn-primary {
+      background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+      color: #fff;
+    }
+    
+    .btn-primary:hover { opacity: 0.9; }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    
+    .btn-secondary {
+      background: #334155;
+      color: #e2e8f0;
+    }
+    
+    .btn-secondary:hover { background: #475569; }
+    
+    .doc-panel {
+      width: 45%;
+      min-width: 400px;
+      background: #fafaf9;
+      color: #1c1917;
+      display: flex;
+      flex-direction: column;
+      border-left: 1px solid #e7e5e4;
+      flex-shrink: 0;
+    }
+    
+    .doc-header {
+      padding: 14px 20px;
+      border-bottom: 1px solid #e7e5e4;
+      background: #f5f5f4;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    
+    .doc-header h3 {
+      font-size: 15px;
+      font-weight: 600;
+      color: #44403c;
+    }
+    
+    .doc-actions {
+      display: flex;
+      gap: 8px;
+    }
+    
+    .doc-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 32px 40px;
+    }
+    
+    .doc-content h1 {
+      font-size: 28px;
+      font-weight: 700;
+      margin-bottom: 24px;
+      color: #1c1917;
+      border-bottom: 2px solid #6366f1;
+      padding-bottom: 12px;
+    }
+    
+    .doc-content h2 {
+      font-size: 20px;
+      font-weight: 600;
+      margin-top: 28px;
+      margin-bottom: 12px;
+      color: #292524;
+    }
+    
+    .doc-content h3 {
+      font-size: 16px;
+      font-weight: 600;
+      margin-top: 20px;
+      margin-bottom: 8px;
+      color: #44403c;
+    }
+    
+    .doc-content p {
+      margin-bottom: 12px;
+      line-height: 1.7;
+      color: #57534e;
+    }
+    
+    .doc-content ul, .doc-content ol {
+      margin-bottom: 12px;
+      padding-left: 24px;
+    }
+    
+    .doc-content li {
+      margin-bottom: 6px;
+      line-height: 1.7;
+      color: #57534e;
+    }
+    
+    .doc-content code {
+      background: #f5f5f4;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 13px;
+      font-family: 'SF Mono', Consolas, monospace;
+    }
+    
+    .doc-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: #a8a29e;
+      text-align: center;
+      padding: 40px;
+    }
+    
+    .doc-empty .icon { font-size: 48px; margin-bottom: 16px; }
+    .doc-empty h4 { font-size: 16px; margin-bottom: 8px; color: #78716c; }
+    .doc-empty p { font-size: 13px; max-width: 300px; }
+    
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: #64748b;
+      text-align: center;
+      padding: 40px;
+    }
+    
+    .empty-state .icon { font-size: 48px; margin-bottom: 16px; }
+    .empty-state h4 { font-size: 16px; margin-bottom: 8px; color: #94a3b8; }
+    .empty-state p { font-size: 13px; max-width: 280px; margin-bottom: 16px; }
+    
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.6);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    }
+    
+    .modal-overlay.show { display: flex; }
+    
+    .modal {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 24px;
+      width: 400px;
+      max-width: 90vw;
+    }
+    
+    .modal h3 {
+      font-size: 18px;
+      margin-bottom: 16px;
+      color: #f1f5f9;
+    }
+    
+    .form-group {
+      margin-bottom: 16px;
+    }
+    
+    .form-group label {
+      display: block;
+      font-size: 13px;
+      color: #94a3b8;
+      margin-bottom: 6px;
+    }
+    
+    .form-group input, .form-group textarea {
+      width: 100%;
+      padding: 10px 12px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      color: #e2e8f0;
+      font-size: 14px;
+      font-family: inherit;
+    }
+    
+    .form-group input:focus, .form-group textarea:focus {
+      outline: none;
+      border-color: #6366f1;
+    }
+    
+    .form-group textarea {
+      resize: vertical;
+      min-height: 80px;
+    }
+    
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      margin-top: 20px;
+    }
+    
+    .typing-indicator {
+      display: flex;
+      gap: 4px;
+      padding: 12px 16px;
+    }
+    
+    .typing-indicator span {
+      width: 8px;
+      height: 8px;
+      background: #64748b;
+      border-radius: 50%;
+      animation: typing 1.4s infinite;
+    }
+    
+    .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
+    .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
+    
+    @keyframes typing {
+      0%, 60%, 100% { transform: translateY(0); }
+      30% { transform: translateY(-6px); }
+    }
+    
+    .welcome-banner {
+      background: linear-gradient(135deg, rgba(99, 102, 241, 0.1) 0%, rgba(139, 92, 246, 0.1) 100%);
+      border: 1px solid rgba(99, 102, 241, 0.2);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 20px;
+    }
+    
+    .welcome-banner h4 {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: #c7d2fe;
+    }
+    
+    .welcome-banner p {
+      font-size: 13px;
+      color: #94a3b8;
+      line-height: 1.6;
+    }
+    
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+    
+    .doc-panel ::-webkit-scrollbar-thumb { background: #d6d3d1; }
+    .doc-panel ::-webkit-scrollbar-thumb:hover { background: #a8a29e; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="sidebar">
+      <div class="sidebar-header">
+        <h2>项目列表</h2>
+        <button class="btn-icon" onclick="openNewProjectModal()" title="新建项目">+</button>
+      </div>
+      <div class="project-list" id="projectList">
+        <div class="empty-state">
+          <div class="icon">📁</div>
+          <h4>暂无项目</h4>
+          <p>创建一个新项目，开始你的 GDD 之旅</p>
+          <button class="btn btn-primary" onclick="openNewProjectModal()">新建项目</button>
+        </div>
+      </div>
+      <div class="sidebar-footer">
+        <button class="btn btn-secondary" onclick="openConfig()">⚙️ 设置</button>
+      </div>
+    </div>
+    
+    <div class="chat-panel">
+      <div class="chat-header">
+        <h3 id="chatTitle">GDD 助手</h3>
+      </div>
+      <div class="chat-messages" id="chatMessages">
+        <div class="empty-state" id="chatEmpty">
+          <div class="icon">💬</div>
+          <h4>开始对话</h4>
+          <p>选择或创建一个项目，开始生成你的游戏设计文档</p>
+        </div>
+      </div>
+      <div class="chat-input-area">
+        <div class="chat-input-wrapper">
+          <textarea 
+            class="chat-input" 
+            id="chatInput" 
+            placeholder="输入消息... (Enter 发送, Shift+Enter 换行)"
+            onkeydown="handleChatKeydown(event)"
+          ></textarea>
+          <button class="btn btn-primary" id="sendBtn" onclick="sendMessage()">发送</button>
+        </div>
+      </div>
+    </div>
+    
+    <div class="doc-panel">
+      <div class="doc-header">
+        <h3 id="docTitle">GDD 文档</h3>
+        <div class="doc-actions">
+          <button class="btn btn-secondary" onclick="exportDoc()">导出</button>
+        </div>
+      </div>
+      <div class="doc-content" id="docContent">
+        <div class="doc-empty">
+          <div class="icon">📄</div>
+          <h4>暂无文档</h4>
+          <p>与助手对话后，生成的 GDD 文档将在这里显示</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <div class="modal-overlay" id="newProjectModal">
+    <div class="modal">
+      <h3>新建项目</h3>
+      <div class="form-group">
+        <label>项目名称</label>
+        <input type="text" id="projectName" placeholder="例如：我的游戏项目">
+      </div>
+      <div class="form-group">
+        <label>项目描述（可选）</label>
+        <textarea id="projectDesc" placeholder="简要描述你的游戏项目"></textarea>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="closeNewProjectModal()">取消</button>
+        <button class="btn btn-primary" onclick="createProject()">创建</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      projects: [],
+      currentProjectId: null,
+      currentDocumentId: null,
+      isLoading: false,
+    };
+    
+    const $ = (id) => document.getElementById(id);
+    
+    const formatTime = (timestamp) => {
+      if (!timestamp) return '';
+      const d = new Date(timestamp);
+      return d.toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    };
+    
+    const escapeHtml = (text) => {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    };
+    
+    const renderMarkdown = (text) => {
+      if (!text) return '';
+      let html = escapeHtml(text);
+      
+      html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+      html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+      html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+      
+      html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+      html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+      
+      html = html.replace(/^\d+\. (.+)$/gm, '<li>$1</li>');
+      html = html.replace(/(<li>.*<\/li>\n?)+/g, '<ol>$&</ol>');
+      
+      html = html.replace(/^- (.+)$/gm, '<li>$1</li>');
+      html = html.replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>');
+      
+      html = html.replace(/\n\n/g, '</p><p>');
+      html = html.replace(/^(.+)$/gm, (m, p1) => {
+        if (p1.startsWith('<h') || p1.startsWith('<ul') || p1.startsWith('<ol') || p1.startsWith('<li') || p1.startsWith('</')) return m;
+        return p1;
+      });
+      
+      if (!html.startsWith('<p') && !html.startsWith('<h') && !html.startsWith('<ul') && !html.startsWith('<ol')) {
+        html = '<p>' + html + '</p>';
+      }
+      
+      return html;
+    };
+    
+    const loadProjects = async () => {
+      const result = await window.ipc.invoke('project:list');
+      if (result.success) {
+        state.projects = result.data;
+        renderProjectList();
+      }
+    };
+    
+    const renderProjectList = () => {
+      const el = $('projectList');
+      
+      if (state.projects.length === 0) {
+        el.innerHTML = `
+          <div class="empty-state">
+            <div class="icon">📁</div>
+            <h4>暂无项目</h4>
+            <p>创建一个新项目，开始你的 GDD 之旅</p>
+            <button class="btn btn-primary" onclick="openNewProjectModal()">新建项目</button>
+          </div>
+        `;
+        return;
+      }
+      
+      el.innerHTML = state.projects.map(p => `
+        <div class="project-item ${p.id === state.currentProjectId ? 'active' : ''}" onclick="selectProject('${p.id}')">
+          <div class="name">${escapeHtml(p.name)}</div>
+          <div class="desc">${p.description ? escapeHtml(p.description) : '暂无描述'}</div>
+        </div>
+      `).join('');
+    };
+    
+    const selectProject = async (projectId) => {
+      state.currentProjectId = projectId;
+      renderProjectList();
+      
+      const result = await window.ipc.invoke('project:switch', { id: projectId });
+      if (result.success) {
+        const project = state.projects.find(p => p.id === projectId);
+        $('chatTitle').textContent = project ? project.name : 'GDD 助手';
+        
+        const docResult = await window.ipc.invoke('document:list', { projectId: projectId });
+        if (docResult.success && docResult.data.length > 0) {
+          const latestDoc = docResult.data[0];
+          state.currentDocumentId = latestDoc.id;
+          await loadDocument(latestDoc.id);
+        } else {
+          showWelcomeMessage();
+        }
+        
+        $('chatEmpty').style.display = 'none';
+      }
+    };
+    
+    const showWelcomeMessage = () => {
+      const msgEl = $('chatMessages');
+      msgEl.innerHTML = `
+        <div class="message assistant">
+          <div class="bubble">
+            <div class="welcome-banner">
+              <h4>👋 欢迎使用 灵感 Linggan！</h4>
+              <p>我将帮助你创建一份完整的游戏设计文档。我们可以从几个基础问题开始，你也可以直接描述你的游戏想法。</p>
+            </div>
+            <p>你想从哪里开始？可以告诉我：</p>
+            <ul>
+              <li>游戏的核心玩法是什么？</li>
+              <li>这是什么类型的游戏？</li>
+              <li>目标玩家群体是谁？</li>
+            </ul>
+            <p>或者直接描述你的游戏想法，我会帮你整理成 GDD 文档。</p>
+          </div>
+          <div class="meta">助手</div>
+        </div>
+      `;
+    };
+    
+    const addMessage = (role, content) => {
+      const msgEl = $('chatMessages');
+      const empty = $('chatEmpty');
+      if (empty) empty.style.display = 'none';
+      
+      const div = document.createElement('div');
+      div.className = `message ${role}`;
+      div.innerHTML = `
+        <div class="bubble">${role === 'assistant' ? renderMarkdown(content) : escapeHtml(content)}</div>
+        <div class="meta">${role === 'user' ? '你' : '助手'}</div>
+      `;
+      msgEl.appendChild(div);
+      msgEl.scrollTop = msgEl.scrollHeight;
+    };
+    
+    const addTypingIndicator = () => {
+      const msgEl = $('chatMessages');
+      const div = document.createElement('div');
+      div.className = 'message assistant';
+      div.id = 'typingIndicator';
+      div.innerHTML = `
+        <div class="bubble">
+          <div class="typing-indicator">
+            <span></span><span></span><span></span>
+          </div>
+        </div>
+      `;
+      msgEl.appendChild(div);
+      msgEl.scrollTop = msgEl.scrollHeight;
+    };
+    
+    const removeTypingIndicator = () => {
+      const el = $('typingIndicator');
+      if (el) el.remove();
+    };
+    
+    const sendMessage = async () => {
+      const input = $('chatInput');
+      const text = input.value.trim();
+      
+      if (!text || state.isLoading) return;
+      if (!state.currentProjectId) {
+        alert('请先选择一个项目');
+        return;
+      }
+      
+      state.isLoading = true;
+      $('sendBtn').disabled = true;
+      
+      addMessage('user', text);
+      input.value = '';
+      addTypingIndicator();
+      
+      let fullResponse = '';
+      let streamFinished = false;
+      
+      const offToken = window.ipc.on('chat:stream-token', (data) => {
+        if (data.content) {
+          fullResponse += data.content;
+          updateStreamingMessage(fullResponse);
+        }
+      });
+      
+      const offDone = window.ipc.on('chat:stream-done', (data) => {
+        streamFinished = true;
+        if (data.content && !fullResponse) {
+          fullResponse = data.content;
+          updateStreamingMessage(fullResponse);
+        }
+      });
+      
+      const offError = window.ipc.on('chat:stream-error', (data) => {
+        streamFinished = true;
+        addMessage('assistant', '❌ 错误：' + data.error);
+      });
+      
+      try {
+        const result = await window.ipc.invoke('chat:stream', {
+          projectId: state.currentProjectId,
+          message: text,
+        });
+        
+        removeTypingIndicator();
+        offToken();
+        offDone();
+        offError();
+        
+        if (result.success) {
+          if (!fullResponse && result.data?.reply) {
+            addMessage('assistant', result.data.reply);
+          }
+          
+          if (result.data?.document_id) {
+            state.currentDocumentId = result.data.document_id;
+            await loadDocument(result.data.document_id);
+          }
+        } else {
+          addMessage('assistant', '❌ 错误：' + result.error);
+        }
+      } catch (e) {
+        removeTypingIndicator();
+        addMessage('assistant', '❌ 发送失败：' + e.message);
+      } finally {
+        state.isLoading = false;
+        $('sendBtn').disabled = false;
+        input.focus();
+      }
+    };
+    
+    const updateStreamingMessage = (content) => {
+      let lastAssistantMsg = document.querySelector('.message.assistant:last-child .bubble');
+      const typing = $('typingIndicator');
+      
+      if (typing) {
+        typing.remove();
+        const msgEl = $('chatMessages');
+        const div = document.createElement('div');
+        div.className = 'message assistant';
+        div.id = 'streamingMessage';
+        div.innerHTML = `
+          <div class="bubble"></div>
+          <div class="meta">助手</div>
+        `;
+        msgEl.appendChild(div);
+        lastAssistantMsg = div.querySelector('.bubble');
+      }
+      
+      const streamingBubble = document.querySelector('#streamingMessage .bubble');
+      if (streamingBubble) {
+        streamingBubble.innerHTML = renderMarkdown(content);
+        const msgEl = $('chatMessages');
+        msgEl.scrollTop = msgEl.scrollHeight;
+      }
+    };
+    
+    const loadDocument = async (docId) => {
+      const result = await window.ipc.invoke('document:get', { id: docId });
+      if (result.success && result.data) {
+        const doc = result.data;
+        $('docTitle').textContent = doc.title || 'GDD 文档';
+        $('docContent').innerHTML = renderMarkdown(doc.content || '');
+        $('docContent').scrollTop = 0;
+      }
+    };
+    
+    const handleChatKeydown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    };
+    
+    const openNewProjectModal = () => {
+      $('newProjectModal').classList.add('show');
+      $('projectName').value = '';
+      $('projectDesc').value = '';
+      $('projectName').focus();
+    };
+    
+    const closeNewProjectModal = () => {
+      $('newProjectModal').classList.remove('show');
+    };
+    
+    const createProject = async () => {
+      const name = $('projectName').value.trim();
+      const desc = $('projectDesc').value.trim();
+      
+      if (!name) {
+        alert('请输入项目名称');
+        return;
+      }
+      
+      const result = await window.ipc.invoke('project:create', { name, description: desc });
+      if (result.success) {
+        closeNewProjectModal();
+        await loadProjects();
+        if (result.data?.id) {
+          await selectProject(result.data.id);
+        }
+      } else {
+        alert('创建失败：' + result.error);
+      }
+    };
+    
+    const openConfig = async () => {
+      const result = await window.ipc.invoke('config:get');
+      if (result.success) {
+        const baseUrl = prompt('LLM Base URL', result.data.llm?.base_url || '');
+        if (baseUrl !== null) {
+          const apiKey = prompt('LLM API Key', result.data.llm?.api_key || '');
+          if (apiKey !== null) {
+            const model = prompt('LLM Model', result.data.llm?.model || '');
+            if (model !== null) {
+              const saveResult = await window.ipc.invoke('config:update', {
+                llm: {
+                  base_url: baseUrl,
+                  api_key: apiKey,
+                  model: model,
+                }
+              });
+              if (saveResult.success) {
+                alert('配置已保存');
+              } else {
+                alert('保存失败：' + saveResult.error);
+              }
+            }
+          }
+        }
+      }
+    };
+    
+    const exportDoc = async () => {
+      if (!state.currentDocumentId) {
+        alert('暂无文档可导出');
+        return;
+      }
+      const result = await window.ipc.invoke('document:export', { id: state.currentDocumentId });
+      if (result.success) {
+        alert('导出成功：' + result.data.path);
+      } else {
+        alert('导出失败：' + result.error);
+      }
+    };
+    
+    document.addEventListener('DOMContentLoaded', () => {
+      loadProjects();
+    });
+  </script>
+</body>
+</html>

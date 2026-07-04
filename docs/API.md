@@ -1,8 +1,8 @@
-# GDD Agent IPC 接口文档
+﻿# 灵感 Linggan IPC 接口文档
 
 ## 1. 概述
 
-GDD Agent 使用 Electron 的 IPC（进程间通信）在渲染进程和主进程之间通信。
+灵感 Linggan 使用 Electron 的 IPC（进程间通信）在渲染进程和主进程之间通信。
 
 ### 1.1 设计原则
 
@@ -497,7 +497,7 @@ ipc.invoke('chat:stream', { message: '你好' });
 {
   success: true,
   data: {
-    name: string;        // 应用名称: "GDD Agent"
+    name: string;        // 应用名称: "灵感 Linggan"
     version: string;     // 版本号: "1.0.0"
     platform: string;    // 平台: win32 / darwin / linux
     dataPath: string;    // 数据目录路径

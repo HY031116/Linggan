@@ -1,4 +1,4 @@
-import {
+﻿import {
   registerMessageHandler,
   sendInteractiveMessage,
   sendTextMessage,
@@ -473,7 +473,7 @@ const handleNormalMessage = async (
       await sendTextMessage(
         receiveId,
         receiveIdType,
-        '👋 你好！欢迎使用 GDD Agent。\n\n在开始之前，请先创建一个项目：\n`/project create [项目名称]`\n\n例如：`/project create 我的卡牌游戏`'
+        '👋 你好！欢迎使用 灵感 Linggan。\n\n在开始之前，请先创建一个项目：\n`/project create [项目名称]`\n\n例如：`/project create 我的卡牌游戏`'
       );
       return;
     } else {

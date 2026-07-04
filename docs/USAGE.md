@@ -1,16 +1,16 @@
-# GDD Agent 使用指南
+﻿# 灵感 Linggan 使用指南
 
 ## 1. 快速上手
 
 ### 1.1 安装与启动
 
 **Windows 用户**：
-1. 下载 `GDD Agent Setup x.x.x.exe`
+1. 下载 `灵感 Setup x.x.x.exe`
 2. 双击运行安装
 3. 安装完成后从开始菜单或桌面快捷方式启动
 
 **macOS 用户**：
-1. 下载 `GDD Agent-x.x.x.dmg`
+1. 下载 `Linggan-x.x.x.dmg`
 2. 双击打开，拖拽到「应用程序」
 3. 从启动台或应用程序启动
 
@@ -54,7 +54,7 @@ npm run dev
 ```
 ┌─────────────────────────────────────────────┐
 │                                               │
-│          🎮 GDD Agent                        │
+│          🎮 灵感 Linggan                        │
 │       游戏设计文档智能助手                    │
 │                                               │
 │  ┌───────────────────────────────────────┐  │
@@ -319,7 +319,7 @@ AI 会：
 ## 6. 常见问题
 
 ### Q: 应用存在哪里？数据安全吗？
-A: 所有数据都存在你本地电脑上，不会上传到任何服务器（除了调用 LLM API 时发送的对话内容）。Windows 在 `%APPDATA%\GDD Agent\`，macOS 在 `~/Library/Application Support/GDD Agent/`。
+A: 所有数据都存在你本地电脑上，不会上传到任何服务器（除了调用 LLM API 时发送的对话内容）。Windows 在 `%APPDATA%\Linggan\`，macOS 在 `~/Library/Application Support/Linggan/`。
 
 ### Q: 支持哪些大模型？
 A: 支持所有 OpenAI 兼容的 API，包括：

@@ -1,4 +1,4 @@
-import { registerTool } from './tools.js';
+﻿import { registerTool } from './tools.js';
 import { getDocumentById, readDocumentContent } from '../services/document.js';
 import { logger } from '../utils/logger.js';
 

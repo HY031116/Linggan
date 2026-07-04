@@ -1,4 +1,4 @@
-import { FastifyInstance } from 'fastify';
+﻿import { FastifyInstance } from 'fastify';
 import { getConfig } from '../config/index.js';
 import { logger } from '../utils/logger.js';
 import { query, queryOne, run } from '../db/index.js';

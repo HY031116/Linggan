@@ -1,0 +1,178 @@
+﻿import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
+import path from 'path';
+import fs from 'fs';
+import { logger } from '../utils/logger.js';
+
+let db: SqlJsDatabase | null = null;
+
+const getDataPath = (): string => {
+  return path.join(process.cwd(), 'data');
+};
+
+const getDbPath = (): string => {
+  return path.join(getDataPath(), 'linggan.db');
+};
+
+export const getDatabase = (): SqlJsDatabase => {
+  if (!db) {
+    throw new Error('数据库未初始化，请先调用 initDatabase()');
+  }
+  return db;
+};
+
+const saveDatabase = () => {
+  if (!db) return;
+  try {
+    const dbPath = getDbPath();
+    const dbDir = path.dirname(dbPath);
+    if (!fs.existsSync(dbDir)) {
+      fs.mkdirSync(dbDir, { recursive: true });
+    }
+    const data = db.export();
+    const buffer = Buffer.from(data);
+    fs.writeFileSync(dbPath, buffer);
+  } catch (error) {
+    logger.error({ error }, '保存数据库失败');
+  }
+};
+
+export const initDatabase = async (): Promise<void> => {
+  const dbPath = getDbPath();
+  const dbDir = path.dirname(dbPath);
+
+  if (!fs.existsSync(dbDir)) {
+    fs.mkdirSync(dbDir, { recursive: true });
+  }
+
+  const SQL = await initSqlJs();
+
+  if (fs.existsSync(dbPath)) {
+    const buffer = fs.readFileSync(dbPath);
+    db = new SQL.Database(buffer);
+    logger.info({ dbPath }, '数据库已加载');
+  } else {
+    db = new SQL.Database();
+    logger.info({ dbPath }, '新数据库已创建');
+  }
+
+  createTables();
+  saveDatabase();
+  logger.info('数据库初始化完成');
+};
+
+const createTables = () => {
+  if (!db) return;
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      description TEXT DEFAULT '',
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now')),
+      last_opened_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS documents (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      template_id TEXT DEFAULT '',
+      file_path TEXT DEFAULT '',
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now')),
+      word_count INTEGER DEFAULT 0,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS conversations (
+      id TEXT PRIMARY KEY,
+      project_id TEXT,
+      title TEXT DEFAULT '',
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS messages (
+      id TEXT PRIMARY KEY,
+      conversation_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      content TEXT NOT NULL,
+      created_at TEXT DEFAULT (datetime('now')),
+      token_count INTEGER DEFAULT 0,
+      FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS doc_chunks (
+      id TEXT PRIMARY KEY,
+      doc_id TEXT NOT NULL,
+      project_id TEXT NOT NULL,
+      content TEXT NOT NULL,
+      embedding TEXT,
+      position INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    )
+  `);
+
+  db.run(`CREATE INDEX IF NOT EXISTS idx_documents_project ON documents(project_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_doc_chunks_doc ON doc_chunks(doc_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_doc_chunks_project ON doc_chunks(project_id)`);
+
+  logger.info('数据库表已创建');
+};
+
+export const closeDatabase = () => {
+  if (db) {
+    saveDatabase();
+    db.close();
+    db = null;
+    logger.info('数据库连接已关闭');
+  }
+};
+
+export const query = <T>(sql: string, params: unknown[] = []): T[] => {
+  if (!db) throw new Error('数据库未初始化');
+  const stmt = db.prepare(sql);
+  if (params.length > 0) {
+    stmt.bind(params);
+  }
+  const results: T[] = [];
+  while (stmt.step()) {
+    const row = stmt.getAsObject() as T;
+    results.push(row);
+  }
+  stmt.free();
+  return results;
+};
+
+export const queryOne = <T>(sql: string, params: unknown[] = []): T | null => {
+  const results = query<T>(sql, params);
+  return results.length > 0 ? results[0] : null;
+};
+
+export const run = (sql: string, params: unknown[] = []): void => {
+  if (!db) throw new Error('数据库未初始化');
+  db.run(sql, params);
+  saveDatabase();
+};
+
+export default {
+  initDatabase,
+  getDatabase,
+  closeDatabase,
+  query,
+  queryOne,
+  run,
+};

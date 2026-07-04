@@ -1,4 +1,4 @@
-import lark from '@larksuiteoapi/node-sdk';
+﻿import lark from '@larksuiteoapi/node-sdk';
 import { getConfig } from '../config/index.js';
 import { logger } from '../utils/logger.js';
 
@@ -151,7 +151,7 @@ export const createHelpCard = (): object => ({
   elements: [
     {
       tag: 'markdown',
-      content: '**🎮 GDD Agent 使用指南**\n\n**常用指令：**\n- `/help` - 查看帮助\n- `/project list` - 查看项目列表\n- `/project create [名称]` - 创建新项目\n- `/project switch [名称]` - 切换项目\n- `/sync` - 同步飞书文档到本地\n- `/feedback [内容]` - 提交反馈\n- `/clear` - 清空当前会话\n\n**生成 GDD：**\n直接发送「生成 GDD」或「生成 GDD + 你的游戏想法」即可',
+      content: '**🎮 灵感 Linggan 使用指南**\n\n**常用指令：**\n- `/help` - 查看帮助\n- `/project list` - 查看项目列表\n- `/project create [名称]` - 创建新项目\n- `/project switch [名称]` - 切换项目\n- `/sync` - 同步飞书文档到本地\n- `/feedback [内容]` - 提交反馈\n- `/clear` - 清空当前会话\n\n**生成 GDD：**\n直接发送「生成 GDD」或「生成 GDD + 你的游戏想法」即可',
     },
   ],
 });
@@ -162,7 +162,7 @@ export const createWelcomeCard = (userName: string): object => ({
   elements: [
     {
       tag: 'markdown',
-      content: `👋 **你好，${userName}！**\n\n欢迎使用 GDD Agent - 游戏设计文档智能助手！\n\n我可以帮你：\n- 📝 **生成标准 GDD** - 快速生成游戏设计文档\n- 💬 **智能问答** - 基于文档内容回答问题\n- 📂 **文档管理** - 多项目管理与同步\n\n发送 **/help** 查看所有指令`,
+      content: `👋 **你好，${userName}！**\n\n欢迎使用 灵感 Linggan - 游戏设计文档智能助手！\n\n我可以帮你：\n- 📝 **生成标准 GDD** - 快速生成游戏设计文档\n- 💬 **智能问答** - 基于文档内容回答问题\n- 📂 **文档管理** - 多项目管理与同步\n\n发送 **/help** 查看所有指令`,
     },
   ],
 });

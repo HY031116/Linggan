@@ -166,7 +166,7 @@ export const loadConfig = (): Config => {
   // 补充 storage 默认值
   mergedConfig.storage = {
     docs_dir: path.resolve(process.cwd(), `${(mergedConfig.data as Record<string, string>).dir}/projects`),
-    db_path: path.resolve(process.cwd(), `${(mergedConfig.data as Record<string, string>).dir}/gdd-agent.db`),
+    db_path: path.resolve(process.cwd(), `${(mergedConfig.data as Record<string, string>).dir}/linggan.db`),
     index_dir: path.resolve(process.cwd(), `${(mergedConfig.data as Record<string, string>).dir}/indexes`),
   };
 

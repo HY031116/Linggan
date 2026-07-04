@@ -1,4 +1,4 @@
-# GDD Agent 部署与开发指南
+﻿# 灵感 Linggan 部署与开发指南
 
 ## 1. 环境要求
 
@@ -26,7 +26,7 @@
 ```bash
 # 克隆代码
 git clone <repository-url>
-cd gdd-agent
+cd linggan
 
 # 安装依赖
 npm install
@@ -69,16 +69,16 @@ npm run build:all
 ```
 
 构建产物在 `dist/` 目录：
-- Windows: `GDD Agent Setup x.x.x.exe`
-- macOS: `GDD Agent-x.x.x.dmg`
-- Linux: `gdd-agent_x.x.x.AppImage`
+- Windows: `灵感 Setup x.x.x.exe`
+- macOS: `Linggan-x.x.x.dmg`
+- Linux: `linggan_x.x.x.AppImage`
 
 ---
 
 ## 3. 项目结构
 
 ```
-gdd-agent/
+linggan/
 ├── src/
 │   ├── main/                     # Electron 主进程
 │   │   ├── main.ts               # 应用入口
@@ -140,9 +140,9 @@ gdd-agent/
 
 | 系统 | 路径 |
 |------|------|
-| **Windows** | `%APPDATA%\GDD Agent\` |
-| **macOS** | `~/Library/Application Support/GDD Agent/` |
-| **Linux** | `~/.config/GDD Agent/` |
+| **Windows** | `%APPDATA%\Linggan\` |
+| **macOS** | `~/Library/Application Support/Linggan/` |
+| **Linux** | `~/.config/Linggan/` |
 
 > **为什么存在 AppData 而不是应用目录？**
 > 第一性原则推导：
@@ -154,9 +154,9 @@ gdd-agent/
 ### 4.2 数据目录结构
 
 ```
-GDD Agent/
+Linggan/
 ├── config.json              # 应用配置（模型、主题等）
-├── gdd-agent.db             # SQLite 数据库
+├── linggan.db             # SQLite 数据库
 ├── projects/                # 项目文档
 │   ├── <project-id>/
 │   │   ├── <doc-id>.md
@@ -303,8 +303,8 @@ const result = await ipc.invoke('project:create', { name: '我的游戏' });
 配置文件：`electron-builder.yml`
 
 关键配置项：
-- `appId`: 应用唯一标识（如 `com.gddagent.app`）
-- `productName`: 应用显示名称（GDD Agent）
+- `appId`: 应用唯一标识（如 `com.linggan.app`）
+- `productName`: 应用显示名称（灵感 Linggan）
 - `directories.output`: 打包输出目录（`dist`）
 - `win.target`: Windows 目标格式（nsis 安装包）
 - `mac.target`: macOS 目标格式（dmg）
@@ -324,8 +324,8 @@ const result = await ipc.invoke('project:create', { name: '我的游戏' });
 ### 8.1 应用启动失败
 
 **检查日志**：
-- Windows: `%APPDATA%\GDD Agent\logs\main.log`
-- macOS: `~/Library/Application Support/GDD Agent/logs/main.log`
+- Windows: `%APPDATA%\Linggan\logs\main.log`
+- macOS: `~/Library/Application Support/Linggan/logs/main.log`
 
 **常见原因**：
 1. **数据目录损坏**：备份后删除数据目录，重启应用

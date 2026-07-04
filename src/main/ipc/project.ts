@@ -1,0 +1,127 @@
+﻿import { IpcMain } from 'electron';
+import {
+  getAllProjects,
+  getProjectById,
+  getProjectByName,
+  createProject as createProjectService,
+  updateProject as updateProjectService,
+  deleteProject as deleteProjectService,
+  updateLastOpened,
+  Project,
+} from '../services/project.js';
+import { logger } from '../../utils/logger.js';
+
+let currentProjectId: string | null = null;
+
+export const registerProjectIpc = (ipcMain: IpcMain) => {
+  ipcMain.handle('project:list', async () => {
+    try {
+      const projects = getAllProjects();
+      const projectsWithCurrent = projects.map((p) => ({
+        ...p,
+        isCurrent: p.id === currentProjectId,
+      }));
+      return { success: true, data: projectsWithCurrent };
+    } catch (error) {
+      logger.error({ error, errorMessage: (error as Error).message, errorStack: (error as Error).stack }, '获取项目列表失败');
+      return { success: false, error: (error as Error).message || String(error) };
+    }
+  });
+
+  ipcMain.handle('project:get', async (_event, { id }: { id: string }) => {
+    try {
+      const project = getProjectById(id);
+      if (!project) {
+        return { success: false, error: '项目不存在', code: 'NOT_FOUND' };
+      }
+      return { success: true, data: project };
+    } catch (error) {
+      logger.error({ error, id }, '获取项目失败');
+      return { success: false, error: (error as Error).message };
+    }
+  });
+
+  ipcMain.handle('project:create', async (_event, { name, description }: { name: string; description?: string }) => {
+    try {
+      if (!name || name.trim() === '') {
+        return { success: false, error: '项目名称不能为空', code: 'VALIDATION_ERROR' };
+      }
+      const existing = getProjectByName(name.trim());
+      if (existing) {
+        return { success: false, error: '项目名称已存在', code: 'ALREADY_EXISTS' };
+      }
+      const project = createProjectService(name.trim(), description || '');
+      if (!project) {
+        return { success: false, error: '创建项目失败' };
+      }
+      return { success: true, data: project };
+    } catch (error) {
+      logger.error({ error, name }, '创建项目失败');
+      return { success: false, error: (error as Error).message };
+    }
+  });
+
+  ipcMain.handle('project:update', async (_event, { id, name, description }: { id: string; name?: string; description?: string }) => {
+    try {
+      const updates: Partial<Project> = {};
+      if (name !== undefined) updates.name = name;
+      if (description !== undefined) updates.description = description;
+      const success = updateProjectService(id, updates);
+      if (!success) {
+        return { success: false, error: '更新项目失败' };
+      }
+      const project = getProjectById(id);
+      return { success: true, data: project };
+    } catch (error) {
+      logger.error({ error, id }, '更新项目失败');
+      return { success: false, error: (error as Error).message };
+    }
+  });
+
+  ipcMain.handle('project:delete', async (_event, { id }: { id: string }) => {
+    try {
+      const success = deleteProjectService(id);
+      if (!success) {
+        return { success: false, error: '删除项目失败' };
+      }
+      if (currentProjectId === id) {
+        currentProjectId = null;
+      }
+      return { success: true, data: { deleted: true } };
+    } catch (error) {
+      logger.error({ error, id }, '删除项目失败');
+      return { success: false, error: (error as Error).message };
+    }
+  });
+
+  ipcMain.handle('project:switch', async (_event, { id }: { id: string }) => {
+    try {
+      const project = getProjectById(id);
+      if (!project) {
+        return { success: false, error: '项目不存在', code: 'NOT_FOUND' };
+      }
+      currentProjectId = id;
+      updateLastOpened(id);
+      return { success: true, data: { projectId: id, projectName: project.name } };
+    } catch (error) {
+      logger.error({ error, id }, '切换项目失败');
+      return { success: false, error: (error as Error).message };
+    }
+  });
+
+  ipcMain.handle('project:current', async () => {
+    try {
+      if (!currentProjectId) {
+        return { success: true, data: null };
+      }
+      const project = getProjectById(currentProjectId);
+      return { success: true, data: project };
+    } catch (error) {
+      return { success: false, error: (error as Error).message };
+    }
+  });
+};
+
+export const getCurrentProjectId = (): string | null => currentProjectId;
+
+export default registerProjectIpc;

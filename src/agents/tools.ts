@@ -1,4 +1,4 @@
-export interface ToolParameter {
+﻿export interface ToolParameter {
   name: string;
   type: 'string' | 'number' | 'boolean' | 'array' | 'object';
   description: string;

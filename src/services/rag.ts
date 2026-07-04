@@ -1,4 +1,4 @@
-import { query, queryOne, run } from '../db/index.js';
+﻿import { query, queryOne, run } from '../db/index.js';
 import { generateEmbedding, cosineSimilarity } from './embedding.js';
 import { logger } from '../utils/logger.js';
 

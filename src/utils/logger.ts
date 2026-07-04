@@ -1,4 +1,4 @@
-import pino from 'pino';
+﻿import pino from 'pino';
 import { getConfig } from '../config/index.js';
 
 // 获取日志配置

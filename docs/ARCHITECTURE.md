@@ -1,10 +1,10 @@
-# GDD Agent 架构设计文档
+﻿# 灵感 Linggan 架构设计文档
 
 ## 1. 概述
 
 ### 1.1 产品定位
 
-**GDD Agent** 是一款面向游戏制作人/主策划的**桌面端本地 AI 助手**，核心能力是生成、管理和迭代游戏设计文档（GDD）。
+**灵感 Linggan** 是一款面向游戏制作人/主策划的**桌面端本地 AI 助手**，核心能力是生成、管理和迭代游戏设计文档（GDD）。
 
 - **形态**：Electron 桌面应用（Windows / macOS / Linux）
 - **用户**：游戏制作人、主策划、资深策划
@@ -143,16 +143,16 @@
 ### 3.1 数据存储位置
 
 ```
-Windows: %APPDATA%/GDD Agent/
-macOS:   ~/Library/Application Support/GDD Agent/
-Linux:   ~/.config/GDD Agent/
+Windows: %APPDATA%/Linggan/
+macOS:   ~/Library/Application Support/Linggan/
+Linux:   ~/.config/Linggan/
 ```
 
 目录结构：
 ```
-GDD Agent/
+Linggan/
 ├── config.json              # 应用配置
-├── gdd-agent.db             # SQLite 数据库
+├── linggan.db                 # SQLite 数据库
 ├── projects/                # 项目文档（Markdown 文件）
 │   ├── project-id-1/
 │   │   ├── document-id-1.md
@@ -362,7 +362,7 @@ Agent 理解意图 → 定位到文档中的经济系统章节
 ```
 ┌─────────────────────────────────────────────────┐
 │                                                   │
-│              🎮 GDD Agent                        │
+│              🎮 灵感 Linggan                        │
 │           游戏设计文档智能助手                    │
 │                                                   │
 │  ┌───────────────────────────────────────────┐  │

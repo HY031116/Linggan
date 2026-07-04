@@ -1,4 +1,4 @@
-import { initDatabase } from './db/index.js';
+﻿import { initDatabase } from './db/index.js';
 import { getTemplateById, renderTemplate, getAllTemplates } from './services/template.js';
 import { createProject, getAllProjects, getProjectByName, deleteProject } from './services/project.js';
 import { createDocument, getProjectDocuments, readDocumentContent, getDocumentById } from './services/document.js';
@@ -17,7 +17,7 @@ const fail = (msg: string) => console.log(`  ❌ ${msg}`);
 const info = (msg: string) => console.log(`  ℹ️  ${msg}`);
 
 const runTests = async () => {
-  console.log('\n🧪 GDD Agent Demo 测试套件');
+  console.log('\n🧪 灵感 Linggan Demo 测试套件');
   console.log('='.repeat(60));
 
   let passed = 0;
