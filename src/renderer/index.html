@@ -2132,6 +2132,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const streamingMsg = $('streamingMessage');
       if (streamingMsg) {
         streamingMsg.removeAttribute('id');
+        const messages = $('chatMessages');
+        messages.scrollTop = messages.scrollHeight;
       }
     }
 
@@ -2160,9 +2162,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           const result = await window.api.document.list(p.id);
           if (result.success) {
             state.documents.push(...result.data);
+          } else {
+            toast('加载文档列表失败', 'error');
           }
         } catch (e) {
           console.error('加载文档失败:', e);
+          toast('加载文档失败', 'error');
         }
       }
     }
@@ -2208,6 +2213,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         lucide.createIcons();
       } catch (e) {
         console.error('加载历史对话失败:', e);
+        toast('加载历史对话失败', 'error');
       }
     }
 
@@ -2227,7 +2233,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         if (projectDocs.length > 0) {
           state.currentDocumentId = projectDocs[0].id;
           renderDocTree();
-          renderDocPreview();
+          await selectDocument(projectDocs[0].id);
         } else {
           renderDocPreview();
         }
@@ -2235,6 +2241,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         await loadChatHistory();
       } catch (e) {
         console.error('切换项目失败:', e);
+        toast('切换项目失败', 'error');
       }
     }
 
@@ -2253,9 +2260,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             state.documents.push(result.data);
           }
           renderDocPreview();
+        } else {
+          toast('加载文档失败', 'error');
+          state.currentDocumentId = null;
+          renderDocTree();
+          renderDocPreview();
         }
       } catch (e) {
         console.error('加载文档失败:', e);
+        toast('加载文档失败', 'error');
+        state.currentDocumentId = null;
+        renderDocTree();
         renderDocPreview();
       }
     }
@@ -2301,11 +2316,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const sendBtn = $('sendBtn');
       sendBtn.disabled = true;
 
-      const isGddCommand = text.startsWith('/gdd');
-      const parts = text.trim().split(/\s+/);
-      const hasGddDescription = isGddCommand && parts.length > 2;
-      const isQuickGdd = hasGddDescription || (isGddCommand && parts.length === 2 && !['mini', 'standard'].includes(parts[1]));
-
       addChatMessage('user', text);
       input.value = '';
       input.style.height = 'auto';
@@ -2313,9 +2323,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
       let fullResponse = '';
       let gddDocumentId = null;
+      let hasError = false;
 
       const offToken = window.api.chat.onStreamToken((data) => {
-        if (data.content) {
+        if (data.content && !hasError) {
           fullResponse += data.content;
           updateStreamingMessage(fullResponse);
         }
@@ -2325,13 +2336,15 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         if (data.type === 'gdd_generated') {
           gddDocumentId = data.documentId;
         }
-        if (data.content && !fullResponse) {
+        if (data.content && !fullResponse && !hasError) {
           fullResponse = data.content;
           updateStreamingMessage(fullResponse);
         }
       });
 
       const offError = window.api.chat.onStreamError((data) => {
+        if (hasError) return;
+        hasError = true;
         removeTypingIndicator();
         const streaming = $('streamingMessage');
         if (streaming) streaming.remove();
@@ -2345,6 +2358,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         offToken();
         offDone();
         offError();
+
+        if (hasError) {
+          return;
+        }
 
         if (result.success) {
           state.conversations++;
@@ -2361,9 +2378,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
                 } else {
                   state.documents.push(docResult.data);
                 }
+              } else {
+                toast('加载新文档失败', 'error');
               }
             } catch (e) {
               console.error('加载新文档失败:', e);
+              toast('加载新文档失败', 'error');
               await loadAllDocuments();
             }
             renderDocTree();
@@ -2385,20 +2405,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
               if (refs.length > 0) {
                 const existingRefs = streaming.querySelector('.message-source-refs');
                 if (existingRefs) existingRefs.remove();
-                const contentDiv = streaming.querySelector('.message-content');
-                if (contentDiv) {
-                  const refsHtml = `
-                    <div class="message-source-refs">
-                      ${refs.map(ref => `
-                        <span class="source-ref">
-                          <i data-lucide="file-text" style="width:12px;height:12px;"></i>
-                          ${escapeHtml(ref)}
-                        </span>
-                      `).join('')}
-                    </div>
-                  `;
-                  bubble.insertAdjacentHTML('afterend', refsHtml);
-                }
+                const refsHtml = `
+                  <div class="message-source-refs">
+                    ${refs.map(ref => `
+                      <span class="source-ref">
+                        <i data-lucide="file-text" style="width:12px;height:12px;"></i>
+                        ${escapeHtml(ref)}
+                      </span>
+                    `).join('')}
+                  </div>
+                `;
+                bubble.insertAdjacentHTML('afterend', refsHtml);
               }
               finishStreamingMessage();
               lucide.createIcons();
@@ -2408,15 +2425,19 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             }
           }
         } else {
-          const streaming = $('streamingMessage');
-          if (streaming) streaming.remove();
-          addChatMessage('assistant', '❌ 错误：' + result.error);
+          if (!hasError) {
+            const streaming = $('streamingMessage');
+            if (streaming) streaming.remove();
+            addChatMessage('assistant', '❌ 错误：' + result.error);
+          }
         }
       } catch (e) {
-        removeTypingIndicator();
-        const streaming = $('streamingMessage');
-        if (streaming) streaming.remove();
-        addChatMessage('assistant', '❌ 发送失败：' + e.message);
+        if (!hasError) {
+          removeTypingIndicator();
+          const streaming = $('streamingMessage');
+          if (streaming) streaming.remove();
+          addChatMessage('assistant', '❌ 发送失败：' + e.message);
+        }
       } finally {
         state.isLoading = false;
         sendBtn.disabled = false;

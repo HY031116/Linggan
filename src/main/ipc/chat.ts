@@ -1,4 +1,4 @@
-﻿import { IpcMain, WebContents } from 'electron';
+import { IpcMain, WebContents } from 'electron';
 import { getLLMProvider, LLMMessage } from '../../services/llm.js';
 import {
   generateGDDQuick,
@@ -66,22 +66,32 @@ const initLLMConfig = () => {
   });
 };
 
+const simulateStream = async (sender: WebContents, content: string, data: any) => {
+  const chunkSize = 4;
+  for (let i = 0; i < content.length; i += chunkSize) {
+    const chunk = content.slice(i, i + chunkSize);
+    sender.send('chat:stream-token', { content: chunk });
+    await new Promise(r => setTimeout(r, 15));
+  }
+  sender.send('chat:stream-done', data);
+};
+
 export const registerChatIpc = (ipcMain: IpcMain) => {
-  ipcMain.handle('chat:send', async (event, { message, projectId }: { message: string; projectId?: string }) => {
+  ipcMain.handle('chat:send', async (_event, { message, projectId }: { message: string; projectId?: string }) => {
     const pid = projectId || getCurrentProjectId();
     const conv = loadConversationState(pid);
     try {
       initLLMConfig();
 
       if (message.startsWith('/gdd')) {
-        return await handleGddCommand(message, pid, conv, event.sender);
+        return await handleGddCommand(message, pid, conv);
       }
 
       if (conv.mode === 'guide') {
-        return await handleGuideMode(message, pid, conv, event.sender);
+        return await handleGuideMode(message, pid, conv);
       }
 
-      return await handleNormalChat(message, pid, conv, event.sender);
+      return await handleNormalChat(message, pid, conv);
     } catch (error) {
       logger.error({ error }, '聊天处理失败');
       return {
@@ -95,55 +105,47 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('chat:stream', async (event, { message, projectId }: { message: string; projectId?: string }) => {
     const pid = projectId || getCurrentProjectId();
     const conv = loadConversationState(pid);
+    const sender = event.sender;
     try {
       initLLMConfig();
 
       if (message.startsWith('/gdd')) {
-        const result = await handleGddCommand(message, pid, conv, event.sender);
+        const result = await handleGddCommand(message, pid, conv);
         if (result.success && result.data) {
-          event.sender.send('chat:stream-done', result.data);
+          await simulateStream(sender, result.data.content as string, result.data);
         } else {
-          event.sender.send('chat:stream-error', { error: result.error });
+          sender.send('chat:stream-error', { error: result.error });
         }
         return result;
       }
 
       if (conv.mode === 'guide') {
-        const result = await handleGuideMode(message, pid, conv, event.sender);
+        const result = await handleGuideMode(message, pid, conv);
         if (result.success && result.data) {
-          const content = result.data.content as string;
-          for (const char of content) {
-            event.sender.send('chat:stream-token', { content: char });
-            await new Promise(r => setTimeout(r, 10));
-          }
-          event.sender.send('chat:stream-done', result.data);
+          await simulateStream(sender, result.data.content as string, result.data);
         } else {
-          event.sender.send('chat:stream-error', { error: result.error });
+          sender.send('chat:stream-error', { error: result.error });
         }
         return result;
       }
 
-      const llm = getLLMProvider();
       addMessage(conv, 'user', message);
 
-      const baseUrl = (llm as any).config?.base_url || 'https://api.deepseek.com';
-      const apiKey = (llm as any).config?.api_key || '';
-      const model = (llm as any).config?.model || 'deepseek-chat';
-      const temperature = (llm as any).config?.temperature || 0.7;
+      const config = getConfig();
 
-      const url = `${baseUrl}/chat/completions`;
+      const url = `${config.llm.base_url}/chat/completions`;
 
       const response = await fetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`,
+          'Authorization': `Bearer ${config.llm.api_key}`,
         },
         body: JSON.stringify({
-          model,
+          model: config.llm.model,
           messages: conv.messages,
           stream: true,
-          temperature,
+          temperature: config.llm.temperature,
         }),
       });
 
@@ -174,7 +176,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
                 const content = parsed.choices?.[0]?.delta?.content || '';
                 if (content) {
                   fullContent += content;
-                  event.sender.send('chat:stream-token', { content });
+                  sender.send('chat:stream-token', { content });
                 }
               } catch {
                 // 忽略解析错误
@@ -186,7 +188,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
 
       addMessage(conv, 'assistant', fullContent);
 
-      event.sender.send('chat:stream-done', {
+      sender.send('chat:stream-done', {
         content: fullContent,
         type: 'text',
         projectId: pid,
@@ -196,7 +198,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
       return { success: true };
     } catch (error) {
       logger.error({ error }, '流式聊天失败');
-      event.sender.send('chat:stream-error', {
+      sender.send('chat:stream-error', {
         error: error instanceof Error ? error.message : String(error),
       });
       return { success: false, error: error instanceof Error ? error.message : String(error) };
@@ -204,31 +206,44 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   });
 
   ipcMain.handle('chat:history', async (_event, { projectId }: { projectId?: string }) => {
-    const pid = projectId || getCurrentProjectId();
-    const conv = loadConversationState(pid);
-    return {
-      success: true,
-      data: {
-        messages: conv.messages.filter((m) => m.role !== 'system'),
-        currentProjectId: pid,
-      },
-    };
+    try {
+      const pid = projectId || getCurrentProjectId();
+      const { messages } = getOrCreateConversation(pid);
+      const nonSystemMessages = messages.filter((m) => m.role !== 'system');
+      return {
+        success: true,
+        data: {
+          messages: nonSystemMessages,
+          currentProjectId: pid,
+        },
+      };
+    } catch (error) {
+      logger.error({ error }, '获取历史对话失败');
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
   });
 
   ipcMain.handle('chat:clear', async (_event, { projectId }: { projectId?: string }) => {
     const pid = projectId || getCurrentProjectId();
     const key = pid || 'default';
-    conversations.delete(key);
-    clearConv(pid);
-    return { success: true, data: { cleared: true } };
+    try {
+      conversations.delete(key);
+      const success = clearConv(pid);
+      if (!success) {
+        return { success: false, error: '清空对话失败' };
+      }
+      return { success: true, data: { cleared: true } };
+    } catch (error) {
+      logger.error({ error, projectId: pid }, '清空对话失败');
+      return { success: false, error: error instanceof Error ? error.message : '清空对话失败' };
+    }
   });
 };
 
 const handleGddCommand = async (
   message: string,
   projectId: string | null,
-  conv: ConversationState,
-  _sender: WebContents
+  conv: ConversationState
 ) => {
   const parts = message.trim().split(/\s+/);
   const subCommand = parts[1];
@@ -254,7 +269,7 @@ const handleGddCommand = async (
         return {
           success: true,
           data: {
-            content: `已为你生成 ${templateId === 'mini' ? '迷你版' : '标准版'} GDD：**${result.document.title}**`,
+            content: assistantContent,
             type: 'gdd_generated',
             projectId,
             documentId: result.document.id,
@@ -275,12 +290,13 @@ const handleGddCommand = async (
 
     const firstQuestion = conv.guideState.questions[0];
     addMessage(conv, 'user', message);
-    addMessage(conv, 'assistant', `好的，我们开始一步步来生成${templateId === 'mini' ? '迷你版' : '标准版'} GDD。\n\n第一个问题：${firstQuestion}`);
+    const guideContent = `好的，我们开始一步步来生成${templateId === 'mini' ? '迷你版' : '标准版'} GDD。\n\n第一个问题：${firstQuestion}`;
+    addMessage(conv, 'assistant', guideContent);
 
     return {
       success: true,
       data: {
-        content: `好的，我们开始一步步来生成${templateId === 'mini' ? '迷你版' : '标准版'} GDD。\n\n第一个问题：${firstQuestion}`,
+        content: guideContent,
         type: 'text',
         projectId,
         toolCalls: 0,
@@ -298,7 +314,7 @@ const handleGddCommand = async (
       return {
         success: true,
         data: {
-          content: `已为你生成 GDD：**${result.document.title}**`,
+          content: replyContent,
           type: 'gdd_generated',
           projectId,
           documentId: result.document.id,
@@ -314,12 +330,13 @@ const handleGddCommand = async (
 
   const firstQuestion = conv.guideState.questions[0];
   addMessage(conv, 'user', message);
-  addMessage(conv, 'assistant', `好的，我们开始一步步来生成 GDD。\n\n第一个问题：${firstQuestion}`);
+  const guideContent = `好的，我们开始一步步来生成 GDD。\n\n第一个问题：${firstQuestion}`;
+  addMessage(conv, 'assistant', guideContent);
 
   return {
     success: true,
     data: {
-      content: `好的，我们开始一步步来生成 GDD。\n\n第一个问题：${firstQuestion}`,
+      content: guideContent,
       type: 'text',
       projectId,
       toolCalls: 0,
@@ -330,8 +347,7 @@ const handleGddCommand = async (
 const handleGuideMode = async (
   message: string,
   projectId: string | null,
-  conv: ConversationState,
-  _sender: WebContents
+  conv: ConversationState
 ) => {
   if (message === '/cancel' || message === '取消') {
     conv.mode = 'chat';
@@ -369,7 +385,7 @@ const handleGuideMode = async (
       return {
         success: true,
         data: {
-          content: `好的，信息收集完成！已为你生成 GDD：**${genResult.document.title}**`,
+          content: doneContent,
           type: 'gdd_generated',
           projectId,
           documentId: genResult.document.id,
@@ -402,8 +418,7 @@ const handleGuideMode = async (
 const handleNormalChat = async (
   message: string,
   projectId: string | null,
-  conv: ConversationState,
-  _sender: WebContents
+  conv: ConversationState
 ) => {
   const llm = getLLMProvider();
   addMessage(conv, 'user', message);
