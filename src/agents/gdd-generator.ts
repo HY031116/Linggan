@@ -1,11 +1,10 @@
-﻿import { getLLMProvider } from '../services/llm.js';
-import { renderTemplate, getTemplateById } from '../services/template.js';
+import { getLLMProvider, LLMMessage } from '../services/llm.js';
+import { getTemplateById, getTemplateContent } from '../services/template.js';
 import { createDocument } from '../services/document.js';
 import { logger } from '../utils/logger.js';
 import fs from 'fs';
 import path from 'path';
 
-// 加载提示词
 const loadPrompt = (fileName: string): string => {
   const filePath = path.resolve(process.cwd(), 'src', 'prompts', fileName);
   try {
@@ -16,44 +15,139 @@ const loadPrompt = (fileName: string): string => {
   }
 };
 
-// 从文本中提取 JSON
-const extractJson = (text: string): Record<string, any> | null => {
-  // 尝试匹配 ```json ... ```
-  const jsonMatch = text.match(/```json\n([\s\S]*?)\n```/);
-  if (jsonMatch) {
-    try {
-      return JSON.parse(jsonMatch[1]);
-    } catch {
-      // 继续尝试
+const buildTemplateOutline = (templateId: string): string => {
+  const templateContent = getTemplateContent(templateId);
+  if (!templateContent) {
+    return '# 游戏设计文档\n\n## 1. 游戏概述\n\n## 2. 核心玩法\n\n## 3. 系统设计\n';
+  }
+
+  const lines = templateContent.split('\n');
+  const outlineLines: string[] = [];
+  let inHeader = true;
+
+  for (const line of lines) {
+    if (line.startsWith('# ')) {
+      outlineLines.push(line);
+      inHeader = false;
+      continue;
+    }
+    if (inHeader) {
+      if (line.startsWith('>') || line.startsWith('---') || line.trim() === '') {
+        continue;
+      }
+    }
+    if (line.startsWith('## ') || line.startsWith('### ')) {
+      outlineLines.push(line);
     }
   }
 
-  // 尝试匹配第一个 { 到最后一个 }
-  const firstBrace = text.indexOf('{');
-  const lastBrace = text.lastIndexOf('}');
-  if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-    try {
-      return JSON.parse(text.substring(firstBrace, lastBrace + 1));
-    } catch {
-      // 继续尝试
-    }
-  }
+  const dateStr = new Date().toISOString().split('T')[0];
+  let outline = outlineLines.join('\n');
+  outline = outline.replace(/{{created_date}}/g, dateStr);
+  outline = outline.replace(/{{game_name}}/g, '[游戏名称]');
 
-  return null;
+  return outline;
 };
 
-// 快速生成 GDD
+const buildGeneratePrompt = (templateId: string, userDescription: string): string => {
+  const template = getTemplateById(templateId);
+  const systemPromptTemplate = loadPrompt('gdd-generate-prompt.md');
+  const outline = buildTemplateOutline(templateId);
+
+  let systemPrompt = systemPromptTemplate
+    .replace('{{template_outline}}', outline)
+    .replace('{{user_description}}', userDescription);
+
+  if (template) {
+    systemPrompt += `\n\n文档类型说明：${template.description}`;
+  }
+
+  return systemPrompt;
+};
+
+const extractGameName = (content: string): string => {
+  const titleMatch = content.match(/^#\s+(.+?)(?:\s+游戏设计文档)?\s*$/m);
+  if (titleMatch) {
+    let name = titleMatch[1].trim();
+    name = name.replace(/游戏设计文档.*$/, '').trim();
+    if (name) return name;
+  }
+  return '未命名游戏';
+};
+
+export interface GuideState {
+  step: number;
+  collectedData: Record<string, string>;
+  questions: string[];
+  answers: string[];
+  templateId: string;
+}
+
+export const initGuideState = (templateId: string = 'mini'): GuideState => {
+  const template = getTemplateById(templateId);
+
+  return {
+    step: 0,
+    collectedData: {
+      initial_description: '',
+    },
+    questions: template?.guideQuestions || [
+      '游戏叫什么名字？',
+      '用一句话怎么描述这款游戏？',
+      '是什么类型的游戏？',
+      '核心卖点是什么？',
+      '核心玩法循环是怎样的？',
+      '目标发布平台是什么？',
+    ],
+    answers: [],
+    templateId,
+  };
+};
+
+export const processGuideAnswer = (
+  state: GuideState,
+  answer: string
+): {
+  state: GuideState;
+  question?: string;
+  isComplete: boolean;
+} => {
+  if (state.step === 0) {
+    state.collectedData.initial_description = answer;
+  } else {
+    state.answers.push(answer);
+    const key = `answer_${state.step}`;
+    state.collectedData[key] = answer;
+  }
+
+  state.step++;
+
+  const totalQuestions = state.questions.length;
+  if (state.step > totalQuestions) {
+    return {
+      state,
+      isComplete: true,
+    };
+  }
+
+  return {
+    state,
+    question: state.questions[state.step - 1],
+    isComplete: false,
+  };
+};
+
 export const generateGDDQuick = async (
   projectId: string,
   userDescription: string,
-  templateId: string = 'standard'
+  templateId: string = 'mini'
 ): Promise<{
   success: boolean;
   document?: any;
-  extractedData?: Record<string, any>;
+  content?: string;
   error?: string;
 }> => {
-  logger.info({ projectId, templateId }, '开始快速生成 GDD');
+  logger.info({ projectId, templateId }, '开始生成 GDD');
 
   try {
     const llm = getLLMProvider();
@@ -63,57 +157,34 @@ export const generateGDDQuick = async (
       return { success: false, error: `找不到模板: ${templateId}` };
     }
 
-    // 加载提取提示词
-    const extractPrompt = loadPrompt('gdd-extract-prompt.md');
+    const systemPrompt = buildGeneratePrompt(templateId, userDescription);
 
-    // 构建消息
-    const messages = [
-      { role: 'system' as const, content: extractPrompt },
-      { role: 'user' as const, content: userDescription },
+    const messages: LLMMessage[] = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userDescription },
     ];
 
-    // 调用大模型提取信息
-    const response = await llm.chat(messages, {
-      temperature: 0.3,
-    });
-
-    // 提取 JSON
-    const extractedData = extractJson(response.content);
-
-    if (!extractedData) {
-      logger.warn({ response: response.content }, '无法从响应中提取 JSON');
-      return {
-        success: false,
-        error: '无法解析游戏信息，请尝试提供更详细的描述',
-      };
-    }
-
-    // 补充游戏名（如果没有）
-    if (!extractedData.game_name || extractedData.game_name === '待补充') {
-      extractedData.game_name = '未命名游戏';
-    }
-
-    // 渲染模板
-    const content = renderTemplate(templateId, extractedData as Record<string, string>);
+    const response = await llm.chat(messages, { temperature: 0.7, max_tokens: 8000 });
+    const content = response.content;
 
     if (!content) {
-      return { success: false, error: '模板渲染失败' };
+      return { success: false, error: '生成内容为空' };
     }
 
-    // 创建文档
-    const title = `${extractedData.game_name} 游戏设计文档`;
-    const doc = createDocument(projectId, title, content);
+    const gameName = extractGameName(content);
+    const docTitle = `${gameName} 游戏设计文档`;
+    const doc = createDocument(projectId, docTitle, content);
 
     if (!doc) {
       return { success: false, error: '创建文档失败' };
     }
 
-    logger.info({ projectId, docId: doc.id, title }, 'GDD 生成完成');
+    logger.info({ projectId, docId: doc.id, title: docTitle }, 'GDD 生成完成');
 
     return {
       success: true,
       document: doc,
-      extractedData,
+      content,
     };
   } catch (error) {
     logger.error({ error, projectId }, 'GDD 生成失败');
@@ -124,79 +195,6 @@ export const generateGDDQuick = async (
   }
 };
 
-// 引导模式状态
-export interface GuideState {
-  step: number;
-  collectedData: Record<string, string>;
-  questions: string[];
-  fieldNames: string[];
-}
-
-// 初始化引导模式
-export const initGuideState = (templateId: string = 'mini'): GuideState => {
-  const template = getTemplateById(templateId);
-
-  return {
-    step: 0,
-    collectedData: {},
-    questions: template?.guideQuestions || [
-      '游戏叫什么名字？',
-      '用一句话怎么描述这款游戏？',
-      '是什么类型的游戏？',
-      '核心卖点是什么？',
-      '核心玩法循环是怎样的？',
-      '目标发布平台是什么？',
-      '目标用户是谁？',
-      '打算怎么赚钱？',
-    ],
-    fieldNames: [
-      'game_name',
-      'one_liner',
-      'game_type',
-      'selling_points',
-      'core_loop',
-      'target_platform',
-      'target_users',
-      'business_model',
-    ],
-  };
-};
-
-// 处理引导模式的用户回答
-export const processGuideAnswer = (
-  state: GuideState,
-  answer: string
-): {
-  state: GuideState;
-  question?: string;
-  isComplete: boolean;
-} => {
-  // 保存当前回答
-  const fieldName = state.fieldNames[state.step];
-  if (fieldName) {
-    state.collectedData[fieldName] = answer;
-  }
-
-  // 进入下一步
-  state.step++;
-
-  // 检查是否完成
-  if (state.step >= state.questions.length) {
-    return {
-      state,
-      isComplete: true,
-    };
-  }
-
-  // 返回下一个问题
-  return {
-    state,
-    question: state.questions[state.step],
-    isComplete: false,
-  };
-};
-
-// 生成引导模式的 GDD
 export const generateGDDFromGuide = async (
   projectId: string,
   state: GuideState,
@@ -204,42 +202,22 @@ export const generateGDDFromGuide = async (
 ): Promise<{
   success: boolean;
   document?: any;
+  content?: string;
   error?: string;
 }> => {
-  try {
-    // 补充默认值
-    const data: Record<string, string> = { ...state.collectedData };
+  const descriptionParts = [
+    state.collectedData.initial_description || '',
+  ];
 
-    if (!data.game_name) {
-      data.game_name = '未命名游戏';
+  for (let i = 0; i < state.answers.length; i++) {
+    if (state.questions[i] && state.answers[i]) {
+      descriptionParts.push(`${state.questions[i]} ${state.answers[i]}`);
     }
-
-    // 渲染模板
-    const content = renderTemplate(templateId, data);
-
-    if (!content) {
-      return { success: false, error: '模板渲染失败' };
-    }
-
-    // 创建文档
-    const title = `${data.game_name} 游戏设计文档`;
-    const doc = createDocument(projectId, title, content);
-
-    if (!doc) {
-      return { success: false, error: '创建文档失败' };
-    }
-
-    return {
-      success: true,
-      document: doc,
-    };
-  } catch (error) {
-    logger.error({ error, projectId }, '引导模式 GDD 生成失败');
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : String(error),
-    };
   }
+
+  const fullDescription = descriptionParts.join('\n');
+
+  return generateGDDQuick(projectId, fullDescription, templateId);
 };
 
 export default {

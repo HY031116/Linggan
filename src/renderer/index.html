@@ -1429,7 +1429,7 @@ input, textarea { font-family: inherit; }
   border-radius: var(--radius-lg);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
   overflow: hidden;
-  z-index: 100;
+  z-index: var(--z-fixed);
 }
 .command-suggestions.show {
   display: block;
@@ -1781,10 +1781,25 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     });
 
     function setupCommandSuggestions() {
-      const input = $('chatInput');
-      if (input) {
-        input.addEventListener('blur', () => {
-          setTimeout(hideCommandSuggestions, 150);
+      const listEl = $('commandList');
+      if (listEl) {
+        listEl.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          const item = e.target.closest('.command-item');
+          if (item) {
+            const index = parseInt(item.dataset.index || '0', 10);
+            selectCommandByIndex(index);
+          }
+        });
+        listEl.addEventListener('mousemove', (e) => {
+          const item = e.target.closest('.command-item');
+          if (item) {
+            const index = parseInt(item.dataset.index || '0', 10);
+            if (index !== state.selectedCommandIndex) {
+              state.selectedCommandIndex = index;
+              updateCommandSelection();
+            }
+          }
         });
       }
     }
@@ -1797,8 +1812,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const searchTerm = filter.toLowerCase();
       state.filteredCommands = SLASH_COMMANDS.filter(cmd => {
         if (!filter || filter === '/') return true;
-        return cmd.command.toLowerCase().includes(searchTerm) || 
-               cmd.description.toLowerCase().includes(searchTerm);
+        return cmd.command.toLowerCase().startsWith(searchTerm);
       });
 
       if (state.filteredCommands.length === 0) {
@@ -1812,11 +1826,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       listEl.innerHTML = state.filteredCommands.map((cmd, i) => `
         <div class="command-item ${i === 0 ? 'selected' : ''}" 
              data-index="${i}" 
-             data-command="${escapeHtml(cmd.command)}"
-             onmousedown="selectCommandByIndex(${i}); return false;"
-             onmouseenter="hoverCommand(${i})">
+             data-command="${escapeHtml(cmd.command)}">
           <div class="command-icon">
-            <i data-lucide="${cmd.icon}" style="width:16px;height:16px;"></i>
+            <i data-lucide="${escapeHtml(cmd.icon)}" style="width:16px;height:16px;"></i>
           </div>
           <div class="command-info">
             <div class="command-name">${escapeHtml(cmd.title)}</div>
@@ -1826,25 +1838,26 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       `).join('');
 
       suggestionsEl.classList.add('show');
-      lucide.createIcons();
+      lucide.createIcons({ root: listEl });
     }
 
     function hideCommandSuggestions() {
       const suggestionsEl = $('commandSuggestions');
+      const listEl = $('commandList');
       if (suggestionsEl) {
         suggestionsEl.classList.remove('show');
+      }
+      if (listEl) {
+        listEl.innerHTML = '';
       }
       state.commandSuggestionsVisible = false;
       state.selectedCommandIndex = 0;
     }
 
-    function hoverCommand(index) {
-      state.selectedCommandIndex = index;
-      updateCommandSelection();
-    }
-
     function updateCommandSelection() {
-      const items = document.querySelectorAll('.command-item');
+      const listEl = $('commandList');
+      if (!listEl) return;
+      const items = listEl.querySelectorAll('.command-item');
       items.forEach((item, i) => {
         item.classList.toggle('selected', i === state.selectedCommandIndex);
         if (i === state.selectedCommandIndex) {
@@ -1910,20 +1923,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       autoResizeTextarea(e.target);
       
       const value = e.target.value;
-      const slashIndex = value.lastIndexOf('/');
-      const spaceAfterSlash = slashIndex !== -1 && value.indexOf(' ', slashIndex) !== -1;
       
-      if (slashIndex === 0 && !spaceAfterSlash) {
-        const currentSlashCmd = value.substring(slashIndex);
-        showCommandSuggestions(currentSlashCmd);
-      } else if (slashIndex === 0 && spaceAfterSlash) {
-        const cmdPart = value.substring(0, value.indexOf(' '));
-        const matchingCmd = SLASH_COMMANDS.find(c => c.command === cmdPart || c.command.startsWith(cmdPart));
-        if (matchingCmd && value.length <= matchingCmd.command.length + 1) {
-          showCommandSuggestions(cmdPart);
-        } else {
-          hideCommandSuggestions();
-        }
+      if (value.startsWith('/') && !value.includes(' ')) {
+        showCommandSuggestions(value);
       } else {
         hideCommandSuggestions();
       }
