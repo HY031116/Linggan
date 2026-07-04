@@ -66,13 +66,15 @@
     "directories": {
       "output": "dist-build"
     },
+    "electronDownload": {
+      "cache": ".electron-cache"
+    },
     "files": [
       "dist/**/*",
       "package.json"
     ],
     "win": {
-      "target": "nsis",
-      "icon": "build/icon.ico"
+      "target": "nsis"
     },
     "mac": {
       "target": "dmg",

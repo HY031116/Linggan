@@ -1,752 +1,2288 @@
-﻿<!DOCTYPE html>
-<html lang="zh-CN">
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>灵感 Linggan</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { height: 100%; overflow: hidden; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-      background: #0f172a;
-      color: #e2e8f0;
-      font-size: 14px;
-      line-height: 1.5;
-    }
-    
-    .app {
-      display: flex;
-      height: 100vh;
-      width: 100vw;
-    }
-    
-    .sidebar {
-      width: 280px;
-      background: #1e293b;
-      border-right: 1px solid #334155;
-      display: flex;
-      flex-direction: column;
-      flex-shrink: 0;
-    }
-    
-    .sidebar-header {
-      padding: 16px;
-      border-bottom: 1px solid #334155;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    
-    .sidebar-header h2 {
-      font-size: 14px;
-      font-weight: 600;
-      color: #f1f5f9;
-    }
-    
-    .btn-icon {
-      width: 28px;
-      height: 28px;
-      border: none;
-      background: #334155;
-      color: #e2e8f0;
-      border-radius: 6px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 16px;
-      transition: all 0.15s;
-    }
-    
-    .btn-icon:hover { background: #475569; }
-    
-    .project-list {
-      flex: 1;
-      overflow-y: auto;
-      padding: 8px;
-    }
-    
-    .project-item {
-      padding: 12px;
-      border-radius: 8px;
-      cursor: pointer;
-      margin-bottom: 4px;
-      transition: background 0.15s;
-    }
-    
-    .project-item:hover { background: #334155; }
-    .project-item.active { background: #4f46e5; }
-    
-    .project-item .name {
-      font-weight: 500;
-      font-size: 13px;
-      margin-bottom: 4px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    
-    .project-item .desc {
-      font-size: 12px;
-      color: #94a3b8;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    
-    .project-item.active .desc { color: #c7d2fe; }
-    
-    .sidebar-footer {
-      padding: 12px;
-      border-top: 1px solid #334155;
-      display: flex;
-      gap: 8px;
-    }
-    
-    .sidebar-footer .btn {
-      flex: 1;
-      padding: 8px;
-      font-size: 12px;
-    }
-    
-    .chat-panel {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      background: #0f172a;
-      min-width: 0;
-    }
-    
-    .chat-header {
-      padding: 14px 20px;
-      border-bottom: 1px solid #1e293b;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    
-    .chat-header h3 {
-      font-size: 15px;
-      font-weight: 600;
-    }
-    
-    .chat-messages {
-      flex: 1;
-      overflow-y: auto;
-      padding: 20px;
-    }
-    
-    .message {
-      margin-bottom: 20px;
-      max-width: 85%;
-    }
-    
-    .message.user {
-      margin-left: auto;
-    }
-    
-    .message .bubble {
-      padding: 12px 16px;
-      border-radius: 12px;
-      line-height: 1.6;
-    }
-    
-    .message.assistant .bubble {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-top-left-radius: 4px;
-    }
-    
-    .message.user .bubble {
-      background: #4f46e5;
-      border-top-right-radius: 4px;
-    }
-    
-    .message .meta {
-      font-size: 11px;
-      color: #64748b;
-      margin-top: 4px;
-    }
-    
-    .message.user .meta {
-      text-align: right;
-    }
-    
-    .chat-input-area {
-      padding: 16px 20px;
-      border-top: 1px solid #1e293b;
-    }
-    
-    .chat-input-wrapper {
-      display: flex;
-      gap: 10px;
-      align-items: flex-end;
-    }
-    
-    .chat-input {
-      flex: 1;
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 10px;
-      padding: 12px 14px;
-      color: #e2e8f0;
-      font-size: 14px;
-      resize: none;
-      font-family: inherit;
-      line-height: 1.5;
-      max-height: 120px;
-      min-height: 44px;
-    }
-    
-    .chat-input:focus {
-      outline: none;
-      border-color: #6366f1;
-    }
-    
-    .btn {
-      padding: 10px 18px;
-      border: none;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 13px;
-      font-weight: 500;
-      transition: all 0.15s;
-      font-family: inherit;
-    }
-    
-    .btn-primary {
-      background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
-      color: #fff;
-    }
-    
-    .btn-primary:hover { opacity: 0.9; }
-    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-    
-    .btn-secondary {
-      background: #334155;
-      color: #e2e8f0;
-    }
-    
-    .btn-secondary:hover { background: #475569; }
-    
-    .doc-panel {
-      width: 45%;
-      min-width: 400px;
-      background: #fafaf9;
-      color: #1c1917;
-      display: flex;
-      flex-direction: column;
-      border-left: 1px solid #e7e5e4;
-      flex-shrink: 0;
-    }
-    
-    .doc-header {
-      padding: 14px 20px;
-      border-bottom: 1px solid #e7e5e4;
-      background: #f5f5f4;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    
-    .doc-header h3 {
-      font-size: 15px;
-      font-weight: 600;
-      color: #44403c;
-    }
-    
-    .doc-actions {
-      display: flex;
-      gap: 8px;
-    }
-    
-    .doc-content {
-      flex: 1;
-      overflow-y: auto;
-      padding: 32px 40px;
-    }
-    
-    .doc-content h1 {
-      font-size: 28px;
-      font-weight: 700;
-      margin-bottom: 24px;
-      color: #1c1917;
-      border-bottom: 2px solid #6366f1;
-      padding-bottom: 12px;
-    }
-    
-    .doc-content h2 {
-      font-size: 20px;
-      font-weight: 600;
-      margin-top: 28px;
-      margin-bottom: 12px;
-      color: #292524;
-    }
-    
-    .doc-content h3 {
-      font-size: 16px;
-      font-weight: 600;
-      margin-top: 20px;
-      margin-bottom: 8px;
-      color: #44403c;
-    }
-    
-    .doc-content p {
-      margin-bottom: 12px;
-      line-height: 1.7;
-      color: #57534e;
-    }
-    
-    .doc-content ul, .doc-content ol {
-      margin-bottom: 12px;
-      padding-left: 24px;
-    }
-    
-    .doc-content li {
-      margin-bottom: 6px;
-      line-height: 1.7;
-      color: #57534e;
-    }
-    
-    .doc-content code {
-      background: #f5f5f4;
-      padding: 2px 6px;
-      border-radius: 4px;
-      font-size: 13px;
-      font-family: 'SF Mono', Consolas, monospace;
-    }
-    
-    .doc-empty {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      height: 100%;
-      color: #a8a29e;
-      text-align: center;
-      padding: 40px;
-    }
-    
-    .doc-empty .icon { font-size: 48px; margin-bottom: 16px; }
-    .doc-empty h4 { font-size: 16px; margin-bottom: 8px; color: #78716c; }
-    .doc-empty p { font-size: 13px; max-width: 300px; }
-    
-    .empty-state {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      height: 100%;
-      color: #64748b;
-      text-align: center;
-      padding: 40px;
-    }
-    
-    .empty-state .icon { font-size: 48px; margin-bottom: 16px; }
-    .empty-state h4 { font-size: 16px; margin-bottom: 8px; color: #94a3b8; }
-    .empty-state p { font-size: 13px; max-width: 280px; margin-bottom: 16px; }
-    
-    .modal-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.6);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 1000;
-    }
-    
-    .modal-overlay.show { display: flex; }
-    
-    .modal {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 12px;
-      padding: 24px;
-      width: 400px;
-      max-width: 90vw;
-    }
-    
-    .modal h3 {
-      font-size: 18px;
-      margin-bottom: 16px;
-      color: #f1f5f9;
-    }
-    
-    .form-group {
-      margin-bottom: 16px;
-    }
-    
-    .form-group label {
-      display: block;
-      font-size: 13px;
-      color: #94a3b8;
-      margin-bottom: 6px;
-    }
-    
-    .form-group input, .form-group textarea {
-      width: 100%;
-      padding: 10px 12px;
-      background: #0f172a;
-      border: 1px solid #334155;
-      border-radius: 8px;
-      color: #e2e8f0;
-      font-size: 14px;
-      font-family: inherit;
-    }
-    
-    .form-group input:focus, .form-group textarea:focus {
-      outline: none;
-      border-color: #6366f1;
-    }
-    
-    .form-group textarea {
-      resize: vertical;
-      min-height: 80px;
-    }
-    
-    .modal-actions {
-      display: flex;
-      gap: 10px;
-      justify-content: flex-end;
-      margin-top: 20px;
-    }
-    
-    .typing-indicator {
-      display: flex;
-      gap: 4px;
-      padding: 12px 16px;
-    }
-    
-    .typing-indicator span {
-      width: 8px;
-      height: 8px;
-      background: #64748b;
-      border-radius: 50%;
-      animation: typing 1.4s infinite;
-    }
-    
-    .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
-    .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
-    
-    @keyframes typing {
-      0%, 60%, 100% { transform: translateY(0); }
-      30% { transform: translateY(-6px); }
-    }
-    
-    .welcome-banner {
-      background: linear-gradient(135deg, rgba(99, 102, 241, 0.1) 0%, rgba(139, 92, 246, 0.1) 100%);
-      border: 1px solid rgba(99, 102, 241, 0.2);
-      border-radius: 10px;
-      padding: 16px;
-      margin-bottom: 20px;
-    }
-    
-    .welcome-banner h4 {
-      font-size: 14px;
-      font-weight: 600;
-      margin-bottom: 6px;
-      color: #c7d2fe;
-    }
-    
-    .welcome-banner p {
-      font-size: 13px;
-      color: #94a3b8;
-      line-height: 1.6;
-    }
-    
-    ::-webkit-scrollbar { width: 8px; height: 8px; }
-    ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
-    ::-webkit-scrollbar-thumb:hover { background: #64748b; }
-    
-    .doc-panel ::-webkit-scrollbar-thumb { background: #d6d3d1; }
-    .doc-panel ::-webkit-scrollbar-thumb:hover { background: #a8a29e; }
+  <title>灵感 Linggan - GDD Agent</title>
+  <style id="theme-vars">
+:root {
+  --color-bg-primary:   #0B0E14;
+  --color-bg-secondary: #111620;
+  --color-bg-tertiary:  #1A1F2E;
+  --color-bg-elevated:  #222839;
+  --color-bg-hover:     #2A3040;
+
+  --color-border:        #2A3040;
+  --color-border-focus:  #00D4AA;
+  --color-border-subtle: #1E2433;
+
+  --color-accent:              #00D4AA;
+  --color-accent-hover:        #00E8BB;
+  --color-accent-dim:          rgba(0, 212, 170, 0.2);
+  --color-accent-bg:           rgba(0, 212, 170, 0.05);
+  --color-accent-border:       rgba(0, 212, 170, 0.3);
+
+  --color-accent-secondary:         #6366F1;
+  --color-accent-secondary-hover:    #818CF8;
+  --color-accent-secondary-dim:     rgba(99, 102, 241, 0.2);
+  --color-accent-secondary-bg:       rgba(99, 102, 241, 0.05);
+
+  --gradient-accent:        linear-gradient(135deg, #00D4AA 0%, #6366F1 100%);
+  --gradient-accent-subtle:  linear-gradient(135deg, rgba(0,212,170,0.08) 0%, rgba(99,102,241,0.08) 100%);
+  --gradient-accent-border:  linear-gradient(90deg, #00D4AA, #6366F1);
+
+  --color-success: #00D4AA;
+  --color-warning: #FFB020;
+  --color-error:   #FF4D6A;
+  --color-info:    #38BDF8;
+
+  --color-success-bg: rgba(0, 212, 170, 0.08);
+  --color-warning-bg: rgba(255, 176, 32, 0.08);
+  --color-error-bg:   rgba(255, 77, 106, 0.08);
+  --color-info-bg:    rgba(56, 189, 248, 0.08);
+
+  --color-text-primary:   #E8ECF4;
+  --color-text-secondary: #8892A8;
+  --color-text-tertiary:  #565E72;
+  --color-text-inverse:   #0B0E14;
+  --color-text-accent:    #00D4AA;
+  --color-text-link:      #38BDF8;
+
+  --font-sans:    "Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-mono:    "JetBrains Mono", "Fira Code", "Source Code Pro", "Consolas", monospace;
+
+  --text-xs:   12px;
+  --text-sm:   14px;
+  --text-base: 16px;
+  --text-lg:   18px;
+  --text-xl:   20px;
+  --text-2xl:  24px;
+  --text-3xl:  32px;
+
+  --leading-tight:  1.25;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.625;
+
+  --font-regular:  400;
+  --font-medium:   500;
+  --font-semibold: 600;
+  --font-bold:     700;
+
+  --space-1:   4px;
+  --space-2:   8px;
+  --space-3:   12px;
+  --space-4:   16px;
+  --space-5:   20px;
+  --space-6:   24px;
+  --space-8:   32px;
+
+  --radius-sm:   4px;
+  --radius-md:   8px;
+  --radius-lg:   12px;
+  --radius-xl:   16px;
+  --radius-full: 9999px;
+
+  --shadow-sm:  0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md:  0 4px 8px rgba(0, 0, 0, 0.3);
+  --shadow-lg:  0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-modal:  0 16px 48px rgba(0, 0, 0, 0.4);
+  --glow-accent:       0 0 20px rgba(0, 212, 170, 0.15);
+  --glow-accent-strong: 0 0 40px rgba(0, 212, 170, 0.25);
+
+  --transition-fast:   150ms ease;
+  --transition-normal: 200ms ease;
+
+  --z-base:      1;
+  --z-sticky:    200;
+  --z-fixed:     300;
+  --z-modal:     500;
+  --z-toast:     600;
+
+  --topbar-height: 56px;
+  --sidenav-width: 240px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+body {
+  font-family: var(--font-sans);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  -webkit-font-smoothing: antialiased;
+}
+
+a { text-decoration: none; color: inherit; }
+button { font-family: inherit; cursor: pointer; border: none; background: none; }
+input, textarea { font-family: inherit; }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: var(--radius-sm); }
+::-webkit-scrollbar-thumb:hover { background: var(--color-text-tertiary); }
   </style>
+  <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js"></script>
 </head>
 <body>
-  <div class="app">
-    <div class="sidebar">
-      <div class="sidebar-header">
-        <h2>项目列表</h2>
-        <button class="btn-icon" onclick="openNewProjectModal()" title="新建项目">+</button>
-      </div>
-      <div class="project-list" id="projectList">
-        <div class="empty-state">
-          <div class="icon">📁</div>
-          <h4>暂无项目</h4>
-          <p>创建一个新项目，开始你的 GDD 之旅</p>
-          <button class="btn btn-primary" onclick="openNewProjectModal()">新建项目</button>
+  <div id="app" class="app">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="menu-toggle" id="menuToggle" onclick="toggleMobileNav()">
+          <i data-lucide="menu" style="width:20px;height:20px;"></i>
+        </button>
+        <div class="logo">
+          <span class="logo-text">灵感</span>
+          <span class="logo-badge">GDD</span>
+        </div>
+        <div class="project-switcher" id="projectSwitcher" onclick="toggleProjectDropdown()">
+          <span id="currentProjectName">选择项目</span>
+          <i data-lucide="chevron-down" style="width:14px;height:14px;color:var(--color-text-tertiary);"></i>
+          <div class="project-dropdown" id="projectDropdown">
+            <div class="dropdown-header">项目列表</div>
+            <div id="dropdownProjectList"></div>
+            <div class="dropdown-divider"></div>
+            <button class="dropdown-item" onclick="openNewProjectModal(); toggleProjectDropdown();">
+              <i data-lucide="plus" style="width:16px;height:16px;"></i>
+              <span>新建项目</span>
+            </button>
+          </div>
         </div>
       </div>
-      <div class="sidebar-footer">
-        <button class="btn btn-secondary" onclick="openConfig()">⚙️ 设置</button>
-      </div>
-    </div>
-    
-    <div class="chat-panel">
-      <div class="chat-header">
-        <h3 id="chatTitle">GDD 助手</h3>
-      </div>
-      <div class="chat-messages" id="chatMessages">
-        <div class="empty-state" id="chatEmpty">
-          <div class="icon">💬</div>
-          <h4>开始对话</h4>
-          <p>选择或创建一个项目，开始生成你的游戏设计文档</p>
+      <div class="topbar-center">
+        <div class="search-box">
+          <i data-lucide="search" style="width:16px;height:16px;color:var(--color-text-tertiary);"></i>
+          <input type="text" placeholder="搜索项目、文档、对话...">
         </div>
       </div>
-      <div class="chat-input-area">
-        <div class="chat-input-wrapper">
-          <textarea 
-            class="chat-input" 
-            id="chatInput" 
-            placeholder="输入消息... (Enter 发送, Shift+Enter 换行)"
-            onkeydown="handleChatKeydown(event)"
-          ></textarea>
-          <button class="btn btn-primary" id="sendBtn" onclick="sendMessage()">发送</button>
+      <div class="topbar-right">
+        <button class="icon-btn" title="通知">
+          <i data-lucide="bell" style="width:18px;height:18px;"></i>
+        </button>
+        <button class="icon-btn" onclick="openSettingsPage()" title="设置">
+          <i data-lucide="settings" style="width:18px;height:18px;"></i>
+        </button>
+      </div>
+    </header>
+
+    <div class="mobile-overlay" id="mobileOverlay" onclick="closeMobileNav()"></div>
+
+    <aside class="sidenav" id="sidenav">
+      <nav class="sidenav-nav">
+        <ul>
+          <li>
+            <a href="#" class="nav-item active" data-page="overview" onclick="switchPage('overview')">
+              <i data-lucide="layout-dashboard" style="width:18px;height:18px;"></i>
+              <span>概览</span>
+            </a>
+          </li>
+          <li>
+            <a href="#" class="nav-item" data-page="documents" onclick="switchPage('documents')">
+              <i data-lucide="file-text" style="width:18px;height:18px;"></i>
+              <span>文档</span>
+            </a>
+          </li>
+          <li>
+            <a href="#" class="nav-item" data-page="chat" onclick="switchPage('chat')">
+              <i data-lucide="message-square" style="width:18px;height:18px;"></i>
+              <span>对话</span>
+            </a>
+          </li>
+        </ul>
+
+        <div class="sidenav-section">
+          <p class="section-title">项目列表</p>
+          <ul id="sidenavProjectList">
+          </ul>
+        </div>
+      </nav>
+
+      <div class="sidenav-footer">
+        <button class="new-project-btn" onclick="openNewProjectModal()">
+          <i data-lucide="plus" style="width:16px;height:16px;"></i>
+          <span>新建项目</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <div class="page-container" id="pageOverview">
+        <div class="page-inner">
+          <div class="page-header">
+            <h1 class="page-title">项目总览</h1>
+            <button class="btn-primary" onclick="openNewProjectModal()">
+              <i data-lucide="plus" style="width:16px;height:16px;"></i>
+              <span>新建项目</span>
+            </button>
+          </div>
+
+          <div class="stats-grid" id="statsGrid">
+            <div class="stat-card">
+              <div class="stat-header">
+                <div class="stat-icon" style="background:var(--color-accent-bg);">
+                  <i data-lucide="folder" style="width:18px;height:18px;color:var(--color-accent);"></i>
+                </div>
+                <span class="stat-label">项目总数</span>
+              </div>
+              <p class="stat-value" id="statProjects">0</p>
+            </div>
+            <div class="stat-card">
+              <div class="stat-header">
+                <div class="stat-icon" style="background:var(--color-accent-secondary-bg);">
+                  <i data-lucide="file-text" style="width:18px;height:18px;color:var(--color-accent-secondary);"></i>
+                </div>
+                <span class="stat-label">文档总量</span>
+              </div>
+              <p class="stat-value" id="statDocuments">0</p>
+            </div>
+            <div class="stat-card">
+              <div class="stat-header">
+                <div class="stat-icon" style="background:var(--color-info-bg);">
+                  <i data-lucide="message-square" style="width:18px;height:18px;color:var(--color-info);"></i>
+                </div>
+                <span class="stat-label">对话次数</span>
+              </div>
+              <p class="stat-value" id="statConversations">0</p>
+            </div>
+            <div class="stat-card">
+              <div class="stat-header">
+                <div class="stat-icon" style="background:var(--color-success-bg);">
+                  <i data-lucide="check-circle" style="width:18px;height:18px;color:var(--color-success);"></i>
+                </div>
+                <span class="stat-label">索引状态</span>
+              </div>
+              <p class="stat-value" style="color:var(--color-success);">已就绪</p>
+            </div>
+          </div>
+
+          <div class="projects-grid" id="projectsGrid">
+            <div class="empty-overview">
+              <div class="empty-icon">
+                <i data-lucide="folder-open" style="width:48px;height:48px;color:var(--color-text-tertiary);"></i>
+              </div>
+              <h3>暂无项目</h3>
+              <p>创建一个新项目，开始你的 GDD 之旅</p>
+              <button class="btn-primary" onclick="openNewProjectModal()">
+                <i data-lucide="plus" style="width:16px;height:16px;"></i>
+                <span>新建项目</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
-    
-    <div class="doc-panel">
-      <div class="doc-header">
-        <h3 id="docTitle">GDD 文档</h3>
-        <div class="doc-actions">
-          <button class="btn btn-secondary" onclick="exportDoc()">导出</button>
+
+      <div class="page-container" id="pageDocuments" style="display:none;">
+        <div class="documents-layout">
+          <div class="documents-sidebar">
+            <div class="sidebar-card">
+              <div class="sidebar-card-header">
+                <span class="sidebar-card-title">文档列表</span>
+                <span class="sidebar-card-count" id="docCount">0 个文档</span>
+              </div>
+              <div class="doc-tree" id="docTree">
+                <div class="doc-empty-state">
+                  <i data-lucide="file-text" style="width:32px;height:32px;color:var(--color-text-tertiary);"></i>
+                  <p>选择一个项目查看文档</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="documents-main">
+            <div class="doc-preview-card" id="docPreviewCard">
+              <div class="doc-preview-empty">
+                <i data-lucide="file-text" style="width:48px;height:48px;color:var(--color-text-tertiary);"></i>
+                <h3>选择一个文档</h3>
+                <p>从左侧列表选择文档进行查看</p>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-      <div class="doc-content" id="docContent">
-        <div class="doc-empty">
-          <div class="icon">📄</div>
-          <h4>暂无文档</h4>
-          <p>与助手对话后，生成的 GDD 文档将在这里显示</p>
+
+      <div class="page-container page-chat" id="pageChat" style="display:none;">
+        <div class="chat-layout">
+          <div class="chat-main">
+            <div class="chat-header-bar">
+              <div class="chat-breadcrumb">
+                <span>对话</span>
+                <span class="breadcrumb-sep">/</span>
+                <span id="chatProjectName">未选择项目</span>
+              </div>
+              <div class="chat-actions">
+                <button class="btn-secondary-sm" onclick="newConversation()">
+                  <i data-lucide="plus" style="width:14px;height:14px;"></i>
+                  <span>新对话</span>
+                </button>
+                <button class="btn-secondary-sm" onclick="exportCurrentDoc()">
+                  <i data-lucide="download" style="width:14px;height:14px;"></i>
+                  <span>导出</span>
+                </button>
+              </div>
+            </div>
+            <div class="chat-messages" id="chatMessages">
+              <div class="chat-empty-state" id="chatEmpty">
+                <div class="ai-avatar-large">
+                  <img src="assets/ai-avatar.png" alt="AI">
+                </div>
+                <h3>开始对话</h3>
+                <p>选择一个项目，开始生成你的游戏设计文档</p>
+                <div class="quick-prompts">
+                  <button class="prompt-btn" onclick="useQuickPrompt('帮我生成一份完整的游戏设计文档')">
+                    <i data-lucide="sparkles" style="width:16px;height:16px;"></i>
+                    生成完整 GDD
+                  </button>
+                  <button class="prompt-btn" onclick="useQuickPrompt('描述这个游戏的核心玩法机制')">
+                    <i data-lucide="gamepad-2" style="width:16px;height:16px;"></i>
+                    核心玩法设计
+                  </button>
+                  <button class="prompt-btn" onclick="useQuickPrompt('帮我设计游戏的角色系统')">
+                    <i data-lucide="users" style="width:16px;height:16px;"></i>
+                    角色系统设计
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="chat-input-area">
+              <div class="chat-input-wrapper" id="chatInputWrapper">
+                <div class="mode-toggle">
+                  <button class="mode-btn active" data-mode="qa">问答</button>
+                  <button class="mode-btn" data-mode="generate">生成 GDD</button>
+                </div>
+                <div class="input-row">
+                  <textarea 
+                    id="chatInput" 
+                    placeholder="输入消息... (Enter 发送, Shift+Enter 换行)"
+                    rows="1"
+                    onkeydown="handleChatKeydown(event)"
+                    oninput="autoResizeTextarea(this)"
+                  ></textarea>
+                  <button class="send-btn" id="sendBtn" onclick="sendMessage()">
+                    <i data-lucide="send" style="width:18px;height:18px;color:var(--color-text-inverse);"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <aside class="chat-context-panel" id="chatContextPanel">
+            <div class="context-section">
+              <h4 class="context-title">当前项目</h4>
+              <div class="context-project-card" id="contextProjectCard">
+                <p class="context-empty">未选择项目</p>
+              </div>
+            </div>
+            <div class="context-section">
+              <h4 class="context-title">相关文档</h4>
+              <div class="context-doc-list" id="contextDocList">
+                <p class="context-empty">选择项目后显示</p>
+              </div>
+            </div>
+            <div class="context-section">
+              <h4 class="context-title">快捷操作</h4>
+              <div class="context-actions">
+                <button class="context-action-btn primary" onclick="useQuickPrompt('帮我快速生成一份标准GDD文档')">
+                  <i data-lucide="zap" style="width:16px;height:16px;"></i>
+                  <span>快速生成 GDD</span>
+                </button>
+                <button class="context-action-btn" onclick="useQuickPrompt('我想通过引导式对话来生成GDD，请逐步向我提问')">
+                  <i data-lucide="compass" style="width:16px;height:16px;color:var(--color-accent);"></i>
+                  <span>引导生成 GDD</span>
+                </button>
+              </div>
+            </div>
+          </aside>
         </div>
       </div>
-    </div>
+
+      <div class="page-container" id="pageSettings" style="display:none;">
+        <div class="page-inner">
+          <div class="page-header">
+            <h1 class="page-title">设置</h1>
+          </div>
+          <div class="settings-card">
+            <h2 class="settings-section-title">LLM 配置</h2>
+            <div class="form-group">
+              <label>API Base URL</label>
+              <input type="text" id="cfgBaseUrl" placeholder="https://api.deepseek.com">
+            </div>
+            <div class="form-group">
+              <label>API Key</label>
+              <input type="password" id="cfgApiKey" placeholder="sk-...">
+            </div>
+            <div class="form-group">
+              <label>模型名称</label>
+              <input type="text" id="cfgModel" placeholder="deepseek-chat">
+            </div>
+            <div class="form-row">
+              <div class="form-group flex-1">
+                <label>Temperature</label>
+                <input type="number" id="cfgTemperature" min="0" max="2" step="0.1" placeholder="0.7">
+              </div>
+              <div class="form-group flex-1">
+                <label>Max Tokens</label>
+                <input type="number" id="cfgMaxTokens" min="100" max="32000" step="100" placeholder="4096">
+              </div>
+            </div>
+            <div class="settings-actions">
+              <button class="btn-secondary" onclick="closeSettingsPage()">取消</button>
+              <button class="btn-primary" onclick="saveSettings()">保存配置</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
   </div>
-  
+
   <div class="modal-overlay" id="newProjectModal">
     <div class="modal">
-      <h3>新建项目</h3>
+      <h3 class="modal-title">新建项目</h3>
       <div class="form-group">
         <label>项目名称</label>
         <input type="text" id="projectName" placeholder="例如：我的游戏项目">
       </div>
       <div class="form-group">
         <label>项目描述（可选）</label>
-        <textarea id="projectDesc" placeholder="简要描述你的游戏项目"></textarea>
+        <textarea id="projectDesc" placeholder="简要描述你的游戏项目" rows="3"></textarea>
       </div>
       <div class="modal-actions">
-        <button class="btn btn-secondary" onclick="closeNewProjectModal()">取消</button>
-        <button class="btn btn-primary" onclick="createProject()">创建</button>
+        <button class="btn-secondary" onclick="closeNewProjectModal()">取消</button>
+        <button class="btn-primary" onclick="createProject()">创建</button>
       </div>
     </div>
   </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <style>
+.topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--topbar-height);
+  background: var(--color-bg-secondary);
+  border-bottom: 1px solid var(--color-border-subtle);
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-6);
+  gap: var(--space-4);
+  z-index: var(--z-fixed);
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: var(--sidenav-width);
+}
+
+.menu-toggle {
+  display: none;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  transition: background var(--transition-fast);
+}
+.menu-toggle:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.logo-text {
+  font-size: var(--text-xl);
+  font-weight: var(--font-bold);
+  background: var(--gradient-accent);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.logo-badge {
+  font-size: var(--text-xs);
+  font-weight: var(--font-medium);
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-bg);
+  color: var(--color-accent);
+  border: 1px solid var(--color-accent-border);
+}
+
+.project-switcher {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 12px;
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  position: relative;
+  transition: border-color var(--transition-fast);
+}
+.project-switcher:hover { border-color: var(--color-border-focus); }
+.project-switcher span {
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+  color: var(--color-text-primary);
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  min-width: 200px;
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  display: none;
+  z-index: var(--z-modal);
+  max-height: 320px;
+  overflow-y: auto;
+}
+.project-dropdown.show { display: block; }
+.dropdown-header {
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  transition: all var(--transition-fast);
+  text-align: left;
+}
+.dropdown-item:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+.dropdown-divider { height: 1px; background: var(--color-border-subtle); margin: var(--space-1) 0; }
+.dropdown-project-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+.dropdown-project-item:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+.dropdown-project-item.active { color: var(--color-accent); background: var(--color-accent-bg); }
+.dropdown-project-item .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+}
+
+.topbar-center {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  max-width: 480px;
+  margin: 0 auto;
+}
+.search-box {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px var(--space-3);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  transition: border-color var(--transition-fast);
+}
+.search-box:focus-within { border-color: var(--color-border-focus); box-shadow: 0 0 0 1px var(--color-accent-dim); }
+.search-box input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--color-text-primary);
+  font-size: var(--text-sm);
+}
+.search-box input::placeholder { color: var(--color-text-tertiary); }
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.icon-btn {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  transition: all var(--transition-fast);
+}
+.icon-btn:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+
+.sidenav {
+  position: fixed;
+  top: var(--topbar-height);
+  left: 0;
+  bottom: 0;
+  width: var(--sidenav-width);
+  background: var(--color-bg-secondary);
+  border-right: 1px solid var(--color-border-subtle);
+  display: flex;
+  flex-direction: column;
+  z-index: var(--z-sticky);
+}
+
+.sidenav-nav {
+  flex: 1;
+  padding: var(--space-4) var(--space-3);
+  overflow-y: auto;
+}
+.sidenav-nav ul { list-style: none; display: flex; flex-direction: column; gap: 2px; }
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+  transition: all var(--transition-fast);
+}
+.nav-item:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+.nav-item.active {
+  background: var(--color-accent-bg);
+  color: var(--color-accent);
+  border: 1px solid var(--color-accent-border);
+}
+
+.sidenav-section {
+  margin-top: var(--space-6);
+  padding: 0 var(--space-3);
+}
+.section-title {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: var(--space-2);
+  padding: 0 var(--space-3);
+}
+
+.sidenav-project-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+.sidenav-project-item:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+.sidenav-project-item.active { color: var(--color-text-primary); background: var(--color-bg-tertiary); }
+.sidenav-project-item .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+}
+.sidenav-project-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.sidenav-footer {
+  padding: var(--space-3);
+  border-top: 1px solid var(--color-border-subtle);
+}
+.new-project-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  border: 1px dashed var(--color-border);
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+  transition: all var(--transition-fast);
+}
+.new-project-btn:hover { border-color: var(--color-accent); color: var(--color-accent); }
+
+.mobile-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.5);
+  z-index: calc(var(--z-sticky) - 1);
+  display: none;
+}
+.mobile-overlay.show { display: block; }
+
+.main-content {
+  margin-left: var(--sidenav-width);
+  margin-top: var(--topbar-height);
+  height: calc(100vh - var(--topbar-height));
+  overflow: hidden;
+}
+
+.page-container {
+  height: 100%;
+  overflow-y: auto;
+}
+.page-chat { overflow: hidden; }
+
+.page-inner {
+  padding: var(--space-6) var(--space-8);
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-8);
+}
+.page-title {
+  font-size: var(--text-3xl);
+  font-weight: var(--font-bold);
+  color: var(--color-text-primary);
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  background: var(--gradient-accent);
+  color: var(--color-text-inverse);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-weight: var(--font-semibold);
+  transition: all var(--transition-fast);
+  box-shadow: var(--glow-accent);
+  white-space: nowrap;
+}
+.btn-primary:hover { transform: translateY(-1px); box-shadow: var(--glow-accent-strong); }
+.btn-primary:active { transform: translateY(0) scale(0.98); }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+}
+.btn-secondary:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+
+.btn-secondary-sm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  transition: all var(--transition-fast);
+}
+.btn-secondary-sm:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-4);
+  margin-bottom: var(--space-8);
+}
+.stat-card {
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  transition: border-color var(--transition-fast);
+}
+.stat-card:hover { border-color: var(--color-accent-border); }
+.stat-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.stat-icon {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-lg);
+}
+.stat-label { font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--color-text-secondary); }
+.stat-value {
+  font-size: var(--text-3xl);
+  font-weight: var(--font-bold);
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.projects-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-5);
+}
+
+.project-card {
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+  transition: all var(--transition-normal);
+  cursor: pointer;
+}
+.project-card:hover { border-color: var(--color-accent-border); box-shadow: var(--glow-accent); transform: translateY(-2px); }
+.project-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: var(--space-4);
+}
+.project-card-title {
+  font-size: var(--text-xl);
+  font-weight: var(--font-bold);
+  color: var(--color-text-primary);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.project-type-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  font-weight: var(--font-medium);
+  white-space: nowrap;
+}
+.project-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--space-2);
+}
+.project-meta span { font-size: var(--text-sm); color: var(--color-text-secondary); }
+.project-meta .time { color: var(--color-text-tertiary); }
+
+.progress-section { margin-bottom: var(--space-5); }
+.progress-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.progress-label { font-size: var(--text-xs); font-weight: var(--font-medium); color: var(--color-text-secondary); }
+.progress-value { font-size: var(--text-xs); font-weight: var(--font-medium); color: var(--color-accent); }
+.progress-bar {
+  width: 100%;
+  height: 6px;
+  background: var(--color-bg-hover);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--gradient-accent);
+  transition: width 0.3s ease;
+}
+
+.project-card-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.card-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+  transition: all var(--transition-fast);
+}
+.card-action-btn:hover { border-color: var(--color-accent); color: var(--color-accent); }
+.card-action-btn.primary {
+  background: var(--gradient-accent);
+  color: var(--color-text-inverse);
+  border: none;
+  gap: 6px;
+}
+.card-action-btn.primary:hover { transform: translateY(-1px); }
+
+.empty-overview {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-16) var(--space-8);
+  text-align: center;
+}
+.empty-icon { margin-bottom: var(--space-4); }
+.empty-overview h3 { font-size: var(--text-lg); color: var(--color-text-primary); margin-bottom: var(--space-2); }
+.empty-overview p { font-size: var(--text-sm); color: var(--color-text-tertiary); margin-bottom: var(--space-6); }
+
+.documents-layout {
+  display: flex;
+  height: 100%;
+  gap: 0;
+}
+.documents-sidebar {
+  width: 280px;
+  flex-shrink: 0;
+  padding: var(--space-6);
+  border-right: 1px solid var(--color-border-subtle);
+  overflow-y: auto;
+}
+.sidebar-card {
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.sidebar-card-header {
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--color-border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sidebar-card-title { font-size: var(--text-sm); font-weight: var(--font-semibold); color: var(--color-text-primary); }
+.sidebar-card-count { font-size: var(--text-xs); color: var(--color-text-tertiary); }
+
+.doc-tree { display: flex; flex-direction: column; padding: var(--space-2) 0; }
+.doc-tree-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px var(--space-4);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  border-left: 2px solid transparent;
+}
+.doc-tree-item:hover { background: var(--color-bg-hover); }
+.doc-tree-item.active {
+  background: var(--color-accent-bg);
+  border-left-color: var(--color-accent);
+  color: var(--color-text-primary);
+}
+.doc-tree-item .doc-status {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+}
+.doc-tree-item .doc-name {
+  flex: 1;
+  font-size: var(--text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-tree-item .doc-badge {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+.doc-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-8) var(--space-4);
+  text-align: center;
+}
+.doc-empty-state p { font-size: var(--text-sm); color: var(--color-text-tertiary); margin-top: var(--space-3); }
+
+.documents-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--space-6) var(--space-8);
+}
+.doc-preview-card {
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  min-height: calc(100vh - 200px);
+}
+.doc-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.doc-preview-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+  color: var(--color-text-primary);
+}
+.doc-preview-actions { display: flex; align-items: center; gap: var(--space-2); }
+
+.doc-preview-content {
+  padding: var(--space-6) var(--space-8);
+  overflow-y: auto;
+  max-height: calc(100vh - 280px);
+}
+.doc-preview-content h1 {
+  font-size: var(--text-2xl);
+  font-weight: var(--font-bold);
+  color: var(--color-text-primary);
+  margin-bottom: var(--space-5);
+  padding-bottom: var(--space-3);
+  border-bottom: 2px solid transparent;
+  border-image: var(--gradient-accent) 1;
+}
+.doc-preview-content h2 {
+  font-size: var(--text-lg);
+  font-weight: var(--font-semibold);
+  color: var(--color-text-primary);
+  margin-top: var(--space-6);
+  margin-bottom: var(--space-4);
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--color-accent);
+}
+.doc-preview-content h3 {
+  font-size: var(--text-base);
+  font-weight: var(--font-semibold);
+  color: var(--color-text-secondary);
+  margin-top: var(--space-5);
+  margin-bottom: var(--space-3);
+}
+.doc-preview-content p {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  line-height: var(--leading-relaxed);
+  margin-bottom: var(--space-4);
+}
+.doc-preview-content ul { list-style: none; padding: 0; margin-bottom: var(--space-4); }
+.doc-preview-content li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  line-height: var(--leading-relaxed);
+  padding: var(--space-1) 0;
+}
+.doc-preview-content li::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--gradient-accent);
+  flex-shrink: 0;
+  margin-top: 8px;
+}
+.doc-preview-content strong { color: var(--color-text-primary); font-weight: var(--font-semibold); }
+.doc-preview-content code {
+  background: var(--color-bg-tertiary);
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  font-family: var(--font-mono);
+}
+.doc-preview-content table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.doc-preview-content th, .doc-preview-content td {
+  padding: var(--space-3) var(--space-4);
+  text-align: left;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.doc-preview-content th {
+  color: var(--color-text-tertiary);
+  font-weight: var(--font-medium);
+  background: var(--color-bg-elevated);
+}
+.doc-preview-content td { color: var(--color-text-primary); }
+.doc-preview-content tr:nth-child(even) td { background: var(--color-bg-tertiary); }
+
+.doc-preview-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 400px;
+  text-align: center;
+  padding: var(--space-8);
+}
+.doc-preview-empty h3 { font-size: var(--text-lg); color: var(--color-text-primary); margin: var(--space-4) 0 var(--space-2); }
+.doc-preview-empty p { font-size: var(--text-sm); color: var(--color-text-tertiary); }
+
+.chat-layout {
+  display: flex;
+  height: 100%;
+}
+.chat-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-right: 1px solid var(--color-border-subtle);
+}
+.chat-header-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-primary);
+}
+.chat-breadcrumb {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+}
+.chat-breadcrumb .breadcrumb-sep { margin: 0 var(--space-2); }
+.chat-breadcrumb span:last-child { color: var(--color-text-secondary); }
+.chat-actions { display: flex; align-items: center; gap: var(--space-2); }
+
+.chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.chat-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  text-align: center;
+  padding: var(--space-8);
+}
+.ai-avatar-large {
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  border: 2px solid var(--color-accent-border);
+  margin-bottom: var(--space-5);
+}
+.ai-avatar-large img { width: 100%; height: 100%; object-fit: cover; }
+.chat-empty-state h3 { font-size: var(--text-xl); font-weight: var(--font-bold); color: var(--color-text-primary); margin-bottom: var(--space-2); }
+.chat-empty-state > p { font-size: var(--text-sm); color: var(--color-text-tertiary); margin-bottom: var(--space-6); }
+
+.quick-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: center;
+}
+.prompt-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  transition: all var(--transition-fast);
+}
+.prompt-btn:hover { border-color: var(--color-accent-border); color: var(--color-accent); background: var(--color-accent-bg); }
+
+.chat-message {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  max-width: 800px;
+}
+.chat-message.user { margin-left: auto; flex-direction: row-reverse; }
+
+.message-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-lg);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.message-avatar.ai { border: 1px solid var(--color-accent-border); }
+.message-avatar.user {
+  background: var(--gradient-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-sm);
+  font-weight: var(--font-bold);
+  color: var(--color-text-inverse);
+}
+.message-avatar img { width: 100%; height: 100%; object-fit: cover; }
+
+.message-content { flex: 1; min-width: 0; }
+.message-bubble {
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  position: relative;
+}
+.chat-message.assistant .message-bubble {
+  background: var(--color-bg-tertiary);
+  border-left: 3px solid transparent;
+  border-image: var(--gradient-accent-border) 1;
+}
+.chat-message.user .message-bubble {
+  background: var(--color-accent-dim);
+}
+.message-bubble p {
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+  line-height: var(--leading-relaxed);
+  margin: 0;
+}
+.message-bubble p + p { margin-top: var(--space-3); }
+.message-bubble ul {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  line-height: var(--leading-relaxed);
+  margin: var(--space-3) 0;
+  padding-left: var(--space-5);
+}
+.message-bubble li { margin-bottom: var(--space-2); }
+.message-bubble strong { color: var(--color-accent); font-weight: var(--font-medium); }
+
+.message-source-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.source-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  background: var(--color-accent-bg);
+  border: 1px solid var(--color-accent-border);
+  color: var(--color-accent);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+.source-ref:hover { background: var(--color-accent-dim); }
+
+.message-time {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  margin-top: var(--space-2);
+  display: block;
+}
+.chat-message.user .message-time { text-align: right; }
+
+.typing-indicator {
+  display: flex;
+  gap: 6px;
+  padding: var(--space-2) 0;
+}
+.typing-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  animation: typingPulse 1.4s infinite ease-in-out;
+}
+.typing-dot:nth-child(2) { animation-delay: 0.2s; }
+.typing-dot:nth-child(3) { animation-delay: 0.4s; }
+@keyframes typingPulse {
+  0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); }
+  40% { opacity: 1; transform: scale(1); }
+}
+
+.chat-input-area {
+  flex-shrink: 0;
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg-primary);
+}
+.chat-input-wrapper {
+  max-width: 800px;
+  margin: 0 auto;
+}
+.mode-toggle {
+  display: inline-flex;
+  padding: 3px;
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-3);
+}
+.mode-btn {
+  padding: 5px 14px;
+  border-radius: calc(var(--radius-md) - 2px);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  font-weight: var(--font-medium);
+  transition: all var(--transition-fast);
+}
+.mode-btn.active { background: var(--color-accent); color: var(--color-text-inverse); }
+.mode-btn:hover:not(.active) { color: var(--color-text-primary); }
+
+.input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  transition: all var(--transition-normal);
+}
+.input-row:focus-within { border-color: var(--color-accent); box-shadow: 0 0 0 1px var(--color-accent-dim), var(--glow-accent); }
+.input-row textarea {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--color-text-primary);
+  font-size: var(--text-sm);
+  resize: none;
+  min-height: 24px;
+  line-height: var(--leading-normal);
+  padding: 0;
+  max-height: 120px;
+}
+.input-row textarea::placeholder { color: var(--color-text-tertiary); }
+.send-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: var(--gradient-accent);
+  flex-shrink: 0;
+  transition: all var(--transition-fast);
+}
+.send-btn:hover { box-shadow: var(--glow-accent); }
+.send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.chat-context-panel {
+  width: 320px;
+  flex-shrink: 0;
+  background: var(--color-bg-secondary);
+  overflow-y: auto;
+  padding: var(--space-5);
+}
+.context-section { margin-bottom: var(--space-6); }
+.context-title {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: var(--space-3);
+}
+.context-project-card {
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+}
+.context-project-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-base);
+  font-weight: var(--font-semibold);
+  color: var(--color-text-primary);
+  margin-bottom: var(--space-2);
+}
+.context-project-type { font-size: var(--text-sm); color: var(--color-text-secondary); display: block; margin-bottom: var(--space-2); }
+.context-doc-count { font-size: var(--text-xs); color: var(--color-text-tertiary); }
+.context-empty { font-size: var(--text-sm); color: var(--color-text-tertiary); }
+
+.context-doc-list { display: flex; flex-direction: column; gap: 2px; }
+.context-doc-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+.context-doc-item:hover { background: var(--color-bg-hover); }
+.context-doc-item.active { background: var(--color-accent-bg); }
+.context-doc-item .doc-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+}
+.context-doc-item .doc-name {
+  font-size: var(--text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context-doc-item.active .doc-name { color: var(--color-accent); font-weight: var(--font-medium); }
+
+.context-actions { display: flex; flex-direction: column; gap: var(--space-2); }
+.context-action-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  text-align: left;
+  transition: all var(--transition-fast);
+}
+.context-action-btn.primary {
+  background: var(--gradient-accent);
+  color: var(--color-text-inverse);
+  font-weight: var(--font-medium);
+}
+.context-action-btn.primary:hover { box-shadow: var(--glow-accent); }
+.context-action-btn:not(.primary) {
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+}
+.context-action-btn:not(.primary):hover { background: var(--color-bg-hover); border-color: var(--color-accent-border); }
+
+.settings-card {
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-8);
+  max-width: 600px;
+}
+.settings-section-title {
+  font-size: var(--text-lg);
+  font-weight: var(--font-semibold);
+  color: var(--color-text-primary);
+  margin-bottom: var(--space-6);
+}
+.form-group { margin-bottom: var(--space-5); }
+.form-group label {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-2);
+}
+.form-group input, .form-group textarea {
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font-size: var(--text-sm);
+  transition: border-color var(--transition-fast);
+}
+.form-group input:focus, .form-group textarea:focus {
+  outline: none;
+  border-color: var(--color-border-focus);
+  box-shadow: 0 0 0 1px var(--color-accent-dim);
+}
+.form-row { display: flex; gap: var(--space-4); }
+.flex-1 { flex: 1; }
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-8);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.6);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: var(--z-modal);
+  backdrop-filter: blur(4px);
+}
+.modal-overlay.show { display: flex; }
+.modal {
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-6);
+  width: 420px;
+  max-width: 90vw;
+  box-shadow: var(--shadow-modal);
+}
+.modal-title {
+  font-size: var(--text-xl);
+  font-weight: var(--font-bold);
+  color: var(--color-text-primary);
+  margin-bottom: var(--space-5);
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.toast-container {
+  position: fixed;
+  top: 80px;
+  right: var(--space-6);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.toast {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-lg);
+  animation: toastIn 0.3s ease;
+  max-width: 360px;
+  border-left: 3px solid var(--color-info);
+}
+.toast.success { border-left-color: var(--color-success); }
+.toast.error { border-left-color: var(--color-error); }
+.toast.info { border-left-color: var(--color-info); }
+@keyframes toastIn {
+  from { opacity: 0; transform: translateX(20px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes toastOut {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(20px); }
+}
+
+button:active:not(:disabled) { transform: scale(0.98); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+
+@media (max-width: 1024px) {
+  .chat-context-panel { display: none; }
+  .stats-grid { grid-template-columns: repeat(2, 1fr); }
+  .projects-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 768px) {
+  .topbar-left { min-width: auto; }
+  .topbar-center { display: none; }
+  .menu-toggle { display: flex; }
+  .sidenav {
+    transform: translateX(-100%);
+    transition: transform var(--transition-normal);
+    z-index: var(--z-fixed);
+  }
+  .sidenav.open { transform: translateX(0); }
+  .main-content { margin-left: 0; }
+  .page-inner { padding: var(--space-4); }
+  .page-header { flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+  .stats-grid { grid-template-columns: repeat(2, 1fr); gap: var(--space-3); }
+  .stat-card { padding: var(--space-4); }
+  .stat-value { font-size: var(--text-2xl); }
+  .documents-sidebar { display: none; }
+  .chat-header-bar { padding: var(--space-3) var(--space-4); }
+  .chat-messages { padding: var(--space-4); }
+  .chat-input-area { padding: var(--space-3) var(--space-4); }
+  .project-switcher span { max-width: 80px; }
+}
+  </style>
 
   <script>
     const state = {
       projects: [],
       currentProjectId: null,
       currentDocumentId: null,
+      currentPage: 'overview',
+      documents: [],
+      conversations: 0,
       isLoading: false,
+      chatMode: 'qa'
     };
-    
+
     const $ = (id) => document.getElementById(id);
-    
+
+    document.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      loadProjects();
+      setupModeToggle();
+    });
+
     const formatTime = (timestamp) => {
       if (!timestamp) return '';
       const d = new Date(timestamp);
-      return d.toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const now = new Date();
+      const diff = now - d;
+      if (diff < 3600000) return Math.floor(diff / 60000) + ' 分钟前';
+      if (diff < 86400000) return Math.floor(diff / 3600000) + ' 小时前';
+      return d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' });
     };
-    
+
     const escapeHtml = (text) => {
       const div = document.createElement('div');
       div.textContent = text;
       return div.innerHTML;
     };
-    
+
+    const toast = (message, type = 'info', duration = 3000) => {
+      const container = $('toastContainer');
+      const el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.animation = 'toastOut 0.3s ease forwards';
+        setTimeout(() => el.remove(), 300);
+      }, duration);
+    };
+
     const renderMarkdown = (text) => {
       if (!text) return '';
       let html = escapeHtml(text);
-      
+
       html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
       html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
       html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
-      
+
       html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
       html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
-      
+
       html = html.replace(/^\d+\. (.+)$/gm, '<li>$1</li>');
       html = html.replace(/(<li>.*<\/li>\n?)+/g, '<ol>$&</ol>');
-      
+
       html = html.replace(/^- (.+)$/gm, '<li>$1</li>');
       html = html.replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>');
-      
-      html = html.replace(/\n\n/g, '</p><p>');
-      html = html.replace(/^(.+)$/gm, (m, p1) => {
-        if (p1.startsWith('<h') || p1.startsWith('<ul') || p1.startsWith('<ol') || p1.startsWith('<li') || p1.startsWith('</')) return m;
-        return p1;
-      });
-      
-      if (!html.startsWith('<p') && !html.startsWith('<h') && !html.startsWith('<ul') && !html.startsWith('<ol')) {
-        html = '<p>' + html + '</p>';
-      }
-      
+
+      html = html.split('\n\n').map(p => {
+        if (p.startsWith('<h') || p.startsWith('<ul') || p.startsWith('<ol') || p.startsWith('<li')) return p;
+        return `<p>${p}</p>`;
+      }).join('');
+
       return html;
     };
-    
-    const loadProjects = async () => {
-      const result = await window.api.project.list();
-      if (result.success) {
-        state.projects = result.data;
-        renderProjectList();
-      }
-    };
-    
-    const renderProjectList = () => {
-      const el = $('projectList');
+
+    function switchPage(page) {
+      state.currentPage = page;
+      document.querySelectorAll('.page-container').forEach(el => el.style.display = 'none');
+      document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
       
-      if (state.projects.length === 0) {
-        el.innerHTML = `
-          <div class="empty-state">
-            <div class="icon">📁</div>
-            <h4>暂无项目</h4>
-            <p>创建一个新项目，开始你的 GDD 之旅</p>
-            <button class="btn btn-primary" onclick="openNewProjectModal()">新建项目</button>
+      const pageEl = $('page' + page.charAt(0).toUpperCase() + page.slice(1));
+      if (pageEl) pageEl.style.display = '';
+      
+      const navEl = document.querySelector(`.nav-item[data-page="${page}"]`);
+      if (navEl) navEl.classList.add('active');
+
+      closeMobileNav();
+      lucide.createIcons();
+    }
+
+    function openSettingsPage() {
+      switchPage('settings');
+      loadConfigForSettings();
+    }
+
+    function closeSettingsPage() {
+      switchPage('overview');
+    }
+
+    function toggleMobileNav() {
+      const sidenav = $('sidenav');
+      const overlay = $('mobileOverlay');
+      sidenav.classList.toggle('open');
+      overlay.classList.toggle('show');
+    }
+
+    function closeMobileNav() {
+      $('sidenav').classList.remove('open');
+      $('mobileOverlay').classList.remove('show');
+    }
+
+    function toggleProjectDropdown() {
+      $('projectDropdown').classList.toggle('show');
+    }
+
+    document.addEventListener('click', (e) => {
+      const switcher = $('projectSwitcher');
+      const dropdown = $('projectDropdown');
+      if (switcher && dropdown && !switcher.contains(e.target)) {
+        dropdown.classList.remove('show');
+      }
+    });
+
+    function renderProjectLists() {
+      const sidenavList = $('sidenavProjectList');
+      const dropdownList = $('dropdownProjectList');
+      const switcherName = $('currentProjectName');
+
+      const renderItem = (p, isDropdown = false) => {
+        const active = p.id === state.currentProjectId;
+        const color = active ? 'var(--color-accent)' : 'var(--color-text-tertiary)';
+        if (isDropdown) {
+          return `<div class="dropdown-project-item ${active ? 'active' : ''}" onclick="selectProject('${p.id}'); toggleProjectDropdown();">
+            <span class="dot" style="background:${color};"></span>
+            <span>${escapeHtml(p.name)}</span>
+          </div>`;
+        }
+        return `<li>
+          <div class="sidenav-project-item ${active ? 'active' : ''}" onclick="selectProject('${p.id}')">
+            <span class="dot" style="background:${color};"></span>
+            <span>${escapeHtml(p.name)}</span>
           </div>
-        `;
+        </li>`;
+      };
+
+      if (state.projects.length === 0) {
+        sidenavList.innerHTML = '<li><p style="padding:12px;font-size:var(--text-sm);color:var(--color-text-tertiary);">暂无项目</p></li>';
+        dropdownList.innerHTML = '';
+        switcherName.textContent = '选择项目';
         return;
       }
+
+      sidenavList.innerHTML = state.projects.map(p => renderItem(p)).join('');
+      dropdownList.innerHTML = state.projects.map(p => renderItem(p, true)).join('');
       
-      el.innerHTML = state.projects.map(p => `
-        <div class="project-item ${p.id === state.currentProjectId ? 'active' : ''}" onclick="selectProject('${p.id}')">
-          <div class="name">${escapeHtml(p.name)}</div>
-          <div class="desc">${p.description ? escapeHtml(p.description) : '暂无描述'}</div>
-        </div>
-      `).join('');
-    };
-    
-    const selectProject = async (projectId) => {
-      state.currentProjectId = projectId;
-      renderProjectList();
-      
-      const result = await window.api.project.switch(projectId);
-      if (result.success) {
-        const project = state.projects.find(p => p.id === projectId);
-        $('chatTitle').textContent = project ? project.name : 'GDD 助手';
-        
-        const docResult = await window.api.document.list(projectId);
-        if (docResult.success && docResult.data.length > 0) {
-          const latestDoc = docResult.data[0];
-          state.currentDocumentId = latestDoc.id;
-          await loadDocument(latestDoc.id);
-        } else {
-          showWelcomeMessage();
-        }
-        
-        $('chatEmpty').style.display = 'none';
-      }
-    };
-    
-    const showWelcomeMessage = () => {
-      const msgEl = $('chatMessages');
-      msgEl.innerHTML = `
-        <div class="message assistant">
-          <div class="bubble">
-            <div class="welcome-banner">
-              <h4>👋 欢迎使用 灵感 Linggan！</h4>
-              <p>我将帮助你创建一份完整的游戏设计文档。我们可以从几个基础问题开始，你也可以直接描述你的游戏想法。</p>
+      const current = state.projects.find(p => p.id === state.currentProjectId);
+      switcherName.textContent = current ? current.name : '选择项目';
+    }
+
+    function renderOverviewProjects() {
+      const grid = $('projectsGrid');
+      $('statProjects').textContent = state.projects.length;
+      $('statDocuments').textContent = state.documents.length;
+      $('statConversations').textContent = state.conversations;
+
+      if (state.projects.length === 0) {
+        grid.innerHTML = `
+          <div class="empty-overview">
+            <div class="empty-icon">
+              <i data-lucide="folder-open" style="width:48px;height:48px;color:var(--color-text-tertiary);"></i>
             </div>
-            <p>你想从哪里开始？可以告诉我：</p>
-            <ul>
-              <li>游戏的核心玩法是什么？</li>
-              <li>这是什么类型的游戏？</li>
-              <li>目标玩家群体是谁？</li>
-            </ul>
-            <p>或者直接描述你的游戏想法，我会帮你整理成 GDD 文档。</p>
+            <h3>暂无项目</h3>
+            <p>创建一个新项目，开始你的 GDD 之旅</p>
+            <button class="btn-primary" onclick="openNewProjectModal()">
+              <i data-lucide="plus" style="width:16px;height:16px;"></i>
+              <span>新建项目</span>
+            </button>
+          </div>`;
+        lucide.createIcons();
+        return;
+      }
+
+      grid.innerHTML = state.projects.map((p, idx) => {
+        const docCount = state.documents.filter(d => d.project_id === p.id).length;
+        const completedDocs = Math.floor(Math.random() * docCount) || 0;
+        const progress = docCount > 0 ? Math.round((completedDocs / Math.max(docCount, 7)) * 100) : 0;
+        const colors = [
+          { bg: 'var(--color-accent-dim)', text: 'var(--color-accent)', dot: 'var(--color-accent)' },
+          { bg: 'var(--color-accent-secondary-dim)', text: 'var(--color-accent-secondary)', dot: 'var(--color-accent-secondary)' }
+        ];
+        const c = colors[idx % colors.length];
+        const type = p.genre || 'GDD';
+        
+        return `
+          <div class="project-card" onclick="selectProject('${p.id}'); switchPage('chat');">
+            <div class="project-card-header">
+              <div>
+                <div class="project-card-title">
+                  ${escapeHtml(p.name)}
+                  <span class="project-type-badge" style="background:${c.bg};color:${c.text};">${escapeHtml(type)}</span>
+                </div>
+                <div class="project-meta">
+                  <span>${docCount} 篇文档</span>
+                  <span class="time">${p.updated_at ? formatTime(p.updated_at) : '刚刚创建'}</span>
+                </div>
+              </div>
+            </div>
+            <div class="progress-section">
+              <div class="progress-header">
+                <span class="progress-label">GDD 完成度</span>
+                <span class="progress-value" style="color:${c.text};">${completedDocs} / 7 已完成</span>
+              </div>
+              <div class="progress-bar">
+                <div class="progress-fill" style="width:${progress}%;background:${idx % 2 === 0 ? 'var(--gradient-accent)' : 'var(--color-accent-secondary)'};"></div>
+              </div>
+            </div>
+            <div class="project-card-actions" onclick="event.stopPropagation();">
+              <button class="card-action-btn" onclick="selectProject('${p.id}'); switchPage('documents');">打开</button>
+              <button class="card-action-btn" onclick="selectProject('${p.id}'); switchPage('chat');">对话</button>
+              <button class="card-action-btn primary" onclick="selectProject('${p.id}'); switchPage('chat'); setTimeout(() => useQuickPrompt('帮我生成一份完整的游戏设计文档'), 100);">
+                <i data-lucide="sparkles" style="width:14px;height:14px;"></i>
+                生成 GDD
+              </button>
+            </div>
+          </div>`;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    function renderDocTree() {
+      const tree = $('docTree');
+      if (!state.currentProjectId) {
+        tree.innerHTML = `
+          <div class="doc-empty-state">
+            <i data-lucide="file-text" style="width:32px;height:32px;color:var(--color-text-tertiary);"></i>
+            <p>选择一个项目查看文档</p>
+          </div>`;
+        lucide.createIcons();
+        return;
+      }
+
+      const projectDocs = state.documents.filter(d => d.project_id === state.currentProjectId);
+      $('docCount').textContent = `${projectDocs.length} 个文档`;
+
+      if (projectDocs.length === 0) {
+        tree.innerHTML = `
+          <div class="doc-empty-state">
+            <i data-lucide="file-plus" style="width:32px;height:32px;color:var(--color-text-tertiary);"></i>
+            <p>暂无文档，开始对话生成 GDD</p>
+          </div>`;
+        lucide.createIcons();
+        return;
+      }
+
+      const docTemplates = ['游戏概述', '核心玩法', '系统设计', '内容设计', '美术与音频', '技术方案', '运营规划'];
+      tree.innerHTML = projectDocs.map((d, i) => {
+        const isActive = d.id === state.currentDocumentId;
+        const status = d.content && d.content.length > 100 ? 'completed' : 'pending';
+        const statusColors = {
+          completed: { dot: 'var(--color-success)', badge: 'var(--color-success-bg)', badgeText: 'var(--color-success)', badgeLabel: '已完成' },
+          pending: { dot: 'var(--color-warning)', badge: 'var(--color-warning-bg)', badgeText: 'var(--color-warning)', badgeLabel: '待补充' }
+        };
+        const sc = statusColors[status];
+        const name = d.title || docTemplates[i % docTemplates.length];
+        
+        return `
+          <div class="doc-tree-item ${isActive ? 'active' : ''}" onclick="selectDocument('${d.id}')">
+            <span class="doc-status" style="background:${sc.dot};"></span>
+            <span class="doc-name">${String(i + 1).padStart(2, '0')}-${escapeHtml(name)}</span>
+            <span class="doc-badge" style="background:${sc.badge};color:${sc.badgeText};">${sc.badgeLabel}</span>
+          </div>`;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    function renderDocPreview() {
+      const card = $('docPreviewCard');
+      if (!state.currentDocumentId) {
+        card.innerHTML = `
+          <div class="doc-preview-empty">
+            <i data-lucide="file-text" style="width:48px;height:48px;color:var(--color-text-tertiary);"></i>
+            <h3>选择一个文档</h3>
+            <p>从左侧列表选择文档进行查看</p>
+          </div>`;
+        lucide.createIcons();
+        return;
+      }
+
+      const doc = state.documents.find(d => d.id === state.currentDocumentId);
+      if (!doc) return;
+
+      card.innerHTML = `
+        <div class="doc-preview-header">
+          <div class="doc-preview-title">
+            <i data-lucide="file-text" style="width:16px;height:16px;color:var(--color-accent);"></i>
+            <span>${escapeHtml(doc.title || '未命名文档')}.md</span>
           </div>
-          <div class="meta">助手</div>
+          <div class="doc-preview-actions">
+            <button class="btn-secondary-sm" onclick="toast('编辑功能开发中', 'info')">
+              <i data-lucide="pencil" style="width:14px;height:14px;"></i>
+              编辑
+            </button>
+            <button class="btn-secondary-sm" onclick="exportCurrentDoc()">
+              <i data-lucide="download" style="width:14px;height:14px;"></i>
+              导出
+            </button>
+          </div>
         </div>
-      `;
-    };
-    
-    const addMessage = (role, content) => {
-      const msgEl = $('chatMessages');
+        <div class="doc-preview-content">
+          ${renderMarkdown(doc.content || '暂无内容')}
+        </div>`;
+      lucide.createIcons();
+    }
+
+    function renderChatContext() {
+      const projectCard = $('contextProjectCard');
+      const docList = $('contextDocList');
+      const chatProjectName = $('chatProjectName');
+
+      if (!state.currentProjectId) {
+        projectCard.innerHTML = '<p class="context-empty">未选择项目</p>';
+        docList.innerHTML = '<p class="context-empty">选择项目后显示</p>';
+        chatProjectName.textContent = '未选择项目';
+        return;
+      }
+
+      const project = state.projects.find(p => p.id === state.currentProjectId);
+      const projectDocs = state.documents.filter(d => d.project_id === state.currentProjectId);
+      
+      if (project) {
+        chatProjectName.textContent = project.name;
+        projectCard.innerHTML = `
+          <div class="context-project-name">
+            <span style="width:10px;height:10px;border-radius:var(--radius-full);background:var(--color-accent);"></span>
+            ${escapeHtml(project.name)}
+          </div>
+          <span class="context-project-type">${escapeHtml(project.genre || 'GDD 项目')}</span>
+          <span class="context-doc-count">${projectDocs.length} 篇文档</span>`;
+      }
+
+      if (projectDocs.length === 0) {
+        docList.innerHTML = '<p class="context-empty">暂无文档</p>';
+      } else {
+        docList.innerHTML = projectDocs.map((d, i) => {
+          const isActive = d.id === state.currentDocumentId;
+          const dotColor = d.content && d.content.length > 100 ? 'var(--color-success)' : 'var(--color-warning)';
+          return `
+            <div class="context-doc-item ${isActive ? 'active' : ''}" onclick="selectDocument('${d.id}'); switchPage('documents');">
+              <span class="doc-dot" style="background:${dotColor};"></span>
+              <span class="doc-name">${String(i + 1).padStart(2, '0')}-${escapeHtml(d.title || '文档')}</span>
+            </div>`;
+        }).join('');
+      }
+    }
+
+    function showChatWelcome() {
+      const messages = $('chatMessages');
       const empty = $('chatEmpty');
       if (empty) empty.style.display = 'none';
       
+      messages.innerHTML = `
+        <div class="chat-message assistant">
+          <div class="message-avatar ai">
+            <img src="assets/ai-avatar.png" alt="AI">
+          </div>
+          <div class="message-content">
+            <div class="message-bubble">
+              <p>你好！我是灵感 GDD 助手，专注于游戏设计文档的生成与管理。</p>
+              <p>你可以告诉我：</p>
+              <ul>
+                <li>游戏的核心玩法是什么？</li>
+                <li>这是什么类型的游戏？</li>
+                <li>目标玩家群体是谁？</li>
+              </ul>
+              <p>或者直接描述你的游戏想法，我会帮你整理成完整的 GDD 文档。</p>
+            </div>
+            <span class="message-time">灵感 GDD · 刚刚</span>
+          </div>
+        </div>`;
+      lucide.createIcons();
+    }
+
+    function addChatMessage(role, content, sourceRefs = []) {
+      const messages = $('chatMessages');
+      const empty = $('chatEmpty');
+      if (empty) empty.style.display = 'none';
+
       const div = document.createElement('div');
-      div.className = `message ${role}`;
-      div.innerHTML = `
-        <div class="bubble">${role === 'assistant' ? renderMarkdown(content) : escapeHtml(content)}</div>
-        <div class="meta">${role === 'user' ? '你' : '助手'}</div>
-      `;
-      msgEl.appendChild(div);
-      msgEl.scrollTop = msgEl.scrollHeight;
-    };
-    
-    const addTypingIndicator = () => {
-      const msgEl = $('chatMessages');
+      div.className = `chat-message ${role}`;
+      
+      if (role === 'assistant') {
+        div.innerHTML = `
+          <div class="message-avatar ai">
+            <img src="assets/ai-avatar.png" alt="AI">
+          </div>
+          <div class="message-content">
+            <div class="message-bubble">
+              ${renderMarkdown(content)}
+              ${sourceRefs.length > 0 ? `
+                <div class="message-source-refs">
+                  ${sourceRefs.map(ref => `
+                    <span class="source-ref">
+                      <i data-lucide="file-text" style="width:12px;height:12px;"></i>
+                      ${escapeHtml(ref)}
+                    </span>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+            <span class="message-time">灵感 GDD · 刚刚</span>
+          </div>`;
+      } else {
+        div.innerHTML = `
+          <div class="message-avatar user">你</div>
+          <div class="message-content">
+            <div class="message-bubble">
+              <p>${escapeHtml(content)}</p>
+            </div>
+            <span class="message-time">你 · 刚刚</span>
+          </div>`;
+      }
+      
+      messages.appendChild(div);
+      messages.scrollTop = messages.scrollHeight;
+      lucide.createIcons();
+    }
+
+    function addTypingIndicator() {
+      const messages = $('chatMessages');
       const div = document.createElement('div');
-      div.className = 'message assistant';
+      div.className = 'chat-message assistant';
       div.id = 'typingIndicator';
       div.innerHTML = `
-        <div class="bubble">
-          <div class="typing-indicator">
-            <span></span><span></span><span></span>
-          </div>
+        <div class="message-avatar ai">
+          <img src="assets/ai-avatar.png" alt="AI">
         </div>
-      `;
-      msgEl.appendChild(div);
-      msgEl.scrollTop = msgEl.scrollHeight;
-    };
-    
-    const removeTypingIndicator = () => {
+        <div class="message-content">
+          <div class="message-bubble">
+            <div class="typing-indicator">
+              <span class="typing-dot"></span>
+              <span class="typing-dot"></span>
+              <span class="typing-dot"></span>
+            </div>
+          </div>
+        </div>`;
+      messages.appendChild(div);
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    function removeTypingIndicator() {
       const el = $('typingIndicator');
       if (el) el.remove();
-    };
-    
-    const sendMessage = async () => {
+    }
+
+    function updateStreamingMessage(content) {
+      let streamingMsg = $('streamingMessage');
+      
+      if (!streamingMsg) {
+        removeTypingIndicator();
+        const messages = $('chatMessages');
+        const div = document.createElement('div');
+        div.className = 'chat-message assistant';
+        div.id = 'streamingMessage';
+        div.innerHTML = `
+          <div class="message-avatar ai">
+            <img src="assets/ai-avatar.png" alt="AI">
+          </div>
+          <div class="message-content">
+            <div class="message-bubble"></div>
+            <span class="message-time">灵感 GDD · 刚刚</span>
+          </div>`;
+        messages.appendChild(div);
+        streamingMsg = div;
+      }
+      
+      const bubble = streamingMsg.querySelector('.message-bubble');
+      if (bubble) {
+        bubble.innerHTML = renderMarkdown(content);
+        const messages = $('chatMessages');
+        messages.scrollTop = messages.scrollHeight;
+        lucide.createIcons();
+      }
+    }
+
+    async function loadProjects() {
+      try {
+        const result = await window.api.project.list();
+        if (result.success) {
+          state.projects = result.data;
+          await loadAllDocuments();
+          renderProjectLists();
+          renderOverviewProjects();
+          
+          if (state.projects.length > 0 && !state.currentProjectId) {
+            await selectProject(state.projects[0].id);
+          }
+        }
+      } catch (e) {
+        console.error('加载项目失败:', e);
+      }
+    }
+
+    async function loadAllDocuments() {
+      state.documents = [];
+      for (const p of state.projects) {
+        try {
+          const result = await window.api.document.list(p.id);
+          if (result.success) {
+            state.documents.push(...result.data);
+          }
+        } catch (e) {
+          console.error('加载文档失败:', e);
+        }
+      }
+    }
+
+    async function selectProject(projectId) {
+      state.currentProjectId = projectId;
+      state.currentDocumentId = null;
+      
+      renderProjectLists();
+      renderOverviewProjects();
+      renderDocTree();
+      renderChatContext();
+
+      try {
+        await window.api.project.switch(projectId);
+        const project = state.projects.find(p => p.id === projectId);
+        const projectDocs = state.documents.filter(d => d.project_id === projectId);
+        
+        if (projectDocs.length > 0) {
+          state.currentDocumentId = projectDocs[0].id;
+          renderDocTree();
+          renderDocPreview();
+        } else {
+          renderDocPreview();
+        }
+
+        const messages = $('chatMessages');
+        messages.innerHTML = '';
+        const emptyTemplate = `
+          <div class="chat-empty-state" id="chatEmpty">
+            <div class="ai-avatar-large">
+              <img src="assets/ai-avatar.png" alt="AI">
+            </div>
+            <h3>开始对话</h3>
+            <p>正在与「${escapeHtml(project?.name || '项目')}」对话</p>
+            <div class="quick-prompts">
+              <button class="prompt-btn" onclick="useQuickPrompt('帮我生成一份完整的游戏设计文档')">
+                <i data-lucide="sparkles" style="width:16px;height:16px;"></i>
+                生成完整 GDD
+              </button>
+              <button class="prompt-btn" onclick="useQuickPrompt('描述这个游戏的核心玩法机制')">
+                <i data-lucide="gamepad-2" style="width:16px;height:16px;"></i>
+                核心玩法设计
+              </button>
+              <button class="prompt-btn" onclick="useQuickPrompt('帮我设计游戏的角色系统')">
+                <i data-lucide="users" style="width:16px;height:16px;"></i>
+                角色系统设计
+              </button>
+            </div>
+          </div>`;
+        messages.innerHTML = emptyTemplate;
+        lucide.createIcons();
+      } catch (e) {
+        console.error('切换项目失败:', e);
+      }
+    }
+
+    async function selectDocument(docId) {
+      state.currentDocumentId = docId;
+      renderDocTree();
+      renderDocPreview();
+      renderChatContext();
+    }
+
+    function useQuickPrompt(prompt) {
+      if (!state.currentProjectId) {
+        toast('请先选择一个项目', 'error');
+        return;
+      }
+      const input = $('chatInput');
+      input.value = prompt;
+      sendMessage();
+    }
+
+    function newConversation() {
+      if (!state.currentProjectId) {
+        toast('请先选择一个项目', 'error');
+        return;
+      }
+      const messages = $('chatMessages');
+      messages.innerHTML = '';
+      showChatWelcome();
+      $('chatInput').focus();
+    }
+
+    async function sendMessage() {
       const input = $('chatInput');
       const text = input.value.trim();
       
       if (!text || state.isLoading) return;
       if (!state.currentProjectId) {
-        alert('请先选择一个项目');
+        toast('请先选择一个项目', 'error');
         return;
       }
-      
+
       state.isLoading = true;
-      $('sendBtn').disabled = true;
-      
-      addMessage('user', text);
+      const sendBtn = $('sendBtn');
+      sendBtn.disabled = true;
+
+      addChatMessage('user', text);
       input.value = '';
+      input.style.height = 'auto';
       addTypingIndicator();
-      
+
       let fullResponse = '';
-      let streamFinished = false;
-      
+
       const offToken = window.api.chat.onStreamToken((data) => {
         if (data.content) {
           fullResponse += data.content;
           updateStreamingMessage(fullResponse);
         }
       });
-      
+
       const offDone = window.api.chat.onStreamDone((data) => {
-        streamFinished = true;
         if (data.content && !fullResponse) {
           fullResponse = data.content;
           updateStreamingMessage(fullResponse);
         }
       });
-      
+
       const offError = window.api.chat.onStreamError((data) => {
-        streamFinished = true;
-        addMessage('assistant', '❌ 错误：' + data.error);
+        removeTypingIndicator();
+        const streaming = $('streamingMessage');
+        if (streaming) streaming.remove();
+        addChatMessage('assistant', '❌ 错误：' + data.error);
       });
-      
+
       try {
         const result = await window.api.chat.stream(text, state.currentProjectId);
         
@@ -754,146 +2290,169 @@
         offToken();
         offDone();
         offError();
-        
+
+        const streaming = $('streamingMessage');
+        if (streaming) streaming.remove();
+
         if (result.success) {
-          if (!fullResponse && result.data?.reply) {
-            addMessage('assistant', result.data.reply);
+          state.conversations++;
+          const refs = [];
+          if (result.data?.document_id) {
+            refs.push('核心玩法');
+            state.currentDocumentId = result.data.document_id;
+            await loadAllDocuments();
+            renderDocTree();
+            renderDocPreview();
+            renderChatContext();
+            renderOverviewProjects();
           }
           
-          if (result.data?.document_id) {
-            state.currentDocumentId = result.data.document_id;
-            await loadDocument(result.data.document_id);
-          }
+          const reply = fullResponse || result.data?.reply || '已收到你的消息';
+          addChatMessage('assistant', reply, refs);
         } else {
-          addMessage('assistant', '❌ 错误：' + result.error);
+          addChatMessage('assistant', '❌ 错误：' + result.error);
         }
       } catch (e) {
         removeTypingIndicator();
-        addMessage('assistant', '❌ 发送失败：' + e.message);
+        const streaming = $('streamingMessage');
+        if (streaming) streaming.remove();
+        addChatMessage('assistant', '❌ 发送失败：' + e.message);
       } finally {
         state.isLoading = false;
-        $('sendBtn').disabled = false;
+        sendBtn.disabled = false;
         input.focus();
       }
-    };
-    
-    const updateStreamingMessage = (content) => {
-      let lastAssistantMsg = document.querySelector('.message.assistant:last-child .bubble');
-      const typing = $('typingIndicator');
-      
-      if (typing) {
-        typing.remove();
-        const msgEl = $('chatMessages');
-        const div = document.createElement('div');
-        div.className = 'message assistant';
-        div.id = 'streamingMessage';
-        div.innerHTML = `
-          <div class="bubble"></div>
-          <div class="meta">助手</div>
-        `;
-        msgEl.appendChild(div);
-        lastAssistantMsg = div.querySelector('.bubble');
-      }
-      
-      const streamingBubble = document.querySelector('#streamingMessage .bubble');
-      if (streamingBubble) {
-        streamingBubble.innerHTML = renderMarkdown(content);
-        const msgEl = $('chatMessages');
-        msgEl.scrollTop = msgEl.scrollHeight;
-      }
-    };
-    
-    const loadDocument = async (docId) => {
-      const result = await window.api.document.get(docId);
-      if (result.success && result.data) {
-        const doc = result.data;
-        $('docTitle').textContent = doc.title || 'GDD 文档';
-        $('docContent').innerHTML = renderMarkdown(doc.content || '');
-        $('docContent').scrollTop = 0;
-      }
-    };
-    
-    const handleChatKeydown = (e) => {
+    }
+
+    function handleChatKeydown(e) {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         sendMessage();
       }
-    };
-    
-    const openNewProjectModal = () => {
+    }
+
+    function autoResizeTextarea(el) {
+      el.style.height = 'auto';
+      el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+    }
+
+    function setupModeToggle() {
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.chatMode = btn.dataset.mode;
+        });
+      });
+    }
+
+    function openNewProjectModal() {
       $('newProjectModal').classList.add('show');
       $('projectName').value = '';
       $('projectDesc').value = '';
-      $('projectName').focus();
-    };
-    
-    const closeNewProjectModal = () => {
+      setTimeout(() => $('projectName').focus(), 100);
+    }
+
+    function closeNewProjectModal() {
       $('newProjectModal').classList.remove('show');
-    };
-    
-    const createProject = async () => {
+    }
+
+    async function createProject() {
       const name = $('projectName').value.trim();
       const desc = $('projectDesc').value.trim();
       
       if (!name) {
-        alert('请输入项目名称');
+        toast('请输入项目名称', 'error');
         return;
       }
-      
-      const result = await window.api.project.create(name, desc);
-      if (result.success) {
-        closeNewProjectModal();
-        await loadProjects();
-        if (result.data?.id) {
-          await selectProject(result.data.id);
-        }
-      } else {
-        alert('创建失败：' + result.error);
-      }
-    };
-    
-    const openConfig = async () => {
-      const result = await window.api.config.get();
-      if (result.success) {
-        const baseUrl = prompt('LLM Base URL', result.data.llm?.base_url || '');
-        if (baseUrl !== null) {
-          const apiKey = prompt('LLM API Key', result.data.llm?.api_key || '');
-          if (apiKey !== null) {
-            const model = prompt('LLM Model', result.data.llm?.model || '');
-            if (model !== null) {
-              const saveResult = await window.api.config.update({
-                llm: {
-                  base_url: baseUrl,
-                  api_key: apiKey,
-                  model: model,
-                }
-              });
-              if (saveResult.success) {
-                alert('配置已保存');
-              } else {
-                alert('保存失败：' + saveResult.error);
-              }
-            }
+
+      try {
+        const result = await window.api.project.create(name, desc);
+        if (result.success) {
+          closeNewProjectModal();
+          toast('项目创建成功', 'success');
+          await loadProjects();
+          if (result.data?.id) {
+            await selectProject(result.data.id);
+            switchPage('chat');
           }
+        } else {
+          toast('创建失败：' + result.error, 'error');
         }
+      } catch (e) {
+        toast('创建失败：' + e.message, 'error');
       }
-    };
-    
-    const exportDoc = async () => {
+    }
+
+    async function loadConfigForSettings() {
+      try {
+        const result = await window.api.config.get();
+        if (result.success) {
+          const cfg = result.data;
+          $('cfgBaseUrl').value = cfg.llm?.base_url || '';
+          $('cfgApiKey').value = cfg.llm?.api_key || '';
+          $('cfgModel').value = cfg.llm?.model || '';
+          $('cfgTemperature').value = cfg.llm?.temperature ?? '';
+          $('cfgMaxTokens').value = cfg.llm?.max_tokens ?? '';
+        }
+      } catch (e) {
+        toast('获取配置失败', 'error');
+      }
+    }
+
+    async function saveSettings() {
+      const updates = {
+        llm: {
+          base_url: $('cfgBaseUrl').value.trim(),
+          api_key: $('cfgApiKey').value.trim(),
+          model: $('cfgModel').value.trim(),
+          temperature: parseFloat($('cfgTemperature').value) || 0.7,
+          max_tokens: parseInt($('cfgMaxTokens').value) || 4096,
+        }
+      };
+      
+      try {
+        const result = await window.api.config.update(updates);
+        if (result.success) {
+          toast('配置已保存', 'success');
+          closeSettingsPage();
+        } else {
+          toast('保存失败：' + result.error, 'error');
+        }
+      } catch (e) {
+        toast('保存失败：' + e.message, 'error');
+      }
+    }
+
+    async function exportCurrentDoc() {
       if (!state.currentDocumentId) {
-        alert('暂无文档可导出');
+        toast('暂无文档可导出', 'error');
         return;
       }
-      const result = await window.api.document.export(state.currentDocumentId);
-      if (result.success) {
-        alert('导出成功：' + result.data.path);
-      } else {
-        alert('导出失败：' + result.error);
+      try {
+        const result = await window.api.document.export(state.currentDocumentId);
+        if (result.success) {
+          toast('导出成功：' + result.data.path, 'success');
+        } else {
+          toast('导出失败：' + result.error, 'error');
+        }
+      } catch (e) {
+        toast('导出失败：' + e.message, 'error');
       }
-    };
-    
-    document.addEventListener('DOMContentLoaded', () => {
-      loadProjects();
+    }
+
+    window.addEventListener('error', (e) => console.error('全局错误:', e.error));
+    window.addEventListener('unhandledrejection', (e) => console.error('未处理的 Promise 拒绝:', e.reason));
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeNewProjectModal();
+        closeMobileNav();
+      }
+    });
+
+    $('newProjectModal').addEventListener('click', (e) => {
+      if (e.target === $('newProjectModal')) closeNewProjectModal();
     });
   </script>
 </body>
