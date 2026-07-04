@@ -12,7 +12,7 @@ import { getConfig } from '../config.js';
 import { logger } from '../../utils/logger.js';
 import {
   getOrCreateConversation,
-  addMessage as saveMessage,
+  addMessage as persistMessage,
   clearConversation as clearConv,
 } from '../services/conversation.js';
 
@@ -51,7 +51,7 @@ const loadConversationState = (projectId: string | null): ConversationState => {
 
 const addMessage = (conv: ConversationState, role: LLMMessage['role'], content: string) => {
   conv.messages.push({ role, content });
-  saveMessage(conv.conversationId, role, content);
+  persistMessage(conv.conversationId, role, content);
 };
 
 const initLLMConfig = () => {
@@ -99,7 +99,6 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
       initLLMConfig();
       const llm = getLLMProvider();
       addMessage(conv, 'user', message);
-      saveMessage(conv.conversationId, 'user', message);
 
       const baseUrl = (llm as any).config?.base_url || 'https://api.deepseek.com';
       const apiKey = (llm as any).config?.api_key || '';
@@ -160,7 +159,6 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
       }
 
       addMessage(conv, 'assistant', fullContent);
-      saveMessage(conv.conversationId, 'assistant', fullContent);
 
       event.sender.send('chat:stream-done', {
         content: fullContent,
@@ -175,13 +173,14 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
       event.sender.send('chat:stream-error', {
         error: error instanceof Error ? error.message : String(error),
       });
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   });
 
   ipcMain.handle('chat:history', async (_event, { projectId }: { projectId?: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = loadConversationState(pid);    return {
+    const conv = loadConversationState(pid);
+    return {
       success: true,
       data: {
         messages: conv.messages.filter((m) => m.role !== 'system'),

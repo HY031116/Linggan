@@ -1,4 +1,5 @@
-﻿import fs from 'fs';
+﻿import crypto from 'crypto';
+import fs from 'fs';
 import path from 'path';
 import { query, queryOne, run } from '../db.js';
 import { logger } from '../../utils/logger.js';

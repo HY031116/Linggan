@@ -126,13 +126,14 @@ export const saveConfig = (updates: Partial<Config>): Config => {
 
   const configPath = getConfigPath();
   try {
-    fs.writeFileSync(configPath, yaml.dump(merged), 'utf-8');
-    configInstance = merged;
+    const validated = ConfigSchema.parse(merged);
+    fs.writeFileSync(configPath, yaml.dump(validated), 'utf-8');
+    configInstance = validated;
+    return validated;
   } catch (error) {
     logger.error({ error }, '保存配置失败');
+    return current;
   }
-
-  return merged;
 };
 
 export const getConfig = (): Config => {

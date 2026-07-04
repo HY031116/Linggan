@@ -81,6 +81,8 @@ export const initDatabase = async (): Promise<void> => {
 const createTables = () => {
   if (!db) return;
 
+  db.run('PRAGMA foreign_keys = ON');
+
   db.run(`
     CREATE TABLE IF NOT EXISTS projects (
       id TEXT PRIMARY KEY,

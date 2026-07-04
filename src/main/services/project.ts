@@ -1,4 +1,5 @@
-﻿import { query, queryOne, run } from '../db.js';
+﻿import crypto from 'crypto';
+import { query, queryOne, run } from '../db.js';
 import { logger } from '../../utils/logger.js';
 
 export interface Project {

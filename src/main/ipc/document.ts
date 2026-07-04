@@ -90,7 +90,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       if (!doc || !doc.file_path) {
         return { success: false, error: '文档不存在', code: 'NOT_FOUND' };
       }
-      return { success: true, data: { filePath: doc.file_path } };
+      return { success: true, data: { path: doc.file_path } };
     } catch (error) {
       logger.error({ error, id }, '导出文档失败');
       return { success: false, error: (error as Error).message };

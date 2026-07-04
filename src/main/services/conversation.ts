@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { query, queryOne, run } from '../db.js';
 import { logger } from '../../utils/logger.js';
 import { LLMMessage } from '../../services/llm.js';
@@ -87,10 +88,17 @@ export const addMessage = (
 
 export const clearConversation = (projectId: string | null): boolean => {
   try {
-    const conversation = queryOne<Conversation>(
-      'SELECT * FROM conversations WHERE project_id = ? ORDER BY updated_at DESC LIMIT 1',
-      [projectId || '']
-    );
+    let conversation: Conversation | null = null;
+    if (projectId === null) {
+      conversation = queryOne<Conversation>(
+        'SELECT * FROM conversations WHERE project_id IS NULL ORDER BY updated_at DESC LIMIT 1'
+      );
+    } else {
+      conversation = queryOne<Conversation>(
+        'SELECT * FROM conversations WHERE project_id = ? ORDER BY updated_at DESC LIMIT 1',
+        [projectId]
+      );
+    }
     if (conversation) {
       run('DELETE FROM messages WHERE conversation_id = ?', [conversation.id]);
       run('DELETE FROM conversations WHERE id = ?', [conversation.id]);

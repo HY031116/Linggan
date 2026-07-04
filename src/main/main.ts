@@ -9,8 +9,13 @@ import { loadConfig, setDataPath } from './config.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const dataRoot = path.join(process.cwd(), 'data');
-app.setPath('userData', dataRoot);
+const isDev = /[\\/]node_modules[\\/]electron[\\/]/.test(process.execPath);
+const dataRoot = isDev
+  ? path.join(process.cwd(), 'data')
+  : app.getPath('userData');
+if (isDev) {
+  app.setPath('userData', dataRoot);
+}
 setDataPath(dataRoot);
 
 let mainWindow: BrowserWindow | null = null;
@@ -22,6 +27,23 @@ process.on('uncaughtException', (error) => {
 process.on('unhandledRejection', (reason) => {
   logger.error({ reason }, '主进程未处理的 Promise 拒绝');
 });
+
+const ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
+
+const openExternalSafe = (url: string) => {
+  try {
+    const parsed = new URL(url);
+    if (ALLOWED_PROTOCOLS.has(parsed.protocol)) {
+      shell.openExternal(url);
+      return true;
+    }
+    logger.warn({ url, protocol: parsed.protocol }, '拒绝打开非 http(s) 链接');
+    return false;
+  } catch {
+    logger.warn({ url }, '无效 URL，拒绝打开');
+    return false;
+  }
+};
 
 const createWindow = () => {
   mainWindow = new BrowserWindow({
@@ -39,8 +61,6 @@ const createWindow = () => {
     },
   });
 
-  const isDev = !app.isPackaged;
-
   if (isDev) {
     mainWindow.loadFile(path.join(__dirname, '../../src/renderer/index.html'));
     mainWindow.webContents.openDevTools();
@@ -54,7 +74,7 @@ const createWindow = () => {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    openExternalSafe(url);
     return { action: 'deny' };
   });
 
@@ -65,17 +85,9 @@ const createWindow = () => {
   logger.info('主窗口已创建');
 };
 
-const sleep = (ms: number): Promise<void> => {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-};
-
 app.whenReady().then(async () => {
   logger.info('应用已就绪');
-  logger.info({ dataPath: dataRoot }, '数据路径已设置');
-
-  createWindow();
-
-  await sleep(500);
+  logger.info({ dataPath: dataRoot, isDev }, '数据路径已设置');
 
   try {
     loadConfig();
@@ -97,6 +109,8 @@ app.whenReady().then(async () => {
   } catch (error) {
     logger.error({ error }, 'IPC 处理器注册失败');
   }
+
+  createWindow();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -133,7 +147,7 @@ ipcMain.handle('app:openDataFolder', async () => {
   return { success: true, data: { opened: true } };
 });
 
-ipcMain.handle('app:openExternal', async (_event, { url }) => {
-  shell.openExternal(url);
-  return { success: true, data: { opened: true } };
+ipcMain.handle('app:openExternal', async (_event, { url }: { url: string }) => {
+  const opened = openExternalSafe(url);
+  return { success: opened, data: { opened } };
 });
