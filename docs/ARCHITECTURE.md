@@ -142,16 +142,22 @@
 
 ### 3.1 数据存储位置
 
+开发环境（`npm start`）：
 ```
-Windows: %APPDATA%/Linggan/
-macOS:   ~/Library/Application Support/Linggan/
-Linux:   ~/.config/Linggan/
+<项目根目录>/data/
+```
+
+生产环境（打包安装后）：
+```
+Windows: %APPDATA%/linggan/
+macOS:   ~/Library/Application Support/linggan/
+Linux:   ~/.config/linggan/
 ```
 
 目录结构：
 ```
 Linggan/
-├── config.json              # 应用配置
+├── config.yaml              # 应用配置
 ├── linggan.db                 # SQLite 数据库
 ├── projects/                # 项目文档（Markdown 文件）
 │   ├── project-id-1/

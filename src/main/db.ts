@@ -2,12 +2,11 @@
 import path from 'path';
 import fs from 'fs';
 import { logger } from '../utils/logger.js';
+import { getDataPath } from './config.js';
 
 let db: SqlJsDatabase | null = null;
-
-const getDataPath = (): string => {
-  return path.join(process.cwd(), 'data');
-};
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+const SAVE_DEBOUNCE_MS = 500;
 
 const getDbPath = (): string => {
   return path.join(getDataPath(), 'linggan.db');
@@ -22,18 +21,37 @@ export const getDatabase = (): SqlJsDatabase => {
 
 const saveDatabase = () => {
   if (!db) return;
-  try {
-    const dbPath = getDbPath();
-    const dbDir = path.dirname(dbPath);
-    if (!fs.existsSync(dbDir)) {
-      fs.mkdirSync(dbDir, { recursive: true });
+  const dbPath = getDbPath();
+  const data = db.export();
+  const buffer = Buffer.from(data);
+
+  const attempt = (retries: number) => {
+    try {
+      const dbDir = path.dirname(dbPath);
+      if (!fs.existsSync(dbDir)) {
+        fs.mkdirSync(dbDir, { recursive: true });
+      }
+      fs.writeFileSync(dbPath, buffer);
+    } catch (error) {
+      if (retries > 0) {
+        setTimeout(() => attempt(retries - 1), 500);
+      } else {
+        logger.error({ error }, '保存数据库失败');
+      }
     }
-    const data = db.export();
-    const buffer = Buffer.from(data);
-    fs.writeFileSync(dbPath, buffer);
-  } catch (error) {
-    logger.error({ error }, '保存数据库失败');
+  };
+
+  attempt(5);
+};
+
+const scheduleSave = () => {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
   }
+  saveTimer = setTimeout(() => {
+    saveDatabase();
+    saveTimer = null;
+  }, SAVE_DEBOUNCE_MS);
 };
 
 export const initDatabase = async (): Promise<void> => {
@@ -56,7 +74,7 @@ export const initDatabase = async (): Promise<void> => {
   }
 
   createTables();
-  saveDatabase();
+  scheduleSave();
   logger.info('数据库初始化完成');
 };
 
@@ -133,9 +151,29 @@ const createTables = () => {
   logger.info('数据库表已创建');
 };
 
+const flushSave = () => {
+  if (!db) return;
+  try {
+    const dbPath = getDbPath();
+    const dbDir = path.dirname(dbPath);
+    if (!fs.existsSync(dbDir)) {
+      fs.mkdirSync(dbDir, { recursive: true });
+    }
+    const data = db.export();
+    const buffer = Buffer.from(data);
+    fs.writeFileSync(dbPath, buffer);
+  } catch (error) {
+    logger.error({ error }, '同步保存数据库失败');
+  }
+};
+
 export const closeDatabase = () => {
   if (db) {
-    saveDatabase();
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    flushSave();
     db.close();
     db = null;
     logger.info('数据库连接已关闭');
@@ -165,7 +203,7 @@ export const queryOne = <T>(sql: string, params: unknown[] = []): T | null => {
 export const run = (sql: string, params: unknown[] = []): void => {
   if (!db) throw new Error('数据库未初始化');
   db.run(sql, params);
-  saveDatabase();
+  scheduleSave();
 };
 
 export default {

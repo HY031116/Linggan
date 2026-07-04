@@ -4,10 +4,14 @@ import { fileURLToPath } from 'url';
 import { logger } from '../utils/logger.js';
 import { initDatabase, closeDatabase } from './db.js';
 import { registerIpcHandlers } from './ipc/index.js';
-import { loadConfig } from './config.js';
+import { loadConfig, setDataPath } from './config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const dataRoot = path.join(process.cwd(), 'data');
+app.setPath('userData', dataRoot);
+setDataPath(dataRoot);
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -26,11 +30,12 @@ const createWindow = () => {
     minWidth: 800,
     minHeight: 600,
     title: '灵感 Linggan',
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
@@ -42,6 +47,11 @@ const createWindow = () => {
   } else {
     mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
   }
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
+    logger.info('主窗口已显示');
+  });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
@@ -55,8 +65,17 @@ const createWindow = () => {
   logger.info('主窗口已创建');
 };
 
+const sleep = (ms: number): Promise<void> => {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+};
+
 app.whenReady().then(async () => {
   logger.info('应用已就绪');
+  logger.info({ dataPath: dataRoot }, '数据路径已设置');
+
+  createWindow();
+
+  await sleep(500);
 
   try {
     loadConfig();
@@ -78,8 +97,6 @@ app.whenReady().then(async () => {
   } catch (error) {
     logger.error({ error }, 'IPC 处理器注册失败');
   }
-
-  createWindow();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -106,13 +123,13 @@ ipcMain.handle('app:info', async () => {
       name: '灵感 Linggan',
       version: app.getVersion(),
       platform: process.platform,
-      dataPath: app.getPath('userData'),
+      dataPath: dataRoot,
     },
   };
 });
 
 ipcMain.handle('app:openDataFolder', async () => {
-  shell.openPath(app.getPath('userData'));
+  shell.openPath(dataRoot);
   return { success: true, data: { opened: true } };
 });
 

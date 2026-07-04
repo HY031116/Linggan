@@ -597,7 +597,7 @@
     };
     
     const loadProjects = async () => {
-      const result = await window.ipc.invoke('project:list');
+      const result = await window.api.project.list();
       if (result.success) {
         state.projects = result.data;
         renderProjectList();
@@ -631,12 +631,12 @@
       state.currentProjectId = projectId;
       renderProjectList();
       
-      const result = await window.ipc.invoke('project:switch', { id: projectId });
+      const result = await window.api.project.switch(projectId);
       if (result.success) {
         const project = state.projects.find(p => p.id === projectId);
         $('chatTitle').textContent = project ? project.name : 'GDD 助手';
         
-        const docResult = await window.ipc.invoke('document:list', { projectId: projectId });
+        const docResult = await window.api.document.list(projectId);
         if (docResult.success && docResult.data.length > 0) {
           const latestDoc = docResult.data[0];
           state.currentDocumentId = latestDoc.id;
@@ -727,14 +727,14 @@
       let fullResponse = '';
       let streamFinished = false;
       
-      const offToken = window.ipc.on('chat:stream-token', (data) => {
+      const offToken = window.api.chat.onStreamToken((data) => {
         if (data.content) {
           fullResponse += data.content;
           updateStreamingMessage(fullResponse);
         }
       });
       
-      const offDone = window.ipc.on('chat:stream-done', (data) => {
+      const offDone = window.api.chat.onStreamDone((data) => {
         streamFinished = true;
         if (data.content && !fullResponse) {
           fullResponse = data.content;
@@ -742,16 +742,13 @@
         }
       });
       
-      const offError = window.ipc.on('chat:stream-error', (data) => {
+      const offError = window.api.chat.onStreamError((data) => {
         streamFinished = true;
         addMessage('assistant', '❌ 错误：' + data.error);
       });
       
       try {
-        const result = await window.ipc.invoke('chat:stream', {
-          projectId: state.currentProjectId,
-          message: text,
-        });
+        const result = await window.api.chat.stream(text, state.currentProjectId);
         
         removeTypingIndicator();
         offToken();
@@ -807,7 +804,7 @@
     };
     
     const loadDocument = async (docId) => {
-      const result = await window.ipc.invoke('document:get', { id: docId });
+      const result = await window.api.document.get(docId);
       if (result.success && result.data) {
         const doc = result.data;
         $('docTitle').textContent = doc.title || 'GDD 文档';
@@ -843,7 +840,7 @@
         return;
       }
       
-      const result = await window.ipc.invoke('project:create', { name, description: desc });
+      const result = await window.api.project.create(name, desc);
       if (result.success) {
         closeNewProjectModal();
         await loadProjects();
@@ -856,7 +853,7 @@
     };
     
     const openConfig = async () => {
-      const result = await window.ipc.invoke('config:get');
+      const result = await window.api.config.get();
       if (result.success) {
         const baseUrl = prompt('LLM Base URL', result.data.llm?.base_url || '');
         if (baseUrl !== null) {
@@ -864,7 +861,7 @@
           if (apiKey !== null) {
             const model = prompt('LLM Model', result.data.llm?.model || '');
             if (model !== null) {
-              const saveResult = await window.ipc.invoke('config:update', {
+              const saveResult = await window.api.config.update({
                 llm: {
                   base_url: baseUrl,
                   api_key: apiKey,
@@ -887,7 +884,7 @@
         alert('暂无文档可导出');
         return;
       }
-      const result = await window.ipc.invoke('document:export', { id: state.currentDocumentId });
+      const result = await window.api.document.export(state.currentDocumentId);
       if (result.success) {
         alert('导出成功：' + result.data.path);
       } else {

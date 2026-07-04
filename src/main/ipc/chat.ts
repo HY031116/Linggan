@@ -5,36 +5,53 @@ import {
   initGuideState,
   processGuideAnswer,
   generateGDDFromGuide,
+  GuideState,
 } from '../../agents/gdd-generator.js';
 import { getCurrentProjectId } from './project.js';
 import { getConfig } from '../config.js';
 import { logger } from '../../utils/logger.js';
+import {
+  getOrCreateConversation,
+  addMessage as saveMessage,
+  clearConversation as clearConv,
+} from '../services/conversation.js';
 
 interface ConversationState {
   messages: LLMMessage[];
-  guideState: any;
+  guideState: GuideState | null;
   mode: 'chat' | 'guide';
   templateId: string;
+  conversationId: string;
 }
 
 const conversations: Map<string, ConversationState> = new Map();
 
-const getOrCreateConversation = (projectId: string | null): ConversationState => {
+const SYSTEM_PROMPT: LLMMessage = {
+  role: 'system',
+  content: '你是一个专业的游戏设计文档助手，可以帮助用户生成、管理和迭代游戏设计文档（GDD）。用户可以：\n1. 描述游戏想法，帮你生成 GDD\n2. 提问关于游戏设计的问题\n3. 要求修改或迭代已有文档\n4. 使用 /gdd 命令开始引导式生成\n请用简洁专业的语气回答。',
+};
+
+const loadConversationState = (projectId: string | null): ConversationState => {
   const key = projectId || 'default';
-  if (!conversations.has(key)) {
-    conversations.set(key, {
-      messages: [
-        {
-          role: 'system',
-          content: '你是一个专业的游戏设计文档助手，可以帮助用户生成、管理和迭代游戏设计文档（GDD）。用户可以：\n1. 描述游戏想法，帮你生成 GDD\n2. 提问关于游戏设计的问题\n3. 要求修改或迭代已有文档\n4. 使用 /gdd 命令开始引导式生成\n请用简洁专业的语气回答。',
-        },
-      ],
-      guideState: null,
-      mode: 'chat',
-      templateId: 'mini',
-    });
+  if (conversations.has(key)) {
+    return conversations.get(key)!;
   }
-  return conversations.get(key)!;
+
+  const { conversation, messages } = getOrCreateConversation(projectId);
+  const state: ConversationState = {
+    messages: messages.length > 0 ? messages : [SYSTEM_PROMPT],
+    guideState: null,
+    mode: 'chat',
+    templateId: 'mini',
+    conversationId: conversation.id,
+  };
+  conversations.set(key, state);
+  return state;
+};
+
+const addMessage = (conv: ConversationState, role: LLMMessage['role'], content: string) => {
+  conv.messages.push({ role, content });
+  saveMessage(conv.conversationId, role, content);
 };
 
 const initLLMConfig = () => {
@@ -52,8 +69,7 @@ const initLLMConfig = () => {
 export const registerChatIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('chat:send', async (event, { message, projectId }: { message: string; projectId?: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConversation(pid);
-
+    const conv = loadConversationState(pid);
     try {
       initLLMConfig();
 
@@ -78,12 +94,12 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
 
   ipcMain.handle('chat:stream', async (event, { message, projectId }: { message: string; projectId?: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConversation(pid);
-
+    const conv = loadConversationState(pid);
     try {
       initLLMConfig();
       const llm = getLLMProvider();
-      conv.messages.push({ role: 'user', content: message });
+      addMessage(conv, 'user', message);
+      saveMessage(conv.conversationId, 'user', message);
 
       const baseUrl = (llm as any).config?.base_url || 'https://api.deepseek.com';
       const apiKey = (llm as any).config?.api_key || '';
@@ -143,7 +159,8 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
         }
       }
 
-      conv.messages.push({ role: 'assistant', content: fullContent });
+      addMessage(conv, 'assistant', fullContent);
+      saveMessage(conv.conversationId, 'assistant', fullContent);
 
       event.sender.send('chat:stream-done', {
         content: fullContent,
@@ -164,8 +181,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
 
   ipcMain.handle('chat:history', async (_event, { projectId }: { projectId?: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConversation(pid);
-    return {
+    const conv = loadConversationState(pid);    return {
       success: true,
       data: {
         messages: conv.messages.filter((m) => m.role !== 'system'),
@@ -178,6 +194,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     const pid = projectId || getCurrentProjectId();
     const key = pid || 'default';
     conversations.delete(key);
+    clearConv(pid);
     return { success: true, data: { cleared: true } };
   });
 };
@@ -206,11 +223,9 @@ const handleGddCommand = async (
     if (description) {
       const result = await generateGDDQuick(projectId, description, templateId);
       if (result.success && result.document) {
-        conv.messages.push({ role: 'user', content: message });
-        conv.messages.push({
-          role: 'assistant',
-          content: `已为你生成 ${templateId === 'mini' ? '迷你版' : '标准版'} GDD：**${result.document.title}**\n\n你可以在右侧文档预览中查看完整内容，也可以继续问我关于这份文档的问题。`,
-        });
+        addMessage(conv, 'user', message);
+        const assistantContent = `已为你生成 ${templateId === 'mini' ? '迷你版' : '标准版'} GDD：**${result.document.title}**\n\n你可以在右侧文档预览中查看完整内容，也可以继续问我关于这份文档的问题。`;
+        addMessage(conv, 'assistant', assistantContent);
         return {
           success: true,
           data: {
@@ -234,8 +249,8 @@ const handleGddCommand = async (
     conv.templateId = templateId;
 
     const firstQuestion = conv.guideState.questions[0];
-    conv.messages.push({ role: 'user', content: message });
-    conv.messages.push({ role: 'assistant', content: `好的，我们开始一步步来生成${templateId === 'mini' ? '迷你版' : '标准版'} GDD。\n\n第一个问题：${firstQuestion}` });
+    addMessage(conv, 'user', message);
+    addMessage(conv, 'assistant', `好的，我们开始一步步来生成${templateId === 'mini' ? '迷你版' : '标准版'} GDD。\n\n第一个问题：${firstQuestion}`);
 
     return {
       success: true,
@@ -252,11 +267,9 @@ const handleGddCommand = async (
   if (description) {
     const result = await generateGDDQuick(projectId, description, 'mini');
     if (result.success && result.document) {
-      conv.messages.push({ role: 'user', content: message });
-      conv.messages.push({
-        role: 'assistant',
-        content: `已为你生成 GDD：**${result.document.title}**\n\n你可以在右侧文档预览中查看完整内容。`,
-      });
+      addMessage(conv, 'user', message);
+      const replyContent = `已为你生成 GDD：**${result.document.title}**\n\n你可以在右侧文档预览中查看完整内容。`;
+      addMessage(conv, 'assistant', replyContent);
       return {
         success: true,
         data: {
@@ -275,8 +288,8 @@ const handleGddCommand = async (
   conv.templateId = 'mini';
 
   const firstQuestion = conv.guideState.questions[0];
-  conv.messages.push({ role: 'user', content: message });
-  conv.messages.push({ role: 'assistant', content: `好的，我们开始一步步来生成 GDD。\n\n第一个问题：${firstQuestion}` });
+  addMessage(conv, 'user', message);
+  addMessage(conv, 'assistant', `好的，我们开始一步步来生成 GDD。\n\n第一个问题：${firstQuestion}`);
 
   return {
     success: true,
@@ -309,7 +322,7 @@ const handleGuideMode = async (
     };
   }
 
-  const result = processGuideAnswer(conv.guideState, message);
+  const result = processGuideAnswer(conv.guideState!, message);
   conv.guideState = result.state;
 
   if (result.isComplete) {
@@ -321,15 +334,13 @@ const handleGuideMode = async (
       };
     }
 
-    const genResult = await generateGDDFromGuide(projectId, conv.guideState, conv.templateId);
+    const genResult = await generateGDDFromGuide(projectId, conv.guideState!, conv.templateId);
     conv.mode = 'chat';
 
     if (genResult.success && genResult.document) {
-      conv.messages.push({ role: 'user', content: message });
-      conv.messages.push({
-        role: 'assistant',
-        content: `好的，信息收集完成！已为你生成 GDD：**${genResult.document.title}**\n\n你可以在右侧查看完整文档。`,
-      });
+      addMessage(conv, 'user', message);
+      const doneContent = `好的，信息收集完成！已为你生成 GDD：**${genResult.document.title}**\n\n你可以在右侧查看完整文档。`;
+      addMessage(conv, 'assistant', doneContent);
       return {
         success: true,
         data: {
@@ -349,8 +360,8 @@ const handleGuideMode = async (
     };
   }
 
-  conv.messages.push({ role: 'user', content: message });
-  conv.messages.push({ role: 'assistant', content: result.question || '' });
+  addMessage(conv, 'user', message);
+  addMessage(conv, 'assistant', result.question || '');
 
   return {
     success: true,
@@ -370,10 +381,10 @@ const handleNormalChat = async (
   _sender: WebContents
 ) => {
   const llm = getLLMProvider();
-  conv.messages.push({ role: 'user', content: message });
+  addMessage(conv, 'user', message);
 
   const response = await llm.chat(conv.messages, { temperature: 0.7 });
-  conv.messages.push({ role: 'assistant', content: response.content });
+  addMessage(conv, 'assistant', response.content);
 
   return {
     success: true,

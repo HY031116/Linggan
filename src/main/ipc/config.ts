@@ -13,7 +13,7 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
     }
   });
 
-  ipcMain.handle('config:set', async (_event, updates: Record<string, any>) => {
+  ipcMain.handle('config:update', async (_event, updates: Record<string, unknown>) => {
     try {
       const config = saveConfig(updates);
       logger.info('配置已更新');

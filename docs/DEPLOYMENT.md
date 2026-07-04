@@ -125,7 +125,7 @@ linggan/
 ├── public/                       # 静态资源（图标等）
 ├── build/                        # electron-builder 配置资源
 ├── package.json
-├── tsconfig.json
+├── tsconfig.yaml
 ├── electron-builder.yml          # 打包配置
 └── docs/                         # 文档
 ```
@@ -136,13 +136,15 @@ linggan/
 
 ### 4.1 数据目录位置
 
-应用数据存储在系统的用户数据目录：
+**开发环境**（`npm start`）：数据存储在项目根目录的 `data/` 文件夹下。
+
+**生产环境**（打包安装后）：应用数据存储在系统的用户数据目录：
 
 | 系统 | 路径 |
 |------|------|
-| **Windows** | `%APPDATA%\Linggan\` |
-| **macOS** | `~/Library/Application Support/Linggan/` |
-| **Linux** | `~/.config/Linggan/` |
+| **Windows** | `%APPDATA%\linggan\` |
+| **macOS** | `~/Library/Application Support/linggan/` |
+| **Linux** | `~/.config/linggan/` |
 
 > **为什么存在 AppData 而不是应用目录？**
 > 第一性原则推导：
@@ -155,7 +157,7 @@ linggan/
 
 ```
 Linggan/
-├── config.json              # 应用配置（模型、主题等）
+├── config.yaml              # 应用配置（模型、主题等）
 ├── linggan.db             # SQLite 数据库
 ├── projects/                # 项目文档
 │   ├── <project-id>/
@@ -180,7 +182,7 @@ Linggan/
 
 ### 5.1 配置项
 
-应用配置存储在 `config.json` 中，也可以在应用的「设置」页面修改。
+应用配置存储在 `config.yaml` 中，也可以在应用的「设置」页面修改。
 
 ```json
 {
@@ -329,7 +331,7 @@ const result = await ipc.invoke('project:create', { name: '我的游戏' });
 
 **常见原因**：
 1. **数据目录损坏**：备份后删除数据目录，重启应用
-2. **配置格式错误**：检查 `config.json` 是否为合法 JSON
+2. **配置格式错误**：检查 `config.yaml` 是否为合法 JSON
 3. **端口占用**：如果启用了内置 HTTP 服务，检查 3000 端口
 
 ### 8.2 AI 不回复

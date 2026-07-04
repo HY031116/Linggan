@@ -1,6 +1,6 @@
-﻿import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer } from 'electron';
 
-const invoke = async (channel: string, ...args: unknown[]) => {
+const safeInvoke = async (channel: string, ...args: unknown[]) => {
   try {
     return await ipcRenderer.invoke(channel, ...args);
   } catch (error) {
@@ -11,14 +11,47 @@ const invoke = async (channel: string, ...args: unknown[]) => {
   }
 };
 
-contextBridge.exposeInMainWorld('ipc', {
-  invoke,
-  send: (channel: string, ...args: unknown[]) => {
-    ipcRenderer.send(channel, ...args);
+const safeOn = (channel: string, callback: (...args: unknown[]) => void) => {
+  const listener = (_event: unknown, ...args: unknown[]) => callback(...args);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+};
+
+contextBridge.exposeInMainWorld('api', {
+  app: {
+    info: () => safeInvoke('app:info'),
+    openDataFolder: () => safeInvoke('app:openDataFolder'),
+    openExternal: (url: string) => safeInvoke('app:openExternal', { url }),
   },
-  on: (channel: string, callback: (...args: unknown[]) => void) => {
-    const listener = (_event: unknown, ...args: unknown[]) => callback(...args);
-    ipcRenderer.on(channel, listener);
-    return () => ipcRenderer.removeListener(channel, listener);
+  project: {
+    list: () => safeInvoke('project:list'),
+    get: (id: string) => safeInvoke('project:get', { id }),
+    create: (name: string, description?: string) =>
+      safeInvoke('project:create', { name, description }),
+    switch: (id: string) => safeInvoke('project:switch', { id }),
+  },
+  document: {
+    list: (projectId: string) => safeInvoke('document:list', { projectId }),
+    get: (id: string) => safeInvoke('document:get', { id }),
+    create: (projectId: string, title: string, content: string, templateId?: string) =>
+      safeInvoke('document:create', { projectId, title, content, templateId }),
+    export: (id: string) => safeInvoke('document:export', { id }),
+  },
+  chat: {
+    send: (message: string, projectId?: string, conversationId?: string) =>
+      safeInvoke('chat:send', { message, projectId, conversationId }),
+    stream: (message: string, projectId?: string, conversationId?: string) =>
+      safeInvoke('chat:stream', { message, projectId, conversationId }),
+    onStreamToken: (callback: (data: unknown) => void) => safeOn('chat:stream-token', callback),
+    onStreamDone: (callback: (data: unknown) => void) => safeOn('chat:stream-done', callback),
+    onStreamError: (callback: (data: unknown) => void) => safeOn('chat:stream-error', callback),
+  },
+  config: {
+    get: () => safeInvoke('config:get'),
+    update: (updates: Record<string, unknown>) => safeInvoke('config:update', updates),
+  },
+  template: {
+    list: () => safeInvoke('template:list'),
+    get: (id: string) => safeInvoke('template:get', { id }),
   },
 });

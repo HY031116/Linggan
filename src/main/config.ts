@@ -2,6 +2,7 @@
 import fs from 'fs';
 import path from 'path';
 import yaml from 'js-yaml';
+import { logger } from '../utils/logger.js';
 
 const ConfigSchema = z.object({
   llm: z.object({
@@ -32,6 +33,11 @@ export type Config = z.infer<typeof ConfigSchema>;
 let configInstance: Config | null = null;
 let dataPath: string = '';
 let configFilePath: string = '';
+
+export const setDataPath = (p: string): void => {
+  dataPath = p;
+  configFilePath = '';
+};
 
 export const getDataPath = (): string => {
   if (!dataPath) {
@@ -78,7 +84,7 @@ const ensureDataDirs = () => {
         fs.mkdirSync(dir, { recursive: true });
       }
     } catch (error) {
-      console.warn(`创建目录失败: ${dir}`, error);
+      logger.warn({ error, dir }, `创建目录失败: ${dir}`);
     }
   }
 };
@@ -94,14 +100,14 @@ export const loadConfig = (): Config => {
       const content = fs.readFileSync(configPath, 'utf-8');
       rawConfig = yaml.load(content) as Record<string, unknown> || {};
     } catch (error) {
-      console.error('加载配置文件失败，使用默认配置', error);
+      logger.error({ error }, '加载配置文件失败，使用默认配置');
     }
   }
 
   try {
     configInstance = ConfigSchema.parse(rawConfig);
   } catch (error) {
-    console.error('配置验证失败，使用默认配置', error);
+    logger.error({ error }, '配置验证失败，使用默认配置');
     configInstance = ConfigSchema.parse({});
   }
 
@@ -123,7 +129,7 @@ export const saveConfig = (updates: Partial<Config>): Config => {
     fs.writeFileSync(configPath, yaml.dump(merged), 'utf-8');
     configInstance = merged;
   } catch (error) {
-    console.error('保存配置失败', error);
+    logger.error({ error }, '保存配置失败');
   }
 
   return merged;

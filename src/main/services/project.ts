@@ -11,7 +11,7 @@ export interface Project {
 }
 
 const generateId = (): string => {
-  return 'proj_' + Math.random().toString(36).substring(2, 15);
+  return 'proj_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
 };
 
 export const getAllProjects = (): Project[] => {

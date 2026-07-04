@@ -16,7 +16,7 @@ export interface Document {
 }
 
 const generateId = (): string => {
-  return 'doc_' + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+  return 'doc_' + crypto.randomUUID().replace(/-/g, '');
 };
 
 const getProjectsDir = (): string => {
