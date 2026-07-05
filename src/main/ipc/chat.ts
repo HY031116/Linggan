@@ -236,6 +236,7 @@ const streamGDDToDocument = async (
   sender: WebContents
 ): Promise<{ success: boolean; document?: any; error?: string }> => {
   let streamDocId: string | null = null;
+  let accumulatedContent = '';
 
   try {
     const result = await generateGDDStream(
@@ -243,6 +244,7 @@ const streamGDDToDocument = async (
       description,
       templateId,
       (token) => {
+        accumulatedContent += token;
         if (streamDocId) {
           sender.send('document:streaming-update', {
             documentId: streamDocId,
@@ -255,6 +257,10 @@ const streamGDDToDocument = async (
         sender.send('document:streaming-start', {
           documentId: docInfo.id,
           title: docInfo.title,
+        });
+        sender.send('document:streaming-update', {
+          documentId: streamDocId,
+          token: accumulatedContent,
         });
       }
     );

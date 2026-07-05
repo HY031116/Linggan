@@ -26,7 +26,7 @@ export interface DocVersion {
   created_at: string;
 }
 
-const MAX_VERSIONS_PER_DOC = 20;
+const MAX_VERSIONS_PER_DOC = 30;
 
 const generateId = (prefix: string = 'doc'): string => {
   return prefix + '_' + crypto.randomUUID().replace(/-/g, '');
@@ -51,7 +51,8 @@ export const createDocument = (
   title: string,
   content: string,
   templateId: string = '',
-  skipIndex: boolean = false
+  skipIndex: boolean = false,
+  skipSnapshot: boolean = false
 ): Document | null => {
   const id = generateId('doc');
   const docsDir = getProjectDocsDir(projectId);
@@ -72,11 +73,12 @@ export const createDocument = (
       [id, projectId, title, templateId, filePath, wordCount]
     );
 
-    createVersionSnapshot(id, content, 'create');
+    if (!skipSnapshot) {
+      createVersionSnapshot(id, content, 'create');
+    }
 
     logger.info({ id, projectId, title }, '文档已创建');
 
-    // 异步索引文档（不阻塞创建流程）
     if (!skipIndex) {
       indexDocument(id, projectId, content).catch(e =>
         logger.error({ error: e, id }, '异步索引文档失败')

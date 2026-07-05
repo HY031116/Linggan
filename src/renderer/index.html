@@ -3295,10 +3295,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         if (result.success) {
           renderVersionList(result.data);
         } else {
-          $('versionList').innerHTML = `<p style="color:var(--color-error);padding:12px;">加载失败：${result.error}</p>`;
+          $('versionList').innerHTML = `<p style="color:var(--color-error);padding:12px;">加载失败：${escapeHtml(result.error || '未知错误')}</p>`;
         }
       } catch (e) {
-        $('versionList').innerHTML = `<p style="color:var(--color-error);padding:12px;">加载失败：${e.message}</p>`;
+        $('versionList').innerHTML = `<p style="color:var(--color-error);padding:12px;">加载失败：${escapeHtml(e.message || String(e))}</p>`;
       }
     }
 
@@ -3379,10 +3379,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             }
           });
         } else {
-          $('versionPreview').innerHTML = `<p style="color:var(--color-error);">加载失败：${result.error}</p>`;
+          $('versionPreview').innerHTML = `<p style="color:var(--color-error);">加载失败：${escapeHtml(result.error || '未知错误')}</p>`;
         }
       } catch (e) {
-        $('versionPreview').innerHTML = `<p style="color:var(--color-error);">加载失败：${e.message}</p>`;
+        $('versionPreview').innerHTML = `<p style="color:var(--color-error);">加载失败：${escapeHtml(e.message || String(e))}</p>`;
       }
     }
 

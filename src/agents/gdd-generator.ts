@@ -18,14 +18,6 @@ const loadPrompt = (fileName: string): string => {
   }
 };
 
-const writeDocFile = (filePath: string, content: string) => {
-  const dir = path.dirname(filePath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  fs.writeFileSync(filePath, content, 'utf-8');
-};
-
 const buildTemplateOutline = (templateId: string): string => {
   const templateContent = getTemplateContent(templateId);
   if (!templateContent) {
@@ -238,16 +230,12 @@ export const generateGDDStream = async (
         const gameName = extractGameName(fullContent);
         finalTitle = `${gameName} 游戏设计文档`;
         const tempTitle = `正在生成：${gameName}`;
-        const doc = createDocument(projectId, tempTitle, fullContent, templateId, true);
+        const doc = createDocument(projectId, tempTitle, fullContent, templateId, true, true);
         if (doc) {
           docId = doc.id;
           filePath = doc.file_path || '';
           onDocumentCreated?.({ id: doc.id, title: finalTitle, filePath });
         }
-      }
-
-      if (docId && filePath) {
-        writeDocFile(filePath, fullContent);
       }
     };
 
@@ -267,8 +255,7 @@ export const generateGDDStream = async (
       docId = doc.id;
       filePath = doc.file_path || '';
     } else {
-      // 最终更新时才索引（skipIndex=false，默认值）
-      updateDocument(docId, finalTitle, content, false, 'ai_edit');
+      updateDocument(docId, finalTitle, content, false, 'gdd_generate');
     }
 
     const doc = getDocumentById(docId);
