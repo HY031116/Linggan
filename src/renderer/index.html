@@ -1019,9 +1019,9 @@ input, textarea { font-family: inherit; }
   border-radius: var(--radius-sm);
   cursor: pointer;
   flex-shrink: 0;
-  margin-left: var(--space-2);
+  margin-left: auto;
 }
-.doc-edit-hint:not(.hint--completed) .hint-close { margin-left: auto; }
+.doc-edit-hint.hint--completed .hint-close { margin-left: var(--space-2); }
 .hint-close:hover {
   background: var(--color-bg-hover);
   color: var(--color-text-primary);
@@ -1213,6 +1213,8 @@ input, textarea { font-family: inherit; }
   animation: aiEditPulse 2s ease-in-out infinite;
 }
 .btn-ai-active i { animation: spin 2s linear infinite; }
+.btn-ai-active:disabled { opacity: 0.7; cursor: not-allowed; pointer-events: none; }
+.btn-ai-active:disabled i { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .doc-edit-progress {
@@ -2388,9 +2390,14 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             <i data-lucide="save" style="width:14px;height:14px;"></i>保存
           </button>`;
       } else if (isAiEditing) {
+        const btnText = state.aiEditCompleted ? '✅ 完成编辑' : 'AI修改中...';
+        const btnHandler = state.aiEditCompleted ? 'finishAiEdit()' : '';
         actionButtons = `
-          <button class="btn-ai-active" ${state.aiEditCompleted ? '' : 'disabled'} onclick="exitDocEditMode()">
-            <i data-lucide="wand-2" style="width:14px;height:14px;"></i>${state.aiEditCompleted ? '编辑中' : 'AI修改中...'}
+          <button class="btn-ai-active" ${state.aiEditCompleted ? '' : 'disabled'} onclick="${btnHandler}">
+            <i data-lucide="${state.aiEditCompleted ? 'check' : 'wand-2'}" style="width:14px;height:14px;"></i>${btnText}
+          </button>
+          <button class="btn-secondary-sm" onclick="undoAiEdit()" ${state.aiEditCompleted ? '' : 'disabled'}>
+            <i data-lucide="undo-2" style="width:14px;height:14px;"></i>撤销
           </button>
           <button class="btn-secondary-sm" onclick="openVersionHistory()" disabled>
             <i data-lucide="history" style="width:14px;height:14px;"></i>历史
@@ -2744,7 +2751,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       let editedDocumentId = null;
       let docEditEnded = false;
       let hasError = false;
-      let aiEditStartVersionId = null;
 
       const offToken = window.api.chat.onStreamToken((data) => { if (data.content && !hasError) { fullResponse += data.content; updateStreamingMessage(fullResponse); } });
       const toolNames = { search_docs: '🔍 搜索文档中...', get_document: '📖 读取文档中...', list_documents: '📋 列出文档...', get_current_project: '📂 获取项目信息...', edit_document: '✨ AI编辑文档中...' };
@@ -2768,7 +2774,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             try {
               const vResult = await window.api.document.versions(targetDocId);
               if (vResult.success && vResult.data && vResult.data.length > 0) {
-                aiEditStartVersionId = vResult.data[0].id;
                 state.aiEditPreVersionId = vResult.data[0].id;
               }
             } catch (e) { console.warn('获取编辑前版本失败:', e); }
@@ -2897,9 +2902,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const input = $('chatInput');
       document.querySelectorAll('.mode-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-          document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+          if (!btn.dataset.mode) return;
+          document.querySelectorAll('.mode-btn[data-mode]').forEach(b => b.classList.remove('active'));
           btn.classList.add('active');
           state.chatMode = btn.dataset.mode;
+          if (state.docEditMode) { exitDocEditMode(); }
           if (input) {
             if (state.chatMode === 'generate') input.placeholder = '描述你的游戏想法，自动生成 GDD... (Enter 发送)';
             else input.placeholder = '输入消息... (Enter 发送, Shift+Enter 换行, / 查看命令)';
@@ -3023,10 +3030,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           const result = await window.api.document.delete(state.currentDocumentId);
           if (result.success) {
             toast('文档已删除', 'success');
+            const wasEditing = state.docEditMode;
             state.documents = state.documents.filter(d => d.id !== state.currentDocumentId);
             state.currentDocumentId = null; state.editingDocId = null;
-            state.docEditMode = false; state.docEditDocId = null;
-            $('docEditHint').style.display = 'none';
+            if (wasEditing) { exitDocEditMode(); }
+            else { $('docEditHint').style.display = 'none'; }
             renderDocTree(); renderDocPreview(); updateEmptyState();
             const projectDocs = state.documents.filter(d => d.project_id === state.currentProjectId);
             if (projectDocs.length > 0) await selectDocument(projectDocs[0].id);
