@@ -1735,7 +1735,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       filteredCommands: [],
       streamingDocId: null,
       streamingDocContent: '',
-      editingDocId: null
+      editingDocId: null,
+      docEditMode: false,
+      docEditDocId: null
     };
 
     const SLASH_COMMANDS = [
@@ -1758,10 +1760,16 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         description: '生成标准版完整 GDD（可带描述）'
       },
       {
+        command: '/edit',
+        icon: 'wand-2',
+        title: '/edit',
+        description: 'AI修改当前文档（/edit 加描述可直接修改）'
+      },
+      {
         command: '/cancel',
         icon: 'x-circle',
         title: '/cancel',
-        description: '取消当前引导模式'
+        description: '取消当前引导/编辑模式'
       }
     ];
 
@@ -1831,6 +1839,33 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           if (contentEl) {
             contentEl.scrollTop = contentEl.scrollHeight;
           }
+        }
+      });
+
+      window.api.document.onStreamingError(async (data) => {
+        const { documentId, error } = data;
+        if (documentId) {
+          try {
+            const result = await window.api.document.get(documentId);
+            if (result.success && result.data) {
+              const docIdx = state.documents.findIndex(d => d.id === documentId);
+              if (docIdx >= 0) {
+                state.documents[docIdx] = result.data;
+              }
+            }
+          } catch (e) { console.error('恢复文档失败:', e); }
+          if (state.streamingDocId === documentId) {
+            state.streamingDocId = null;
+            state.streamingDocContent = '';
+          }
+        }
+        if (state.docEditMode || state.docEditDocId === documentId) {
+          exitDocEditMode();
+        }
+        toast(`文档编辑失败：${error || '未知错误'}`, 'error');
+        if (state.currentDocumentId === documentId) {
+          renderDocPreview();
+          renderDocTree();
         }
       });
     }
@@ -2276,10 +2311,20 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           <i data-lucide="pencil" style="width:14px;height:14px;"></i>
           编辑
         </button>
+        <button class="btn-primary-sm" onclick="enterDocEditMode()" ${isStreaming ? 'disabled style="opacity:0.5;"' : ''} style="background:linear-gradient(135deg,var(--color-accent),var(--color-accent-hover));">
+          <i data-lucide="wand-2" style="width:14px;height:14px;"></i>
+          AI修改
+        </button>
         <button class="btn-secondary-sm" onclick="exportCurrentDoc()" ${isStreaming ? 'disabled style="opacity:0.5;"' : ''}>
           <i data-lucide="download" style="width:14px;height:14px;"></i>
           导出
         </button>`;
+
+      const editModeBadge = (state.docEditMode && state.docEditDocId === doc.id) ? `
+        <span class="doc-badge" style="background:linear-gradient(135deg,#8b5cf6,#ec4899);color:#fff;display:inline-flex;align-items:center;gap:4px;">
+          <i data-lucide="wand-2" style="width:10px;height:10px;"></i>
+          AI编辑模式
+        </span>` : '';
 
       card.innerHTML = `
         <div class="doc-preview-header">
@@ -2287,6 +2332,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             <i data-lucide="file-text" style="width:16px;height:16px;color:var(--color-accent);"></i>
             <span>${escapeHtml(docTitle)}.md</span>
             ${streamingBadge}
+            ${editModeBadge}
           </div>
           <div class="doc-preview-actions">
             ${actionButtons}
@@ -2589,6 +2635,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     }
 
     async function selectDocument(docId) {
+      if (state.docEditMode && state.docEditDocId !== docId) {
+        sendCancelAndExitEdit();
+      }
       state.currentDocumentId = docId;
       renderDocTree();
       renderChatContext();
@@ -2656,8 +2705,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
 
       let sendText = text;
-      if (state.chatMode === 'generate' && !text.startsWith('/')) {
-        sendText = '/gdd ' + text;
+      if (!text.startsWith('/')) {
+        if (state.chatMode === 'generate' && !state.docEditMode) {
+          sendText = '/gdd ' + text;
+        }
       }
 
       state.isLoading = true;
@@ -2671,6 +2722,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
       let fullResponse = '';
       let gddDocumentId = null;
+      let editedDocumentId = null;
+      let docEditEnded = false;
       let hasError = false;
 
       const offToken = window.api.chat.onStreamToken((data) => {
@@ -2683,6 +2736,24 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const offDone = window.api.chat.onStreamDone((data) => {
         if (data.type === 'gdd_generated') {
           gddDocumentId = data.documentId;
+        }
+        if (data.type === 'doc_edited') {
+          editedDocumentId = data.documentId;
+        }
+        if (data.type === 'doc_edit_end') {
+          docEditEnded = true;
+        }
+        if (data.type === 'doc_edit_start') {
+          if (data.documentId) {
+            editedDocumentId = data.documentId;
+          }
+          state.docEditMode = true;
+          state.docEditDocId = data.documentId || state.currentDocumentId;
+          const input = $('chatInput');
+          if (input) {
+            input.placeholder = '描述你想对文档做什么修改... (Enter发送, /cancel退出)';
+          }
+          renderDocPreview();
         }
         if (data.content && !fullResponse && !hasError) {
           fullResponse = data.content;
@@ -2700,7 +2771,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       });
 
       try {
-        const result = await window.api.chat.stream(sendText, state.currentProjectId);
+        const result = await window.api.chat.stream(sendText, state.currentProjectId, state.currentDocumentId);
         
         removeTypingIndicator();
         offToken();
@@ -2708,21 +2779,26 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         offError();
 
         if (hasError) {
+          if (docEditEnded) exitDocEditMode();
           return;
         }
 
         if (result.success) {
           state.conversations++;
           
-          const docId = gddDocumentId || result.data?.documentId;
-          if (docId) {
+          const newDocId = gddDocumentId;
+          const updatedDocId = editedDocumentId;
+
+          if (newDocId) {
             state.streamingDocId = null;
             state.streamingDocContent = '';
-            state.currentDocumentId = docId;
+            state.currentDocumentId = newDocId;
+            state.docEditMode = false;
+            state.docEditDocId = null;
             try {
-              const docResult = await window.api.document.get(docId);
+              const docResult = await window.api.document.get(newDocId);
               if (docResult.success && docResult.data) {
-                const existingIdx = state.documents.findIndex(d => d.id === docId);
+                const existingIdx = state.documents.findIndex(d => d.id === newDocId);
                 if (existingIdx >= 0) {
                   state.documents[existingIdx] = docResult.data;
                 } else {
@@ -2741,6 +2817,31 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             renderChatContext();
             renderOverviewProjects();
             toast('GDD 文档已生成！', 'success');
+          } else if (updatedDocId) {
+            state.streamingDocId = null;
+            state.streamingDocContent = '';
+            try {
+              const docResult = await window.api.document.get(updatedDocId);
+              if (docResult.success && docResult.data) {
+                const existingIdx = state.documents.findIndex(d => d.id === updatedDocId);
+                if (existingIdx >= 0) {
+                  state.documents[existingIdx] = docResult.data;
+                }
+              }
+            } catch (e) {
+              console.error('刷新文档失败:', e);
+            }
+            renderDocTree();
+            renderDocPreview();
+            renderChatContext();
+            if (docEditEnded) {
+              exitDocEditMode();
+              toast('文档修改完成！', 'success');
+            }
+          }
+
+          if (docEditEnded) {
+            exitDocEditMode();
           }
           
           const reply = fullResponse || result.data?.content;
@@ -2751,7 +2852,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
               if (bubble) {
                 bubble.innerHTML = renderMarkdown(reply);
               }
-              const refs = docId ? ['GDD 文档'] : [];
+              const refs = newDocId ? ['GDD 文档'] : (updatedDocId ? ['文档已更新'] : []);
               if (refs.length > 0) {
                 const existingRefs = streaming.querySelector('.message-source-refs');
                 if (existingRefs) existingRefs.remove();
@@ -2770,7 +2871,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
               finishStreamingMessage();
               lucide.createIcons();
             } else {
-              const refs = docId ? ['GDD 文档'] : [];
+              const refs = newDocId ? ['GDD 文档'] : (updatedDocId ? ['文档已更新'] : []);
               addChatMessage('assistant', reply, refs);
             }
           }
@@ -2780,6 +2881,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             if (streaming) streaming.remove();
             addChatMessage('assistant', '❌ 错误：' + result.error);
           }
+          if (docEditEnded) exitDocEditMode();
         }
       } catch (e) {
         if (!hasError) {
@@ -2788,6 +2890,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           if (streaming) streaming.remove();
           addChatMessage('assistant', '❌ 发送失败：' + e.message);
         }
+        if (docEditEnded) exitDocEditMode();
       } finally {
         state.isLoading = false;
         sendBtn.disabled = false;
@@ -2960,11 +3063,49 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
     }
 
+    function enterDocEditMode() {
+      if (!state.currentDocumentId) {
+        toast('请先打开一个文档', 'error');
+        return;
+      }
+      if (state.isLoading) return;
+      const input = $('chatInput');
+      input.value = '/edit';
+      sendMessage();
+    }
+
+    function exitDocEditMode() {
+      state.docEditMode = false;
+      state.docEditDocId = null;
+      renderDocPreview();
+      const input = $('chatInput');
+      if (input) {
+        if (state.chatMode === 'generate') {
+          input.placeholder = '描述你的游戏想法，自动生成 GDD... (Enter 发送)';
+        } else {
+          input.placeholder = '输入消息... (Enter 发送, Shift+Enter 换行, / 查看命令)';
+        }
+      }
+    }
+
+    function sendCancelAndExitEdit() {
+      if (state.isLoading) return;
+      const input = $('chatInput');
+      const originalText = input ? input.value : '';
+      if (input) input.value = '/cancel';
+      sendMessage();
+      if (input) input.value = originalText;
+    }
+
     window.addEventListener('error', (e) => console.error('全局错误:', e.error));
     window.addEventListener('unhandledrejection', (e) => console.error('未处理的 Promise 拒绝:', e.reason));
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (state.docEditMode) {
+          sendCancelAndExitEdit();
+          return;
+        }
         if (state.editingDocId) {
           cancelEditDoc();
           return;

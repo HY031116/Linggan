@@ -44,12 +44,13 @@ contextBridge.exposeInMainWorld('api', {
     export: (id: string) => safeInvoke('document:export', { id }),
     onStreamingUpdate: (callback: (data: unknown) => void) => safeOn('document:streaming-update', callback),
     onStreamingStart: (callback: (data: unknown) => void) => safeOn('document:streaming-start', callback),
+    onStreamingError: (callback: (data: unknown) => void) => safeOn('document:streaming-error', callback),
   },
   chat: {
-    send: (message: string, projectId?: string, conversationId?: string) =>
-      safeInvoke('chat:send', { message, projectId, conversationId }),
-    stream: (message: string, projectId?: string, conversationId?: string) =>
-      safeInvoke('chat:stream', { message, projectId, conversationId }),
+    send: (message: string, projectId?: string, documentId?: string) =>
+      safeInvoke('chat:send', { message, projectId, documentId }),
+    stream: (message: string, projectId?: string, documentId?: string) =>
+      safeInvoke('chat:stream', { message, projectId, documentId }),
     history: (projectId?: string) =>
       safeInvoke('chat:history', { projectId }),
     clear: (projectId?: string) =>

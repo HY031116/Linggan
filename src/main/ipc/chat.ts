@@ -15,20 +15,62 @@ import {
   addMessage as persistMessage,
   clearConversation as clearConv,
 } from '../services/conversation.js';
+import {
+  getDocumentById,
+  readDocumentContent,
+  updateDocument,
+} from '../services/document.js';
+
+type ChatMode = 'chat' | 'guide' | 'doc_edit';
 
 interface ConversationState {
   messages: LLMMessage[];
   guideState: GuideState | null;
-  mode: 'chat' | 'guide';
+  mode: ChatMode;
   templateId: string;
   conversationId: string;
+  editingDocId: string | null;
 }
 
 const conversations: Map<string, ConversationState> = new Map();
 
 const SYSTEM_PROMPT: LLMMessage = {
   role: 'system',
-  content: '你是一个专业的游戏设计文档助手，可以帮助用户生成、管理和迭代游戏设计文档（GDD）。用户可以：\n1. 描述游戏想法，帮你生成 GDD\n2. 提问关于游戏设计的问题\n3. 要求修改或迭代已有文档\n4. 使用 /gdd 命令开始生成GDD（/gdd mini 迷你版，/gdd standard 标准版）\n请用简洁专业的语气回答。',
+  content: '你是一个专业的游戏设计文档助手，可以帮助用户生成、管理和迭代游戏设计文档（GDD）。用户可以：\n1. 描述游戏想法，帮你生成 GDD\n2. 提问关于游戏设计的问题\n3. 要求修改或迭代已有文档\n4. 使用 /gdd 命令开始生成GDD（/gdd mini 迷你版，/gdd standard 标准版）\n5. 使用 /edit 命令修改当前打开的文档\n请用简洁专业的语气回答。',
+};
+
+const DOC_EDIT_SYSTEM_PROMPT = (docTitle: string, docContent: string): string => {
+  const MAX_CONTEXT = 12000;
+  const truncated = docContent.length > MAX_CONTEXT
+    ? docContent.substring(0, MAX_CONTEXT) + '\n\n...（文档过长，以上为开头部分）'
+    : docContent;
+
+  return `你正在帮助用户修改一份游戏设计文档。
+
+文档标题：${docTitle}
+
+当前文档内容：
+---
+${truncated}
+---
+
+用户会提出修改要求。你必须根据用户的要求，输出**完整的修改后文档**（Markdown格式）。
+
+规则：
+1. 直接输出完整文档内容，不要添加任何解释、开场白或结束语
+2. 保留文档原有的整体结构和未被修改的部分
+3. 只修改用户要求的部分，其他内容保持不变
+4. 不要输出 \`\`\`markdown 代码块标记，直接输出Markdown内容
+5. 确保文档格式完整、可读`;
+};
+
+const DOC_CONTEXT_PROMPT = (docTitle: string, docContent: string): string => {
+  const MAX_CONTEXT = 3000;
+  const truncated = docContent.length > MAX_CONTEXT
+    ? docContent.substring(0, MAX_CONTEXT) + '\n\n...'
+    : docContent;
+
+  return `\n\n当前用户正在查看文档「${docTitle}」，文档内容如下（参考用）：\n---\n${truncated}\n---\n\n如果用户的问题与该文档相关，请基于文档内容回答。如果用户明确要求修改文档，请提示用户使用 /edit 命令或点击"修改文档"按钮。`;
 };
 
 const loadConversationState = (projectId: string | null): ConversationState => {
@@ -44,6 +86,7 @@ const loadConversationState = (projectId: string | null): ConversationState => {
     mode: 'chat',
     templateId: 'mini',
     conversationId: conversation.id,
+    editingDocId: null,
   };
   conversations.set(key, state);
   return state;
@@ -119,6 +162,89 @@ const streamGDDToDocument = async (
   }
 };
 
+const streamDocEdit = async (
+  docId: string,
+  userRequest: string,
+  sender: WebContents
+): Promise<{ success: boolean; document?: any; error?: string }> => {
+  const doc = getDocumentById(docId);
+  if (!doc) {
+    return { success: false, error: '文档不存在' };
+  }
+
+  const docContent = readDocumentContent(docId) || '';
+  const editSystemPrompt = DOC_EDIT_SYSTEM_PROMPT(doc.title, docContent);
+
+  const messages: LLMMessage[] = [
+    { role: 'system', content: editSystemPrompt },
+    { role: 'user', content: userRequest },
+  ];
+
+  let fullContent = '';
+
+  sender.send('document:streaming-start', {
+    documentId: docId,
+    title: doc.title,
+  });
+
+  try {
+    const llm = getLLMProvider();
+    const content = await llm.chatStream(
+      messages,
+      (token) => {
+        fullContent += token;
+        sender.send('document:streaming-update', {
+          documentId: docId,
+          token,
+        });
+      },
+      { temperature: 0.7, max_tokens: 8000 }
+    );
+
+    const finalContent = content || fullContent;
+    if (!finalContent.trim()) {
+      throw new Error('AI未返回任何内容');
+    }
+
+    updateDocument(docId, doc.title, finalContent);
+
+    const updatedDoc = getDocumentById(docId);
+    return { success: true, document: updatedDoc };
+  } catch (error) {
+    logger.error({ error, docId }, '文档编辑流式生成失败');
+    sender.send('document:streaming-error', {
+      documentId: docId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { success: false, error: error instanceof Error ? error.message : String(error) };
+  }
+};
+
+const buildContextMessages = (
+  conv: ConversationState,
+  documentId: string | undefined
+): LLMMessage[] => {
+  if (!documentId) return conv.messages;
+
+  const doc = getDocumentById(documentId);
+  if (!doc) return conv.messages;
+
+  const docContent = readDocumentContent(documentId);
+  if (!docContent) return conv.messages;
+
+  const contextMsg = DOC_CONTEXT_PROMPT(doc.title, docContent);
+
+  const msgs = [...conv.messages];
+  const sysIdx = msgs.findIndex(m => m.role === 'system');
+  if (sysIdx >= 0) {
+    msgs[sysIdx] = { ...msgs[sysIdx], content: msgs[sysIdx].content + contextMsg };
+  } else {
+    msgs.unshift({ role: 'system', content: SYSTEM_PROMPT.content + contextMsg });
+  }
+
+  return msgs;
+};
+
 const handleGddCommandStream = async (
   message: string,
   projectId: string | null,
@@ -129,6 +255,10 @@ const handleGddCommandStream = async (
     sender.send('chat:stream-error', { error: '请先创建或选择一个项目' });
     return { success: false, error: '请先创建或选择一个项目', type: 'error' };
   }
+
+  conv.mode = 'chat';
+  conv.editingDocId = null;
+  conv.guideState = null;
 
   const { templateId, description } = parseGddCommand(message);
 
@@ -178,6 +308,154 @@ const handleGddCommandStream = async (
   return { success: true };
 };
 
+const handleEditCommand = async (
+  message: string,
+  projectId: string | null,
+  documentId: string | undefined,
+  conv: ConversationState,
+  sender: WebContents
+) => {
+  const parts = message.trim().split(/\s+/);
+  const editRequest = parts.slice(1).join(' ').trim();
+
+  const targetDocId = conv.editingDocId || documentId;
+
+  if (!targetDocId) {
+    const noDocContent = '请先打开一个文档，然后再使用 /edit 命令。你可以在左侧文档列表中点击打开一份文档。';
+    addMessage(conv, 'user', message);
+    addMessage(conv, 'assistant', noDocContent);
+    sender.send('chat:stream-done', {
+      content: noDocContent,
+      type: 'text',
+      projectId,
+      toolCalls: 0,
+    });
+    return { success: true };
+  }
+
+  if (!editRequest) {
+    conv.mode = 'doc_edit';
+    conv.editingDocId = targetDocId;
+    conv.guideState = null;
+    const doc = getDocumentById(targetDocId);
+    const enterContent = `✏️ 已进入文档编辑模式：**${doc?.title || '当前文档'}**\n\n请描述你想对文档做什么修改，例如"帮我重写核心玩法部分"或"增加关卡设计章节"。完成后输入 /cancel 退出编辑模式。`;
+    addMessage(conv, 'user', message);
+    addMessage(conv, 'assistant', enterContent);
+    sender.send('chat:stream-done', {
+      content: enterContent,
+      type: 'doc_edit_start',
+      projectId,
+      documentId: targetDocId,
+      toolCalls: 0,
+    });
+    return { success: true };
+  }
+
+  if (!projectId) {
+    sender.send('chat:stream-error', { error: '请先选择一个项目' });
+    return { success: false, error: '请先选择一个项目', type: 'error' };
+  }
+
+  conv.mode = 'doc_edit';
+  conv.editingDocId = targetDocId;
+
+  addMessage(conv, 'user', message);
+
+  const result = await streamDocEdit(targetDocId, editRequest, sender);
+
+  if (!result.success || !result.document) {
+    conv.mode = 'chat';
+    conv.editingDocId = null;
+    const errMsg = result.error || '修改失败';
+    addMessage(conv, 'assistant', `❌ 文档修改失败：${errMsg}`);
+    sender.send('chat:stream-done', {
+      content: `❌ 文档修改失败：${errMsg}`,
+      type: 'doc_edit_error',
+      projectId,
+      toolCalls: 0,
+    });
+    return { success: false, error: errMsg, type: 'error' };
+  }
+
+  const doneContent = `✅ 文档已更新：**${result.document.title}**\n\n右侧文档已更新，你可以查看修改后的内容。如需继续修改，请描述你的需求；输入 /cancel 退出编辑模式。`;
+  addMessage(conv, 'assistant', doneContent);
+
+  sender.send('chat:stream-done', {
+    content: doneContent,
+    type: 'doc_edited',
+    projectId,
+    documentId: result.document.id,
+    toolCalls: 1,
+  });
+
+  return { success: true };
+};
+
+const handleDocEditModeStream = async (
+  message: string,
+  projectId: string | null,
+  conv: ConversationState,
+  sender: WebContents
+) => {
+  if (message === '/cancel' || message === '取消') {
+    conv.mode = 'chat';
+    conv.editingDocId = null;
+    const cancelContent = '已退出文档编辑模式。';
+    addMessage(conv, 'user', message);
+    addMessage(conv, 'assistant', cancelContent);
+    sender.send('chat:stream-done', {
+      content: cancelContent,
+      type: 'doc_edit_end',
+      projectId,
+      toolCalls: 0,
+    });
+    return { success: true };
+  }
+
+  if (!conv.editingDocId) {
+    conv.mode = 'chat';
+    return handleNormalChatStream(message, projectId, undefined, conv, sender);
+  }
+
+  if (!projectId) {
+    conv.mode = 'chat';
+    conv.editingDocId = null;
+    sender.send('chat:stream-error', { error: '请先选择一个项目' });
+    return { success: false, error: '请先选择一个项目', type: 'error' };
+  }
+
+  addMessage(conv, 'user', message);
+
+  const result = await streamDocEdit(conv.editingDocId, message, sender);
+
+  if (!result.success || !result.document) {
+    conv.mode = 'chat';
+    conv.editingDocId = null;
+    const errMsg = result.error || '修改失败';
+    addMessage(conv, 'assistant', `❌ 文档修改失败：${errMsg}`);
+    sender.send('chat:stream-done', {
+      content: `❌ 文档修改失败：${errMsg}`,
+      type: 'doc_edit_error',
+      projectId,
+      toolCalls: 0,
+    });
+    return { success: false, error: errMsg, type: 'error' };
+  }
+
+  const doneContent = `✅ 文档已更新。如需继续修改，请描述你的需求；输入 /cancel 退出编辑模式。`;
+  addMessage(conv, 'assistant', doneContent);
+
+  sender.send('chat:stream-done', {
+    content: doneContent,
+    type: 'doc_edited',
+    projectId,
+    documentId: result.document.id,
+    toolCalls: 1,
+  });
+
+  return { success: true };
+};
+
 const handleGuideModeStream = async (
   message: string,
   projectId: string | null,
@@ -200,13 +478,6 @@ const handleGuideModeStream = async (
   }
 
   addMessage(conv, 'user', message);
-
-  sender.send('chat:stream-done', {
-    content: '思考中...',
-    type: 'text',
-    projectId,
-    toolCalls: 0,
-  });
 
   const result = await processGuideAnswer(conv.guideState!, message);
   conv.guideState = result.state;
@@ -241,6 +512,7 @@ const handleGuideModeStream = async (
       );
 
       conv.mode = 'chat';
+      conv.guideState = null;
 
       if (genResult.success && genResult.document) {
         const doneContent = `✅ 信息收集完成！已为你生成 GDD：**${genResult.document.title}**\n\n右侧文档正在实时更新，你可以查看完整内容。`;
@@ -260,6 +532,7 @@ const handleGuideModeStream = async (
     } catch (error) {
       logger.error({ error }, '引导模式 GDD 生成失败');
       conv.mode = 'chat';
+      conv.guideState = null;
       sender.send('chat:stream-error', {
         error: error instanceof Error ? error.message : String(error),
       });
@@ -280,46 +553,75 @@ const handleGuideModeStream = async (
   return { success: true };
 };
 
+const handleNormalChatStream = async (
+  message: string,
+  projectId: string | null,
+  documentId: string | undefined,
+  conv: ConversationState,
+  sender: WebContents
+) => {
+  addMessage(conv, 'user', message);
+
+  const contextMessages = buildContextMessages(conv, documentId);
+
+  const llm = getLLMProvider();
+  let fullContent = '';
+
+  const content = await llm.chatStream(
+    contextMessages,
+    (token) => {
+      fullContent += token;
+      sender.send('chat:stream-token', { content: token });
+    },
+    { temperature: 0.7 }
+  );
+
+  addMessage(conv, 'assistant', content);
+
+  sender.send('chat:stream-done', {
+    content: content,
+    type: 'text',
+    projectId,
+    toolCalls: 0,
+  });
+
+  return { success: true };
+};
+
+const dispatchMessage = async (
+  message: string,
+  projectId: string | null,
+  documentId: string | undefined,
+  conv: ConversationState,
+  sender: WebContents
+) => {
+  if (message.startsWith('/gdd')) {
+    return handleGddCommandStream(message, projectId, conv, sender);
+  }
+
+  if (message.startsWith('/edit')) {
+    return handleEditCommand(message, projectId, documentId, conv, sender);
+  }
+
+  if (conv.mode === 'guide') {
+    return handleGuideModeStream(message, projectId, conv, sender);
+  }
+
+  if (conv.mode === 'doc_edit') {
+    return handleDocEditModeStream(message, projectId, conv, sender);
+  }
+
+  return handleNormalChatStream(message, projectId, documentId, conv, sender);
+};
+
 export const registerChatIpc = (ipcMain: IpcMain) => {
-  ipcMain.handle('chat:send', async (_event, { message, projectId }: { message: string; projectId?: string }) => {
+  ipcMain.handle('chat:send', async (_event, { message, projectId, documentId }: { message: string; projectId?: string; documentId?: string }) => {
     const pid = projectId || getCurrentProjectId();
     const conv = loadConversationState(pid);
     const sender = _event.sender;
     try {
       initLLMConfig();
-
-      if (message.startsWith('/gdd')) {
-        return await handleGddCommandStream(message, pid, conv, sender);
-      }
-
-      if (conv.mode === 'guide') {
-        return await handleGuideModeStream(message, pid, conv, sender);
-      }
-
-      addMessage(conv, 'user', message);
-
-      const llm = getLLMProvider();
-      let fullContent = '';
-
-      const content = await llm.chatStream(
-        conv.messages,
-        (token) => {
-          fullContent += token;
-          sender.send('chat:stream-token', { content: token });
-        },
-        { temperature: 0.7 }
-      );
-
-      addMessage(conv, 'assistant', content);
-
-      sender.send('chat:stream-done', {
-        content: content,
-        type: 'text',
-        projectId: pid,
-        toolCalls: 0,
-      });
-
-      return { success: true };
+      return await dispatchMessage(message, pid, documentId, conv, sender);
     } catch (error) {
       logger.error({ error }, '聊天处理失败');
       sender.send('chat:stream-error', {
@@ -333,45 +635,13 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     }
   });
 
-  ipcMain.handle('chat:stream', async (event, { message, projectId }: { message: string; projectId?: string }) => {
+  ipcMain.handle('chat:stream', async (event, { message, projectId, documentId }: { message: string; projectId?: string; documentId?: string }) => {
     const pid = projectId || getCurrentProjectId();
     const conv = loadConversationState(pid);
     const sender = event.sender;
     try {
       initLLMConfig();
-
-      if (message.startsWith('/gdd')) {
-        return await handleGddCommandStream(message, pid, conv, sender);
-      }
-
-      if (conv.mode === 'guide') {
-        return await handleGuideModeStream(message, pid, conv, sender);
-      }
-
-      addMessage(conv, 'user', message);
-
-      const llm = getLLMProvider();
-      let fullContent = '';
-
-      const content = await llm.chatStream(
-        conv.messages,
-        (token) => {
-          fullContent += token;
-          sender.send('chat:stream-token', { content: token });
-        },
-        { temperature: 0.7 }
-      );
-
-      addMessage(conv, 'assistant', content);
-
-      sender.send('chat:stream-done', {
-        content: content,
-        type: 'text',
-        projectId: pid,
-        toolCalls: 0,
-      });
-
-      return { success: true };
+      return await dispatchMessage(message, pid, documentId, conv, sender);
     } catch (error) {
       logger.error({ error }, '流式聊天失败');
       sender.send('chat:stream-error', {
