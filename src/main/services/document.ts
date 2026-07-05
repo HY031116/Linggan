@@ -39,7 +39,8 @@ export const createDocument = (
   projectId: string,
   title: string,
   content: string,
-  templateId: string = ''
+  templateId: string = '',
+  skipIndex: boolean = false
 ): Document | null => {
   const id = generateId();
   const docsDir = getProjectDocsDir(projectId);
@@ -62,9 +63,11 @@ export const createDocument = (
     logger.info({ id, projectId, title }, '文档已创建');
 
     // 异步索引文档（不阻塞创建流程）
-    indexDocument(id, projectId, content).catch(e =>
-      logger.error({ error: e, id }, '异步索引文档失败')
-    );
+    if (!skipIndex) {
+      indexDocument(id, projectId, content).catch(e =>
+        logger.error({ error: e, id }, '异步索引文档失败')
+      );
+    }
 
     return getDocumentById(id);
   } catch (error) {
@@ -87,7 +90,8 @@ export const getProjectDocuments = (projectId: string): Document[] => {
 export const updateDocument = (
   id: string,
   title: string,
-  content: string
+  content: string,
+  skipIndex: boolean = false
 ): boolean => {
   const doc = getDocumentById(id);
   if (!doc) return false;
@@ -120,9 +124,11 @@ export const updateDocument = (
   logger.info({ id, title }, '文档已更新');
 
   // 异步重新索引文档
-  indexDocument(id, doc.project_id, content).catch(e =>
-    logger.error({ error: e, id }, '异步索引文档失败')
-  );
+  if (!skipIndex) {
+    indexDocument(id, doc.project_id, content).catch(e =>
+      logger.error({ error: e, id }, '异步索引文档失败')
+    );
+  }
 
   return true;
 };

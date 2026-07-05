@@ -238,7 +238,7 @@ export const generateGDDStream = async (
         const gameName = extractGameName(fullContent);
         finalTitle = `${gameName} 游戏设计文档`;
         const tempTitle = `正在生成：${gameName}`;
-        const doc = createDocument(projectId, tempTitle, fullContent, templateId);
+        const doc = createDocument(projectId, tempTitle, fullContent, templateId, true);
         if (doc) {
           docId = doc.id;
           filePath = doc.file_path || '';
@@ -267,6 +267,7 @@ export const generateGDDStream = async (
       docId = doc.id;
       filePath = doc.file_path || '';
     } else {
+      // 最终更新时才索引（skipIndex=false，默认值）
       updateDocument(docId, finalTitle, content);
     }
 

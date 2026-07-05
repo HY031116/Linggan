@@ -59,47 +59,46 @@ export const splitIntoChunks = (content: string): string[] => {
 };
 
 /**
- * 为文档生成 chunks 并写入数据库（先删旧后插新）
+ * 为文档生成 chunks 并写入数据库（原子化：先生成所有 embeddings 再批量写入）
  */
 export const indexDocument = async (
   docId: string,
   projectId: string,
   content: string
 ): Promise<void> => {
-  // 删除旧 chunks
-  run('DELETE FROM doc_chunks WHERE doc_id = ?', [docId]);
-
   const chunks = splitIntoChunks(content);
-  if (chunks.length === 0) return;
+  if (chunks.length === 0) {
+    // 仍需清除旧 chunks
+    run('DELETE FROM doc_chunks WHERE doc_id = ?', [docId]);
+    return;
+  }
 
   logger.debug({ docId, chunkCount: chunks.length }, '开始生成 embedding');
 
+  // 先生成所有 embeddings（不修改数据库）
+  let embeddings: (number[] | null)[] = chunks.map(() => null);
   try {
-    const embeddings = await embedBatch(chunks);
-
-    for (let i = 0; i < chunks.length; i++) {
-      const id = 'chunk_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
-      const embeddingJson = JSON.stringify(embeddings[i]);
-      run(
-        `INSERT INTO doc_chunks (id, doc_id, project_id, content, embedding, position)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [id, docId, projectId, chunks[i], embeddingJson, i]
-      );
-    }
-
-    logger.info({ docId, chunkCount: chunks.length }, '文档已索引');
+    const vectors = await embedBatch(chunks);
+    embeddings = vectors;
   } catch (error) {
-    logger.error({ error, docId }, '文档索引失败，跳过 embedding');
-    // embedding 失败时仍写入无 embedding 的 chunks，关键词检索可用
-    for (let i = 0; i < chunks.length; i++) {
-      const id = 'chunk_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
-      run(
-        `INSERT INTO doc_chunks (id, doc_id, project_id, content, embedding, position)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [id, docId, projectId, chunks[i], null, i]
-      );
-    }
+    logger.error({ error, docId }, '文档 embedding 生成失败，将写入无 embedding 的 chunks');
   }
+
+  // 原子化写入：先删旧后插新，一次性完成
+  const insertId = 'chunk_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+  run('DELETE FROM doc_chunks WHERE doc_id = ?', [docId]);
+
+  for (let i = 0; i < chunks.length; i++) {
+    const id = i === 0 ? insertId : 'chunk_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+    const embeddingJson = embeddings[i] ? JSON.stringify(embeddings[i]) : null;
+    run(
+      `INSERT INTO doc_chunks (id, doc_id, project_id, content, embedding, position)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [id, docId, projectId, chunks[i], embeddingJson, i]
+    );
+  }
+
+  logger.info({ docId, chunkCount: chunks.length, hasEmbedding: embeddings[0] !== null }, '文档已索引');
 };
 
 /**
@@ -126,8 +125,13 @@ export const semanticSearch = async (
 
   if (chunks.length === 0) return [];
 
-  // 获取文档标题用于结果展示
-  const { getDocumentById } = await import('../main/services/document.js');
+  // 批量加载文档标题（消除 N+1 查询）
+  const { getProjectDocuments } = await import('../main/services/document.js');
+  const docs = getProjectDocuments(projectId);
+  const docTitleMap = new Map<string, string>();
+  for (const doc of docs) {
+    docTitleMap.set(doc.id, doc.title);
+  }
 
   let queryEmbedding: number[] | null = null;
   try {
@@ -147,18 +151,18 @@ export const semanticSearch = async (
       score += cosineSimilarity(queryEmbedding, embedding) * 0.8;
     }
 
-    // 关键词匹配加分（权重 0.2）
+    // 关键词匹配加分（权重 0.2，封顶防止单文档压倒）
     const contentLower = chunk.content.toLowerCase();
+    let keywordScore = 0;
     for (const kw of keywords) {
       const matches = contentLower.split(kw).length - 1;
-      score += matches * 0.02;
+      keywordScore += matches * 0.02;
     }
-
-    const doc = getDocumentById(chunk.doc_id);
+    score += Math.min(keywordScore, 0.2);
 
     return {
       doc_id: chunk.doc_id,
-      doc_title: doc?.title || '未知文档',
+      doc_title: docTitleMap.get(chunk.doc_id) || '未知文档',
       content: chunk.content,
       score: Math.min(score, 1),
       position: chunk.position,
