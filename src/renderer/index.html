@@ -11,6 +11,7 @@
   --color-bg-tertiary:  #1A1F2E;
   --color-bg-elevated:  #222839;
   --color-bg-hover:     #2A3040;
+  --color-surface:      #1A1F2E;
 
   --color-border:        #2A3040;
   --color-border-focus:  #00D4AA;
@@ -152,7 +153,7 @@ input, textarea { font-family: inherit; }
       <div class="topbar-center">
         <div class="search-box">
           <i data-lucide="search" style="width:16px;height:16px;color:var(--color-text-tertiary);"></i>
-          <input type="text" placeholder="搜索项目、文档、对话...">
+          <input type="text" placeholder="搜索（即将推出）" disabled>
         </div>
       </div>
       <div class="topbar-right">
@@ -213,25 +214,25 @@ input, textarea { font-family: inherit; }
             </button>
           </div>
 
-          <div id="configWarningBanner" style="display:none;background:linear-gradient(135deg,rgba(245,158,11,0.12),rgba(245,158,11,0.06));border:1px solid rgba(245,158,11,0.3);border-radius:var(--radius-lg);padding:14px 18px;margin-bottom:20px;align-items:center;gap:12px;">
-            <i data-lucide="alert-triangle" style="width:20px;height:20px;color:var(--color-warning);flex-shrink:0;"></i>
-            <div style="flex:1;">
-              <div style="font-weight:600;font-size:13px;color:var(--color-text-primary);margin-bottom:2px;">尚未配置 AI 模型</div>
-              <div style="font-size:12px;color:var(--color-text-secondary);">请先配置 API Key 才能使用对话生成和 AI 修改功能</div>
+          <div id="configWarningBanner" class="banner-warning" style="display:none;">
+            <i data-lucide="alert-triangle" class="banner-warning-icon"></i>
+            <div class="banner-warning-body">
+              <div class="banner-warning-title">尚未配置 AI 模型</div>
+              <div class="banner-warning-desc">请先配置 API Key 才能使用对话生成和 AI 修改功能</div>
             </div>
             <button class="btn-secondary-sm" onclick="switchPage('settings');">
               去配置
             </button>
-            <button class="icon-btn" onclick="dismissConfigBanner();" style="width:28px;height:28px;">
-              <i data-lucide="x" style="width:16px;height:16px;color:var(--color-text-tertiary);"></i>
+            <button class="btn-icon" onclick="dismissConfigBanner();">
+              <i data-lucide="x" style="width:16px;height:16px;"></i>
             </button>
           </div>
 
           <div class="stats-grid" id="statsGrid">
             <div class="stat-card">
               <div class="stat-header">
-                <div class="stat-icon" style="background:var(--color-accent-bg);">
-                  <i data-lucide="folder" style="width:18px;height:18px;color:var(--color-accent);"></i>
+                <div class="stat-icon stat-icon--accent">
+                  <i data-lucide="folder" style="width:18px;height:18px;"></i>
                 </div>
                 <span class="stat-label">项目总数</span>
               </div>
@@ -239,8 +240,8 @@ input, textarea { font-family: inherit; }
             </div>
             <div class="stat-card">
               <div class="stat-header">
-                <div class="stat-icon" style="background:var(--color-accent-secondary-bg);">
-                  <i data-lucide="file-text" style="width:18px;height:18px;color:var(--color-accent-secondary);"></i>
+                <div class="stat-icon stat-icon--secondary">
+                  <i data-lucide="file-text" style="width:18px;height:18px;"></i>
                 </div>
                 <span class="stat-label">文档总量</span>
               </div>
@@ -248,8 +249,8 @@ input, textarea { font-family: inherit; }
             </div>
             <div class="stat-card">
               <div class="stat-header">
-                <div class="stat-icon" style="background:var(--color-info-bg);">
-                  <i data-lucide="message-square" style="width:18px;height:18px;color:var(--color-info);"></i>
+                <div class="stat-icon stat-icon--info">
+                  <i data-lucide="message-square" style="width:18px;height:18px;"></i>
                 </div>
                 <span class="stat-label">对话次数</span>
               </div>
@@ -257,12 +258,12 @@ input, textarea { font-family: inherit; }
             </div>
             <div class="stat-card">
               <div class="stat-header">
-                <div class="stat-icon" style="background:var(--color-success-bg);">
-                  <i data-lucide="check-circle" style="width:18px;height:18px;color:var(--color-success);"></i>
+                <div class="stat-icon stat-icon--success">
+                  <i data-lucide="check-circle" style="width:18px;height:18px;"></i>
                 </div>
                 <span class="stat-label">索引状态</span>
               </div>
-              <p class="stat-value" style="color:var(--color-success);">已就绪</p>
+              <p class="stat-value stat-value--success">已就绪</p>
             </div>
           </div>
 
@@ -324,9 +325,8 @@ input, textarea { font-family: inherit; }
                   <i data-lucide="plus" style="width:14px;height:14px;"></i>
                   <span>新对话</span>
                 </button>
-                <button class="btn-secondary-sm" onclick="exportCurrentDoc()">
-                  <i data-lucide="download" style="width:14px;height:14px;"></i>
-                  <span>导出</span>
+                <button class="btn-icon" onclick="clearCurrentConversation()" title="清空对话">
+                  <i data-lucide="trash-2" style="width:14px;height:14px;color:var(--color-error);"></i>
                 </button>
               </div>
             </div>
@@ -467,25 +467,38 @@ input, textarea { font-family: inherit; }
 
   <div class="toast-container" id="toastContainer"></div>
 
-  <div class="modal-overlay" id="versionHistoryModal">
-    <div class="modal" style="max-width:800px;width:90vw;max-height:80vh;display:flex;flex-direction:column;">
-      <h3 class="modal-title" style="flex-shrink:0;">
-        <i data-lucide="history" style="width:18px;height:18px;display:inline-block;vertical-align:middle;margin-right:6px;"></i>
+  <div class="modal-overlay modal--large" id="versionHistoryModal">
+    <div class="modal">
+      <h3 class="modal-title modal-title--icon">
+        <i data-lucide="history" style="width:18px;height:18px;"></i>
         版本历史
       </h3>
-      <div id="versionHistoryContent" style="flex:1;overflow-y:auto;display:flex;gap:16px;min-height:400px;">
-        <div style="width:240px;flex-shrink:0;border-right:1px solid var(--color-border);padding-right:12px;overflow-y:auto;" id="versionList">
-        </div>
-        <div style="flex:1;overflow-y:auto;padding-left:4px;" id="versionPreview">
-          <p style="color:var(--color-text-tertiary);text-align:center;margin-top:80px;">选择一个版本查看内容</p>
+      <div class="version-history-body" id="versionHistoryContent">
+        <div class="version-list" id="versionList"></div>
+        <div class="version-preview" id="versionPreview">
+          <p class="version-preview-empty">选择一个版本查看内容</p>
         </div>
       </div>
-      <div class="modal-actions" style="flex-shrink:0;">
+      <div class="modal-actions">
         <button class="btn-secondary" onclick="closeVersionHistory()">关闭</button>
         <button class="btn-primary" id="rollbackVersionBtn" onclick="rollbackToSelectedVersion()" style="display:none;">
           <i data-lucide="rotate-ccw" style="width:14px;height:14px;"></i>
           回滚到此版本
         </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="confirmModal">
+    <div class="modal modal--confirm">
+      <div class="confirm-icon-wrapper">
+        <i data-lucide="alert-triangle" id="confirmIcon" class="confirm-icon"></i>
+      </div>
+      <h3 class="modal-title" id="confirmTitle">确认操作</h3>
+      <p class="confirm-message" id="confirmMessage">确定要执行此操作吗？</p>
+      <div class="modal-actions">
+        <button class="btn-secondary" id="confirmCancelBtn" onclick="closeConfirmModal()">取消</button>
+        <button class="btn-primary btn-danger" id="confirmOkBtn" onclick="handleConfirmOk()">确定</button>
       </div>
     </div>
   </div>
@@ -653,6 +666,8 @@ input, textarea { font-family: inherit; }
   font-size: var(--text-sm);
 }
 .search-box input::placeholder { color: var(--color-text-tertiary); }
+.search-box:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
+.search-box input:disabled { cursor: not-allowed; }
 
 .topbar-right {
   display: flex;
@@ -822,6 +837,124 @@ input, textarea { font-family: inherit; }
 .btn-primary:active { transform: translateY(0) scale(0.98); }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 
+.btn-danger {
+  background: linear-gradient(135deg, var(--color-error), #FF6B85);
+}
+.btn-danger:hover { box-shadow: 0 0 20px rgba(255, 77, 106, 0.25); }
+
+.modal--confirm {
+  text-align: center;
+  width: 380px;
+}
+.confirm-icon-wrapper {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--color-warning-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.confirm-icon {
+  width: 28px;
+  height: 28px;
+  color: var(--color-warning);
+}
+.confirm-message {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  line-height: var(--leading-relaxed);
+  margin-bottom: var(--space-6);
+}
+
+.stat-icon--accent { background: var(--color-accent-bg); }
+.stat-icon--accent i { color: var(--color-accent); }
+.stat-icon--secondary { background: var(--color-accent-secondary-bg); }
+.stat-icon--secondary i { color: var(--color-accent-secondary); }
+.stat-icon--info { background: var(--color-info-bg); }
+.stat-icon--info i { color: var(--color-info); }
+.stat-icon--success { background: var(--color-success-bg); }
+.stat-icon--success i { color: var(--color-success); }
+.stat-value--success { color: var(--color-success); }
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  font-weight: var(--font-medium);
+  white-space: nowrap;
+}
+.badge--accent { background: var(--color-accent-dim); color: var(--color-accent); }
+.badge--secondary { background: var(--color-accent-secondary-dim); color: var(--color-accent-secondary); }
+.badge--success { background: var(--color-success-bg); color: var(--color-success); }
+.badge--warning { background: var(--color-warning-bg); color: var(--color-warning); }
+.badge--streaming { background: var(--color-accent); color: var(--color-text-inverse); gap: 4px; }
+.badge--streaming-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pulse 1.5s infinite;
+}
+.badge--ai-edit {
+  background: linear-gradient(135deg, #8b5cf6, #ec4899);
+  color: #fff;
+  gap: 4px;
+}
+
+.doc-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+}
+.doc-status-dot--success { background: var(--color-success); }
+.doc-status-dot--warning { background: var(--color-warning); }
+
+.project-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.dot--active { background: var(--color-accent); }
+.dot--inactive { background: var(--color-text-tertiary); }
+
+.version-reason--create { color: var(--color-info); }
+.version-reason--manual { color: var(--color-text-secondary); }
+.version-reason--ai { color: var(--color-accent); }
+.version-reason--gdd { color: var(--color-accent); }
+.version-reason--rollback { color: var(--color-warning); }
+
+.welcome-feature-icon--accent { background: rgba(0,212,170,0.15); }
+.welcome-feature-icon--accent i { color: var(--color-accent); }
+.welcome-feature-icon--secondary { background: rgba(99,102,241,0.15); }
+.welcome-feature-icon--secondary i { color: #8b5cf6; }
+.welcome-feature-icon--success { background: rgba(34,197,94,0.15); }
+.welcome-feature-icon--success i { color: var(--color-success); }
+
+.progress-fill--accent { background: var(--gradient-accent); }
+.progress-fill--secondary { background: var(--color-accent-secondary); }
+.progress-value--accent { color: var(--color-accent); }
+.progress-value--secondary { color: var(--color-accent-secondary); }
+
+.message-thinking {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+  background: var(--color-bg-tertiary);
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .btn-secondary {
   display: inline-flex;
   align-items: center;
@@ -848,10 +981,279 @@ input, textarea { font-family: inherit; }
   color: var(--color-text-secondary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  font-size: var(--text-sm);
+  font-size: 12px;
+  font-weight: 500;
   transition: all var(--transition-fast);
 }
 .btn-secondary-sm:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+.btn-secondary-sm:disabled { opacity: 0.5; cursor: not-allowed; pointer-events: none; }
+
+.btn-primary-sm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: linear-gradient(135deg, var(--color-accent), var(--color-accent-hover));
+  color: var(--color-text-inverse);
+  border: none;
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  font-weight: 600;
+  transition: all var(--transition-fast);
+}
+.btn-primary-sm:hover { transform: translateY(-1px); box-shadow: var(--glow-accent); }
+.btn-primary-sm:active { transform: translateY(0) scale(0.98); }
+.btn-primary-sm:disabled { opacity: 0.5; cursor: not-allowed; transform: none; pointer-events: none; }
+
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-tertiary);
+  transition: all var(--transition-fast);
+  flex-shrink: 0;
+}
+.btn-icon:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+.btn-icon--danger i { color: var(--color-error); }
+.btn-icon--danger:hover { background: var(--color-error-bg); color: var(--color-error); }
+
+.sidenav-empty {
+  padding: 12px;
+  font-size: var(--text-sm);
+  color: var(--color-text-tertiary);
+}
+
+.icon-btn-sm {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  color: var(--color-text-tertiary);
+  transition: all var(--transition-fast);
+}
+.icon-btn-sm:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+
+.version-history-body {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  gap: 16px;
+  min-height: 400px;
+}
+.version-list {
+  width: 240px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--color-border);
+  padding-right: 12px;
+  overflow-y: auto;
+}
+.version-preview {
+  flex: 1;
+  overflow-y: auto;
+  padding-left: 4px;
+}
+.version-preview-empty {
+  color: var(--color-text-tertiary);
+  text-align: center;
+  margin-top: 80px;
+}
+.version-item {
+  padding: 10px 8px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  margin-bottom: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  transition: all 0.15s;
+}
+.version-item:hover {
+  background: var(--color-bg-hover);
+}
+.version-item.selected {
+  border-color: var(--color-accent);
+  background: var(--color-accent-bg);
+}
+.version-item-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.version-reason {
+  font-size: 11px;
+  font-weight: 600;
+}
+.version-time {
+  font-size: 10px;
+  color: var(--color-text-tertiary);
+}
+.version-wordcount {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+.version-preview-header {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+.version-error {
+  color: var(--color-error);
+  padding: 12px;
+}
+
+.banner-warning {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(245,158,11,0.06));
+  border: 1px solid rgba(245,158,11,0.3);
+  border-radius: var(--radius-lg);
+  padding: 14px 18px;
+  margin-bottom: 20px;
+}
+.banner-warning-icon {
+  width: 20px;
+  height: 20px;
+  color: var(--color-warning);
+  flex-shrink: 0;
+}
+.banner-warning-body { flex: 1; }
+.banner-warning-title { font-weight: 600; font-size: 13px; color: var(--color-text-primary); margin-bottom: 2px; }
+.banner-warning-desc { font-size: 12px; color: var(--color-text-secondary); }
+
+.welcome-container {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 48px 24px;
+  text-align: center;
+}
+.welcome-hero { margin-bottom: 32px; }
+.welcome-logo {
+  width: 80px;
+  height: 80px;
+  margin: 0 auto 24px;
+  background: var(--gradient-accent);
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 32px rgba(0, 212, 170, 0.3);
+}
+.welcome-logo i { width: 40px; height: 40px; color: #fff; }
+.welcome-title { font-size: 28px; font-weight: 700; color: var(--color-text-primary); margin: 0 0 12px; }
+.welcome-subtitle { font-size: 15px; color: var(--color-text-secondary); margin: 0; line-height: 1.6; }
+
+.welcome-features {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin: 32px 0;
+  text-align: left;
+}
+.welcome-feature-card {
+  padding: 20px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  transition: border-color var(--transition-fast);
+}
+.welcome-feature-card:hover { border-color: var(--color-accent-border); }
+.welcome-feature-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.welcome-feature-icon i { width: 18px; height: 18px; }
+.welcome-feature-title { font-weight: 600; font-size: 14px; color: var(--color-text-primary); margin-bottom: 4px; }
+.welcome-feature-desc { font-size: 12px; color: var(--color-text-tertiary); line-height: 1.5; }
+
+.welcome-steps {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  margin-bottom: 24px;
+  text-align: left;
+}
+.welcome-steps-title {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--color-text-primary);
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.welcome-steps-title i { width: 16px; height: 16px; color: var(--color-accent); }
+.welcome-step-list { display: flex; flex-direction: column; gap: 12px; }
+.welcome-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.welcome-step.done, .welcome-step.active { opacity: 1; }
+.welcome-step.disabled { opacity: 0.5; pointer-events: none; }
+.welcome-step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.welcome-step.done .welcome-step-num { background: var(--color-success); }
+.welcome-step.disabled .welcome-step-num { background: var(--color-text-tertiary); }
+.welcome-step-body { flex: 1; }
+.welcome-step-label { font-size: 13px; font-weight: 500; color: var(--color-text-primary); }
+.welcome-step-hint { font-size: 12px; color: var(--color-text-tertiary); margin-top: 2px; }
+.welcome-step-badge {
+  padding: 4px 10px;
+  font-size: 11px;
+  color: var(--color-success);
+  background: rgba(34, 197, 94, 0.1);
+  border-radius: var(--radius-md);
+  font-weight: 500;
+}
+.welcome-cta {
+  padding: 12px 32px;
+  font-size: 15px;
+}
+.welcome-footer-note {
+  margin-top: 16px;
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+}
+
+.doc-editor-textarea {
+  width: 100%;
+  min-height: calc(100vh - 200px);
+  padding: 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font-family: var(--font-mono, monospace);
+  font-size: 13px;
+  line-height: 1.6;
+  resize: vertical;
+  box-sizing: border-box;
+}
 
 .stats-grid {
   display: grid;
@@ -896,6 +1298,7 @@ input, textarea { font-family: inherit; }
 }
 
 .project-card {
+  position: relative;
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
@@ -904,6 +1307,22 @@ input, textarea { font-family: inherit; }
   cursor: pointer;
 }
 .project-card:hover { border-color: var(--color-accent-border); box-shadow: var(--glow-accent); transform: translateY(-2px); }
+.project-card-delete {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  color: var(--color-text-tertiary);
+  opacity: 0;
+  transition: all var(--transition-fast);
+}
+.project-card:hover .project-card-delete { opacity: 1; }
+.project-card-delete:hover { background: var(--color-error-bg); color: var(--color-error); }
 .project-card-header {
   display: flex;
   align-items: flex-start;
@@ -1692,11 +2111,24 @@ input, textarea { font-family: inherit; }
   max-width: 90vw;
   box-shadow: var(--shadow-modal);
 }
+.modal--large .modal {
+  display: flex;
+  flex-direction: column;
+  max-width: 800px;
+  width: 90vw;
+  max-height: 80vh;
+}
 .modal-title {
   font-size: var(--text-xl);
   font-weight: var(--font-bold);
   color: var(--color-text-primary);
   margin-bottom: var(--space-5);
+  flex-shrink: 0;
+}
+.modal-title--icon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .modal-actions {
   display: flex;
@@ -1793,7 +2225,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       editingDocId: null,
       docEditMode: false,
       docEditDocId: null,
-      hasLLMConfig: false
+      hasLLMConfig: false,
+      confirmCallback: null
     };
 
     const SLASH_COMMANDS = [
@@ -2214,23 +2647,23 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
       const renderItem = (p, isDropdown = false) => {
         const active = p.id === state.currentProjectId;
-        const color = active ? 'var(--color-accent)' : 'var(--color-text-tertiary)';
+        const dotClass = active ? 'dot--active' : 'dot--inactive';
         if (isDropdown) {
           return `<div class="dropdown-project-item ${active ? 'active' : ''}" onclick="selectProject('${p.id}'); toggleProjectDropdown();">
-            <span class="dot" style="background:${color};"></span>
+            <span class="dot ${dotClass}"></span>
             <span>${escapeHtml(p.name)}</span>
           </div>`;
         }
         return `<li>
           <div class="sidenav-project-item ${active ? 'active' : ''}" onclick="selectProject('${p.id}')">
-            <span class="dot" style="background:${color};"></span>
+            <span class="dot ${dotClass}"></span>
             <span>${escapeHtml(p.name)}</span>
           </div>
         </li>`;
       };
 
       if (state.projects.length === 0) {
-        sidenavList.innerHTML = '<li><p style="padding:12px;font-size:var(--text-sm);color:var(--color-text-tertiary);">暂无项目</p></li>';
+        sidenavList.innerHTML = '<li><p class="sidenav-empty">暂无项目</p></li>';
         dropdownList.innerHTML = '';
         switcherName.textContent = '选择项目';
         return;
@@ -2250,79 +2683,81 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       $('statConversations').textContent = state.conversations;
 
       if (state.projects.length === 0) {
+        const step2Class = state.hasLLMConfig ? 'active' : 'disabled';
+        const step3Class = state.hasLLMConfig ? 'active' : 'disabled';
         grid.innerHTML = `
-          <div class="welcome-container" style="max-width:680px;margin:0 auto;padding:48px 24px;text-align:center;">
-            <div style="margin-bottom:32px;">
-              <div style="width:80px;height:80px;margin:0 auto 24px;background:linear-gradient(135deg,var(--color-accent),var(--color-accent-secondary));border-radius:20px;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 32px rgba(6,182,212,0.3);">
-                <i data-lucide="sparkles" style="width:40px;height:40px;color:#fff;"></i>
+          <div class="welcome-container">
+            <div class="welcome-hero">
+              <div class="welcome-logo">
+                <i data-lucide="sparkles"></i>
               </div>
-              <h1 style="font-size:28px;font-weight:700;color:var(--color-text-primary);margin:0 0 12px;">欢迎使用 灵感 Linggan</h1>
-              <p style="font-size:15px;color:var(--color-text-secondary);margin:0;line-height:1.6;">AI 驱动的游戏设计文档智能助手<br>帮你快速生成、迭代和管理 GDD</p>
+              <h1 class="welcome-title">欢迎使用 灵感 Linggan</h1>
+              <p class="welcome-subtitle">AI 驱动的游戏设计文档智能助手<br>帮你快速生成、迭代和管理 GDD</p>
             </div>
 
-            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:32px 0;text-align:left;">
-              <div style="padding:20px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-lg);">
-                <div style="width:36px;height:36px;border-radius:var(--radius-md);background:rgba(6,182,212,0.15);display:flex;align-items:center;justify-content:center;margin-bottom:12px;">
-                  <i data-lucide="message-square" style="width:18px;height:18px;color:var(--color-accent);"></i>
+            <div class="welcome-features">
+              <div class="welcome-feature-card">
+                <div class="welcome-feature-icon welcome-feature-icon--accent">
+                  <i data-lucide="message-square"></i>
                 </div>
-                <div style="font-weight:600;font-size:14px;color:var(--color-text-primary);margin-bottom:4px;">对话生成</div>
-                <div style="font-size:12px;color:var(--color-text-tertiary);line-height:1.5;">描述游戏想法，AI自动生成完整GDD文档</div>
+                <div class="welcome-feature-title">对话生成</div>
+                <div class="welcome-feature-desc">描述游戏想法，AI自动生成完整GDD文档</div>
               </div>
-              <div style="padding:20px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-lg);">
-                <div style="width:36px;height:36px;border-radius:var(--radius-md);background:rgba(139,92,246,0.15);display:flex;align-items:center;justify-content:center;margin-bottom:12px;">
-                  <i data-lucide="wand-2" style="width:18px;height:18px;color:#8b5cf6;"></i>
+              <div class="welcome-feature-card">
+                <div class="welcome-feature-icon welcome-feature-icon--secondary">
+                  <i data-lucide="wand-2"></i>
                 </div>
-                <div style="font-weight:600;font-size:14px;color:var(--color-text-primary);margin-bottom:4px;">智能迭代</div>
-                <div style="font-size:12px;color:var(--color-text-tertiary);line-height:1.5;">对话式修改文档，AI理解意图自动更新</div>
+                <div class="welcome-feature-title">智能迭代</div>
+                <div class="welcome-feature-desc">对话式修改文档，AI理解意图自动更新</div>
               </div>
-              <div style="padding:20px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-lg);">
-                <div style="width:36px;height:36px;border-radius:var(--radius-md);background:rgba(34,197,94,0.15);display:flex;align-items:center;justify-content:center;margin-bottom:12px;">
-                  <i data-lucide="history" style="width:18px;height:18px;color:var(--color-success);"></i>
+              <div class="welcome-feature-card">
+                <div class="welcome-feature-icon welcome-feature-icon--success">
+                  <i data-lucide="history"></i>
                 </div>
-                <div style="font-weight:600;font-size:14px;color:var(--color-text-primary);margin-bottom:4px;">版本历史</div>
-                <div style="font-size:12px;color:var(--color-text-tertiary);line-height:1.5;">每次编辑自动保存快照，随时回滚到任意版本</div>
+                <div class="welcome-feature-title">版本历史</div>
+                <div class="welcome-feature-desc">每次编辑自动保存快照，随时回滚到任意版本</div>
               </div>
             </div>
 
-            <div style="background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-lg);padding:20px;margin-bottom:24px;text-align:left;">
-              <div style="font-weight:600;font-size:14px;color:var(--color-text-primary);margin-bottom:16px;display:flex;align-items:center;gap:8px;">
-                <i data-lucide="rocket" style="width:16px;height:16px;color:var(--color-accent);"></i>
+            <div class="welcome-steps">
+              <div class="welcome-steps-title">
+                <i data-lucide="rocket"></i>
                 快速开始（3 步）
               </div>
-              <div style="display:flex;flex-direction:column;gap:12px;">
-                <div style="display:flex;align-items:flex-start;gap:12px;">
-                  <div style="width:24px;height:24px;border-radius:50%;background:${state.hasLLMConfig ? 'var(--color-success)' : 'var(--color-accent)'};color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex-shrink:0;">${state.hasLLMConfig ? '✓' : '1'}</div>
-                  <div style="flex:1;">
-                    <div style="font-size:13px;font-weight:500;color:var(--color-text-primary);">配置 AI 模型</div>
-                    <div style="font-size:12px;color:var(--color-text-tertiary);margin-top:2px;">设置 DeepSeek/OpenAI 兼容的 API Key 即可开始</div>
+              <div class="welcome-step-list">
+                <div class="welcome-step ${state.hasLLMConfig ? 'done' : 'active'}">
+                  <div class="welcome-step-num">${state.hasLLMConfig ? '✓' : '1'}</div>
+                  <div class="welcome-step-body">
+                    <div class="welcome-step-label">配置 AI 模型</div>
+                    <div class="welcome-step-hint">设置 DeepSeek/OpenAI 兼容的 API Key 即可开始</div>
                   </div>
-                  ${state.hasLLMConfig ? 
-                    '<span style="padding:4px 10px;font-size:11px;color:var(--color-success);background:rgba(34,197,94,0.1);border-radius:var(--radius-md);font-weight:500;">已完成</span>' :
+                  ${state.hasLLMConfig ?
+                    '<span class="welcome-step-badge">已完成</span>' :
                     '<button class="btn-secondary-sm" onclick="switchPage(\'settings\');">去配置</button>'
                   }
                 </div>
-                <div style="display:flex;align-items:flex-start;gap:12px;opacity:${state.hasLLMConfig ? '1' : '0.5'};">
-                  <div style="width:24px;height:24px;border-radius:50%;background:var(--color-text-tertiary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex-shrink:0;">2</div>
-                  <div style="flex:1;">
-                    <div style="font-size:13px;font-weight:500;color:var(--color-text-primary);">创建项目</div>
-                    <div style="font-size:12px;color:var(--color-text-tertiary);margin-top:2px;">为你的游戏创建一个项目，管理相关文档</div>
+                <div class="welcome-step ${step2Class}">
+                  <div class="welcome-step-num">2</div>
+                  <div class="welcome-step-body">
+                    <div class="welcome-step-label">创建项目</div>
+                    <div class="welcome-step-hint">为你的游戏创建一个项目，管理相关文档</div>
                   </div>
                 </div>
-                <div style="display:flex;align-items:flex-start;gap:12px;opacity:0.5;">
-                  <div style="width:24px;height:24px;border-radius:50%;background:var(--color-text-tertiary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex-shrink:0;">3</div>
-                  <div style="flex:1;">
-                    <div style="font-size:13px;font-weight:500;color:var(--color-text-primary);">开始对话</div>
-                    <div style="font-size:12px;color:var(--color-text-tertiary);margin-top:2px;">描述你的游戏想法，AI 帮你生成 GDD</div>
+                <div class="welcome-step ${step3Class}">
+                  <div class="welcome-step-num">3</div>
+                  <div class="welcome-step-body">
+                    <div class="welcome-step-label">开始对话</div>
+                    <div class="welcome-step-hint">描述你的游戏想法，AI 帮你生成 GDD</div>
                   </div>
                 </div>
               </div>
             </div>
 
-            <button class="btn-primary" onclick="openNewProjectModal()" style="padding:12px 32px;font-size:15px;">
+            <button class="btn-primary welcome-cta" onclick="openNewProjectModal()" ${!state.hasLLMConfig ? 'disabled' : ''}>
               <i data-lucide="plus" style="width:18px;height:18px;"></i>
               <span>创建第一个项目</span>
             </button>
-            <div style="margin-top:16px;font-size:12px;color:var(--color-text-tertiary);">
+            <div class="welcome-footer-note">
               数据完全存储在本地，仅在调用 AI 时联网
             </div>
           </div>`;
@@ -2334,20 +2769,22 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         const docCount = state.documents.filter(d => d.project_id === p.id).length;
         const completedDocs = Math.floor(Math.random() * docCount) || 0;
         const progress = docCount > 0 ? Math.round((completedDocs / Math.max(docCount, 7)) * 100) : 0;
-        const colors = [
-          { bg: 'var(--color-accent-dim)', text: 'var(--color-accent)', dot: 'var(--color-accent)' },
-          { bg: 'var(--color-accent-secondary-dim)', text: 'var(--color-accent-secondary)', dot: 'var(--color-accent-secondary)' }
-        ];
-        const c = colors[idx % colors.length];
+        const isEven = idx % 2 === 0;
+        const badgeClass = isEven ? 'badge--accent' : 'badge--secondary';
+        const progressValueClass = isEven ? 'progress-value--accent' : 'progress-value--secondary';
+        const progressFillClass = isEven ? 'progress-fill--accent' : 'progress-fill--secondary';
         const type = p.genre || 'GDD';
         
         return `
           <div class="project-card" onclick="selectProject('${p.id}'); switchPage('chat');">
+            <button class="project-card-delete" onclick="event.stopPropagation(); deleteProject('${p.id}');" title="删除项目">
+              <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
+            </button>
             <div class="project-card-header">
               <div>
                 <div class="project-card-title">
                   ${escapeHtml(p.name)}
-                  <span class="project-type-badge" style="background:${c.bg};color:${c.text};">${escapeHtml(type)}</span>
+                  <span class="badge ${badgeClass}">${escapeHtml(type)}</span>
                 </div>
                 <div class="project-meta">
                   <span>${docCount} 篇文档</span>
@@ -2358,10 +2795,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             <div class="progress-section">
               <div class="progress-header">
                 <span class="progress-label">GDD 完成度</span>
-                <span class="progress-value" style="color:${c.text};">${completedDocs} / 7 已完成</span>
+                <span class="progress-value ${progressValueClass}">${completedDocs} / 7 已完成</span>
               </div>
               <div class="progress-bar">
-                <div class="progress-fill" style="width:${progress}%;background:${idx % 2 === 0 ? 'var(--gradient-accent)' : 'var(--color-accent-secondary)'};"></div>
+                <div class="progress-fill ${progressFillClass}" style="width:${progress}%;"></div>
               </div>
             </div>
             <div class="project-card-actions" onclick="event.stopPropagation();">
@@ -2405,19 +2842,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const docTemplates = ['游戏概述', '核心玩法', '系统设计', '内容设计', '美术与音频', '技术方案', '运营规划'];
       tree.innerHTML = projectDocs.map((d, i) => {
         const isActive = d.id === state.currentDocumentId;
-        const status = d.content && d.content.length > 100 ? 'completed' : 'pending';
-        const statusColors = {
-          completed: { dot: 'var(--color-success)', badge: 'var(--color-success-bg)', badgeText: 'var(--color-success)', badgeLabel: '已完成' },
-          pending: { dot: 'var(--color-warning)', badge: 'var(--color-warning-bg)', badgeText: 'var(--color-warning)', badgeLabel: '待补充' }
-        };
-        const sc = statusColors[status];
+        const isCompleted = d.content && d.content.length > 100;
+        const dotClass = isCompleted ? 'doc-status-dot--success' : 'doc-status-dot--warning';
+        const badgeClass = isCompleted ? 'badge--success' : 'badge--warning';
+        const badgeLabel = isCompleted ? '已完成' : '待补充';
         const name = d.title || docTemplates[i % docTemplates.length];
         
         return `
           <div class="doc-tree-item ${isActive ? 'active' : ''}" onclick="selectDocument('${d.id}')">
-            <span class="doc-status" style="background:${sc.dot};"></span>
+            <span class="doc-status-dot ${dotClass}"></span>
             <span class="doc-name">${String(i + 1).padStart(2, '0')}-${escapeHtml(name)}</span>
-            <span class="doc-badge" style="background:${sc.badge};color:${sc.badgeText};">${sc.badgeLabel}</span>
+            <span class="badge ${badgeClass}">${badgeLabel}</span>
           </div>`;
       }).join('');
       lucide.createIcons();
@@ -2443,8 +2878,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const isEditing = state.editingDocId === doc.id;
       const docTitle = isStreaming ? doc.title.replace(/^正在生成：/, '') : (doc.title || '未命名文档');
       const streamingBadge = isStreaming ? `
-        <span class="doc-badge" style="background:var(--color-accent);color:var(--color-accent-foreground);display:inline-flex;align-items:center;gap:4px;">
-          <span style="width:6px;height:6px;border-radius:50%;background:currentColor;animation:pulse 1.5s infinite;"></span>
+        <span class="badge badge--streaming">
+          <span class="badge--streaming-dot"></span>
           生成中
         </span>` : '';
 
@@ -2452,29 +2887,32 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         <button class="btn-secondary-sm" onclick="cancelEditDoc()">
           取消
         </button>
-        <button class="btn-primary" onclick="saveDocEdit()" style="padding:6px 12px;font-size:12px;">
+        <button class="btn-primary-sm" onclick="saveDocEdit()">
           <i data-lucide="save" style="width:14px;height:14px;"></i>
           保存
         </button>` : `
-        <button class="btn-secondary-sm" onclick="startEditDoc()" ${isStreaming ? 'disabled style="opacity:0.5;"' : ''}>
+        <button class="btn-secondary-sm" onclick="startEditDoc()" ${isStreaming ? 'disabled' : ''}>
           <i data-lucide="pencil" style="width:14px;height:14px;"></i>
           编辑
         </button>
-        <button class="btn-primary-sm" onclick="enterDocEditMode()" ${isStreaming ? 'disabled style="opacity:0.5;"' : ''} style="background:linear-gradient(135deg,var(--color-accent),var(--color-accent-hover));">
+        <button class="btn-primary-sm" onclick="enterDocEditMode()" ${isStreaming ? 'disabled' : ''}>
           <i data-lucide="wand-2" style="width:14px;height:14px;"></i>
           AI修改
         </button>
-        <button class="btn-secondary-sm" onclick="openVersionHistory()" ${isStreaming ? 'disabled style="opacity:0.5;"' : ''}>
+        <button class="btn-secondary-sm" onclick="openVersionHistory()" ${isStreaming ? 'disabled' : ''}>
           <i data-lucide="history" style="width:14px;height:14px;"></i>
           历史
         </button>
-        <button class="btn-secondary-sm" onclick="exportCurrentDoc()" ${isStreaming ? 'disabled style="opacity:0.5;"' : ''}>
+        <button class="btn-secondary-sm" onclick="exportCurrentDoc()" ${isStreaming ? 'disabled' : ''}>
           <i data-lucide="download" style="width:14px;height:14px;"></i>
           导出
+        </button>
+        <button class="btn-icon btn-icon--danger" onclick="deleteCurrentDoc()" title="删除文档" ${isStreaming ? 'disabled' : ''}>
+          <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
         </button>`;
 
       const editModeBadge = (state.docEditMode && state.docEditDocId === doc.id) ? `
-        <span class="doc-badge" style="background:linear-gradient(135deg,#8b5cf6,#ec4899);color:#fff;display:inline-flex;align-items:center;gap:4px;">
+        <span class="badge badge--ai-edit">
           <i data-lucide="wand-2" style="width:10px;height:10px;"></i>
           AI编辑模式
         </span>` : '';
@@ -2492,7 +2930,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           </div>
         </div>
         ${isEditing ? `
-        <textarea id="docEditor" style="width:100%;min-height:calc(100vh - 200px);padding:16px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);color:var(--color-text-primary);font-family:var(--font-mono,monospace);font-size:13px;line-height:1.6;resize:vertical;box-sizing:border-box;">${escapeHtml(doc.content || '')}</textarea>
+        <textarea id="docEditor" class="doc-editor-textarea">${escapeHtml(doc.content || '')}</textarea>
         ` : `
         <div class="doc-preview-content">
           ${renderMarkdown(doc.content || (isStreaming ? '*正在生成文档内容...*' : '暂无内容'))}
@@ -2519,7 +2957,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         chatProjectName.textContent = project.name;
         projectCard.innerHTML = `
           <div class="context-project-name">
-            <span style="width:10px;height:10px;border-radius:var(--radius-full);background:var(--color-accent);"></span>
+            <span class="project-dot"></span>
             ${escapeHtml(project.name)}
           </div>
           <span class="context-project-type">${escapeHtml(project.genre || 'GDD 项目')}</span>
@@ -2531,10 +2969,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       } else {
         docList.innerHTML = projectDocs.map((d, i) => {
           const isActive = d.id === state.currentDocumentId;
-          const dotColor = d.content && d.content.length > 100 ? 'var(--color-success)' : 'var(--color-warning)';
+          const isCompleted = d.content && d.content.length > 100;
+          const dotClass = isCompleted ? 'doc-status-dot--success' : 'doc-status-dot--warning';
           return `
             <div class="context-doc-item ${isActive ? 'active' : ''}" onclick="selectDocument('${d.id}'); switchPage('documents');">
-              <span class="doc-dot" style="background:${dotColor};"></span>
+              <span class="doc-status-dot ${dotClass}"></span>
               <span class="doc-name">${String(i + 1).padStart(2, '0')}-${escapeHtml(d.title || '文档')}</span>
             </div>`;
         }).join('');
@@ -3204,6 +3643,132 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
     }
 
+    function showConfirm(title, message, callback) {
+      $('confirmTitle').textContent = title;
+      $('confirmMessage').textContent = message;
+      state.confirmCallback = callback;
+      $('confirmModal').classList.add('show');
+      lucide.createIcons();
+    }
+
+    function closeConfirmModal() {
+      $('confirmModal').classList.remove('show');
+      state.confirmCallback = null;
+    }
+
+    function handleConfirmOk() {
+      const cb = state.confirmCallback;
+      closeConfirmModal();
+      if (typeof cb === 'function') {
+        cb();
+      }
+    }
+
+    function updateStats() {
+      $('statProjects').textContent = state.projects.length;
+      $('statDocuments').textContent = state.documents.length;
+      $('statConversations').textContent = state.conversations;
+    }
+
+    async function deleteProject(projectId) {
+      const project = state.projects.find(p => p.id === projectId);
+      if (!project) return;
+      showConfirm(
+        '删除项目',
+        `确定要删除项目「${project.name}」吗？项目下的所有文档和对话都将被删除，此操作不可恢复。`,
+        async () => {
+          try {
+            const result = await window.api.project.delete(projectId);
+            if (result.success) {
+              toast('项目已删除', 'success');
+              state.projects = state.projects.filter(p => p.id !== projectId);
+              state.documents = state.documents.filter(d => d.project_id !== projectId);
+              if (state.currentProjectId === projectId) {
+                state.currentProjectId = null;
+                state.currentDocumentId = null;
+                state.docEditMode = false;
+                state.docEditDocId = null;
+              }
+              renderProjectLists();
+              renderOverviewProjects();
+              renderDocTree();
+              renderDocPreview();
+              renderChatContext();
+              updateStats();
+              if (state.projects.length === 0) {
+                switchPage('overview');
+              } else if (!state.currentProjectId) {
+                await selectProject(state.projects[0].id);
+              }
+            } else {
+              toast('删除失败：' + result.error, 'error');
+            }
+          } catch (e) {
+            toast('删除失败：' + e.message, 'error');
+          }
+        }
+      );
+    }
+
+    async function deleteCurrentDoc() {
+      if (!state.currentDocumentId) return;
+      const doc = state.documents.find(d => d.id === state.currentDocumentId);
+      if (!doc) return;
+      showConfirm(
+        '删除文档',
+        `确定要删除文档「${doc.title || '未命名文档'}」吗？此操作不可恢复。`,
+        async () => {
+          try {
+            const result = await window.api.document.delete(state.currentDocumentId);
+            if (result.success) {
+              toast('文档已删除', 'success');
+              state.documents = state.documents.filter(d => d.id !== state.currentDocumentId);
+              state.currentDocumentId = null;
+              state.editingDocId = null;
+              state.docEditMode = false;
+              renderDocTree();
+              renderDocPreview();
+              renderChatContext();
+              renderOverviewProjects();
+              updateStats();
+              const projectDocs = state.documents.filter(d => d.project_id === state.currentProjectId);
+              if (projectDocs.length > 0) {
+                await selectDocument(projectDocs[0].id);
+              }
+            } else {
+              toast('删除失败：' + result.error, 'error');
+            }
+          } catch (e) {
+            toast('删除失败：' + e.message, 'error');
+          }
+        }
+      );
+    }
+
+    async function clearCurrentConversation() {
+      if (!state.currentProjectId) {
+        toast('请先选择项目', 'error');
+        return;
+      }
+      showConfirm(
+        '清空对话',
+        '确定要清空当前项目的对话历史吗？此操作不可恢复。',
+        async () => {
+          try {
+            const result = await window.api.chat.clear(state.currentProjectId);
+            if (result.success) {
+              toast('对话已清空', 'success');
+              loadChatHistory();
+            } else {
+              toast('清空失败：' + result.error, 'error');
+            }
+          } catch (e) {
+            toast('清空失败：' + e.message, 'error');
+          }
+        }
+      );
+    }
+
     function startEditDoc() {
       if (!state.currentDocumentId) return;
       state.editingDocId = state.currentDocumentId;
@@ -3286,7 +3851,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
       selectedVersionId = null;
       $('rollbackVersionBtn').style.display = 'none';
-      $('versionPreview').innerHTML = '<p style="color:var(--color-text-tertiary);text-align:center;margin-top:80px;">选择一个版本查看内容</p>';
+      $('versionPreview').innerHTML = '<p class="version-preview-empty">选择一个版本查看内容</p>';
       $('versionHistoryModal').classList.add('show');
       lucide.createIcons();
 
@@ -3295,10 +3860,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         if (result.success) {
           renderVersionList(result.data);
         } else {
-          $('versionList').innerHTML = `<p style="color:var(--color-error);padding:12px;">加载失败：${escapeHtml(result.error || '未知错误')}</p>`;
+          $('versionList').innerHTML = `<p class="version-error">加载失败：${escapeHtml(result.error || '未知错误')}</p>`;
         }
       } catch (e) {
-        $('versionList').innerHTML = `<p style="color:var(--color-error);padding:12px;">加载失败：${escapeHtml(e.message || String(e))}</p>`;
+        $('versionList').innerHTML = `<p class="version-error">加载失败：${escapeHtml(e.message || String(e))}</p>`;
       }
     }
 
@@ -3310,39 +3875,29 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     function renderVersionList(versions) {
       const list = $('versionList');
       if (!versions || versions.length === 0) {
-        list.innerHTML = '<p style="color:var(--color-text-tertiary);padding:12px;">暂无历史版本</p>';
+        list.innerHTML = '<p class="version-error" style="color:var(--color-text-tertiary);">暂无历史版本</p>';
         return;
       }
 
       const reasonLabels = {
-        'create': '创建',
-        'manual_edit': '手动编辑',
-        'ai_edit': 'AI修改',
-        'gdd_generate': 'GDD生成',
-        'rollback': '版本回滚',
+        'create': { label: '创建', class: 'version-reason--create' },
+        'manual_edit': { label: '手动编辑', class: 'version-reason--manual' },
+        'ai_edit': { label: 'AI修改', class: 'version-reason--ai' },
+        'gdd_generate': { label: 'GDD生成', class: 'version-reason--gdd' },
+        'rollback': { label: '版本回滚', class: 'version-reason--rollback' },
       };
 
-      const reasonColors = {
-        'create': 'var(--color-info)',
-        'manual_edit': 'var(--color-text-secondary)',
-        'ai_edit': 'var(--color-accent)',
-        'gdd_generate': 'var(--color-accent)',
-        'rollback': 'var(--color-warning)',
-      };
-
-      list.innerHTML = versions.map((v, i) => {
-        const label = reasonLabels[v.reason] || v.reason;
-        const color = reasonColors[v.reason] || 'var(--color-text-secondary)';
+      list.innerHTML = versions.map(v => {
+        const reason = reasonLabels[v.reason] || { label: v.reason, class: 'version-reason--manual' };
         const date = new Date(v.created_at + 'Z');
         const timeStr = date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-        const isSelected = selectedVersionId === v.id;
         return `
-          <div class="version-item ${isSelected ? 'selected' : ''}" onclick="selectVersion('${v.id}')" style="padding:10px 8px;border-radius:var(--radius-md);cursor:pointer;margin-bottom:4px;border:1px solid ${isSelected ? 'var(--color-accent)' : 'transparent'};background:${isSelected ? 'rgba(6,182,212,0.1)' : 'transparent'};transition:all 0.15s;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-              <span style="font-size:11px;color:${color};font-weight:500;">${label}</span>
-              <span style="font-size:10px;color:var(--color-text-tertiary);">${timeStr}</span>
+          <div class="version-item" data-vid="${v.id}" onclick="selectVersion('${v.id}')">
+            <div class="version-item-header">
+              <span class="version-reason ${reason.class}">${reason.label}</span>
+              <span class="version-time">${timeStr}</span>
             </div>
-            <div style="font-size:11px;color:var(--color-text-tertiary);">${v.word_count} 字</div>
+            <div class="version-wordcount">${v.word_count} 字</div>
           </div>`;
       }).join('');
     }
@@ -3352,65 +3907,58 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       $('rollbackVersionBtn').style.display = 'inline-flex';
 
       const list = $('versionList');
-      list.querySelectorAll('.version-item').forEach(el => {
-        el.style.borderColor = 'transparent';
-        el.style.background = 'transparent';
-      });
-      const selected = [...list.querySelectorAll('.version-item')].find(el => el.onclick?.toString().includes(versionId));
+      list.querySelectorAll('.version-item').forEach(el => el.classList.remove('selected'));
+      const selectedEl = list.querySelector(`[data-vid="${versionId}"]`);
+      if (selectedEl) selectedEl.classList.add('selected');
 
       try {
         const result = await window.api.document.versionGet(versionId);
         if (result.success) {
           const v = result.data;
           $('versionPreview').innerHTML = `
-            <div style="padding:8px 0;">
-              <div style="font-size:12px;color:var(--color-text-tertiary);margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--color-border);">
-                ${new Date(v.created_at + 'Z').toLocaleString('zh-CN')} · ${v.word_count} 字
-              </div>
-              <div class="doc-preview-content" style="font-size:13px;">
-                ${renderMarkdown(v.content || '')}
-              </div>
+            <div class="version-preview-header">
+              ${new Date(v.created_at + 'Z').toLocaleString('zh-CN')} · ${v.word_count} 字
+            </div>
+            <div class="doc-preview-content" style="font-size:13px;">
+              ${renderMarkdown(v.content || '')}
             </div>`;
-          const items = list.querySelectorAll('.version-item');
-          items.forEach(el => {
-            if (el.getAttribute('onclick')?.includes(versionId)) {
-              el.style.borderColor = 'var(--color-accent)';
-              el.style.background = 'rgba(6,182,212,0.1)';
-            }
-          });
         } else {
-          $('versionPreview').innerHTML = `<p style="color:var(--color-error);">加载失败：${escapeHtml(result.error || '未知错误')}</p>`;
+          $('versionPreview').innerHTML = `<p class="version-error">加载失败：${escapeHtml(result.error || '未知错误')}</p>`;
         }
       } catch (e) {
-        $('versionPreview').innerHTML = `<p style="color:var(--color-error);">加载失败：${escapeHtml(e.message || String(e))}</p>`;
+        $('versionPreview').innerHTML = `<p class="version-error">加载失败：${escapeHtml(e.message || String(e))}</p>`;
       }
     }
 
     async function rollbackToSelectedVersion() {
       if (!selectedVersionId) return;
-      if (!confirm('确定要回滚到此版本吗？当前内容将作为新版本保存。')) return;
-
-      try {
-        const result = await window.api.document.versionRollback(selectedVersionId);
-        if (result.success) {
-          toast('已回滚到所选版本', 'success');
-          closeVersionHistory();
-          if (state.currentDocumentId && result.data?.document) {
-            const docResult = await window.api.document.get(state.currentDocumentId);
-            if (docResult.success) {
-              const idx = state.documents.findIndex(d => d.id === state.currentDocumentId);
-              if (idx >= 0) state.documents[idx] = docResult.data;
-              renderDocPreview();
-              renderChatContext();
-              renderDocList();
+      showConfirm(
+        '版本回滚',
+        '确定要回滚到此版本吗？当前内容将作为新版本保存，不会丢失历史。',
+        async () => {
+          try {
+            const result = await window.api.document.versionRollback(selectedVersionId);
+            if (result.success) {
+              toast('已回滚到所选版本', 'success');
+              closeVersionHistory();
+              if (state.currentDocumentId && result.data?.document) {
+                const docResult = await window.api.document.get(state.currentDocumentId);
+                if (docResult.success) {
+                  const idx = state.documents.findIndex(d => d.id === state.currentDocumentId);
+                  if (idx >= 0) state.documents[idx] = docResult.data;
+                  renderDocPreview();
+                  renderChatContext();
+                  renderDocTree();
+                }
+              }
+            } else {
+              toast('回滚失败：' + result.error, 'error');
             }
+          } catch (e) {
+            toast('回滚失败：' + e.message, 'error');
           }
-        } else {
-          toast('回滚失败：' + result.error, 'error');
         }
-      } catch (e) {
-        toast('回滚失败：' + e.message, 'error');
-      }
+      );
     }
 
     window.addEventListener('error', (e) => console.error('全局错误:', e.error));
@@ -3418,6 +3966,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if ($('confirmModal').classList.contains('show')) {
+          closeConfirmModal();
+          return;
+        }
         if ($('versionHistoryModal').classList.contains('show')) {
           closeVersionHistory();
           return;
@@ -3440,6 +3992,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     });
     $('versionHistoryModal').addEventListener('click', (e) => {
       if (e.target === $('versionHistoryModal')) closeVersionHistory();
+    });
+    $('confirmModal').addEventListener('click', (e) => {
+      if (e.target === $('confirmModal')) closeConfirmModal();
     });
   </script>
 </body>
