@@ -86,6 +86,14 @@ const createWindow = () => {
     mainWindow = null;
   });
 
+  mainWindow.on('maximize', () => {
+    mainWindow?.webContents.send('window:maximized-changed', { isMaximized: true });
+  });
+
+  mainWindow.on('unmaximize', () => {
+    mainWindow?.webContents.send('window:maximized-changed', { isMaximized: false });
+  });
+
   logger.info('主窗口已创建');
 };
 

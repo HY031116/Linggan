@@ -28,6 +28,11 @@ contextBridge.exposeInMainWorld('api', {
     maximize: () => safeInvoke('window:maximize'),
     close: () => safeInvoke('window:close'),
     isMaximized: () => safeInvoke('window:isMaximized'),
+    onMaximizedChange: (callback: (isMaximized: boolean) => void) =>
+      safeOn('window:maximized-changed', (...args: unknown[]) => {
+        const data = args[0] as { isMaximized?: boolean };
+        callback(!!data?.isMaximized);
+      }),
   },
   project: {
     list: () => safeInvoke('project:list'),

@@ -1794,7 +1794,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
     const $ = (id) => document.getElementById(id);
 
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
       lucide.createIcons();
       checkLLMConfig();
       loadProjects();
@@ -1802,6 +1802,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       setupCommandSuggestions();
       setupDocumentStreaming();
       setupGlobalKeyboard();
+      setupModalBackdropClose();
       document.addEventListener('click', (e) => {
         const wrapper = $('chatInputWrapper');
         if (wrapper && !wrapper.contains(e.target)) hideCommandSuggestions();
@@ -1809,14 +1810,21 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         const dropdown = $('projectDropdown');
         if (switcher && dropdown && !switcher.contains(e.target)) dropdown.classList.remove('show');
       });
+      try {
+        const result = await window.api.window.isMaximized();
+        if (result && result.success && result.data) state.isMaximized = !!result.data.isMaximized;
+        updateMaximizeIcon();
+      } catch (_) {}
+      if (window.api.window.onMaximizedChange) {
+        window.api.window.onMaximizedChange((maxed: boolean) => {
+          state.isMaximized = maxed;
+          updateMaximizeIcon();
+        });
+      }
     });
 
     async function minimizeWindow() { await window.api.window.minimize(); }
-    async function maximizeWindow() {
-      await window.api.window.maximize();
-      state.isMaximized = !state.isMaximized;
-      updateMaximizeIcon();
-    }
+    async function maximizeWindow() { await window.api.window.maximize(); }
     async function closeWindow() { await window.api.window.close(); }
     function updateMaximizeIcon() {
       const icon = $('maximizeIcon');
@@ -1826,8 +1834,15 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
     function toggleSidebar() {
       const sidebar = $('sidebar');
+      const isMobile = window.innerWidth <= 768;
       state.sidebarOpen = !state.sidebarOpen;
-      sidebar.classList.toggle('collapsed', !state.sidebarOpen);
+      if (isMobile) {
+        sidebar.classList.toggle('open', state.sidebarOpen);
+        sidebar.classList.remove('collapsed');
+      } else {
+        sidebar.classList.toggle('collapsed', !state.sidebarOpen);
+        sidebar.classList.remove('open');
+      }
     }
 
     function setupGlobalKeyboard() {
@@ -1836,19 +1851,25 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           e.preventDefault();
           const searchInput = $('searchInput');
           if (searchInput) { searchInput.focus(); searchInput.select(); }
+          return;
         }
         if (e.key === 'Escape') {
-          if (state.commandSuggestionsVisible) hideCommandSuggestions();
-          if (state.docEditMode && !state.isLoading) sendCancelAndExitEdit();
-          if (state.searchQuery) clearSearch();
+          if (state.commandSuggestionsVisible) { hideCommandSuggestions(); return; }
+          if (state.docEditMode && !state.isLoading) { sendCancelAndExitEdit(); return; }
+          if (state.editingDocId) { cancelEditDoc(); return; }
+          if (state.searchQuery) { clearSearch(); return; }
+          closeTopModal();
+          return;
         }
         if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
           e.preventDefault();
           newConversation();
+          return;
         }
         if ((e.ctrlKey || e.metaKey) && e.key === 'b') {
           e.preventDefault();
           toggleSidebar();
+          return;
         }
       });
     }
@@ -2864,7 +2885,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     function sendCancelAndExitEdit() {
       if (state.isLoading) return;
       const input = $('chatInput');
-      if (input) { input.value = '/cancel'; sendMessage(); }
+      if (input) {
+        const originalText = input.value;
+        input.value = '/cancel';
+        sendMessage();
+        input.value = originalText === '/cancel' ? '' : originalText;
+      }
     }
 
     let selectedVersionId = null;
@@ -2922,11 +2948,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       if (!selectedVersionId || !state.currentDocumentId) return;
       const doc = state.documents.find(d => d.id === state.currentDocumentId);
       const docName = doc ? (doc.title || '文档') : '当前文档';
-      showConfirm('回滚版本', `确定要将「${docName}」回滚到所选历史版本吗？当前内容会被覆盖。`, async () => {
+      showConfirm('版本回滚', `确定要将「${docName}」回滚到所选版本吗？当前内容将作为新版本自动保存，不会丢失历史。`, async () => {
         try {
           const result = await window.api.document.versionRollback(selectedVersionId);
           if (result.success) {
-            toast('文档已回滚', 'success');
+            toast('已回滚到所选版本', 'success');
             closeVersionHistory();
             await selectDocument(state.currentDocumentId);
             renderDocTree();
@@ -2934,8 +2960,39 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             toast('回滚失败：' + result.error, 'error');
           }
         } catch (e) { toast('回滚失败：' + e.message, 'error'); }
+      }, { danger: false });
+    }
+
+    window.addEventListener('error', (e) => console.error('全局错误:', e.error));
+    window.addEventListener('unhandledrejection', (e) => console.error('未处理的 Promise 拒绝:', e.reason));
+
+    function closeTopModal() {
+      if ($('confirmModal').classList.contains('show')) { closeConfirmModal(); return true; }
+      if ($('versionHistoryModal').classList.contains('show')) { closeVersionHistory(); return true; }
+      if ($('projectManagerModal').classList.contains('show')) { closeProjectManager(); return true; }
+      if ($('settingsModal').classList.contains('show')) { closeSettingsModal(); return true; }
+      if ($('newProjectModal').classList.contains('show')) { closeNewProjectModal(); return true; }
+      return false;
+    }
+
+    function setupModalBackdropClose() {
+      const modals = ['newProjectModal', 'settingsModal', 'versionHistoryModal', 'confirmModal', 'projectManagerModal'];
+      modals.forEach(id => {
+        const modal = $(id);
+        if (modal) {
+          modal.addEventListener('click', (e) => {
+            if (e.target === modal) {
+              if (id === 'newProjectModal') closeNewProjectModal();
+              else if (id === 'settingsModal') closeSettingsModal();
+              else if (id === 'versionHistoryModal') closeVersionHistory();
+              else if (id === 'confirmModal') closeConfirmModal();
+              else if (id === 'projectManagerModal') closeProjectManager();
+            }
+          });
+        }
       });
     }
   </script>
 </body>
 </html>
+
