@@ -86,66 +86,114 @@ const extractGameName = (content: string): string => {
   return '未命名游戏';
 };
 
+export interface GuideQA {
+  question: string;
+  answer: string;
+}
+
 export interface GuideState {
   step: number;
-  collectedData: Record<string, string>;
-  questions: string[];
-  answers: string[];
+  initialDescription: string;
+  history: GuideQA[];
   templateId: string;
 }
 
 export const initGuideState = (templateId: string = 'mini'): GuideState => {
-  const template = getTemplateById(templateId);
-
   return {
     step: 0,
-    collectedData: {
-      initial_description: '',
-    },
-    questions: template?.guideQuestions || [
-      '游戏叫什么名字？',
-      '用一句话怎么描述这款游戏？',
-      '是什么类型的游戏？',
-      '核心卖点是什么？',
-      '核心玩法循环是怎样的？',
-      '目标发布平台是什么？',
-    ],
-    answers: [],
+    initialDescription: '',
+    history: [],
     templateId,
   };
 };
 
-export const processGuideAnswer = (
+const buildGuidePrompt = (state: GuideState): string => {
+  const promptTemplate = loadPrompt('gdd-guide-prompt.md');
+
+  const collectedLines: string[] = [];
+  if (state.initialDescription) {
+    collectedLines.push(`初始描述：${state.initialDescription}`);
+  }
+  for (const qa of state.history) {
+    collectedLines.push(`Q: ${qa.question}\nA: ${qa.answer}`);
+  }
+  const collectedInfo = collectedLines.length > 0 ? collectedLines.join('\n\n') : '（暂无）';
+
+  const askedQuestions = state.history.map((qa, i) => `${i + 1}. ${qa.question}`).join('\n') || '（暂无）';
+
+  return promptTemplate
+    .replace('{{collected_info}}', collectedInfo)
+    .replace('{{asked_questions}}', askedQuestions);
+};
+
+export const processGuideAnswer = async (
   state: GuideState,
   answer: string
-): {
+): Promise<{
   state: GuideState;
   question?: string;
   isComplete: boolean;
-} => {
-  if (state.step === 0) {
-    state.collectedData.initial_description = answer;
-  } else {
-    state.answers.push(answer);
-    const key = `answer_${state.step}`;
-    state.collectedData[key] = answer;
+}> => {
+  const isFirstCall = state.step === 0 && !answer;
+
+  if (!isFirstCall) {
+    if (state.step === 0) {
+      state.initialDescription = answer;
+    } else if (state.history.length > 0) {
+      state.history[state.history.length - 1].answer = answer;
+    }
+    state.step++;
   }
 
-  state.step++;
+  if (state.step >= 8) {
+    return { state, isComplete: true };
+  }
 
-  const totalQuestions = state.questions.length;
-  if (state.step > totalQuestions) {
+  try {
+    const llm = getLLMProvider();
+    const systemPrompt = buildGuidePrompt(state);
+
+    let userContent: string;
+    if (isFirstCall) {
+      userContent = '用户想生成一份游戏设计文档，但还没有提供任何描述。请提出第一个问题来了解用户的游戏想法，问题要开放、有引导性，帮助用户描述他们想要做什么样的游戏。';
+    } else if (state.step === 1) {
+      userContent = `用户的初始游戏想法是：${answer}\n\n请基于这个描述提出一个最关键的追问问题。`;
+    } else {
+      userContent = `用户回答：${answer}\n\n请判断信息是否足够生成一份有质量的GDD初稿，如果足够请输出GENERATE_SIGNAL，否则提出下一个最有价值的问题。`;
+    }
+
+    const messages: LLMMessage[] = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userContent },
+    ];
+
+    const response = await llm.chat(messages, { temperature: 0.7, max_tokens: 500 });
+    const text = (response.content || '').trim();
+
+    if (text.includes('GENERATE_SIGNAL')) {
+      return { state, isComplete: true };
+    }
+
+    const nextQuestion = text.replace(/^["']|["']$/g, '').trim();
+    if (!nextQuestion) {
+      return { state, isComplete: true };
+    }
+
+    if (isFirstCall) {
+      state.step = 1;
+    }
+
+    state.history.push({ question: nextQuestion, answer: '' });
+
     return {
       state,
-      isComplete: true,
+      question: nextQuestion,
+      isComplete: false,
     };
+  } catch (error) {
+    logger.error({ error }, '引导模式LLM调用失败，直接进入生成');
+    return { state, isComplete: true };
   }
-
-  return {
-    state,
-    question: state.questions[state.step - 1],
-    isComplete: false,
-  };
 };
 
 export const generateGDDStream = async (
@@ -272,13 +320,15 @@ export const generateGDDFromGuide = async (
   content?: string;
   error?: string;
 }> => {
-  const descriptionParts = [
-    state.collectedData.initial_description || '',
-  ];
+  const descriptionParts: string[] = [];
 
-  for (let i = 0; i < state.answers.length; i++) {
-    if (state.questions[i] && state.answers[i]) {
-      descriptionParts.push(`${state.questions[i]} ${state.answers[i]}`);
+  if (state.initialDescription) {
+    descriptionParts.push(state.initialDescription);
+  }
+
+  for (const qa of state.history) {
+    if (qa.answer) {
+      descriptionParts.push(`${qa.question} ${qa.answer}`);
     }
   }
 

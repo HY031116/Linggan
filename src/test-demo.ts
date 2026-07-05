@@ -1,4 +1,4 @@
-﻿import { initDatabase } from './db/index.js';
+import { initDatabase } from './db/index.js';
 import { getTemplateById, renderTemplate, getAllTemplates } from './services/template.js';
 import { createProject, getAllProjects, getProjectByName, deleteProject } from './services/project.js';
 import { createDocument, getProjectDocuments, readDocumentContent, getDocumentById } from './services/document.js';
@@ -380,19 +380,17 @@ const runTests = async () => {
     const { initGuideState, processGuideAnswer } = await import('./agents/gdd-generator.js');
 
     const guideState = initGuideState('mini');
-    if (guideState && guideState.questions.length > 0) {
-      pass(`引导模式初始化成功 (${guideState.questions.length} 个问题)`);
+    if (guideState && guideState.step === 0 && guideState.history.length === 0) {
+      pass(`引导模式初始化成功 (LLM动态提问模式)`);
       passed++;
-      info(`  第一个问题: ${guideState.questions[0]}`);
     } else {
       fail('引导模式初始化失败');
       failed++;
     }
 
-    // 测试问答流程
-    const result1 = processGuideAnswer(guideState, '测试游戏');
-    if (!result1.isComplete && result1.question) {
-      pass('引导问答处理成功');
+    const firstResult = await processGuideAnswer(guideState, '');
+    if (!firstResult.isComplete && firstResult.question) {
+      pass(`引导模式首个问题生成成功: ${firstResult.question.substring(0, 30)}...`);
       passed++;
     } else {
       fail('引导问答处理失败');

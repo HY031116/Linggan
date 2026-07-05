@@ -1793,7 +1793,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           project_id: state.currentProjectId,
           title: title || '正在生成...',
           content: '',
-          version: 0
+          word_count: 0,
+          template_id: '',
+          file_path: '',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
         };
 
         if (existingIdx >= 0) {

@@ -342,13 +342,13 @@ const handleGDDCommand = async (
   const description = args.slice(1).join(' ');
 
   if (mode === 'guide' || mode === '引导') {
-    // 引导模式
     const guideState = initGuideState('mini');
-    updateConversationState(conversation.id, 'gdd_guide', guideState);
+    const firstResult = await processGuideAnswer(guideState, '');
+    updateConversationState(conversation.id, 'gdd_guide', firstResult.state);
     await sendTextMessage(
       receiveId,
       receiveIdType,
-      `🎮 好的，我们一步步来设计你的游戏！\n\n第一个问题：${guideState.questions[0]}`
+      `🎮 好的，我们一步步来设计你的游戏！\n\n${firstResult.question || '请简单描述一下你想要做什么样的游戏？'}`
     );
     return;
   }
@@ -404,7 +404,7 @@ const handleGuideMode = async (
   }
 
   const guideState = stateData;
-  const result = processGuideAnswer(guideState, text);
+  const result = await processGuideAnswer(guideState, text);
 
   if (result.isComplete) {
     // 完成引导，生成 GDD

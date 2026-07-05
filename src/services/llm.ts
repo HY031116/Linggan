@@ -173,32 +173,38 @@ export class LLMProvider {
         const decoder = new TextDecoder();
         let fullContent = '';
 
-        if (reader) {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
+        if (!reader) {
+          throw new Error('响应体不可读，无法进行流式解析');
+        }
 
-            const chunk = decoder.decode(value, { stream: true });
-            const lines = chunk.split('\n').filter((line) => line.trim() !== '');
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
 
-            for (const line of lines) {
-              if (line.startsWith('data: ')) {
-                const data = line.slice(6);
-                if (data === '[DONE]') continue;
+          const chunk = decoder.decode(value, { stream: true });
+          const lines = chunk.split('\n').filter((line) => line.trim() !== '');
 
-                try {
-                  const parsed = JSON.parse(data);
-                  const content = parsed.choices?.[0]?.delta?.content || '';
-                  if (content) {
-                    fullContent += content;
-                    onToken(content);
-                  }
-                } catch {
-                  // 忽略解析错误
+          for (const line of lines) {
+            if (line.startsWith('data: ')) {
+              const data = line.slice(6);
+              if (data === '[DONE]') continue;
+
+              try {
+                const parsed = JSON.parse(data);
+                const content = parsed.choices?.[0]?.delta?.content || '';
+                if (content) {
+                  fullContent += content;
+                  onToken(content);
                 }
+              } catch {
+                // 忽略解析错误
               }
             }
           }
+        }
+
+        if (!fullContent) {
+          throw new Error('流式响应为空，未能获取有效内容');
         }
 
         logger.debug({ contentLength: fullContent.length }, '大模型流式 API 调用成功');
