@@ -2,7 +2,7 @@
 import path from 'path';
 import fs from 'fs';
 import { logger } from '../utils/logger.js';
-import { getDataPath } from './config.js';
+import { getDataPath } from '../config/index.js';
 
 let db: SqlJsDatabase | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;

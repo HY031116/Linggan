@@ -1272,6 +1272,24 @@ input, textarea { font-family: inherit; }
   padding: var(--space-4);
   position: relative;
 }
+.message-thinking {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+  background: var(--color-bg-quaternary, rgba(0,0,0,0.03));
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.thinking-indicator {
+  animation: pulse 1.5s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
 .chat-message.assistant .message-bubble {
   background: var(--color-bg-tertiary);
   border-left: 3px solid transparent;
@@ -2487,7 +2505,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       if (el) el.remove();
     }
 
-    function updateStreamingMessage(content) {
+    function updateStreamingMessage(content, thinkingText) {
       let streamingMsg = $('streamingMessage');
       
       if (!streamingMsg) {
@@ -2501,6 +2519,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             <img src="assets/ai-avatar.png" alt="AI">
           </div>
           <div class="message-content">
+            <div class="message-thinking" style="display:none;"></div>
             <div class="message-bubble"></div>
             <span class="message-time">灵感 GDD · 刚刚</span>
           </div>`;
@@ -2509,12 +2528,19 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
       
       const bubble = streamingMsg.querySelector('.message-bubble');
-      if (bubble) {
-        bubble.innerHTML = renderMarkdown(content);
-        const messages = $('chatMessages');
-        messages.scrollTop = messages.scrollHeight;
-        lucide.createIcons();
+      const thinking = streamingMsg.querySelector('.message-thinking');
+      if (thinkingText && thinking) {
+        thinking.style.display = 'block';
+        thinking.innerHTML = `<span class="thinking-indicator">🔍</span> ${thinkingText}`;
+      } else if (thinking) {
+        thinking.style.display = 'none';
       }
+      if (bubble && content) {
+        bubble.innerHTML = renderMarkdown(content);
+      }
+      const messages = $('chatMessages');
+      messages.scrollTop = messages.scrollHeight;
+      lucide.createIcons();
     }
 
     function finishStreamingMessage() {
@@ -2733,6 +2759,19 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         }
       });
 
+      const toolNames = {
+        search_docs: '正在搜索文档...',
+        get_document: '正在读取文档...',
+        list_documents: '正在列出文档...',
+        get_current_project: '正在获取项目信息...',
+      };
+
+      const offThinking = window.api.chat.onThinkingUpdate((data) => {
+        if (hasError) return;
+        const toolLabel = toolNames[data.tool] || `正在调用工具: ${data.tool}...`;
+        updateStreamingMessage(fullResponse || '', toolLabel);
+      });
+
       const offDone = window.api.chat.onStreamDone((data) => {
         if (data.type === 'gdd_generated') {
           gddDocumentId = data.documentId;
@@ -2775,6 +2814,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         
         removeTypingIndicator();
         offToken();
+        offThinking();
         offDone();
         offError();
 

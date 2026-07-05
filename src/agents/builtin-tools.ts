@@ -3,7 +3,6 @@ import { getDocumentById, readDocumentContent, getProjectDocuments } from '../ma
 import { getProjectById } from '../main/services/project.js';
 import { logger } from '../utils/logger.js';
 
-// 注册所有内置工具
 export const registerBuiltinTools = (): void => {
   registerSearchDocsTool();
   registerGetDocumentTool();
@@ -13,17 +12,68 @@ export const registerBuiltinTools = (): void => {
   logger.info('内置工具已注册');
 };
 
-// 搜索文档工具
+const keywordSearch = (projectId: string, query: string, topK: number) => {
+  const docs = getProjectDocuments(projectId);
+  const keywords = query.toLowerCase().split(/\s+/).filter(k => k.length > 0);
+  if (keywords.length === 0) return [];
+
+  const results: Array<{ doc_title: string; doc_id: string; chunk: { content: string; position: number }; score: number }> = [];
+
+  for (const doc of docs) {
+    const content = readDocumentContent(doc.id) || '';
+    const title = (doc.title || '').toLowerCase();
+    const contentLower = content.toLowerCase();
+
+    let score = 0;
+    for (const kw of keywords) {
+      if (title.includes(kw)) score += 10;
+      const contentMatches = contentLower.split(kw).length - 1;
+      score += contentMatches;
+    }
+
+    if (score <= 0) continue;
+
+    const lines = content.split('\n');
+    let bestSnippet = '';
+    let bestSnippetScore = -1;
+    const windowSize = 8;
+    for (let i = 0; i < lines.length; i += Math.max(1, Math.floor(windowSize / 2))) {
+      const snippet = lines.slice(i, i + windowSize).join('\n');
+      const snippetLower = snippet.toLowerCase();
+      let snippetScore = 0;
+      for (const kw of keywords) {
+        snippetScore += snippetLower.split(kw).length - 1;
+      }
+      if (snippetScore > bestSnippetScore) {
+        bestSnippetScore = snippetScore;
+        bestSnippet = snippet;
+      }
+    }
+
+    if (!bestSnippet) bestSnippet = content.slice(0, 300);
+
+    results.push({
+      doc_title: doc.title,
+      doc_id: doc.id,
+      chunk: { content: bestSnippet, position: 0 },
+      score: Math.min(score / (keywords.length * 5), 1),
+    });
+  }
+
+  results.sort((a, b) => b.score - a.score);
+  return results.slice(0, topK);
+};
+
 const registerSearchDocsTool = (): void => {
   registerTool({
     definition: {
       name: 'search_docs',
-      description: '在项目的 GDD 文档中搜索相关内容，根据关键词或自然语言查询找到相关的文档片段',
+      description: '在项目的 GDD 文档中搜索相关内容，根据关键词找到相关的文档片段',
       parameters: [
         {
           name: 'query',
           type: 'string',
-          description: '搜索查询，可以是关键词或自然语言问题',
+          description: '搜索查询关键词',
           required: true,
         },
         {
@@ -35,7 +85,7 @@ const registerSearchDocsTool = (): void => {
       ],
     },
     handler: async (args, context) => {
-      const query = args.query as string;
+      const searchQuery = args.query as string;
       const topK = (args.top_k as number) || 5;
 
       if (!context.projectId) {
@@ -47,20 +97,19 @@ const registerSearchDocsTool = (): void => {
       }
 
       try {
-        const { searchChunks } = await import('../services/rag.js');
-        const results = await searchChunks(context.projectId, query, topK);
+        const results = keywordSearch(context.projectId, searchQuery, topK);
 
         if (results.length === 0) {
           return {
             success: true,
-            content: '没有找到相关的文档内容。请尝试使用其他关键词，或确认文档是否已建立索引。',
+            content: '没有找到相关的文档内容。请尝试使用其他关键词。',
           };
         }
 
         let content = `找到 ${results.length} 个相关结果：\n\n`;
 
-        results.forEach((result, index) => {
-          const score = (result.score * 100).toFixed(1);
+        results.forEach((result: { doc_title: string; score: number; chunk: { content: string } }, index: number) => {
+          const score = (result.score * 100).toFixed(0);
           const docTitle = result.doc_title || '未知文档';
           content += `【结果 ${index + 1}】（相关度: ${score}%，文档: ${docTitle}）\n`;
           content += `${result.chunk.content}\n\n`;

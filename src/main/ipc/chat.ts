@@ -7,8 +7,9 @@ import {
   generateGDDFromGuide,
   GuideState,
 } from '../../agents/gdd-generator.js';
+import { runAgentStream } from '../../agents/agent.js';
 import { getCurrentProjectId } from './project.js';
-import { getConfig } from '../config.js';
+import { getConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
 import {
   getOrCreateConversation,
@@ -564,28 +565,55 @@ const handleNormalChatStream = async (
 
   const contextMessages = buildContextMessages(conv, documentId);
 
-  const llm = getLLMProvider();
   let fullContent = '';
 
-  const content = await llm.chatStream(
-    contextMessages,
-    (token) => {
-      fullContent += token;
-      sender.send('chat:stream-token', { content: token });
-    },
-    { temperature: 0.7 }
-  );
+  try {
+    const result = await runAgentStream(
+      contextMessages,
+      { projectId, documentId, conversationId: conv.conversationId },
+      (token) => {
+        fullContent += token;
+        sender.send('chat:stream-token', { content: token });
+      },
+      { temperature: 0.7 },
+      (status) => {
+        if (status.phase === 'tool_call' && status.toolName) {
+          sender.send('chat:thinking-update', {
+            tool: status.toolName,
+            result: status.toolResult,
+          });
+        }
+      }
+    );
 
-  addMessage(conv, 'assistant', content);
+    const finalContent = result.content || fullContent;
+    addMessage(conv, 'assistant', finalContent);
 
-  sender.send('chat:stream-done', {
-    content: content,
-    type: 'text',
-    projectId,
-    toolCalls: 0,
-  });
+    sender.send('chat:stream-done', {
+      content: finalContent,
+      type: 'text',
+      projectId,
+      toolCalls: result.toolCalls,
+      usedTools: result.usedTools,
+    });
 
-  return { success: true };
+    return { success: true };
+  } catch (error) {
+    logger.error({ error }, 'Agent 聊天失败');
+    const errMsg = error instanceof Error ? error.message : String(error);
+    if (fullContent) {
+      addMessage(conv, 'assistant', fullContent);
+      sender.send('chat:stream-done', {
+        content: fullContent,
+        type: 'text',
+        projectId,
+        toolCalls: 0,
+      });
+      return { success: true };
+    }
+    sender.send('chat:stream-error', { error: errMsg });
+    return { success: false, error: errMsg, type: 'error' };
+  }
 };
 
 const dispatchMessage = async (

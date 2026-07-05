@@ -1,4 +1,6 @@
-﻿export interface ToolParameter {
+import type { ToolDefinition, ToolCall } from '../services/llm.js';
+
+export interface ToolParameter {
   name: string;
   type: 'string' | 'number' | 'boolean' | 'array' | 'object';
   description: string;
@@ -7,16 +9,22 @@
   properties?: Record<string, ToolParameter>;
 }
 
-export interface ToolDefinition {
+export interface AgentToolDefinition {
   name: string;
   description: string;
   parameters: ToolParameter[];
 }
 
-export interface ToolCall {
+export interface AgentToolCall {
+  id: string;
   name: string;
-  arguments: Record<string, any>;
+  arguments: Record<string, unknown>;
 }
+
+export type ToolHandler = (
+  args: Record<string, unknown>,
+  context: AgentContext
+) => Promise<ToolResult>;
 
 export interface ToolResult {
   success: boolean;
@@ -24,40 +32,32 @@ export interface ToolResult {
   error?: string;
 }
 
-export type ToolHandler = (args: Record<string, any>, context: AgentContext) => Promise<ToolResult>;
-
 export interface Tool {
-  definition: ToolDefinition;
+  definition: AgentToolDefinition;
   handler: ToolHandler;
 }
 
 export interface AgentContext {
   projectId: string | null;
-  userId: string;
-  conversationId: string;
-  extra?: Record<string, any>;
+  documentId?: string;
+  conversationId?: string;
 }
 
-// 工具注册表
 const tools: Map<string, Tool> = new Map();
 
-// 注册工具
 export const registerTool = (tool: Tool): void => {
   tools.set(tool.definition.name, tool);
 };
 
-// 获取工具
 export const getTool = (name: string): Tool | undefined => {
   return tools.get(name);
 };
 
-// 获取所有工具
 export const getAllTools = (): Tool[] => {
   return Array.from(tools.values());
 };
 
-// 生成工具的 JSON Schema（用于 function calling）
-export const toolsToFunctionSchema = (): any[] => {
+export const toolsToFunctionSchema = (): ToolDefinition[] => {
   return getAllTools().map((tool) => ({
     type: 'function',
     function: {
@@ -68,33 +68,34 @@ export const toolsToFunctionSchema = (): any[] => {
   }));
 };
 
-// 参数转 JSON Schema
-const parametersToJsonSchema = (params: ToolParameter[]): Record<string, any> => {
-  const properties: Record<string, any> = {};
+const parametersToJsonSchema = (params: ToolParameter[]): Record<string, unknown> => {
+  const properties: Record<string, unknown> = {};
   const required: string[] = [];
 
   for (const param of params) {
-    properties[param.name] = {
+    const prop: Record<string, unknown> = {
       type: param.type,
       description: param.description,
     };
 
     if (param.type === 'array' && param.items) {
-      properties[param.name].items = {
+      prop.items = {
         type: param.items.type,
         description: param.items.description,
       };
     }
 
     if (param.type === 'object' && param.properties) {
-      properties[param.name].properties = {};
+      prop.properties = {};
       for (const [key, value] of Object.entries(param.properties)) {
-        properties[param.name].properties[key] = {
+        (prop.properties as Record<string, unknown>)[key] = {
           type: value.type,
           description: value.description,
         };
       }
     }
+
+    properties[param.name] = prop;
 
     if (param.required) {
       required.push(param.name);
@@ -105,59 +106,59 @@ const parametersToJsonSchema = (params: ToolParameter[]): Record<string, any> =>
     type: 'object',
     properties,
     required,
+    additionalProperties: false,
   };
 };
 
-// 调用工具
-export const callTool = async (
-  name: string,
-  args: Record<string, any>,
+export const executeToolCall = async (
+  toolCall: AgentToolCall,
   context: AgentContext
-): Promise<ToolResult> => {
-  const tool = tools.get(name);
+): Promise<{ success: boolean; content: string }> => {
+  const tool = tools.get(toolCall.name);
 
   if (!tool) {
     return {
       success: false,
-      content: '',
-      error: `未知工具: ${name}`,
+      content: `未知工具: ${toolCall.name}`,
     };
   }
 
   try {
-    const result = await tool.handler(args, context);
-    return result;
+    const result = await tool.handler(toolCall.arguments, context);
+    if (!result.success) {
+      return { success: false, content: `错误: ${result.error || result.content}` };
+    }
+    return { success: true, content: result.content };
   } catch (error) {
     return {
       success: false,
-      content: '',
-      error: error instanceof Error ? error.message : String(error),
+      content: `工具执行错误: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
 };
 
-// 解析 function calling 响应
-export const parseFunctionCall = (message: any): ToolCall[] => {
-  const toolCalls: ToolCall[] = [];
-
-  // OpenAI 格式
-  if (message.tool_calls && Array.isArray(message.tool_calls)) {
-    for (const tc of message.tool_calls) {
-      try {
-        const args = tc.function.arguments
-          ? JSON.parse(tc.function.arguments)
-          : {};
-        toolCalls.push({
-          name: tc.function.name,
-          arguments: args,
-        });
-      } catch {
-        // 解析失败跳过
-      }
-    }
+export const parseToolCalls = (message: {
+  tool_calls?: ToolCall[];
+}): AgentToolCall[] => {
+  if (!message.tool_calls || !Array.isArray(message.tool_calls)) {
+    return [];
   }
 
-  return toolCalls;
+  const calls: AgentToolCall[] = [];
+  for (const tc of message.tool_calls) {
+    let args: Record<string, unknown> = {};
+    try {
+      args = tc.function.arguments ? JSON.parse(tc.function.arguments) : {};
+    } catch {
+      // use empty args
+    }
+    calls.push({
+      id: tc.id || `call_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+      name: tc.function.name,
+      arguments: args,
+    });
+  }
+  return calls;
 };
 
 export default {
@@ -165,6 +166,6 @@ export default {
   getTool,
   getAllTools,
   toolsToFunctionSchema,
-  callTool,
-  parseFunctionCall,
+  executeToolCall,
+  parseToolCalls,
 };

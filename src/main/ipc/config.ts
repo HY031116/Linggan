@@ -1,5 +1,5 @@
 ﻿import { IpcMain } from 'electron';
-import { getConfig, saveConfig } from '../config.js';
+import { getConfig, saveConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
 
 export const registerConfigIpc = (ipcMain: IpcMain) => {

@@ -1,4 +1,4 @@
-﻿import { IpcMain } from 'electron';
+import { IpcMain } from 'electron';
 import {
   getProjectDocuments,
   getDocumentById,

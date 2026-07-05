@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld('api', {
     onStreamToken: (callback: (data: unknown) => void) => safeOn('chat:stream-token', callback),
     onStreamDone: (callback: (data: unknown) => void) => safeOn('chat:stream-done', callback),
     onStreamError: (callback: (data: unknown) => void) => safeOn('chat:stream-error', callback),
+    onThinkingUpdate: (callback: (data: unknown) => void) => safeOn('chat:thinking-update', callback),
   },
   config: {
     get: () => safeInvoke('config:get'),

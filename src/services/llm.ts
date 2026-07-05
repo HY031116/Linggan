@@ -1,13 +1,41 @@
 import { getConfig } from '../config/index.js';
 import { logger } from '../utils/logger.js';
 
+export type LLMMessageRole = 'system' | 'user' | 'assistant' | 'tool';
+
+export interface ToolCallFunction {
+  name: string;
+  arguments: string;
+}
+
+export interface ToolCall {
+  id: string;
+  type: 'function';
+  function: ToolCallFunction;
+}
+
 export interface LLMMessage {
-  role: 'system' | 'user' | 'assistant';
-  content: string;
+  role: LLMMessageRole;
+  content: string | null;
+  tool_calls?: ToolCall[];
+  tool_call_id?: string;
+  name?: string;
+}
+
+export interface FunctionDefinition {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface ToolDefinition {
+  type: 'function';
+  function: FunctionDefinition;
 }
 
 export interface LLMResponse {
-  content: string;
+  content: string | null;
+  tool_calls?: ToolCall[];
   usage?: {
     prompt_tokens: number;
     completion_tokens: number;
@@ -19,6 +47,7 @@ export interface LLMOptions {
   temperature?: number;
   max_tokens?: number;
   model?: string;
+  tools?: ToolDefinition[];
 }
 
 interface LLMProviderConfig {
@@ -29,7 +58,6 @@ interface LLMProviderConfig {
   max_tokens: number;
 }
 
-// 统一的大模型接口
 export class LLMProvider {
   private config: LLMProviderConfig;
 
@@ -44,12 +72,10 @@ export class LLMProvider {
     };
   }
 
-  // 更新配置
   updateConfig(config: Partial<LLMProviderConfig>) {
     this.config = { ...this.config, ...config };
   }
 
-  // 调用大模型
   async chat(
     messages: LLMMessage[],
     options: LLMOptions = {}
@@ -58,20 +84,25 @@ export class LLMProvider {
       temperature = this.config.temperature,
       max_tokens = this.config.max_tokens,
       model = this.config.model,
+      tools,
     } = options;
 
     const url = `${this.config.base_url}/chat/completions`;
 
-    const payload = {
+    const payload: Record<string, unknown> = {
       model,
       messages,
       temperature,
       max_tokens,
     };
 
-    logger.debug({ url, model, messageCount: messages.length }, '调用大模型 API');
+    if (tools && tools.length > 0) {
+      payload.tools = tools;
+      payload.tool_choice = 'auto';
+    }
 
-    // 重试机制（指数退避）
+    logger.debug({ url, model, messageCount: messages.length, hasTools: !!tools }, '调用大模型 API');
+
     const maxRetries = 3;
     let lastError: Error | null = null;
 
@@ -84,7 +115,7 @@ export class LLMProvider {
             'Authorization': `Bearer ${this.config.api_key}`,
           },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(30000), // 30 秒超时
+          signal: AbortSignal.timeout(60000),
         });
 
         if (!response.ok) {
@@ -93,39 +124,39 @@ export class LLMProvider {
         }
 
         const data = await response.json() as any;
+        const choice = data.choices?.[0];
+        const message = choice?.message || {};
 
-        const content = data.choices?.[0]?.message?.content || '';
-        const usage = data.usage;
+        const content: string | null = message.content || null;
+        const tool_calls: ToolCall[] | undefined = message.tool_calls;
 
-        logger.debug({ contentLength: content.length, usage }, '大模型 API 调用成功');
+        logger.debug({
+          contentLength: content?.length || 0,
+          hasToolCalls: !!tool_calls,
+          toolCallCount: tool_calls?.length || 0,
+          usage: data.usage,
+        }, '大模型 API 调用成功');
 
         return {
           content,
-          usage: usage ? {
-            prompt_tokens: usage.prompt_tokens || 0,
-            completion_tokens: usage.completion_tokens || 0,
-            total_tokens: usage.total_tokens || 0,
-          } : undefined,
+          tool_calls,
+          usage: data.usage,
         };
       } catch (error) {
         lastError = error as Error;
         logger.warn({ error: lastError.message, attempt: attempt + 1 }, '大模型 API 调用失败');
 
-        // 指数退避
         if (attempt < maxRetries - 1) {
           const delay = Math.pow(2, attempt) * 1000;
-          logger.info({ delay }, '等待后重试...');
           await new Promise(resolve => setTimeout(resolve, delay));
         }
       }
     }
 
-    // 所有重试都失败
     logger.error({ error: lastError?.message }, '大模型 API 调用最终失败');
     throw lastError || new Error('大模型 API 调用失败');
   }
 
-  // 流式调用大模型
   async chatStream(
     messages: LLMMessage[],
     onToken: (token: string) => void,
@@ -135,11 +166,12 @@ export class LLMProvider {
       temperature = this.config.temperature,
       max_tokens = this.config.max_tokens,
       model = this.config.model,
+      tools,
     } = options;
 
     const url = `${this.config.base_url}/chat/completions`;
 
-    const payload = {
+    const payload: Record<string, unknown> = {
       model,
       messages,
       temperature,
@@ -147,7 +179,12 @@ export class LLMProvider {
       stream: true,
     };
 
-    logger.debug({ url, model, messageCount: messages.length }, '调用大模型流式 API');
+    if (tools && tools.length > 0) {
+      payload.tools = tools;
+      payload.tool_choice = 'auto';
+    }
+
+    logger.debug({ url, model, messageCount: messages.length, hasTools: !!tools }, '调用大模型流式 API');
 
     const maxRetries = 2;
     let lastError: Error | null = null;
@@ -174,7 +211,7 @@ export class LLMProvider {
         let fullContent = '';
 
         if (!reader) {
-          throw new Error('响应体不可读，无法进行流式解析');
+          throw new Error('响应体不可读');
         }
 
         while (true) {
@@ -186,25 +223,25 @@ export class LLMProvider {
 
           for (const line of lines) {
             if (line.startsWith('data: ')) {
-              const data = line.slice(6);
-              if (data === '[DONE]') continue;
+              const dataStr = line.slice(6);
+              if (dataStr === '[DONE]') continue;
 
               try {
-                const parsed = JSON.parse(data);
-                const content = parsed.choices?.[0]?.delta?.content || '';
-                if (content) {
-                  fullContent += content;
-                  onToken(content);
+                const parsed = JSON.parse(dataStr);
+                const delta = parsed.choices?.[0]?.delta;
+                if (delta?.content) {
+                  fullContent += delta.content;
+                  onToken(delta.content);
                 }
               } catch {
-                // 忽略解析错误
+                // ignore parse errors
               }
             }
           }
         }
 
         if (!fullContent) {
-          throw new Error('流式响应为空，未能获取有效内容');
+          throw new Error('流式响应为空');
         }
 
         logger.debug({ contentLength: fullContent.length }, '大模型流式 API 调用成功');
@@ -224,23 +261,17 @@ export class LLMProvider {
     throw lastError || new Error('大模型流式 API 调用失败');
   }
 
-  // 简单的补全接口
   async complete(prompt: string, options: LLMOptions = {}): Promise<LLMResponse> {
-    return this.chat([
-      { role: 'user', content: prompt }
-    ], options);
+    return this.chat([{ role: 'user', content: prompt }], options);
   }
 
-  // 估算 token 数量（简单版，不依赖 tiktoken）
   estimateTokens(text: string): number {
-    // 粗略估算：中文约 2 字符/token，英文约 4 字符/token
     const chineseChars = (text.match(/[\u4e00-\u9fa5]/g) || []).length;
     const otherChars = text.length - chineseChars;
     return Math.ceil(chineseChars / 2) + Math.ceil(otherChars / 4);
   }
 }
 
-// 全局单例
 let llmProviderInstance: LLMProvider | null = null;
 
 export const getLLMProvider = (): LLMProvider => {
@@ -248,6 +279,10 @@ export const getLLMProvider = (): LLMProvider => {
     llmProviderInstance = new LLMProvider();
   }
   return llmProviderInstance;
+};
+
+export const resetLLMProvider = (): void => {
+  llmProviderInstance = null;
 };
 
 export default LLMProvider;
