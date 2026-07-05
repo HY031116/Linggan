@@ -268,7 +268,7 @@ export const generateGDDStream = async (
       filePath = doc.file_path || '';
     } else {
       // 最终更新时才索引（skipIndex=false，默认值）
-      updateDocument(docId, finalTitle, content);
+      updateDocument(docId, finalTitle, content, false, 'ai_edit');
     }
 
     const doc = getDocumentById(docId);

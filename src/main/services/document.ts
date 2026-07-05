@@ -17,8 +17,19 @@ export interface Document {
   word_count: number;
 }
 
-const generateId = (): string => {
-  return 'doc_' + crypto.randomUUID().replace(/-/g, '');
+export interface DocVersion {
+  id: string;
+  doc_id: string;
+  content: string;
+  word_count: number;
+  reason: string;
+  created_at: string;
+}
+
+const MAX_VERSIONS_PER_DOC = 20;
+
+const generateId = (prefix: string = 'doc'): string => {
+  return prefix + '_' + crypto.randomUUID().replace(/-/g, '');
 };
 
 const getProjectsDir = (): string => {
@@ -42,7 +53,7 @@ export const createDocument = (
   templateId: string = '',
   skipIndex: boolean = false
 ): Document | null => {
-  const id = generateId();
+  const id = generateId('doc');
   const docsDir = getProjectDocsDir(projectId);
 
   if (!fs.existsSync(docsDir)) {
@@ -60,6 +71,9 @@ export const createDocument = (
       'INSERT INTO documents (id, project_id, title, template_id, file_path, word_count) VALUES (?, ?, ?, ?, ?, ?)',
       [id, projectId, title, templateId, filePath, wordCount]
     );
+
+    createVersionSnapshot(id, content, 'create');
+
     logger.info({ id, projectId, title }, '文档已创建');
 
     // 异步索引文档（不阻塞创建流程）
@@ -91,10 +105,16 @@ export const updateDocument = (
   id: string,
   title: string,
   content: string,
-  skipIndex: boolean = false
+  skipIndex: boolean = false,
+  reason: string = 'manual_edit'
 ): boolean => {
   const doc = getDocumentById(id);
   if (!doc) return false;
+
+  const oldContent = readDocumentContent(id);
+  if (oldContent !== null && oldContent !== content) {
+    createVersionSnapshot(id, oldContent, reason);
+  }
 
   const docsDir = getProjectDocsDir(doc.project_id);
   if (!fs.existsSync(docsDir)) {
@@ -121,7 +141,7 @@ export const updateDocument = (
     [title, newPath, wordCount, id]
   );
 
-  logger.info({ id, title }, '文档已更新');
+  logger.info({ id, title, reason }, '文档已更新');
 
   // 异步重新索引文档
   if (!skipIndex) {
@@ -131,6 +151,62 @@ export const updateDocument = (
   }
 
   return true;
+};
+
+export const createVersionSnapshot = (
+  docId: string,
+  content: string,
+  reason: string = 'manual_edit'
+): string | null => {
+  try {
+    const versionId = generateId('ver');
+    const wordCount = countWords(content);
+
+    run(
+      'INSERT INTO doc_versions (id, doc_id, content, word_count, reason) VALUES (?, ?, ?, ?, ?)',
+      [versionId, docId, content, wordCount, reason]
+    );
+
+    const existingVersions = query<{ id: string; created_at: string }>(
+      'SELECT id, created_at FROM doc_versions WHERE doc_id = ? ORDER BY created_at DESC',
+      [docId]
+    );
+
+    if (existingVersions.length > MAX_VERSIONS_PER_DOC) {
+      const toDelete = existingVersions.slice(MAX_VERSIONS_PER_DOC);
+      for (const v of toDelete) {
+        run('DELETE FROM doc_versions WHERE id = ?', [v.id]);
+      }
+      logger.debug({ docId, deleted: toDelete.length }, '已清理旧版本');
+    }
+
+    logger.debug({ docId, versionId, reason }, '版本快照已创建');
+    return versionId;
+  } catch (error) {
+    logger.error({ error, docId }, '创建版本快照失败');
+    return null;
+  }
+};
+
+export const getDocumentVersions = (docId: string): DocVersion[] => {
+  return query<DocVersion>(
+    'SELECT id, doc_id, content, word_count, reason, created_at FROM doc_versions WHERE doc_id = ? ORDER BY created_at DESC',
+    [docId]
+  );
+};
+
+export const getVersionById = (versionId: string): DocVersion | null => {
+  return queryOne<DocVersion>('SELECT * FROM doc_versions WHERE id = ?', [versionId]);
+};
+
+export const rollbackToVersion = (versionId: string): boolean => {
+  const version = getVersionById(versionId);
+  if (!version) return false;
+
+  const doc = getDocumentById(version.doc_id);
+  if (!doc) return false;
+
+  return updateDocument(doc.id, doc.title, version.content, false, 'rollback');
 };
 
 export const deleteDocument = (id: string): boolean => {
@@ -170,4 +246,8 @@ export default {
   updateDocument,
   deleteDocument,
   readDocumentContent,
+  createVersionSnapshot,
+  getDocumentVersions,
+  getVersionById,
+  rollbackToVersion,
 };

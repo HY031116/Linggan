@@ -6,6 +6,9 @@ import {
   updateDocument as updateDocumentService,
   deleteDocument as deleteDocumentService,
   readDocumentContent,
+  getDocumentVersions,
+  getVersionById,
+  rollbackToVersion,
 } from '../services/document.js';
 import { logger } from '../../utils/logger.js';
 
@@ -59,7 +62,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       }
       const newTitle = title !== undefined ? title : doc.title;
       const newContent = content !== undefined ? content : readDocumentContent(id) || '';
-      const success = updateDocumentService(id, newTitle, newContent);
+      const success = updateDocumentService(id, newTitle, newContent, false, 'manual_edit');
       if (!success) {
         return { success: false, error: '更新文档失败' };
       }
@@ -93,6 +96,51 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       return { success: true, data: { path: doc.file_path } };
     } catch (error) {
       logger.error({ error, id }, '导出文档失败');
+      return { success: false, error: (error as Error).message };
+    }
+  });
+
+  ipcMain.handle('document:versions', async (_event, { id }: { id: string }) => {
+    try {
+      const versions = getDocumentVersions(id);
+      const list = versions.map(v => ({
+        id: v.id,
+        doc_id: v.doc_id,
+        word_count: v.word_count,
+        reason: v.reason,
+        created_at: v.created_at,
+      }));
+      return { success: true, data: list };
+    } catch (error) {
+      logger.error({ error, id }, '获取版本列表失败');
+      return { success: false, error: (error as Error).message };
+    }
+  });
+
+  ipcMain.handle('document:version:get', async (_event, { versionId }: { versionId: string }) => {
+    try {
+      const version = getVersionById(versionId);
+      if (!version) {
+        return { success: false, error: '版本不存在', code: 'NOT_FOUND' };
+      }
+      return { success: true, data: version };
+    } catch (error) {
+      logger.error({ error, versionId }, '获取版本内容失败');
+      return { success: false, error: (error as Error).message };
+    }
+  });
+
+  ipcMain.handle('document:version:rollback', async (_event, { versionId }: { versionId: string }) => {
+    try {
+      const success = rollbackToVersion(versionId);
+      if (!success) {
+        return { success: false, error: '回滚失败' };
+      }
+      const version = getVersionById(versionId);
+      const doc = version ? getDocumentById(version.doc_id) : null;
+      return { success: true, data: { rolledBack: true, document: doc } };
+    } catch (error) {
+      logger.error({ error, versionId }, '回滚版本失败');
       return { success: false, error: (error as Error).message };
     }
   });

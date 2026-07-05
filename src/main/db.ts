@@ -145,10 +145,23 @@ const createTables = () => {
     )
   `);
 
+  db.run(`
+    CREATE TABLE IF NOT EXISTS doc_versions (
+      id TEXT PRIMARY KEY,
+      doc_id TEXT NOT NULL,
+      content TEXT NOT NULL,
+      word_count INTEGER DEFAULT 0,
+      reason TEXT DEFAULT '',
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE
+    )
+  `);
+
   db.run(`CREATE INDEX IF NOT EXISTS idx_documents_project ON documents(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_chunks_doc ON doc_chunks(doc_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_chunks_project ON doc_chunks(project_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_doc_versions_doc ON doc_versions(doc_id)`);
 
   logger.info('数据库表已创建');
 };

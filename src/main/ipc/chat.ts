@@ -309,7 +309,7 @@ const streamDocEdit = async (
       throw new Error('AI未返回任何内容');
     }
 
-    updateDocument(docId, doc.title, finalContent);
+    updateDocument(docId, doc.title, finalContent, false, 'ai_edit');
 
     const updatedDoc = getDocumentById(docId);
     return { success: true, document: updatedDoc };

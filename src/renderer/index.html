@@ -213,6 +213,20 @@ input, textarea { font-family: inherit; }
             </button>
           </div>
 
+          <div id="configWarningBanner" style="display:none;background:linear-gradient(135deg,rgba(245,158,11,0.12),rgba(245,158,11,0.06));border:1px solid rgba(245,158,11,0.3);border-radius:var(--radius-lg);padding:14px 18px;margin-bottom:20px;align-items:center;gap:12px;">
+            <i data-lucide="alert-triangle" style="width:20px;height:20px;color:var(--color-warning);flex-shrink:0;"></i>
+            <div style="flex:1;">
+              <div style="font-weight:600;font-size:13px;color:var(--color-text-primary);margin-bottom:2px;">尚未配置 AI 模型</div>
+              <div style="font-size:12px;color:var(--color-text-secondary);">请先配置 API Key 才能使用对话生成和 AI 修改功能</div>
+            </div>
+            <button class="btn-secondary-sm" onclick="switchPage('settings');">
+              去配置
+            </button>
+            <button class="icon-btn" onclick="dismissConfigBanner();" style="width:28px;height:28px;">
+              <i data-lucide="x" style="width:16px;height:16px;color:var(--color-text-tertiary);"></i>
+            </button>
+          </div>
+
           <div class="stats-grid" id="statsGrid">
             <div class="stat-card">
               <div class="stat-header">
@@ -452,6 +466,29 @@ input, textarea { font-family: inherit; }
   </div>
 
   <div class="toast-container" id="toastContainer"></div>
+
+  <div class="modal-overlay" id="versionHistoryModal">
+    <div class="modal" style="max-width:800px;width:90vw;max-height:80vh;display:flex;flex-direction:column;">
+      <h3 class="modal-title" style="flex-shrink:0;">
+        <i data-lucide="history" style="width:18px;height:18px;display:inline-block;vertical-align:middle;margin-right:6px;"></i>
+        版本历史
+      </h3>
+      <div id="versionHistoryContent" style="flex:1;overflow-y:auto;display:flex;gap:16px;min-height:400px;">
+        <div style="width:240px;flex-shrink:0;border-right:1px solid var(--color-border);padding-right:12px;overflow-y:auto;" id="versionList">
+        </div>
+        <div style="flex:1;overflow-y:auto;padding-left:4px;" id="versionPreview">
+          <p style="color:var(--color-text-tertiary);text-align:center;margin-top:80px;">选择一个版本查看内容</p>
+        </div>
+      </div>
+      <div class="modal-actions" style="flex-shrink:0;">
+        <button class="btn-secondary" onclick="closeVersionHistory()">关闭</button>
+        <button class="btn-primary" id="rollbackVersionBtn" onclick="rollbackToSelectedVersion()" style="display:none;">
+          <i data-lucide="rotate-ccw" style="width:14px;height:14px;"></i>
+          回滚到此版本
+        </button>
+      </div>
+    </div>
+  </div>
 
   <style>
 .topbar {
@@ -1755,7 +1792,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       streamingDocContent: '',
       editingDocId: null,
       docEditMode: false,
-      docEditDocId: null
+      docEditDocId: null,
+      hasLLMConfig: false
     };
 
     const SLASH_COMMANDS = [
@@ -1795,6 +1833,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
     document.addEventListener('DOMContentLoaded', () => {
       lucide.createIcons();
+      checkLLMConfig();
       loadProjects();
       setupModeToggle();
       setupCommandSuggestions();
@@ -1806,6 +1845,34 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         }
       });
     });
+
+    async function checkLLMConfig() {
+      try {
+        const result = await window.api.config.get();
+        if (result.success) {
+          const cfg = result.data;
+          state.hasLLMConfig = !!(cfg.llm?.api_key && cfg.llm?.api_key.trim());
+        }
+      } catch (e) {
+        console.error('检查配置失败:', e);
+      }
+      updateConfigWarning();
+    }
+
+    function updateConfigWarning() {
+      const banner = $('configWarningBanner');
+      if (!banner) return;
+      if (!state.hasLLMConfig && state.projects.length > 0) {
+        banner.style.display = 'flex';
+      } else {
+        banner.style.display = 'none';
+      }
+    }
+
+    function dismissConfigBanner() {
+      const banner = $('configWarningBanner');
+      if (banner) banner.style.display = 'none';
+    }
 
     function setupDocumentStreaming() {
       window.api.document.onStreamingStart((data) => {
@@ -2184,16 +2251,80 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
       if (state.projects.length === 0) {
         grid.innerHTML = `
-          <div class="empty-overview">
-            <div class="empty-icon">
-              <i data-lucide="folder-open" style="width:48px;height:48px;color:var(--color-text-tertiary);"></i>
+          <div class="welcome-container" style="max-width:680px;margin:0 auto;padding:48px 24px;text-align:center;">
+            <div style="margin-bottom:32px;">
+              <div style="width:80px;height:80px;margin:0 auto 24px;background:linear-gradient(135deg,var(--color-accent),var(--color-accent-secondary));border-radius:20px;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 32px rgba(6,182,212,0.3);">
+                <i data-lucide="sparkles" style="width:40px;height:40px;color:#fff;"></i>
+              </div>
+              <h1 style="font-size:28px;font-weight:700;color:var(--color-text-primary);margin:0 0 12px;">欢迎使用 灵感 Linggan</h1>
+              <p style="font-size:15px;color:var(--color-text-secondary);margin:0;line-height:1.6;">AI 驱动的游戏设计文档智能助手<br>帮你快速生成、迭代和管理 GDD</p>
             </div>
-            <h3>暂无项目</h3>
-            <p>创建一个新项目，开始你的 GDD 之旅</p>
-            <button class="btn-primary" onclick="openNewProjectModal()">
-              <i data-lucide="plus" style="width:16px;height:16px;"></i>
-              <span>新建项目</span>
+
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:32px 0;text-align:left;">
+              <div style="padding:20px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-lg);">
+                <div style="width:36px;height:36px;border-radius:var(--radius-md);background:rgba(6,182,212,0.15);display:flex;align-items:center;justify-content:center;margin-bottom:12px;">
+                  <i data-lucide="message-square" style="width:18px;height:18px;color:var(--color-accent);"></i>
+                </div>
+                <div style="font-weight:600;font-size:14px;color:var(--color-text-primary);margin-bottom:4px;">对话生成</div>
+                <div style="font-size:12px;color:var(--color-text-tertiary);line-height:1.5;">描述游戏想法，AI自动生成完整GDD文档</div>
+              </div>
+              <div style="padding:20px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-lg);">
+                <div style="width:36px;height:36px;border-radius:var(--radius-md);background:rgba(139,92,246,0.15);display:flex;align-items:center;justify-content:center;margin-bottom:12px;">
+                  <i data-lucide="wand-2" style="width:18px;height:18px;color:#8b5cf6;"></i>
+                </div>
+                <div style="font-weight:600;font-size:14px;color:var(--color-text-primary);margin-bottom:4px;">智能迭代</div>
+                <div style="font-size:12px;color:var(--color-text-tertiary);line-height:1.5;">对话式修改文档，AI理解意图自动更新</div>
+              </div>
+              <div style="padding:20px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-lg);">
+                <div style="width:36px;height:36px;border-radius:var(--radius-md);background:rgba(34,197,94,0.15);display:flex;align-items:center;justify-content:center;margin-bottom:12px;">
+                  <i data-lucide="history" style="width:18px;height:18px;color:var(--color-success);"></i>
+                </div>
+                <div style="font-weight:600;font-size:14px;color:var(--color-text-primary);margin-bottom:4px;">版本历史</div>
+                <div style="font-size:12px;color:var(--color-text-tertiary);line-height:1.5;">每次编辑自动保存快照，随时回滚到任意版本</div>
+              </div>
+            </div>
+
+            <div style="background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-lg);padding:20px;margin-bottom:24px;text-align:left;">
+              <div style="font-weight:600;font-size:14px;color:var(--color-text-primary);margin-bottom:16px;display:flex;align-items:center;gap:8px;">
+                <i data-lucide="rocket" style="width:16px;height:16px;color:var(--color-accent);"></i>
+                快速开始（3 步）
+              </div>
+              <div style="display:flex;flex-direction:column;gap:12px;">
+                <div style="display:flex;align-items:flex-start;gap:12px;">
+                  <div style="width:24px;height:24px;border-radius:50%;background:${state.hasLLMConfig ? 'var(--color-success)' : 'var(--color-accent)'};color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex-shrink:0;">${state.hasLLMConfig ? '✓' : '1'}</div>
+                  <div style="flex:1;">
+                    <div style="font-size:13px;font-weight:500;color:var(--color-text-primary);">配置 AI 模型</div>
+                    <div style="font-size:12px;color:var(--color-text-tertiary);margin-top:2px;">设置 DeepSeek/OpenAI 兼容的 API Key 即可开始</div>
+                  </div>
+                  ${state.hasLLMConfig ? 
+                    '<span style="padding:4px 10px;font-size:11px;color:var(--color-success);background:rgba(34,197,94,0.1);border-radius:var(--radius-md);font-weight:500;">已完成</span>' :
+                    '<button class="btn-secondary-sm" onclick="switchPage(\'settings\');">去配置</button>'
+                  }
+                </div>
+                <div style="display:flex;align-items:flex-start;gap:12px;opacity:${state.hasLLMConfig ? '1' : '0.5'};">
+                  <div style="width:24px;height:24px;border-radius:50%;background:var(--color-text-tertiary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex-shrink:0;">2</div>
+                  <div style="flex:1;">
+                    <div style="font-size:13px;font-weight:500;color:var(--color-text-primary);">创建项目</div>
+                    <div style="font-size:12px;color:var(--color-text-tertiary);margin-top:2px;">为你的游戏创建一个项目，管理相关文档</div>
+                  </div>
+                </div>
+                <div style="display:flex;align-items:flex-start;gap:12px;opacity:0.5;">
+                  <div style="width:24px;height:24px;border-radius:50%;background:var(--color-text-tertiary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex-shrink:0;">3</div>
+                  <div style="flex:1;">
+                    <div style="font-size:13px;font-weight:500;color:var(--color-text-primary);">开始对话</div>
+                    <div style="font-size:12px;color:var(--color-text-tertiary);margin-top:2px;">描述你的游戏想法，AI 帮你生成 GDD</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <button class="btn-primary" onclick="openNewProjectModal()" style="padding:12px 32px;font-size:15px;">
+              <i data-lucide="plus" style="width:18px;height:18px;"></i>
+              <span>创建第一个项目</span>
             </button>
+            <div style="margin-top:16px;font-size:12px;color:var(--color-text-tertiary);">
+              数据完全存储在本地，仅在调用 AI 时联网
+            </div>
           </div>`;
         lucide.createIcons();
         return;
@@ -2332,6 +2463,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         <button class="btn-primary-sm" onclick="enterDocEditMode()" ${isStreaming ? 'disabled style="opacity:0.5;"' : ''} style="background:linear-gradient(135deg,var(--color-accent),var(--color-accent-hover));">
           <i data-lucide="wand-2" style="width:14px;height:14px;"></i>
           AI修改
+        </button>
+        <button class="btn-secondary-sm" onclick="openVersionHistory()" ${isStreaming ? 'disabled style="opacity:0.5;"' : ''}>
+          <i data-lucide="history" style="width:14px;height:14px;"></i>
+          历史
         </button>
         <button class="btn-secondary-sm" onclick="exportCurrentDoc()" ${isStreaming ? 'disabled style="opacity:0.5;"' : ''}>
           <i data-lucide="download" style="width:14px;height:14px;"></i>
@@ -2560,6 +2695,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           await loadAllDocuments();
           renderProjectLists();
           renderOverviewProjects();
+          updateConfigWarning();
           
           if (state.projects.length > 0 && !state.currentProjectId) {
             await selectProject(state.projects[0].id);
@@ -3024,10 +3160,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     }
 
     async function saveSettings() {
+      const apiKey = $('cfgApiKey').value.trim();
       const updates = {
         llm: {
           base_url: $('cfgBaseUrl').value.trim(),
-          api_key: $('cfgApiKey').value.trim(),
+          api_key: apiKey,
           model: $('cfgModel').value.trim(),
           temperature: parseFloat($('cfgTemperature').value) || 0.7,
           max_tokens: parseInt($('cfgMaxTokens').value) || 4096,
@@ -3037,6 +3174,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       try {
         const result = await window.api.config.update(updates);
         if (result.success) {
+          state.hasLLMConfig = !!apiKey;
+          updateConfigWarning();
+          renderOverviewProjects();
           toast('配置已保存', 'success');
           closeSettingsPage();
         } else {
@@ -3137,11 +3277,151 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       if (input) input.value = originalText;
     }
 
+    let selectedVersionId = null;
+
+    async function openVersionHistory() {
+      if (!state.currentDocumentId) {
+        toast('请先选择文档', 'error');
+        return;
+      }
+      selectedVersionId = null;
+      $('rollbackVersionBtn').style.display = 'none';
+      $('versionPreview').innerHTML = '<p style="color:var(--color-text-tertiary);text-align:center;margin-top:80px;">选择一个版本查看内容</p>';
+      $('versionHistoryModal').classList.add('show');
+      lucide.createIcons();
+
+      try {
+        const result = await window.api.document.versions(state.currentDocumentId);
+        if (result.success) {
+          renderVersionList(result.data);
+        } else {
+          $('versionList').innerHTML = `<p style="color:var(--color-error);padding:12px;">加载失败：${result.error}</p>`;
+        }
+      } catch (e) {
+        $('versionList').innerHTML = `<p style="color:var(--color-error);padding:12px;">加载失败：${e.message}</p>`;
+      }
+    }
+
+    function closeVersionHistory() {
+      $('versionHistoryModal').classList.remove('show');
+      selectedVersionId = null;
+    }
+
+    function renderVersionList(versions) {
+      const list = $('versionList');
+      if (!versions || versions.length === 0) {
+        list.innerHTML = '<p style="color:var(--color-text-tertiary);padding:12px;">暂无历史版本</p>';
+        return;
+      }
+
+      const reasonLabels = {
+        'create': '创建',
+        'manual_edit': '手动编辑',
+        'ai_edit': 'AI修改',
+        'gdd_generate': 'GDD生成',
+        'rollback': '版本回滚',
+      };
+
+      const reasonColors = {
+        'create': 'var(--color-info)',
+        'manual_edit': 'var(--color-text-secondary)',
+        'ai_edit': 'var(--color-accent)',
+        'gdd_generate': 'var(--color-accent)',
+        'rollback': 'var(--color-warning)',
+      };
+
+      list.innerHTML = versions.map((v, i) => {
+        const label = reasonLabels[v.reason] || v.reason;
+        const color = reasonColors[v.reason] || 'var(--color-text-secondary)';
+        const date = new Date(v.created_at + 'Z');
+        const timeStr = date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+        const isSelected = selectedVersionId === v.id;
+        return `
+          <div class="version-item ${isSelected ? 'selected' : ''}" onclick="selectVersion('${v.id}')" style="padding:10px 8px;border-radius:var(--radius-md);cursor:pointer;margin-bottom:4px;border:1px solid ${isSelected ? 'var(--color-accent)' : 'transparent'};background:${isSelected ? 'rgba(6,182,212,0.1)' : 'transparent'};transition:all 0.15s;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <span style="font-size:11px;color:${color};font-weight:500;">${label}</span>
+              <span style="font-size:10px;color:var(--color-text-tertiary);">${timeStr}</span>
+            </div>
+            <div style="font-size:11px;color:var(--color-text-tertiary);">${v.word_count} 字</div>
+          </div>`;
+      }).join('');
+    }
+
+    async function selectVersion(versionId) {
+      selectedVersionId = versionId;
+      $('rollbackVersionBtn').style.display = 'inline-flex';
+
+      const list = $('versionList');
+      list.querySelectorAll('.version-item').forEach(el => {
+        el.style.borderColor = 'transparent';
+        el.style.background = 'transparent';
+      });
+      const selected = [...list.querySelectorAll('.version-item')].find(el => el.onclick?.toString().includes(versionId));
+
+      try {
+        const result = await window.api.document.versionGet(versionId);
+        if (result.success) {
+          const v = result.data;
+          $('versionPreview').innerHTML = `
+            <div style="padding:8px 0;">
+              <div style="font-size:12px;color:var(--color-text-tertiary);margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--color-border);">
+                ${new Date(v.created_at + 'Z').toLocaleString('zh-CN')} · ${v.word_count} 字
+              </div>
+              <div class="doc-preview-content" style="font-size:13px;">
+                ${renderMarkdown(v.content || '')}
+              </div>
+            </div>`;
+          const items = list.querySelectorAll('.version-item');
+          items.forEach(el => {
+            if (el.getAttribute('onclick')?.includes(versionId)) {
+              el.style.borderColor = 'var(--color-accent)';
+              el.style.background = 'rgba(6,182,212,0.1)';
+            }
+          });
+        } else {
+          $('versionPreview').innerHTML = `<p style="color:var(--color-error);">加载失败：${result.error}</p>`;
+        }
+      } catch (e) {
+        $('versionPreview').innerHTML = `<p style="color:var(--color-error);">加载失败：${e.message}</p>`;
+      }
+    }
+
+    async function rollbackToSelectedVersion() {
+      if (!selectedVersionId) return;
+      if (!confirm('确定要回滚到此版本吗？当前内容将作为新版本保存。')) return;
+
+      try {
+        const result = await window.api.document.versionRollback(selectedVersionId);
+        if (result.success) {
+          toast('已回滚到所选版本', 'success');
+          closeVersionHistory();
+          if (state.currentDocumentId && result.data?.document) {
+            const docResult = await window.api.document.get(state.currentDocumentId);
+            if (docResult.success) {
+              const idx = state.documents.findIndex(d => d.id === state.currentDocumentId);
+              if (idx >= 0) state.documents[idx] = docResult.data;
+              renderDocPreview();
+              renderChatContext();
+              renderDocList();
+            }
+          }
+        } else {
+          toast('回滚失败：' + result.error, 'error');
+        }
+      } catch (e) {
+        toast('回滚失败：' + e.message, 'error');
+      }
+    }
+
     window.addEventListener('error', (e) => console.error('全局错误:', e.error));
     window.addEventListener('unhandledrejection', (e) => console.error('未处理的 Promise 拒绝:', e.reason));
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if ($('versionHistoryModal').classList.contains('show')) {
+          closeVersionHistory();
+          return;
+        }
         if (state.docEditMode) {
           sendCancelAndExitEdit();
           return;
@@ -3157,6 +3437,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
     $('newProjectModal').addEventListener('click', (e) => {
       if (e.target === $('newProjectModal')) closeNewProjectModal();
+    });
+    $('versionHistoryModal').addEventListener('click', (e) => {
+      if (e.target === $('versionHistoryModal')) closeVersionHistory();
     });
   </script>
 </body>
