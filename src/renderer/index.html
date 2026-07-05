@@ -303,8 +303,8 @@ input, textarea { font-family: inherit; }
             <div class="doc-preview-card" id="docPreviewCard">
               <div class="doc-preview-empty">
                 <i data-lucide="file-text" style="width:48px;height:48px;color:var(--color-text-tertiary);"></i>
-                <h3>选择一个文档</h3>
-                <p>从左侧列表选择文档进行查看</p>
+                <h3>选择一篇文档</h3>
+                <p>从左侧列表选择文档查看，或去对话页面生成新文档</p>
               </div>
             </div>
           </div>
@@ -325,8 +325,9 @@ input, textarea { font-family: inherit; }
                   <i data-lucide="plus" style="width:14px;height:14px;"></i>
                   <span>新对话</span>
                 </button>
-                <button class="btn-icon" onclick="clearCurrentConversation()" title="清空对话">
-                  <i data-lucide="trash-2" style="width:14px;height:14px;color:var(--color-error);"></i>
+                <button class="btn-secondary-sm btn-danger-sm" onclick="clearCurrentConversation()">
+                  <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
+                  <span>清空</span>
                 </button>
               </div>
             </div>
@@ -354,6 +355,13 @@ input, textarea { font-family: inherit; }
               </div>
             </div>
             <div class="chat-input-area">
+              <div class="doc-edit-hint" id="docEditHint" style="display:none;">
+                <i data-lucide="wand-2" style="width:16px;height:16px;"></i>
+                <span>AI编辑模式：描述你想修改的内容，AI将直接更新当前文档。按 <kbd>Esc</kbd> 退出。</span>
+                <button class="hint-close" onclick="sendCancelAndExitEdit()">
+                  <i data-lucide="x" style="width:14px;height:14px;"></i>
+                </button>
+              </div>
               <div class="chat-input-wrapper" id="chatInputWrapper">
                 <div class="mode-toggle">
                   <button class="mode-btn active" data-mode="qa">问答</button>
@@ -841,6 +849,16 @@ input, textarea { font-family: inherit; }
   background: linear-gradient(135deg, var(--color-error), #FF6B85);
 }
 .btn-danger:hover { box-shadow: 0 0 20px rgba(255, 77, 106, 0.25); }
+.btn-danger-sm {
+  background: transparent;
+  color: var(--color-error);
+  border: 1px solid var(--color-error);
+}
+.btn-danger-sm:hover {
+  background: var(--color-error);
+  color: var(--color-text-inverse);
+  box-shadow: 0 0 20px rgba(255, 77, 106, 0.2);
+}
 
 .modal--confirm {
   text-align: center;
@@ -1797,6 +1815,51 @@ input, textarea { font-family: inherit; }
   border-top: 1px solid var(--color-border);
   background: var(--color-bg-primary);
 }
+.doc-edit-hint {
+  max-width: 800px;
+  margin: 0 auto var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(236, 72, 153, 0.1));
+  border: 1px solid rgba(139, 92, 246, 0.3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+.doc-edit-hint i {
+  color: #8b5cf6;
+  flex-shrink: 0;
+}
+.doc-edit-hint kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--font-medium);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+.hint-close {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-tertiary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.hint-close:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
 .chat-input-wrapper {
   max-width: 800px;
   margin: 0 auto;
@@ -2565,6 +2628,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     };
 
     function switchPage(page) {
+      if (state.docEditMode && page !== 'chat') {
+        exitDocEditMode();
+      }
       state.currentPage = page;
       document.querySelectorAll('.page-container').forEach(el => el.style.display = 'none');
       document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
@@ -2791,8 +2857,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       if (!state.currentProjectId) {
         tree.innerHTML = `
           <div class="doc-empty-state">
-            <i data-lucide="file-text" style="width:32px;height:32px;color:var(--color-text-tertiary);"></i>
-            <p>选择一个项目查看文档</p>
+            <i data-lucide="folder-open" style="width:32px;height:32px;color:var(--color-text-tertiary);"></i>
+            <p>先在左侧选择或创建一个项目</p>
           </div>`;
         lucide.createIcons();
         return;
@@ -2804,8 +2870,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       if (projectDocs.length === 0) {
         tree.innerHTML = `
           <div class="doc-empty-state">
-            <i data-lucide="file-plus" style="width:32px;height:32px;color:var(--color-text-tertiary);"></i>
-            <p>暂无文档，开始对话生成 GDD</p>
+            <i data-lucide="sparkles" style="width:32px;height:32px;color:var(--color-text-tertiary);"></i>
+            <p>去对话页面，让 AI 帮你生成第一个 GDD 文档</p>
           </div>`;
         lucide.createIcons();
         return;
@@ -2836,8 +2902,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         card.innerHTML = `
           <div class="doc-preview-empty">
             <i data-lucide="file-text" style="width:48px;height:48px;color:var(--color-text-tertiary);"></i>
-            <h3>选择一个文档</h3>
-            <p>从左侧列表选择文档进行查看</p>
+            <h3>选择一篇文档</h3>
+            <p>从左侧列表选择文档查看，或去对话页面生成新文档</p>
           </div>`;
         lucide.createIcons();
         return;
@@ -2879,8 +2945,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           <i data-lucide="download" style="width:14px;height:14px;"></i>
           导出
         </button>
-        <button class="btn-icon btn-icon--danger" onclick="deleteCurrentDoc()" title="删除文档" ${isStreaming ? 'disabled' : ''}>
+        <button class="btn-secondary-sm btn-danger-sm" onclick="deleteCurrentDoc()" ${isStreaming ? 'disabled' : ''}>
           <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
+          删除
         </button>`;
 
       const editModeBadge = (state.docEditMode && state.docEditDocId === doc.id) ? `
@@ -2916,8 +2983,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const chatProjectName = $('chatProjectName');
 
       if (!state.currentProjectId) {
-        projectCard.innerHTML = '<p class="context-empty">未选择项目</p>';
-        docList.innerHTML = '<p class="context-empty">选择项目后显示</p>';
+        projectCard.innerHTML = '<p class="context-empty">点击左上角项目名选择或创建项目</p>';
+        docList.innerHTML = '<p class="context-empty">选择项目后可查看相关文档</p>';
         chatProjectName.textContent = '未选择项目';
         return;
       }
@@ -2937,7 +3004,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
 
       if (projectDocs.length === 0) {
-        docList.innerHTML = '<p class="context-empty">暂无文档</p>';
+        docList.innerHTML = '<p class="context-empty">发送消息让 AI 帮你生成文档</p>';
       } else {
         docList.innerHTML = projectDocs.map((d, i) => {
           const isActive = d.id === state.currentDocumentId;
@@ -3180,6 +3247,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     }
 
     async function selectProject(projectId) {
+      if (state.docEditMode) {
+        exitDocEditMode();
+      }
       state.currentProjectId = projectId;
       state.currentDocumentId = null;
       
@@ -3335,9 +3405,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           }
           state.docEditMode = true;
           state.docEditDocId = data.documentId || state.currentDocumentId;
+          $('docEditHint').style.display = 'flex';
           const input = $('chatInput');
           if (input) {
             input.placeholder = '描述你想对文档做什么修改... (Enter发送, /cancel退出)';
+            input.focus();
           }
           renderDocPreview();
         }
@@ -3382,6 +3454,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             state.currentDocumentId = newDocId;
             state.docEditMode = false;
             state.docEditDocId = null;
+            $('docEditHint').style.display = 'none';
             try {
               const docResult = await window.api.document.get(newDocId);
               if (docResult.success && docResult.data) {
@@ -3673,6 +3746,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
                 state.currentDocumentId = null;
                 state.docEditMode = false;
                 state.docEditDocId = null;
+                $('docEditHint').style.display = 'none';
               }
               renderProjectLists();
               renderOverviewProjects();
@@ -3711,6 +3785,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
               state.currentDocumentId = null;
               state.editingDocId = null;
               state.docEditMode = false;
+              state.docEditDocId = null;
+              $('docEditHint').style.display = 'none';
               renderDocTree();
               renderDocPreview();
               renderChatContext();
@@ -3807,6 +3883,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     function exitDocEditMode() {
       state.docEditMode = false;
       state.docEditDocId = null;
+      $('docEditHint').style.display = 'none';
       renderDocPreview();
       const input = $('chatInput');
       if (input) {
