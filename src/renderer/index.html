@@ -1816,7 +1816,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         updateMaximizeIcon();
       } catch (_) {}
       if (window.api.window.onMaximizedChange) {
-        window.api.window.onMaximizedChange((maxed: boolean) => {
+        window.api.window.onMaximizedChange((maxed) => {
           state.isMaximized = maxed;
           updateMaximizeIcon();
         });
