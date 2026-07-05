@@ -1,4 +1,4 @@
-﻿import { getConfig } from '../config/index.js';
+import { getConfig } from '../config/index.js';
 import { logger } from '../utils/logger.js';
 
 export interface LLMMessage {
@@ -123,6 +123,99 @@ export class LLMProvider {
     // 所有重试都失败
     logger.error({ error: lastError?.message }, '大模型 API 调用最终失败');
     throw lastError || new Error('大模型 API 调用失败');
+  }
+
+  // 流式调用大模型
+  async chatStream(
+    messages: LLMMessage[],
+    onToken: (token: string) => void,
+    options: LLMOptions = {}
+  ): Promise<string> {
+    const {
+      temperature = this.config.temperature,
+      max_tokens = this.config.max_tokens,
+      model = this.config.model,
+    } = options;
+
+    const url = `${this.config.base_url}/chat/completions`;
+
+    const payload = {
+      model,
+      messages,
+      temperature,
+      max_tokens,
+      stream: true,
+    };
+
+    logger.debug({ url, model, messageCount: messages.length }, '调用大模型流式 API');
+
+    const maxRetries = 2;
+    let lastError: Error | null = null;
+
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      try {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${this.config.api_key}`,
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(120000),
+        });
+
+        if (!response.ok) {
+          const errorText = await response.text();
+          throw new Error(`API 请求失败: ${response.status} ${response.statusText} - ${errorText}`);
+        }
+
+        const reader = response.body?.getReader();
+        const decoder = new TextDecoder();
+        let fullContent = '';
+
+        if (reader) {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            const chunk = decoder.decode(value, { stream: true });
+            const lines = chunk.split('\n').filter((line) => line.trim() !== '');
+
+            for (const line of lines) {
+              if (line.startsWith('data: ')) {
+                const data = line.slice(6);
+                if (data === '[DONE]') continue;
+
+                try {
+                  const parsed = JSON.parse(data);
+                  const content = parsed.choices?.[0]?.delta?.content || '';
+                  if (content) {
+                    fullContent += content;
+                    onToken(content);
+                  }
+                } catch {
+                  // 忽略解析错误
+                }
+              }
+            }
+          }
+        }
+
+        logger.debug({ contentLength: fullContent.length }, '大模型流式 API 调用成功');
+        return fullContent;
+      } catch (error) {
+        lastError = error as Error;
+        logger.warn({ error: lastError.message, attempt: attempt + 1 }, '大模型流式 API 调用失败');
+
+        if (attempt < maxRetries - 1) {
+          const delay = Math.pow(2, attempt) * 1000;
+          await new Promise(resolve => setTimeout(resolve, delay));
+        }
+      }
+    }
+
+    logger.error({ error: lastError?.message }, '大模型流式 API 调用最终失败');
+    throw lastError || new Error('大模型流式 API 调用失败');
   }
 
   // 简单的补全接口

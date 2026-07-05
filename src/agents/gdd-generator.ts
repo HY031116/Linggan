@@ -1,18 +1,29 @@
 import { getLLMProvider, LLMMessage } from '../services/llm.js';
 import { getTemplateById, getTemplateContent } from '../services/template.js';
-import { createDocument } from '../services/document.js';
+import { createDocument, getDocumentById, updateDocument } from '../main/services/document.js';
 import { logger } from '../utils/logger.js';
 import fs from 'fs';
 import path from 'path';
 
 const loadPrompt = (fileName: string): string => {
-  const filePath = path.resolve(process.cwd(), 'src', 'prompts', fileName);
+  let filePath = path.resolve(process.cwd(), 'src', 'prompts', fileName);
+  if (!fs.existsSync(filePath)) {
+    filePath = path.resolve(__dirname, '..', 'prompts', fileName);
+  }
   try {
     return fs.readFileSync(filePath, 'utf-8');
   } catch (error) {
     logger.error({ error, fileName }, '加载提示词失败');
     return '';
   }
+};
+
+const writeDocFile = (filePath: string, content: string) => {
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  fs.writeFileSync(filePath, content, 'utf-8');
 };
 
 const buildTemplateOutline = (templateId: string): string => {
@@ -137,17 +148,19 @@ export const processGuideAnswer = (
   };
 };
 
-export const generateGDDQuick = async (
+export const generateGDDStream = async (
   projectId: string,
   userDescription: string,
-  templateId: string = 'mini'
+  templateId: string = 'mini',
+  onToken: (token: string) => void,
+  onDocumentCreated?: (doc: { id: string; title: string; filePath: string }) => void
 ): Promise<{
   success: boolean;
   document?: any;
   content?: string;
   error?: string;
 }> => {
-  logger.info({ projectId, templateId }, '开始生成 GDD');
+  logger.info({ projectId, templateId }, '开始流式生成 GDD');
 
   try {
     const llm = getLLMProvider();
@@ -164,22 +177,54 @@ export const generateGDDQuick = async (
       { role: 'user', content: userDescription },
     ];
 
-    const response = await llm.chat(messages, { temperature: 0.7, max_tokens: 8000 });
-    const content = response.content;
+    let fullContent = '';
+    let docId: string | null = null;
+    let finalTitle = '未命名游戏 游戏设计文档';
+    let filePath = '';
 
-    if (!content) {
-      return { success: false, error: '生成内容为空' };
-    }
+    const wrappedOnToken = (token: string) => {
+      fullContent += token;
+      onToken(token);
+
+      if (!docId && fullContent.length > 20) {
+        const gameName = extractGameName(fullContent);
+        finalTitle = `${gameName} 游戏设计文档`;
+        const tempTitle = `正在生成：${gameName}`;
+        const doc = createDocument(projectId, tempTitle, fullContent, templateId);
+        if (doc) {
+          docId = doc.id;
+          filePath = doc.file_path || '';
+          onDocumentCreated?.({ id: doc.id, title: finalTitle, filePath });
+        }
+      }
+
+      if (docId && filePath) {
+        writeDocFile(filePath, fullContent);
+      }
+    };
+
+    const content = await llm.chatStream(messages, wrappedOnToken, {
+      temperature: 0.7,
+      max_tokens: 8000,
+    });
 
     const gameName = extractGameName(content);
-    const docTitle = `${gameName} 游戏设计文档`;
-    const doc = createDocument(projectId, docTitle, content);
+    finalTitle = `${gameName} 游戏设计文档`;
 
-    if (!doc) {
-      return { success: false, error: '创建文档失败' };
+    if (!docId) {
+      const doc = createDocument(projectId, finalTitle, content, templateId);
+      if (!doc) {
+        return { success: false, error: '创建文档失败' };
+      }
+      docId = doc.id;
+      filePath = doc.file_path || '';
+    } else {
+      updateDocument(docId, finalTitle, content);
     }
 
-    logger.info({ projectId, docId: doc.id, title: docTitle }, 'GDD 生成完成');
+    const doc = getDocumentById(docId);
+
+    logger.info({ projectId, docId, title: finalTitle }, 'GDD 流式生成完成');
 
     return {
       success: true,
@@ -187,7 +232,7 @@ export const generateGDDQuick = async (
       content,
     };
   } catch (error) {
-    logger.error({ error, projectId }, 'GDD 生成失败');
+    logger.error({ error, projectId }, 'GDD 流式生成失败');
     return {
       success: false,
       error: error instanceof Error ? error.message : String(error),
@@ -195,10 +240,32 @@ export const generateGDDQuick = async (
   }
 };
 
+export const generateGDDQuick = async (
+  projectId: string,
+  userDescription: string,
+  templateId: string = 'mini'
+): Promise<{
+  success: boolean;
+  document?: any;
+  content?: string;
+  error?: string;
+}> => {
+  let finalContent = '';
+  return generateGDDStream(
+    projectId,
+    userDescription,
+    templateId,
+    (token) => {
+      finalContent += token;
+    }
+  );
+};
+
 export const generateGDDFromGuide = async (
   projectId: string,
   state: GuideState,
-  templateId: string = 'mini'
+  onToken: (token: string) => void,
+  onDocumentCreated?: (doc: { id: string; title: string; filePath: string }) => void
 ): Promise<{
   success: boolean;
   document?: any;
@@ -217,11 +284,18 @@ export const generateGDDFromGuide = async (
 
   const fullDescription = descriptionParts.join('\n');
 
-  return generateGDDQuick(projectId, fullDescription, templateId);
+  return generateGDDStream(
+    projectId,
+    fullDescription,
+    state.templateId,
+    onToken,
+    onDocumentCreated
+  );
 };
 
 export default {
   generateGDDQuick,
+  generateGDDStream,
   initGuideState,
   processGuideAnswer,
   generateGDDFromGuide,

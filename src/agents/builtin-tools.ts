@@ -1,5 +1,6 @@
-﻿import { registerTool } from './tools.js';
-import { getDocumentById, readDocumentContent } from '../services/document.js';
+import { registerTool } from './tools.js';
+import { getDocumentById, readDocumentContent, getProjectDocuments } from '../main/services/document.js';
+import { getProjectById } from '../main/services/project.js';
 import { logger } from '../utils/logger.js';
 
 // 注册所有内置工具
@@ -113,7 +114,7 @@ const registerGetDocumentTool = (): void => {
 
         return {
           success: true,
-          content: `文档标题：${doc.title}\n文档版本：v${doc.version}\n更新时间：${doc.updated_at}\n\n---\n\n${content}`,
+          content: `文档标题：${doc.title}\n字数：${doc.word_count}\n更新时间：${doc.updated_at}\n\n---\n\n${content}`,
         };
       } catch (error) {
         return {
@@ -144,7 +145,6 @@ const registerListDocumentsTool = (): void => {
       }
 
       try {
-        const { getProjectDocuments } = await import('../services/document.js');
         const docs = getProjectDocuments(context.projectId);
 
         if (docs.length === 0) {
@@ -159,7 +159,7 @@ const registerListDocumentsTool = (): void => {
         docs.forEach((doc, index) => {
           content += `${index + 1}. 【${doc.title}】\n`;
           content += `   文档 ID: ${doc.id}\n`;
-          content += `   版本: v${doc.version}\n`;
+          content += `   字数: ${doc.word_count}\n`;
           content += `   更新时间: ${doc.updated_at}\n\n`;
         });
 
@@ -195,7 +195,6 @@ const registerGetCurrentProjectTool = (): void => {
       }
 
       try {
-        const { getProjectById } = await import('../services/project.js');
         const project = getProjectById(context.projectId);
 
         if (!project) {

@@ -1,7 +1,7 @@
 import { IpcMain, WebContents } from 'electron';
 import { getLLMProvider, LLMMessage } from '../../services/llm.js';
 import {
-  generateGDDQuick,
+  generateGDDStream,
   initGuideState,
   processGuideAnswer,
   generateGDDFromGuide,
@@ -28,7 +28,7 @@ const conversations: Map<string, ConversationState> = new Map();
 
 const SYSTEM_PROMPT: LLMMessage = {
   role: 'system',
-  content: '你是一个专业的游戏设计文档助手，可以帮助用户生成、管理和迭代游戏设计文档（GDD）。用户可以：\n1. 描述游戏想法，帮你生成 GDD\n2. 提问关于游戏设计的问题\n3. 要求修改或迭代已有文档\n4. 使用 /gdd 命令开始引导式生成\n请用简洁专业的语气回答。',
+  content: '你是一个专业的游戏设计文档助手，可以帮助用户生成、管理和迭代游戏设计文档（GDD）。用户可以：\n1. 描述游戏想法，帮你生成 GDD\n2. 提问关于游戏设计的问题\n3. 要求修改或迭代已有文档\n4. 使用 /gdd 命令开始生成GDD（/gdd mini 迷你版，/gdd standard 标准版）\n请用简洁专业的语气回答。',
 };
 
 const loadConversationState = (projectId: string | null): ConversationState => {
@@ -66,16 +66,6 @@ const initLLMConfig = () => {
   });
 };
 
-const simulateStream = async (sender: WebContents, content: string, data: any) => {
-  const chunkSize = 4;
-  for (let i = 0; i < content.length; i += chunkSize) {
-    const chunk = content.slice(i, i + chunkSize);
-    sender.send('chat:stream-token', { content: chunk });
-    await new Promise(r => setTimeout(r, 15));
-  }
-  sender.send('chat:stream-done', data);
-};
-
 export const registerChatIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('chat:send', async (_event, { message, projectId }: { message: string; projectId?: string }) => {
     const pid = projectId || getCurrentProjectId();
@@ -88,7 +78,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
       }
 
       if (conv.mode === 'guide') {
-        return await handleGuideMode(message, pid, conv);
+        return await handleGuideMode(message, pid, conv, _event.sender);
       }
 
       return await handleNormalChat(message, pid, conv);
@@ -110,86 +100,31 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
       initLLMConfig();
 
       if (message.startsWith('/gdd')) {
-        const result = await handleGddCommand(message, pid, conv);
-        if (result.success && result.data) {
-          await simulateStream(sender, result.data.content as string, result.data);
-        } else {
-          sender.send('chat:stream-error', { error: result.error });
-        }
-        return result;
+        return await handleGddCommandStream(message, pid, conv, sender);
       }
 
       if (conv.mode === 'guide') {
-        const result = await handleGuideMode(message, pid, conv);
-        if (result.success && result.data) {
-          await simulateStream(sender, result.data.content as string, result.data);
-        } else {
-          sender.send('chat:stream-error', { error: result.error });
-        }
-        return result;
+        return await handleGuideModeStream(message, pid, conv, sender);
       }
 
       addMessage(conv, 'user', message);
 
-      const config = getConfig();
-
-      const url = `${config.llm.base_url}/chat/completions`;
-
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${config.llm.api_key}`,
-        },
-        body: JSON.stringify({
-          model: config.llm.model,
-          messages: conv.messages,
-          stream: true,
-          temperature: config.llm.temperature,
-        }),
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`API 请求失败: ${response.status} - ${errorText}`);
-      }
-
-      const reader = response.body?.getReader();
-      const decoder = new TextDecoder();
+      const llm = getLLMProvider();
       let fullContent = '';
 
-      if (reader) {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
+      const content = await llm.chatStream(
+        conv.messages,
+        (token) => {
+          fullContent += token;
+          sender.send('chat:stream-token', { content: token });
+        },
+        { temperature: 0.7 }
+      );
 
-          const chunk = decoder.decode(value, { stream: true });
-          const lines = chunk.split('\n').filter((line) => line.trim() !== '');
-
-          for (const line of lines) {
-            if (line.startsWith('data: ')) {
-              const data = line.slice(6);
-              if (data === '[DONE]') continue;
-
-              try {
-                const parsed = JSON.parse(data);
-                const content = parsed.choices?.[0]?.delta?.content || '';
-                if (content) {
-                  fullContent += content;
-                  sender.send('chat:stream-token', { content });
-                }
-              } catch {
-                // 忽略解析错误
-              }
-            }
-          }
-        }
-      }
-
-      addMessage(conv, 'assistant', fullContent);
+      addMessage(conv, 'assistant', content);
 
       sender.send('chat:stream-done', {
-        content: fullContent,
+        content: content,
         type: 'text',
         projectId: pid,
         toolCalls: 0,
@@ -240,13 +175,114 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   });
 };
 
+const parseGddCommand = (message: string): { templateId: string; description: string } => {
+  const parts = message.trim().split(/\s+/);
+  const subCommand = parts[1];
+
+  let templateId = 'mini';
+  let description = '';
+
+  if (subCommand === 'mini' || subCommand === 'standard') {
+    templateId = subCommand;
+    description = parts.slice(2).join(' ');
+  } else {
+    description = parts.slice(1).join(' ');
+  }
+
+  return { templateId, description };
+};
+
+const handleGddCommandStream = async (
+  message: string,
+  projectId: string | null,
+  conv: ConversationState,
+  sender: WebContents
+) => {
+  if (!projectId) {
+    sender.send('chat:stream-error', { error: '请先创建或选择一个项目' });
+    return { success: false, error: '请先创建或选择一个项目', type: 'error' };
+  }
+
+  const { templateId, description } = parseGddCommand(message);
+
+  addMessage(conv, 'user', message);
+
+  if (!description) {
+    conv.guideState = initGuideState(templateId);
+    conv.mode = 'guide';
+    conv.templateId = templateId;
+
+    const firstQuestion = conv.guideState.questions[0];
+    const guideContent = `好的，我们开始一步步来生成${templateId === 'mini' ? '迷你版' : '标准版'} GDD。\n\n第一个问题：${firstQuestion}`;
+    addMessage(conv, 'assistant', guideContent);
+
+    sender.send('chat:stream-done', {
+      content: guideContent,
+      type: 'text',
+      projectId,
+      toolCalls: 0,
+    });
+
+    return { success: true };
+  }
+
+  let streamDocId: string | null = null;
+
+  try {
+    const result = await generateGDDStream(
+      projectId,
+      description,
+      templateId,
+      (token) => {
+        if (streamDocId) {
+          sender.send('document:streaming-update', {
+            documentId: streamDocId,
+            token,
+          });
+        }
+      },
+      (docInfo) => {
+        streamDocId = docInfo.id;
+        sender.send('document:streaming-start', {
+          documentId: docInfo.id,
+          title: docInfo.title,
+        });
+      }
+    );
+
+    if (!result.success || !result.document) {
+      sender.send('chat:stream-error', { error: result.error || '生成失败' });
+      return { success: false, error: result.error || '生成失败', type: 'error' };
+    }
+
+    const templateLabel = templateId === 'mini' ? '迷你版' : '标准版';
+    const doneContent = `✅ 已为你生成 ${templateLabel} GDD：**${result.document.title}**\n\n右侧文档正在实时更新，你可以直接查看完整内容，也可以继续让我帮你修改或细化某个章节。`;
+    addMessage(conv, 'assistant', doneContent);
+
+    sender.send('chat:stream-done', {
+      content: doneContent,
+      type: 'gdd_generated',
+      projectId,
+      documentId: result.document.id,
+      toolCalls: 1,
+    });
+
+    return { success: true };
+  } catch (error) {
+    logger.error({ error }, 'GDD 流式生成失败');
+    sender.send('chat:stream-error', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { success: false, error: error instanceof Error ? error.message : String(error) };
+  }
+};
+
 const handleGddCommand = async (
   message: string,
   projectId: string | null,
   conv: ConversationState
 ) => {
-  const parts = message.trim().split(/\s+/);
-  const subCommand = parts[1];
+  const { templateId, description } = parseGddCommand(message);
 
   if (!projectId) {
     return {
@@ -256,34 +292,7 @@ const handleGddCommand = async (
     };
   }
 
-  if (subCommand === 'mini' || subCommand === 'standard') {
-    const templateId = subCommand;
-    const description = parts.slice(2).join(' ');
-
-    if (description) {
-      const result = await generateGDDQuick(projectId, description, templateId);
-      if (result.success && result.document) {
-        addMessage(conv, 'user', message);
-        const assistantContent = `已为你生成 ${templateId === 'mini' ? '迷你版' : '标准版'} GDD：**${result.document.title}**\n\n你可以在右侧文档预览中查看完整内容，也可以继续问我关于这份文档的问题。`;
-        addMessage(conv, 'assistant', assistantContent);
-        return {
-          success: true,
-          data: {
-            content: assistantContent,
-            type: 'gdd_generated',
-            projectId,
-            documentId: result.document.id,
-            toolCalls: 1,
-          },
-        };
-      }
-      return {
-        success: false,
-        error: result.error || '生成失败',
-        type: 'error',
-      };
-    }
-
+  if (!description) {
     conv.guideState = initGuideState(templateId);
     conv.mode = 'guide';
     conv.templateId = templateId;
@@ -304,50 +313,140 @@ const handleGddCommand = async (
     };
   }
 
-  const description = parts.slice(1).join(' ');
-  if (description) {
-    const result = await generateGDDQuick(projectId, description, 'mini');
-    if (result.success && result.document) {
-      addMessage(conv, 'user', message);
-      const replyContent = `已为你生成 GDD：**${result.document.title}**\n\n你可以在右侧文档预览中查看完整内容。`;
-      addMessage(conv, 'assistant', replyContent);
-      return {
-        success: true,
-        data: {
-          content: replyContent,
-          type: 'gdd_generated',
-          projectId,
-          documentId: result.document.id,
-          toolCalls: 1,
-        },
-      };
+  addMessage(conv, 'user', message);
+
+  let fullContent = '';
+  const result = await generateGDDStream(
+    projectId,
+    description,
+    templateId,
+    (token) => {
+      fullContent += token;
     }
+  );
+
+  if (result.success && result.document) {
+    const templateLabel = templateId === 'mini' ? '迷你版' : '标准版';
+    const assistantContent = `已为你生成 ${templateLabel} GDD：**${result.document.title}**\n\n你可以在右侧文档预览中查看完整内容，也可以继续问我关于这份文档的问题。`;
+    addMessage(conv, 'assistant', assistantContent);
+    return {
+      success: true,
+      data: {
+        content: assistantContent,
+        type: 'gdd_generated',
+        projectId,
+        documentId: result.document.id,
+        toolCalls: 1,
+      },
+    };
   }
 
-  conv.guideState = initGuideState('mini');
-  conv.mode = 'guide';
-  conv.templateId = 'mini';
-
-  const firstQuestion = conv.guideState.questions[0];
-  addMessage(conv, 'user', message);
-  const guideContent = `好的，我们开始一步步来生成 GDD。\n\n第一个问题：${firstQuestion}`;
-  addMessage(conv, 'assistant', guideContent);
-
   return {
-    success: true,
-    data: {
-      content: guideContent,
+    success: false,
+    error: result.error || '生成失败',
+    type: 'error',
+  };
+};
+
+const handleGuideModeStream = async (
+  message: string,
+  projectId: string | null,
+  conv: ConversationState,
+  sender: WebContents
+) => {
+  if (message === '/cancel' || message === '取消') {
+    conv.mode = 'chat';
+    conv.guideState = null;
+    const cancelContent = '已取消引导模式。';
+    addMessage(conv, 'user', message);
+    addMessage(conv, 'assistant', cancelContent);
+    sender.send('chat:stream-done', {
+      content: cancelContent,
       type: 'text',
       projectId,
       toolCalls: 0,
-    },
-  };
+    });
+    return { success: true };
+  }
+
+  const result = processGuideAnswer(conv.guideState!, message);
+  conv.guideState = result.state;
+
+  if (result.isComplete) {
+    if (!projectId) {
+      sender.send('chat:stream-error', { error: '请先创建项目' });
+      return { success: false, error: '请先创建项目', type: 'error' };
+    }
+
+    addMessage(conv, 'user', message);
+
+    let streamDocId: string | null = null;
+
+    try {
+      const genResult = await generateGDDFromGuide(
+        projectId,
+        conv.guideState!,
+        (token) => {
+          if (streamDocId) {
+            sender.send('document:streaming-update', {
+              documentId: streamDocId,
+              token,
+            });
+          }
+        },
+        (docInfo) => {
+          streamDocId = docInfo.id;
+          sender.send('document:streaming-start', {
+            documentId: docInfo.id,
+            title: docInfo.title,
+          });
+        }
+      );
+
+      conv.mode = 'chat';
+
+      if (genResult.success && genResult.document) {
+        const doneContent = `✅ 信息收集完成！已为你生成 GDD：**${genResult.document.title}**\n\n右侧文档正在实时更新，你可以查看完整内容。`;
+        addMessage(conv, 'assistant', doneContent);
+        sender.send('chat:stream-done', {
+          content: doneContent,
+          type: 'gdd_generated',
+          projectId,
+          documentId: genResult.document.id,
+          toolCalls: 1,
+        });
+        return { success: true };
+      }
+
+      sender.send('chat:stream-error', { error: genResult.error || '生成失败' });
+      return { success: false, error: genResult.error || '生成失败', type: 'error' };
+    } catch (error) {
+      logger.error({ error }, '引导模式 GDD 生成失败');
+      sender.send('chat:stream-error', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  addMessage(conv, 'user', message);
+  addMessage(conv, 'assistant', result.question || '');
+
+  sender.send('chat:stream-done', {
+    content: result.question || '',
+    type: 'text',
+    projectId,
+    toolCalls: 0,
+  });
+
+  return { success: true };
 };
 
 const handleGuideMode = async (
   message: string,
   projectId: string | null,
-  conv: ConversationState
+  conv: ConversationState,
+  sender?: WebContents
 ) => {
   if (message === '/cancel' || message === '取消') {
     conv.mode = 'chat';
@@ -375,7 +474,17 @@ const handleGuideMode = async (
       };
     }
 
-    const genResult = await generateGDDFromGuide(projectId, conv.guideState!, conv.templateId);
+    let fullContent = '';
+    const genResult = await generateGDDFromGuide(
+      projectId,
+      conv.guideState!,
+      (token) => {
+        fullContent += token;
+        if (sender) {
+          sender.send('document:streaming-update', { token });
+        }
+      }
+    );
     conv.mode = 'chat';
 
     if (genResult.success && genResult.document) {

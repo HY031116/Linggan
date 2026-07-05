@@ -28,6 +28,9 @@ contextBridge.exposeInMainWorld('api', {
     get: (id: string) => safeInvoke('project:get', { id }),
     create: (name: string, description?: string) =>
       safeInvoke('project:create', { name, description }),
+    update: (id: string, name: string, description?: string) =>
+      safeInvoke('project:update', { id, name, description }),
+    delete: (id: string) => safeInvoke('project:delete', { id }),
     switch: (id: string) => safeInvoke('project:switch', { id }),
   },
   document: {
@@ -35,7 +38,12 @@ contextBridge.exposeInMainWorld('api', {
     get: (id: string) => safeInvoke('document:get', { id }),
     create: (projectId: string, title: string, content: string, templateId?: string) =>
       safeInvoke('document:create', { projectId, title, content, templateId }),
+    update: (id: string, title: string, content: string) =>
+      safeInvoke('document:update', { id, title, content }),
+    delete: (id: string) => safeInvoke('document:delete', { id }),
     export: (id: string) => safeInvoke('document:export', { id }),
+    onStreamingUpdate: (callback: (data: unknown) => void) => safeOn('document:streaming-update', callback),
+    onStreamingStart: (callback: (data: unknown) => void) => safeOn('document:streaming-start', callback),
   },
   chat: {
     send: (message: string, projectId?: string, conversationId?: string) =>

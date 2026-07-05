@@ -1,4 +1,4 @@
-﻿import {
+import {
   registerMessageHandler,
   sendInteractiveMessage,
   sendTextMessage,
@@ -410,7 +410,7 @@ const handleGuideMode = async (
     // 完成引导，生成 GDD
     await sendTextMessage(receiveId, receiveIdType, '🤖 好的，信息收集完成，正在生成 GDD...');
 
-    const genResult = await generateGDDFromGuide(projectId, result.state, 'mini');
+    const genResult = await generateGDDFromGuide(projectId, result.state, () => {});
 
     if (genResult.success && genResult.document) {
       updateConversationState(conversation.id, 'idle');

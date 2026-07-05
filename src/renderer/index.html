@@ -156,9 +156,6 @@ input, textarea { font-family: inherit; }
         </div>
       </div>
       <div class="topbar-right">
-        <button class="icon-btn" title="通知">
-          <i data-lucide="bell" style="width:18px;height:18px;"></i>
-        </button>
         <button class="icon-btn" onclick="openSettingsPage()" title="设置">
           <i data-lucide="settings" style="width:18px;height:18px;"></i>
         </button>
@@ -1735,7 +1732,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       chatMode: 'qa',
       commandSuggestionsVisible: false,
       selectedCommandIndex: 0,
-      filteredCommands: []
+      filteredCommands: [],
+      streamingDocId: null,
+      streamingDocContent: '',
+      editingDocId: null
     };
 
     const SLASH_COMMANDS = [
@@ -1772,6 +1772,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       loadProjects();
       setupModeToggle();
       setupCommandSuggestions();
+      setupDocumentStreaming();
       document.addEventListener('click', (e) => {
         const wrapper = $('chatInputWrapper');
         if (wrapper && !wrapper.contains(e.target)) {
@@ -1779,6 +1780,56 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         }
       });
     });
+
+    function setupDocumentStreaming() {
+      window.api.document.onStreamingStart((data) => {
+        const { documentId, title } = data;
+        state.streamingDocId = documentId;
+        state.streamingDocContent = '';
+
+        const existingIdx = state.documents.findIndex(d => d.id === documentId);
+        const tempDoc = {
+          id: documentId,
+          project_id: state.currentProjectId,
+          title: title || '正在生成...',
+          content: '',
+          version: 0
+        };
+
+        if (existingIdx >= 0) {
+          state.documents[existingIdx] = { ...state.documents[existingIdx], ...tempDoc };
+        } else {
+          state.documents.unshift(tempDoc);
+        }
+
+        state.currentDocumentId = documentId;
+        state.editingDocId = null;
+        switchPage('chat');
+        renderDocTree();
+        renderDocPreview();
+        renderChatContext();
+      });
+
+      window.api.document.onStreamingUpdate((data) => {
+        const { documentId, token } = data;
+        if (!documentId || state.streamingDocId !== documentId) return;
+
+        state.streamingDocContent += token;
+
+        const docIdx = state.documents.findIndex(d => d.id === documentId);
+        if (docIdx >= 0) {
+          state.documents[docIdx].content = state.streamingDocContent;
+        }
+
+        if (state.currentDocumentId === documentId) {
+          renderDocPreview();
+          const contentEl = document.querySelector('.doc-preview-content');
+          if (contentEl) {
+            contentEl.scrollTop = contentEl.scrollHeight;
+          }
+        }
+      });
+    }
 
     function setupCommandSuggestions() {
       const listEl = $('commandList');
@@ -2200,26 +2251,49 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const doc = state.documents.find(d => d.id === state.currentDocumentId);
       if (!doc) return;
 
+      const isStreaming = state.streamingDocId === doc.id;
+      const isEditing = state.editingDocId === doc.id;
+      const docTitle = isStreaming ? doc.title.replace(/^正在生成：/, '') : (doc.title || '未命名文档');
+      const streamingBadge = isStreaming ? `
+        <span class="doc-badge" style="background:var(--color-accent);color:var(--color-accent-foreground);display:inline-flex;align-items:center;gap:4px;">
+          <span style="width:6px;height:6px;border-radius:50%;background:currentColor;animation:pulse 1.5s infinite;"></span>
+          生成中
+        </span>` : '';
+
+      const actionButtons = isEditing ? `
+        <button class="btn-secondary-sm" onclick="cancelEditDoc()">
+          取消
+        </button>
+        <button class="btn-primary" onclick="saveDocEdit()" style="padding:6px 12px;font-size:12px;">
+          <i data-lucide="save" style="width:14px;height:14px;"></i>
+          保存
+        </button>` : `
+        <button class="btn-secondary-sm" onclick="startEditDoc()" ${isStreaming ? 'disabled style="opacity:0.5;"' : ''}>
+          <i data-lucide="pencil" style="width:14px;height:14px;"></i>
+          编辑
+        </button>
+        <button class="btn-secondary-sm" onclick="exportCurrentDoc()" ${isStreaming ? 'disabled style="opacity:0.5;"' : ''}>
+          <i data-lucide="download" style="width:14px;height:14px;"></i>
+          导出
+        </button>`;
+
       card.innerHTML = `
         <div class="doc-preview-header">
           <div class="doc-preview-title">
             <i data-lucide="file-text" style="width:16px;height:16px;color:var(--color-accent);"></i>
-            <span>${escapeHtml(doc.title || '未命名文档')}.md</span>
+            <span>${escapeHtml(docTitle)}.md</span>
+            ${streamingBadge}
           </div>
           <div class="doc-preview-actions">
-            <button class="btn-secondary-sm" onclick="toast('编辑功能开发中', 'info')">
-              <i data-lucide="pencil" style="width:14px;height:14px;"></i>
-              编辑
-            </button>
-            <button class="btn-secondary-sm" onclick="exportCurrentDoc()">
-              <i data-lucide="download" style="width:14px;height:14px;"></i>
-              导出
-            </button>
+            ${actionButtons}
           </div>
         </div>
+        ${isEditing ? `
+        <textarea id="docEditor" style="width:100%;min-height:calc(100vh - 200px);padding:16px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);color:var(--color-text-primary);font-family:var(--font-mono,monospace);font-size:13px;line-height:1.6;resize:vertical;box-sizing:border-box;">${escapeHtml(doc.content || '')}</textarea>
+        ` : `
         <div class="doc-preview-content">
-          ${renderMarkdown(doc.content || '暂无内容')}
-        </div>`;
+          ${renderMarkdown(doc.content || (isStreaming ? '*正在生成文档内容...*' : '暂无内容'))}
+        </div>`}`;
       lucide.createIcons();
     }
 
@@ -2577,6 +2651,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         return;
       }
 
+      let sendText = text;
+      if (state.chatMode === 'generate' && !text.startsWith('/')) {
+        sendText = '/gdd ' + text;
+      }
+
       state.isLoading = true;
       const sendBtn = $('sendBtn');
       sendBtn.disabled = true;
@@ -2617,7 +2696,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       });
 
       try {
-        const result = await window.api.chat.stream(text, state.currentProjectId);
+        const result = await window.api.chat.stream(sendText, state.currentProjectId);
         
         removeTypingIndicator();
         offToken();
@@ -2633,6 +2712,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           
           const docId = gddDocumentId || result.data?.documentId;
           if (docId) {
+            state.streamingDocId = null;
+            state.streamingDocContent = '';
             state.currentDocumentId = docId;
             try {
               const docResult = await window.api.document.get(docId);
@@ -2641,7 +2722,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
                 if (existingIdx >= 0) {
                   state.documents[existingIdx] = docResult.data;
                 } else {
-                  state.documents.push(docResult.data);
+                  state.documents.unshift(docResult.data);
                 }
               } else {
                 toast('加载新文档失败', 'error');
@@ -2726,11 +2807,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     }
 
     function setupModeToggle() {
+      const input = $('chatInput');
       document.querySelectorAll('.mode-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
           btn.classList.add('active');
           state.chatMode = btn.dataset.mode;
+          if (state.chatMode === 'generate') {
+            input.placeholder = '描述你的游戏想法，自动生成 GDD... (Enter 发送)';
+          } else {
+            input.placeholder = '输入消息... (Enter 发送, Shift+Enter 换行, / 查看命令)';
+          }
         });
       });
     }
@@ -2830,11 +2917,54 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
     }
 
+    function startEditDoc() {
+      if (!state.currentDocumentId) return;
+      state.editingDocId = state.currentDocumentId;
+      renderDocPreview();
+      setTimeout(() => {
+        const editor = $('docEditor');
+        if (editor) editor.focus();
+      }, 50);
+    }
+
+    function cancelEditDoc() {
+      state.editingDocId = null;
+      renderDocPreview();
+    }
+
+    async function saveDocEdit() {
+      if (!state.currentDocumentId) return;
+      const editor = $('docEditor');
+      if (!editor) return;
+      const newContent = editor.value;
+      const doc = state.documents.find(d => d.id === state.currentDocumentId);
+      if (!doc) return;
+
+      try {
+        const result = await window.api.document.update(state.currentDocumentId, doc.title, newContent);
+        if (result.success) {
+          doc.content = newContent;
+          state.editingDocId = null;
+          renderDocPreview();
+          renderChatContext();
+          toast('文档已保存', 'success');
+        } else {
+          toast('保存失败：' + result.error, 'error');
+        }
+      } catch (e) {
+        toast('保存失败：' + e.message, 'error');
+      }
+    }
+
     window.addEventListener('error', (e) => console.error('全局错误:', e.error));
     window.addEventListener('unhandledrejection', (e) => console.error('未处理的 Promise 拒绝:', e.reason));
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (state.editingDocId) {
+          cancelEditDoc();
+          return;
+        }
         closeNewProjectModal();
         closeMobileNav();
       }
