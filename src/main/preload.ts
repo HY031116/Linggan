@@ -23,6 +23,12 @@ contextBridge.exposeInMainWorld('api', {
     openDataFolder: () => safeInvoke('app:openDataFolder'),
     openExternal: (url: string) => safeInvoke('app:openExternal', { url }),
   },
+  window: {
+    minimize: () => safeInvoke('window:minimize'),
+    maximize: () => safeInvoke('window:maximize'),
+    close: () => safeInvoke('window:close'),
+    isMaximized: () => safeInvoke('window:isMaximized'),
+  },
   project: {
     list: () => safeInvoke('project:list'),
     get: (id: string) => safeInvoke('project:get', { id }),

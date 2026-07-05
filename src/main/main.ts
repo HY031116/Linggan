@@ -54,6 +54,9 @@ const createWindow = () => {
     minHeight: 600,
     title: '灵感 Linggan',
     show: false,
+    frame: false,
+    titleBarStyle: 'hidden',
+    backgroundColor: '#0B0E14',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -157,4 +160,29 @@ ipcMain.handle('app:openDataFolder', async () => {
 ipcMain.handle('app:openExternal', async (_event, { url }: { url: string }) => {
   const opened = openExternalSafe(url);
   return { success: opened, data: { opened } };
+});
+
+ipcMain.handle('window:minimize', () => {
+  if (mainWindow) mainWindow.minimize();
+  return { success: true };
+});
+
+ipcMain.handle('window:maximize', () => {
+  if (mainWindow) {
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+    } else {
+      mainWindow.maximize();
+    }
+  }
+  return { success: true };
+});
+
+ipcMain.handle('window:close', () => {
+  if (mainWindow) mainWindow.close();
+  return { success: true };
+});
+
+ipcMain.handle('window:isMaximized', () => {
+  return { success: true, data: { isMaximized: mainWindow?.isMaximized() ?? false } };
 });
