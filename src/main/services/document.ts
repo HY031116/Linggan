@@ -4,6 +4,7 @@ import path from 'path';
 import { query, queryOne, run } from '../db.js';
 import { logger } from '../../utils/logger.js';
 import { getStoragePaths } from '../../config/index.js';
+import { indexDocument, removeDocumentChunks } from '../../services/doc-chunks.js';
 
 export interface Document {
   id: string;
@@ -59,6 +60,12 @@ export const createDocument = (
       [id, projectId, title, templateId, filePath, wordCount]
     );
     logger.info({ id, projectId, title }, '文档已创建');
+
+    // 异步索引文档（不阻塞创建流程）
+    indexDocument(id, projectId, content).catch(e =>
+      logger.error({ error: e, id }, '异步索引文档失败')
+    );
+
     return getDocumentById(id);
   } catch (error) {
     logger.error({ error, projectId, title }, '创建文档失败');
@@ -111,6 +118,12 @@ export const updateDocument = (
   );
 
   logger.info({ id, title }, '文档已更新');
+
+  // 异步重新索引文档
+  indexDocument(id, doc.project_id, content).catch(e =>
+    logger.error({ error: e, id }, '异步索引文档失败')
+  );
+
   return true;
 };
 
@@ -127,6 +140,7 @@ export const deleteDocument = (id: string): boolean => {
   }
 
   run('DELETE FROM documents WHERE id = ?', [id]);
+  removeDocumentChunks(id);
   logger.info({ id }, '文档已删除');
   return true;
 };
