@@ -43,6 +43,7 @@ interface ConversationState {
   templateId: string;
   conversationId: string;
   editingDocId: string | null;
+  abortController: AbortController | null;
 }
 
 interface RespondPayload {
@@ -60,6 +61,7 @@ interface DispatchCtx {
   documentId: string | undefined;
   conv: ConversationState;
   sender: WebContents;
+  signal: AbortSignal;
 }
 
 type DispatchResult = { success: true } | { success: false; error: string; type: 'error' };
@@ -190,6 +192,7 @@ const loadConversationState = (projectId: string | null): ConversationState => {
     templateId: 'mini',
     conversationId: conversation.id,
     editingDocId: null,
+    abortController: null,
   };
   conversations.set(key, state);
   return state;
@@ -233,8 +236,9 @@ const streamGDDToDocument = async (
   projectId: string,
   description: string,
   templateId: string,
-  sender: WebContents
-): Promise<{ success: boolean; document?: any; error?: string }> => {
+  sender: WebContents,
+  signal?: AbortSignal
+): Promise<{ success: boolean; document?: any; error?: string; aborted?: boolean }> => {
   let streamDocId: string | null = null;
   let accumulatedContent = '';
 
@@ -262,10 +266,15 @@ const streamGDDToDocument = async (
           documentId: streamDocId,
           token: accumulatedContent,
         });
-      }
+      },
+      signal
     );
     return result;
   } catch (error) {
+    if ((error as any)?.name === 'AbortError') {
+      logger.info({ projectId }, 'GDD 生成被用户取消');
+      return { success: false, error: '已取消生成', aborted: true };
+    }
     logger.error({ error }, 'GDD 流式生成异常');
     return { success: false, error: error instanceof Error ? error.message : String(error) };
   }
@@ -274,8 +283,9 @@ const streamGDDToDocument = async (
 const streamDocEdit = async (
   docId: string,
   userRequest: string,
-  sender: WebContents
-): Promise<{ success: boolean; document?: any; error?: string }> => {
+  sender: WebContents,
+  signal?: AbortSignal
+): Promise<{ success: boolean; document?: any; error?: string; aborted?: boolean }> => {
   const doc = getDocumentById(docId);
   if (!doc) {
     return { success: false, error: '文档不存在' };
@@ -307,7 +317,7 @@ const streamDocEdit = async (
           token,
         });
       },
-      { temperature: 0.7, max_tokens: 8000 }
+      { temperature: 0.7, max_tokens: 8000, signal }
     );
 
     const finalContent = content || fullContent;
@@ -320,6 +330,10 @@ const streamDocEdit = async (
     const updatedDoc = getDocumentById(docId);
     return { success: true, document: updatedDoc };
   } catch (error) {
+    if ((error as any)?.name === 'AbortError') {
+      logger.info({ docId }, '文档编辑被用户取消');
+      return { success: false, error: '已取消编辑', aborted: true };
+    }
     logger.error({ error, docId }, '文档编辑流式生成失败');
     sender.send('document:streaming-error', {
       documentId: docId,
@@ -359,7 +373,8 @@ const buildContextMessages = (
 // Handlers (all mode changes via enterMode; all replies via respond/respondError)
 // ============================================================================
 
-const handleGddCommandStream: CommandHandler = async ({ message, projectId, conv, sender }) => {
+const handleGddCommandStream: CommandHandler = async (ctx) => {
+  const { message, projectId, conv, sender, signal } = ctx;
   if (!projectId) {
     return respondError(sender, '请先创建或选择一个项目');
   }
@@ -388,7 +403,16 @@ const handleGddCommandStream: CommandHandler = async ({ message, projectId, conv
     });
   }
 
-  const result = await streamGDDToDocument(projectId, description, templateId, sender);
+  const result = await streamGDDToDocument(projectId, description, templateId, sender, signal);
+
+  if (result.aborted) {
+    const cancelContent = '已取消 GDD 生成。';
+    if (conv.messages[conv.messages.length - 1]?.role === 'user') {
+      conv.messages.pop();
+    }
+    addMessage(conv, 'assistant', cancelContent);
+    return respond(sender, { content: cancelContent, type: 'text', projectId });
+  }
 
   if (!result.success || !result.document) {
     return respondError(sender, result.error || '生成失败');
@@ -407,7 +431,8 @@ const handleGddCommandStream: CommandHandler = async ({ message, projectId, conv
   });
 };
 
-const handleEditCommand: CommandHandler = async ({ message, projectId, documentId, conv, sender }) => {
+const handleEditCommand: CommandHandler = async (ctx) => {
+  const { message, projectId, documentId, conv, sender, signal } = ctx;
   const parts = message.trim().split(/\s+/);
   const editRequest = parts.slice(1).join(' ').trim();
 
@@ -446,7 +471,18 @@ const handleEditCommand: CommandHandler = async ({ message, projectId, documentI
 
   addMessage(conv, 'user', message);
 
-  const result = await streamDocEdit(targetDocId, editRequest, sender);
+  const result = await streamDocEdit(targetDocId, editRequest, sender, signal);
+
+  if (result.aborted) {
+    enterMode(conv, 'chat');
+    const cancelContent = '已取消文档编辑。';
+    addMessage(conv, 'assistant', cancelContent);
+    return respond(sender, {
+      content: cancelContent,
+      type: 'doc_edit_end',
+      projectId,
+    });
+  }
 
   if (!result.success || !result.document) {
     enterMode(conv, 'chat');
@@ -472,7 +508,7 @@ const handleEditCommand: CommandHandler = async ({ message, projectId, documentI
 };
 
 const handleDocEditModeStream: CommandHandler = async (ctx) => {
-  const { message, projectId, conv, sender } = ctx;
+  const { message, projectId, conv, sender, signal } = ctx;
 
   if (message === '/cancel' || message === '取消') {
     enterMode(conv, 'chat');
@@ -498,7 +534,18 @@ const handleDocEditModeStream: CommandHandler = async (ctx) => {
 
   addMessage(conv, 'user', message);
 
-  const result = await streamDocEdit(conv.editingDocId, message, sender);
+  const result = await streamDocEdit(conv.editingDocId, message, sender, signal);
+
+  if (result.aborted) {
+    enterMode(conv, 'chat');
+    const cancelContent = '已取消文档编辑。';
+    addMessage(conv, 'assistant', cancelContent);
+    return respond(sender, {
+      content: cancelContent,
+      type: 'doc_edit_end',
+      projectId,
+    });
+  }
 
   if (!result.success || !result.document) {
     enterMode(conv, 'chat');
@@ -523,7 +570,8 @@ const handleDocEditModeStream: CommandHandler = async (ctx) => {
   });
 };
 
-const handleGuideModeStream: CommandHandler = async ({ message, projectId, conv, sender }) => {
+const handleGuideModeStream: CommandHandler = async (ctx) => {
+  const { message, projectId, conv, sender, signal } = ctx;
   if (message === '/cancel' || message === '取消') {
     enterMode(conv, 'chat');
     const cancelContent = '已取消引导模式。';
@@ -566,7 +614,8 @@ const handleGuideModeStream: CommandHandler = async ({ message, projectId, conv,
             documentId: docInfo.id,
             title: docInfo.title,
           });
-        }
+        },
+        signal
       );
 
       enterMode(conv, 'chat');
@@ -583,8 +632,20 @@ const handleGuideModeStream: CommandHandler = async ({ message, projectId, conv,
         });
       }
 
+      if ((genResult as any).aborted) {
+        const cancelContent = '已取消 GDD 生成。';
+        addMessage(conv, 'assistant', cancelContent);
+        return respond(sender, { content: cancelContent, type: 'text', projectId });
+      }
+
       return respondError(sender, genResult.error || '生成失败');
     } catch (error) {
+      if ((error as any)?.name === 'AbortError') {
+        enterMode(conv, 'chat');
+        const cancelContent = '已取消 GDD 生成。';
+        addMessage(conv, 'assistant', cancelContent);
+        return respond(sender, { content: cancelContent, type: 'text', projectId });
+      }
       logger.error({ error }, '引导模式 GDD 生成失败');
       enterMode(conv, 'chat');
       return respondError(sender, error instanceof Error ? error.message : String(error));
@@ -601,7 +662,8 @@ const handleGuideModeStream: CommandHandler = async ({ message, projectId, conv,
   });
 };
 
-const handleNormalChatStream: CommandHandler = async ({ message, projectId, documentId, conv, sender }) => {
+const handleNormalChatStream: CommandHandler = async (ctx) => {
+  const { message, projectId, documentId, conv, sender, signal } = ctx;
   addMessage(conv, 'user', message);
 
   const contextMessages = buildContextMessages(conv, documentId);
@@ -616,7 +678,7 @@ const handleNormalChatStream: CommandHandler = async ({ message, projectId, docu
         fullContent += token;
         sender.send('chat:stream-token', { content: token });
       },
-      { temperature: 0.7 },
+      { temperature: 0.7, signal },
       (status) => {
         if (status.phase === 'tool_call' && status.toolName) {
           sender.send('chat:thinking-update', {
@@ -638,6 +700,22 @@ const handleNormalChatStream: CommandHandler = async ({ message, projectId, docu
       usedTools: result.usedTools,
     });
   } catch (error) {
+    if ((error as any)?.name === 'AbortError') {
+      const cancelContent = fullContent || '已停止生成。';
+      if (fullContent) {
+        addMessage(conv, 'assistant', fullContent + '\n\n_（已停止）_');
+      } else {
+        if (conv.messages[conv.messages.length - 1]?.role === 'user') {
+          conv.messages.pop();
+        }
+        addMessage(conv, 'assistant', '已停止生成。');
+      }
+      return respond(sender, {
+        content: cancelContent,
+        type: 'text',
+        projectId,
+      });
+    }
     logger.error({ error }, 'Agent 聊天失败');
     const errMsg = error instanceof Error ? error.message : String(error);
     if (fullContent) {
@@ -681,30 +759,55 @@ const dispatchMessage = async (ctx: DispatchCtx): Promise<DispatchResult> => {
 // ============================================================================
 
 export const registerChatIpc = (ipcMain: IpcMain) => {
-  ipcMain.handle('chat:send', async (_event, { message, projectId, documentId }: { message: string; projectId?: string; documentId?: string }) => {
-    const pid = projectId || getCurrentProjectId();
+  const runDispatch = async (
+    pid: string | null,
+    message: string,
+    documentId: string | undefined,
+    sender: WebContents
+  ) => {
     const conv = loadConversationState(pid);
-    const sender = _event.sender;
+
+    if (conv.abortController) {
+      conv.abortController.abort();
+    }
+    conv.abortController = new AbortController();
+    const signal = conv.abortController.signal;
+
     try {
       initLLMConfig();
-      return await dispatchMessage({ message, projectId: pid, documentId, conv, sender });
+      return await dispatchMessage({ message, projectId: pid, documentId, conv, sender, signal });
     } catch (error) {
+      if ((error as any)?.name === 'AbortError') {
+        return respond(sender, { content: '已取消', type: 'text', projectId: pid });
+      }
       logger.error({ error }, '聊天处理失败');
       return respondError(sender, error instanceof Error ? error.message : String(error));
+    } finally {
+      if (conv.abortController?.signal === signal) {
+        conv.abortController = null;
+      }
     }
+  };
+
+  ipcMain.handle('chat:send', async (_event, { message, projectId, documentId }: { message: string; projectId?: string; documentId?: string }) => {
+    const pid = projectId || getCurrentProjectId();
+    return runDispatch(pid, message, documentId, _event.sender);
   });
 
   ipcMain.handle('chat:stream', async (event, { message, projectId, documentId }: { message: string; projectId?: string; documentId?: string }) => {
     const pid = projectId || getCurrentProjectId();
+    return runDispatch(pid, message, documentId, event.sender);
+  });
+
+  ipcMain.handle('chat:cancel', async (_event, { projectId }: { projectId?: string }) => {
+    const pid = projectId || getCurrentProjectId();
     const conv = loadConversationState(pid);
-    const sender = event.sender;
-    try {
-      initLLMConfig();
-      return await dispatchMessage({ message, projectId: pid, documentId, conv, sender });
-    } catch (error) {
-      logger.error({ error }, '流式聊天失败');
-      return respondError(sender, error instanceof Error ? error.message : String(error));
+    if (conv.abortController) {
+      conv.abortController.abort();
+      conv.abortController = null;
+      logger.info({ projectId: pid }, '用户取消了生成');
     }
+    return { success: true };
   });
 
   ipcMain.handle('chat:history', async (_event, { projectId }: { projectId?: string }) => {
@@ -729,6 +832,10 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     const pid = projectId || getCurrentProjectId();
     const key = pid || 'default';
     try {
+      const conv = conversations.get(key);
+      if (conv?.abortController) {
+        conv.abortController.abort();
+      }
       conversations.delete(key);
       const success = clearConv(pid);
       if (!success) {

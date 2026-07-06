@@ -48,6 +48,7 @@ export interface LLMOptions {
   max_tokens?: number;
   model?: string;
   tools?: ToolDefinition[];
+  signal?: AbortSignal;
 }
 
 interface LLMProviderConfig {
@@ -85,6 +86,7 @@ export class LLMProvider {
       max_tokens = this.config.max_tokens,
       model = this.config.model,
       tools,
+      signal,
     } = options;
 
     const url = `${this.config.base_url}/chat/completions`;
@@ -108,6 +110,11 @@ export class LLMProvider {
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
       try {
+        const timeoutSignal = AbortSignal.timeout(60000);
+        const combinedSignal = signal
+          ? AbortSignal.any([signal, timeoutSignal])
+          : timeoutSignal;
+
         const response = await fetch(url, {
           method: 'POST',
           headers: {
@@ -115,7 +122,7 @@ export class LLMProvider {
             'Authorization': `Bearer ${this.config.api_key}`,
           },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(60000),
+          signal: combinedSignal,
         });
 
         if (!response.ok) {
@@ -144,6 +151,9 @@ export class LLMProvider {
         };
       } catch (error) {
         lastError = error as Error;
+        if ((error as any)?.name === 'AbortError') {
+          throw error;
+        }
         logger.warn({ error: lastError.message, attempt: attempt + 1 }, '大模型 API 调用失败');
 
         if (attempt < maxRetries - 1) {
@@ -167,6 +177,7 @@ export class LLMProvider {
       max_tokens = this.config.max_tokens,
       model = this.config.model,
       tools,
+      signal,
     } = options;
 
     const url = `${this.config.base_url}/chat/completions`;
@@ -191,6 +202,11 @@ export class LLMProvider {
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
       try {
+        const timeoutSignal = AbortSignal.timeout(120000);
+        const combinedSignal = signal
+          ? AbortSignal.any([signal, timeoutSignal])
+          : timeoutSignal;
+
         const response = await fetch(url, {
           method: 'POST',
           headers: {
@@ -198,7 +214,7 @@ export class LLMProvider {
             'Authorization': `Bearer ${this.config.api_key}`,
           },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(120000),
+          signal: combinedSignal,
         });
 
         if (!response.ok) {
@@ -215,6 +231,10 @@ export class LLMProvider {
         }
 
         while (true) {
+          if (signal?.aborted) {
+            try { reader.cancel(); } catch {}
+            throw new DOMException('Aborted', 'AbortError');
+          }
           const { done, value } = await reader.read();
           if (done) break;
 
@@ -248,6 +268,9 @@ export class LLMProvider {
         return fullContent;
       } catch (error) {
         lastError = error as Error;
+        if ((error as any)?.name === 'AbortError') {
+          throw error;
+        }
         logger.warn({ error: lastError.message, attempt: attempt + 1 }, '大模型流式 API 调用失败');
 
         if (attempt < maxRetries - 1) {

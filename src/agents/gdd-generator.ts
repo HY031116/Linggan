@@ -193,7 +193,8 @@ export const generateGDDStream = async (
   userDescription: string,
   templateId: string = 'mini',
   onToken: (token: string) => void,
-  onDocumentCreated?: (doc: { id: string; title: string; filePath: string }) => void
+  onDocumentCreated?: (doc: { id: string; title: string; filePath: string }) => void,
+  signal?: AbortSignal
 ): Promise<{
   success: boolean;
   document?: any;
@@ -242,6 +243,7 @@ export const generateGDDStream = async (
     const content = await llm.chatStream(messages, wrappedOnToken, {
       temperature: 0.7,
       max_tokens: 8000,
+      signal,
     });
 
     const gameName = extractGameName(content);
@@ -301,7 +303,8 @@ export const generateGDDFromGuide = async (
   projectId: string,
   state: GuideState,
   onToken: (token: string) => void,
-  onDocumentCreated?: (doc: { id: string; title: string; filePath: string }) => void
+  onDocumentCreated?: (doc: { id: string; title: string; filePath: string }) => void,
+  signal?: AbortSignal
 ): Promise<{
   success: boolean;
   document?: any;
@@ -327,7 +330,8 @@ export const generateGDDFromGuide = async (
     fullDescription,
     state.templateId,
     onToken,
-    onDocumentCreated
+    onDocumentCreated,
+    signal
   );
 };
 

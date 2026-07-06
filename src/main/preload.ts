@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld('api', {
       safeInvoke('chat:send', { message, projectId, documentId }),
     stream: (message: string, projectId?: string, documentId?: string) =>
       safeInvoke('chat:stream', { message, projectId, documentId }),
+    cancel: (projectId?: string) => safeInvoke('chat:cancel', { projectId }),
     history: (projectId?: string) =>
       safeInvoke('chat:history', { projectId }),
     clear: (projectId?: string) =>

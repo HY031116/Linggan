@@ -11,6 +11,7 @@ export interface AgentStreamOptions {
   maxIterations?: number;
   model?: string;
   temperature?: number;
+  signal?: AbortSignal;
 }
 
 export interface AgentStreamResult {
@@ -38,6 +39,7 @@ export const runAgentStream = async (
     maxIterations = 5,
     model,
     temperature,
+    signal,
   } = options;
 
   const llm = getLLMProvider();
@@ -53,17 +55,24 @@ export const runAgentStream = async (
   const usedTools: string[] = [];
   let finalContent = '';
 
+  const throwIfAborted = () => {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+  };
+
   onStatus?.({ phase: 'thinking' });
 
   // 无工具可用，直接流式回答（与普通聊天行为一致，无额外开销）
   if (!hasTools) {
     onStatus?.({ phase: 'responding' });
-    finalContent = await llm.chatStream(agentMessages, onToken, { model, temperature });
+    finalContent = await llm.chatStream(agentMessages, onToken, { model, temperature, signal });
     onStatus?.({ phase: 'done' });
     return { content: finalContent, toolCalls: 0, iterations: 0, usedTools: [] };
   }
 
   while (iterations < maxIterations) {
+    throwIfAborted();
     iterations++;
     logger.debug({ iteration: iterations }, 'Agent 迭代中...');
 
@@ -72,6 +81,7 @@ export const runAgentStream = async (
       model,
       temperature,
       tools,
+      signal,
     });
 
     const toolCalls = parseToolCalls(response);
@@ -101,12 +111,13 @@ export const runAgentStream = async (
 
       // 移除草稿回答，用流式重新生成（不传 tools，确保纯文本回答）
       agentMessages.pop();
-      finalContent = await llm.chatStream(agentMessages, onToken, { model, temperature });
+      finalContent = await llm.chatStream(agentMessages, onToken, { model, temperature, signal });
       break;
     }
 
     // 执行工具调用
     for (const tc of toolCalls) {
+      throwIfAborted();
       totalToolCalls++;
       usedTools.push(tc.name);
       logger.debug({ tool: tc.name }, '执行工具调用');
@@ -124,9 +135,10 @@ export const runAgentStream = async (
 
   // 达到 maxIterations，LLM 仍在调用工具，强制流式总结（不带 tools）
   if (!finalContent) {
+    throwIfAborted();
     logger.debug('达到最大迭代次数，强制流式总结');
     onStatus?.({ phase: 'responding' });
-    finalContent = await llm.chatStream(agentMessages, onToken, { model, temperature });
+    finalContent = await llm.chatStream(agentMessages, onToken, { model, temperature, signal });
   }
 
   onStatus?.({ phase: 'done' });
