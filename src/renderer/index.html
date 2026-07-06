@@ -274,7 +274,7 @@ input, textarea { font-family: inherit; }
             <div class="mode-toggle">
               <button class="mode-btn active" data-mode="qa">对话</button>
               <button class="mode-btn" data-mode="generate">生成 GDD</button>
-              <button class="mode-btn mode-btn--ai-edit" id="aiEditModeBtn" style="display:none;" onclick="handleAiEditClose()">
+              <button class="mode-btn mode-btn--ai-edit" id="aiEditModeBtn" onclick="handleAiEditClose()">
                 <i data-lucide="wand-2" style="width:12px;height:12px;"></i>
                 <span>AI编辑中</span>
                 <i data-lucide="x" style="width:12px;height:12px;margin-left:2px;opacity:0.7;"></i>
@@ -1160,7 +1160,7 @@ input, textarea { font-family: inherit; }
 .mode-btn.active { background: var(--color-accent); color: var(--color-text-inverse); }
 .mode-btn:hover:not(.active) { color: var(--color-text-primary); }
 .mode-btn--ai-edit {
-  display: inline-flex !important;
+  display: none;
   align-items: center;
   gap: 4px;
   margin-left: var(--space-2);
@@ -1172,6 +1172,12 @@ input, textarea { font-family: inherit; }
   background: var(--color-accent-hover);
 }
 .mode-btn--ai-edit i:last-child:hover { opacity: 1 !important; background: rgba(255,255,255,0.2); border-radius: 50%; }
+.workspace.ai-edit-mode .mode-btn[data-mode] {
+  display: none;
+}
+.workspace.ai-edit-mode .mode-btn--ai-edit {
+  display: inline-flex;
+}
 
 .command-suggestions {
   display: none;
@@ -3133,6 +3139,39 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       input.style.height = 'auto';
       addTypingIndicator();
 
+      const isEditCmd = sendText.startsWith('/edit') && sendText.trim().split(/\s+/).slice(1).join(' ').trim().length > 0;
+      if (isEditCmd && !state.docEditMode) {
+        const targetDocId = state.currentDocumentId;
+        if (targetDocId) {
+          state.docEditMode = true;
+          state.docEditDocId = targetDocId;
+          state.aiEditCompleted = false;
+          if (!state.aiEditPreVersionId) {
+            window.api.document.versions(targetDocId).then(vResult => {
+              if (vResult.success && vResult.data && vResult.data.length > 0) {
+                state.aiEditPreVersionId = vResult.data[0].id;
+              }
+            }).catch(e => { console.warn('获取编辑前版本失败:', e); });
+          }
+          const hint = $('docEditHint');
+          if (hint) { hint.classList.remove('hint--completed'); hint.style.display = 'flex'; }
+          const hintText = $('docEditHintText');
+          if (hintText) hintText.textContent = 'AI编辑中 · 描述修改需求 · Esc退出';
+          const hintActions = $('docEditHintActions');
+          if (hintActions) hintActions.style.display = 'none';
+          applyAiEditUI(true);
+          const card = $('docPreviewCard');
+          if (card && !card.querySelector('.doc-edit-progress')) {
+            card.classList.add('ai-editing');
+            const progBar = document.createElement('div');
+            progBar.className = 'doc-edit-progress';
+            card.insertBefore(progBar, card.firstChild);
+            const content = card.querySelector('.doc-preview-content');
+            if (content) content.classList.add('ai-streaming');
+          }
+        }
+      }
+
       if (state.docEditMode && state.aiEditCompleted) {
         state.aiEditCompleted = false;
         const hint = $('docEditHint');
@@ -3147,6 +3186,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           const progBar = document.createElement('div');
           progBar.className = 'doc-edit-progress';
           card.insertBefore(progBar, card.firstChild);
+          const content = card.querySelector('.doc-preview-content');
+          if (content) content.classList.add('ai-streaming');
         }
         renderDocPreview();
         renderDocTree();
@@ -3164,8 +3205,59 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
       const offDone = window.api.chat.onStreamDone(async (data) => {
         if (data.type === 'gdd_generated') gddDocumentId = data.documentId;
-        if (data.type === 'doc_edited') editedDocumentId = data.documentId;
+        if (data.type === 'doc_edited') {
+          editedDocumentId = data.documentId;
+          const targetDocId = data.documentId || state.currentDocumentId;
+          if (!state.docEditMode) {
+            state.docEditMode = true;
+            state.docEditDocId = targetDocId;
+            if (!state.aiEditPreVersionId && targetDocId) {
+              try {
+                const vResult = await window.api.document.versions(targetDocId);
+                if (vResult.success && vResult.data && vResult.data.length > 0) {
+                  state.aiEditPreVersionId = vResult.data[0].id;
+                }
+              } catch (e) { console.warn('获取编辑前版本失败:', e); }
+            }
+          }
+          if (data.documentId) {
+            try {
+              const docResult = await window.api.document.get(data.documentId);
+              if (docResult.success && docResult.data) {
+                const existingIdx = state.documents.findIndex(d => d.id === data.documentId);
+                if (existingIdx >= 0) state.documents[existingIdx] = docResult.data;
+              }
+            } catch (e) { console.error('刷新文档失败:', e); }
+          }
+          state.aiEditCompleted = true;
+          state.streamingDocId = null;
+          state.streamingDocContent = '';
+          const hint = $('docEditHint');
+          const hintText = $('docEditHintText');
+          const hintActions = $('docEditHintActions');
+          if (hint) { hint.classList.add('hint--completed'); hint.style.display = 'flex'; }
+          if (hintText) hintText.innerHTML = '✅ 文档已更新';
+          if (hintActions) hintActions.style.display = 'flex';
+          const card = $('docPreviewCard');
+          if (card) {
+            card.classList.remove('ai-editing');
+            const content = card.querySelector('.doc-preview-content');
+            if (content) content.classList.remove('ai-streaming');
+            const prog = card.querySelector('.doc-edit-progress');
+            if (prog) prog.remove();
+          }
+          applyAiEditUI(true);
+          const inp = $('chatInput');
+          if (inp) { inp.placeholder = '继续描述修改需求，或点击"完成退出" (Esc退出)'; inp.focus(); }
+          renderDocPreview();
+          renderDocTree();
+          toast('文档修改完成！', 'success');
+        }
         if (data.type === 'doc_edit_end') {
+          docEditEnded = true;
+          exitDocEditMode();
+        }
+        if (data.type === 'doc_edit_error') {
           docEditEnded = true;
           exitDocEditMode();
         }
@@ -3243,31 +3335,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             toast('GDD 文档已生成！', 'success');
           } else if (editedDocumentId) {
             state.streamingDocId = null; state.streamingDocContent = '';
-            try {
-              const docResult = await window.api.document.get(editedDocumentId);
-              if (docResult.success && docResult.data) {
-                const existingIdx = state.documents.findIndex(d => d.id === editedDocumentId);
-                if (existingIdx >= 0) state.documents[existingIdx] = docResult.data;
-              }
-            } catch (e) { console.error('刷新文档失败:', e); }
-            renderDocTree(); renderDocPreview();
-            if (docEditEnded && state.docEditMode) {
-              state.aiEditCompleted = true;
-              const hint = $('docEditHint');
-              const hintText = $('docEditHintText');
-              const hintActions = $('docEditHintActions');
-              hint.classList.add('hint--completed');
-              if (hintText) hintText.innerHTML = '✅ 文档已更新';
-              if (hintActions) hintActions.style.display = 'flex';
-              const card = $('docPreviewCard');
-              if (card) { card.classList.remove('ai-editing'); const content = card.querySelector('.doc-preview-content'); if (content) content.classList.remove('ai-streaming'); }
-              applyAiEditUI(true);
-              const inp = $('chatInput');
-              if (inp) { inp.placeholder = '继续描述修改需求，或点击"完成退出" (Esc退出)'; inp.focus(); }
-              toast('文档修改完成！', 'success');
-            }
           }
-          if (docEditEnded && !state.docEditMode) { /* exited already */ }
           const reply = fullResponse || result.data?.content;
           if (reply) {
             const streaming = $('streamingMessage');
@@ -3545,20 +3613,25 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     function handleAiEditClose() {
       if (state.isLoading) { sendCancelAndExitEdit(); return; }
       if (state.aiEditCompleted) { finishAiEdit(); return; }
-      exitDocEditMode();
+      const input = $('chatInput');
+      if (input) {
+        const originalText = input.value;
+        input.value = '/cancel';
+        sendMessage();
+        input.value = originalText === '/cancel' ? '' : originalText;
+      } else {
+        exitDocEditMode();
+      }
     }
 
     function applyAiEditUI(active) {
       const workspace = $('workspace');
-      const aiBtn = $('aiEditModeBtn');
       const sendBtnIcon = document.querySelector('#sendBtn i');
       if (active) {
         workspace.classList.add('ai-edit-mode');
-        if (aiBtn) aiBtn.style.display = 'inline-flex';
         if (sendBtnIcon) { sendBtnIcon.setAttribute('data-lucide', 'wand-2'); lucide.createIcons(); }
       } else {
         workspace.classList.remove('ai-edit-mode');
-        if (aiBtn) aiBtn.style.display = 'none';
         if (sendBtnIcon) { sendBtnIcon.setAttribute('data-lucide', 'send'); lucide.createIcons(); }
         const card = $('docPreviewCard');
         if (card) { card.classList.remove('ai-editing'); const prog = card.querySelector('.doc-edit-progress'); if (prog) prog.remove(); const content = card.querySelector('.doc-preview-content'); if (content) content.classList.remove('ai-streaming'); }
@@ -3621,7 +3694,16 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     }
 
     function finishAiEdit() {
-      exitDocEditMode();
+      if (state.isLoading) return;
+      const input = $('chatInput');
+      if (input) {
+        const originalText = input.value;
+        input.value = '/cancel';
+        sendMessage();
+        input.value = originalText === '/cancel' ? '' : originalText;
+      } else {
+        exitDocEditMode();
+      }
       toast('AI编辑已完成', 'success');
     }
 
