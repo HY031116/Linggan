@@ -1289,6 +1289,8 @@ input, textarea { font-family: inherit; }
 
 .doc-preview-card {
   min-height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 .doc-preview-header {
   display: flex;
@@ -1362,6 +1364,8 @@ input, textarea { font-family: inherit; }
 
 .doc-preview-content {
   padding: var(--space-6) var(--space-8);
+  flex: 1;
+  overflow-y: auto;
 }
 .doc-preview-content h1 {
   font-size: var(--text-2xl);
@@ -1497,7 +1501,7 @@ input, textarea { font-family: inherit; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: calc(100vh - 200px);
+  flex: 1;
   text-align: center;
   padding: var(--space-8);
 }
@@ -1505,18 +1509,20 @@ input, textarea { font-family: inherit; }
 .doc-preview-empty p { font-size: var(--text-sm); color: var(--color-text-tertiary); }
 
 .doc-editor-textarea {
+  flex: 1;
   width: 100%;
-  min-height: calc(100vh - 200px);
-  padding: var(--space-4);
-  background: var(--color-surface);
+  padding: var(--space-6) var(--space-8);
+  background: var(--color-bg-primary);
   border: none;
+  border-top: 1px solid var(--color-border);
   color: var(--color-text-primary);
-  font-family: var(--font-mono, monospace);
-  font-size: 13px;
-  line-height: 1.6;
+  font-family: var(--font-mono, 'Consolas', 'Monaco', 'Courier New', monospace);
+  font-size: 13.5px;
+  line-height: 1.7;
   resize: none;
   box-sizing: border-box;
   outline: none;
+  tab-size: 2;
 }
 
 .welcome-container {
@@ -2045,6 +2051,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       streamingDocId: null,
       streamingDocContent: '',
       editingDocId: null,
+      editOriginalContent: null,
       docEditMode: false,
       docEditDocId: null,
       aiEditCompleted: false,
@@ -2148,6 +2155,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           e.preventDefault();
           toggleSidebar();
           return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+          if (state.editingDocId) { e.preventDefault(); saveDocEdit(); return; }
         }
       });
     }
@@ -2648,6 +2658,39 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         const prog = card.querySelector('.doc-edit-progress');
         if (prog && !state.isLoading) prog.remove();
       }
+      if (isEditing) {
+        const editor = $('docEditor');
+        if (editor && !editor._tabBound) {
+          editor._tabBound = true;
+          editor.addEventListener('keydown', (e) => {
+            if (e.key === 'Tab') {
+              e.preventDefault();
+              const start = editor.selectionStart;
+              const end = editor.selectionEnd;
+              const indent = '  ';
+              if (e.shiftKey) {
+                const lineStart = editor.value.lastIndexOf('\n', start - 1) + 1;
+                const before = editor.value.substring(0, lineStart);
+                const after = editor.value.substring(lineStart);
+                if (after.startsWith(indent)) {
+                  editor.value = before + after.substring(indent.length);
+                  const newPos = Math.max(lineStart, start - indent.length);
+                  editor.selectionStart = editor.selectionEnd = start === end ? newPos : newPos + (end - start);
+                }
+              } else if (start === end) {
+                editor.value = editor.value.substring(0, start) + indent + editor.value.substring(end);
+                editor.selectionStart = editor.selectionEnd = start + indent.length;
+              } else {
+                const selectedText = editor.value.substring(start, end);
+                const indented = selectedText.split('\n').map(line => indent + line).join('\n');
+                editor.value = editor.value.substring(0, start) + indented + editor.value.substring(end);
+                editor.selectionStart = start;
+                editor.selectionEnd = start + indented.length;
+              }
+            }
+          });
+        }
+      }
       lucide.createIcons();
     }
 
@@ -2897,6 +2940,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
     async function selectProject(projectId) {
       if (state.docEditMode) exitDocEditMode();
+      if (state.editingDocId) cancelEditDoc(true);
       state.currentProjectId = projectId;
       state.currentDocumentId = null;
       renderProjectLists();
@@ -2917,6 +2961,21 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
     async function selectDocument(docId) {
       if (state.docEditMode && state.docEditDocId !== docId) sendCancelAndExitEdit();
+      if (state.editingDocId && state.editingDocId !== docId) {
+        const editor = $('docEditor');
+        if (editor && state.editOriginalContent !== null && editor.value !== state.editOriginalContent) {
+          showConfirm('放弃修改', '当前文档有未保存的修改，切换文档将丢失修改。确定要继续吗？', async () => {
+            cancelEditDoc(true);
+            await doSelectDocument(docId);
+          }, { danger: false });
+          return;
+        }
+        cancelEditDoc(true);
+      }
+      await doSelectDocument(docId);
+    }
+
+    async function doSelectDocument(docId) {
       state.currentDocumentId = docId;
       renderDocTree();
       try {
@@ -3387,7 +3446,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             toast('文档已删除', 'success');
             const wasEditing = state.docEditMode;
             state.documents = state.documents.filter(d => d.id !== state.currentDocumentId);
-            state.currentDocumentId = null; state.editingDocId = null;
+            state.currentDocumentId = null; state.editingDocId = null; state.editOriginalContent = null;
             if (wasEditing) { exitDocEditMode(); }
             else { $('docEditHint').style.display = 'none'; }
             renderDocTree(); renderDocPreview(); updateEmptyState();
@@ -3409,8 +3468,33 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       });
     }
 
-    function startEditDoc() { if (!state.currentDocumentId) return; state.editingDocId = state.currentDocumentId; renderDocPreview(); setTimeout(() => { const editor = $('docEditor'); if (editor) editor.focus(); }, 50); }
-    function cancelEditDoc() { state.editingDocId = null; renderDocPreview(); }
+    function startEditDoc() {
+      if (!state.currentDocumentId) return;
+      if (state.isLoading) { toast('请等待AI生成完成', 'error'); return; }
+      if (state.docEditMode) { exitDocEditMode(); }
+      const doc = state.documents.find(d => d.id === state.currentDocumentId);
+      state.editingDocId = state.currentDocumentId;
+      state.editOriginalContent = doc ? doc.content : '';
+      renderDocPreview();
+      setTimeout(() => {
+        const editor = $('docEditor');
+        if (editor) editor.focus();
+      }, 50);
+    }
+    function cancelEditDoc(force) {
+      const editor = $('docEditor');
+      if (!force && editor && state.editOriginalContent !== null && editor.value !== state.editOriginalContent) {
+        showConfirm('放弃修改', '你有未保存的修改，确定要放弃吗？', () => {
+          state.editingDocId = null;
+          state.editOriginalContent = null;
+          renderDocPreview();
+        }, { danger: false });
+        return;
+      }
+      state.editingDocId = null;
+      state.editOriginalContent = null;
+      renderDocPreview();
+    }
 
     async function saveDocEdit() {
       if (!state.currentDocumentId) return;
@@ -3419,9 +3503,33 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const newContent = editor.value;
       const doc = state.documents.find(d => d.id === state.currentDocumentId);
       if (!doc) return;
+      if (newContent === doc.content) {
+        state.editingDocId = null;
+        state.editOriginalContent = null;
+        renderDocPreview();
+        toast('内容未修改', 'info');
+        return;
+      }
       try {
         const result = await window.api.document.update(state.currentDocumentId, doc.title, newContent);
-        if (result.success) { doc.content = newContent; state.editingDocId = null; renderDocPreview(); toast('文档已保存', 'success'); }
+        if (result.success) {
+          doc.content = newContent;
+          state.editingDocId = null;
+          state.editOriginalContent = null;
+          try {
+            const refreshed = await window.api.document.get(state.currentDocumentId);
+            if (refreshed.success && refreshed.data) {
+              const idx = state.documents.findIndex(d => d.id === state.currentDocumentId);
+              if (idx >= 0) state.documents[idx] = refreshed.data;
+            }
+          } catch(e) {}
+          renderDocPreview();
+          renderDocTree();
+          if (typeof renderVersionList === 'function' && $('versionHistoryModal')?.classList.contains('show')) {
+            try { const vResult = await window.api.document.versions(state.currentDocumentId); if (vResult.success) renderVersionList(vResult.data); } catch(e) {}
+          }
+          toast('文档已保存', 'success');
+        }
         else toast('保存失败：' + result.error, 'error');
       } catch (e) { toast('保存失败：' + e.message, 'error'); }
     }
