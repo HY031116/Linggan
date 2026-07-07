@@ -107,7 +107,7 @@ const registerGetDocumentTool = (): void => {
         },
       ],
     },
-    handler: async (args) => {
+    handler: async (args, context) => {
       const docId = args.doc_id as string;
       const section = args.section as string | undefined;
       const maxLen = (args.max_length as number) || 3000;
@@ -120,6 +120,14 @@ const registerGetDocumentTool = (): void => {
             success: false,
             content: '',
             error: `找不到文档: ${docId}`,
+          };
+        }
+
+        if (context.projectId && doc.project_id !== context.projectId) {
+          return {
+            success: false,
+            content: '',
+            error: '无权访问其他项目的文档',
           };
         }
 
@@ -299,7 +307,7 @@ const registerCreateDocumentTool = (): void => {
       }
 
       try {
-        const doc = createDocument(context.projectId, title, content, '', false, true);
+        const doc = createDocument(context.projectId, title, content, '', false, false);
         if (!doc) {
           return {
             success: false,
@@ -311,6 +319,8 @@ const registerCreateDocumentTool = (): void => {
         return {
           success: true,
           content: `文档已创建：${doc.title}\n文档ID：${doc.id}\n字数：${doc.word_count}`,
+          documentId: doc.id,
+          documentTitle: doc.title,
         };
       } catch (error) {
         logger.error({ error, title }, 'create_document 工具执行失败');
@@ -380,6 +390,14 @@ const registerUpdateDocumentTool = (): void => {
           };
         }
 
+        if (existingDoc.project_id !== context.projectId) {
+          return {
+            success: false,
+            content: '',
+            error: '无权修改其他项目的文档',
+          };
+        }
+
         const ok = updateDocument(docId, title, content, false, 'ai_edit');
         if (!ok) {
           return {
@@ -393,6 +411,8 @@ const registerUpdateDocumentTool = (): void => {
         return {
           success: true,
           content: `文档已更新：${title}\n修改摘要：${editSummary}\n当前字数：${updatedDoc?.word_count || 0}`,
+          documentId: docId,
+          documentTitle: title,
         };
       } catch (error) {
         logger.error({ error, docId }, 'update_document 工具执行失败');

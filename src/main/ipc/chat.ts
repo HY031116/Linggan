@@ -152,6 +152,7 @@ const buildContextMessages = (
     for (const docId of conv.attachedDocIds) {
       const doc = getDocumentById(docId);
       if (!doc) continue;
+      if (projectId && doc.project_id !== projectId) continue;
       let content = readDocumentContent(docId) || '';
       const MAX_DOC_CONTEXT = 3000;
       if (content.length > MAX_DOC_CONTEXT) {
@@ -161,7 +162,7 @@ const buildContextMessages = (
     }
   } else if (documentId) {
     const doc = getDocumentById(documentId);
-    if (doc) {
+    if (doc && (!projectId || doc.project_id === projectId)) {
       let content = readDocumentContent(documentId) || '';
       const MAX_CTX = 2000;
       if (content.length > MAX_CTX) {
@@ -727,15 +728,21 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('chat:attach-doc', async (_event, { projectId, docId }: { projectId?: string; docId: string }) => {
     const pid = projectId || getCurrentProjectId();
     const conv = loadConversationState(pid);
+    const doc = getDocumentById(docId);
+    if (!doc) {
+      return { success: false, error: '文档不存在' };
+    }
+    if (pid && doc.project_id !== pid) {
+      return { success: false, error: '只能附件当前项目的文档' };
+    }
     if (!conv.attachedDocIds.includes(docId)) {
       conv.attachedDocIds.push(docId);
     }
     if (conv.permissionMode !== 'edit') {
       conv.permissionMode = 'edit';
     }
-    const doc = getDocumentById(docId);
     logger.info({ projectId: pid, docId }, '附件文档');
-    return { success: true, data: { attachedDocIds: conv.attachedDocIds, doc: doc ? { id: doc.id, title: doc.title } : null } };
+    return { success: true, data: { attachedDocIds: conv.attachedDocIds, doc: { id: doc.id, title: doc.title } } };
   });
 
   ipcMain.handle('chat:detach-doc', async (_event, { projectId, docId }: { projectId?: string; docId: string }) => {

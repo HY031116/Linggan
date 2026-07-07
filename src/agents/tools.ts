@@ -30,6 +30,8 @@ export interface ToolResult {
   success: boolean;
   content: string;
   error?: string;
+  documentId?: string;
+  documentTitle?: string;
 }
 
 export interface Tool {
@@ -117,7 +119,7 @@ const parametersToJsonSchema = (params: ToolParameter[]): Record<string, unknown
 export const executeToolCall = async (
   toolCall: AgentToolCall,
   context: AgentContext
-): Promise<{ success: boolean; content: string }> => {
+): Promise<ToolResult> => {
   const tool = tools.get(toolCall.name);
 
   if (!tool) {
@@ -130,9 +132,9 @@ export const executeToolCall = async (
   try {
     const result = await tool.handler(toolCall.arguments, context);
     if (!result.success) {
-      return { success: false, content: `错误: ${result.error || result.content}` };
+      return { ...result, content: `错误: ${result.error || result.content}` };
     }
-    return { success: true, content: result.content };
+    return result;
   } catch (error) {
     return {
       success: false,

@@ -127,7 +127,9 @@ export const runAgentStream = async (
       const result = await executeToolCall(tc, context);
 
       const toolData: Record<string, unknown> = { name: tc.name, arguments: tc.arguments };
-      if (tc.name === 'create_document' || tc.name === 'update_document') {
+      if (result.documentId) toolData.documentId = result.documentId;
+      if (result.documentTitle) toolData.documentTitle = result.documentTitle;
+      if (!result.documentId && (tc.name === 'create_document' || tc.name === 'update_document')) {
         const idMatch = result.content.match(/文档ID[：:]\s*(\S+)/);
         if (idMatch) toolData.documentId = idMatch[1];
         const titleMatch = result.content.match(/文档[已]?[创建更新]+[：:]\s*\*{0,2}([^**\n]+)/);
