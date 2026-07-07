@@ -963,6 +963,16 @@ input, textarea { font-family: inherit; }
   flex-direction: column;
   gap: var(--space-1);
 }
+.thinking-narration {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  font-style: italic;
+  padding: var(--space-1) 0;
+  border-left: 2px solid var(--color-accent);
+  padding-left: var(--space-3);
+  margin-bottom: var(--space-2);
+  line-height: 1.5;
+}
 .tool-steps {
   display: flex;
   flex-direction: column;
@@ -3386,6 +3396,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       let gddDocumentId = null;
       let hasError = false;
       let toolSteps = [];
+      let thinkingText = '';
       let hideThinkingTimeout = null;
 
       function getToolLabel(toolName, args, isDone) {
@@ -3419,18 +3430,26 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
 
       function renderToolSteps() {
-        if (toolSteps.length === 0) {
+        const hasSteps = toolSteps.length > 0;
+        const hasThinking = thinkingText && thinkingText.trim();
+        if (!hasSteps && !hasThinking) {
           updateStreamingMessage(fullResponse || '', null);
           return;
         }
-        const stepsHtml = toolSteps.map(step => {
-          const { icon, label, target } = getToolLabel(step.tool, step.args, step.done);
-          const statusIcon = step.done ? icon : `<span class="thinking-indicator"><span class="thinking-dot" style="animation-delay:0s"></span><span class="thinking-dot" style="animation-delay:0.2s"></span><span class="thinking-dot" style="animation-delay:0.4s"></span></span>`;
-          const targetHtml = target ? `<span class="tool-step-target">${escapeHtml(target)}</span>` : '';
-          const doneClass = step.done ? ' tool-step--done' : '';
-          return `<div class="tool-step${doneClass}"><span class="tool-step-icon">${statusIcon}</span><span>${step.done ? icon + ' ' : ''}${label}</span>${targetHtml}</div>`;
-        }).join('');
-        const html = `<div class="tool-steps">${stepsHtml}</div>`;
+        let html = '';
+        if (hasThinking) {
+          html += `<div class="thinking-narration">${escapeHtml(thinkingText)}</div>`;
+        }
+        if (hasSteps) {
+          const stepsHtml = toolSteps.map(step => {
+            const { icon, label, target } = getToolLabel(step.tool, step.args, step.done);
+            const statusIcon = step.done ? icon : `<span class="thinking-indicator"><span class="thinking-dot" style="animation-delay:0s"></span><span class="thinking-dot" style="animation-delay:0.2s"></span><span class="thinking-dot" style="animation-delay:0.4s"></span></span>`;
+            const targetHtml = target ? `<span class="tool-step-target">${escapeHtml(target)}</span>` : '';
+            const doneClass = step.done ? ' tool-step--done' : '';
+            return `<div class="tool-step${doneClass}"><span class="tool-step-icon">${statusIcon}</span><span>${step.done ? icon + ' ' : ''}${label}</span>${targetHtml}</div>`;
+          }).join('');
+          html += `<div class="tool-steps">${stepsHtml}</div>`;
+        }
         updateStreamingMessage(fullResponse || '', html, true);
       }
 
@@ -3438,6 +3457,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const offThinking = window.api.chat.onThinkingUpdate((data) => { 
         if (hasError) return;
         if (hideThinkingTimeout) { clearTimeout(hideThinkingTimeout); hideThinkingTimeout = null; }
+
+        if (data.phase === 'thinking_text' && data.text) {
+          thinkingText = data.text;
+          renderToolSteps();
+          return;
+        }
+
         const stepId = data.toolId || data.tool;
         if (data.phase === 'tool_start' && data.tool) {
           const existingIdx = toolSteps.findIndex(s => s.id === stepId);

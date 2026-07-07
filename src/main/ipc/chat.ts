@@ -95,6 +95,15 @@ const SYSTEM_PROMPT: LLMMessage = {
 4. 创建新的游戏设计文档（仅Edit模式）
 5. 修改现有文档的内容或重命名文档（仅Edit模式）
 
+**工具调用前的思考说明（重要）**：
+- 当你决定调用工具时，请在工具调用前先写1-2句简短的中文说明，告诉用户你要做什么。例如：
+  - 「我先搜索一下相关文档。」
+  - 「让我读取这篇文档的内容看看。」
+  - 「好的，我来帮你创建这篇文档。」
+  - 「我来修改这部分内容。」
+- 这段说明会展示给用户，让用户知道你在做什么，不要长篇大论，简洁自然即可。
+- 如果已经是最终回答不需要调用工具，则直接回答，不需要额外说明。
+
 典型工作流程：
 - 当用户提到某个文档但不确定ID时：先用list_documents查看所有文档，或用search_docs搜索相关内容
 - 当需要修改文档时：先用get_document读取当前内容（或直接使用上下文已提供的内容），再用update_document提交修改
@@ -505,7 +514,12 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       },
       { temperature: 0.7, signal, allowedTools },
       (status) => {
-        if ((status.phase === 'tool_start' || status.phase === 'tool_call') && status.toolName) {
+        if (status.phase === 'thinking_text' && status.thinkingText) {
+          sender.send('chat:thinking-update', {
+            phase: 'thinking_text',
+            text: status.thinkingText,
+          });
+        } else if ((status.phase === 'tool_start' || status.phase === 'tool_call') && status.toolName) {
           if (status.phase === 'tool_call' && status.toolData?.documentId) {
             const docId = status.toolData.documentId as string;
             if (status.toolName === 'create_document') {

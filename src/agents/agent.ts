@@ -23,7 +23,8 @@ export interface AgentStreamResult {
 }
 
 export type AgentStatusCallback = (status: {
-  phase: 'thinking' | 'tool_start' | 'tool_call' | 'responding' | 'done' | 'error';
+  phase: 'thinking' | 'thinking_text' | 'tool_start' | 'tool_call' | 'responding' | 'done' | 'error';
+  thinkingText?: string;
   toolName?: string;
   toolId?: string;
   toolResult?: string;
@@ -116,6 +117,11 @@ export const runAgentStream = async (
       agentMessages.pop();
       finalContent = await llm.chatStream(agentMessages, onToken, { model, temperature, signal });
       break;
+    }
+
+    // 有工具调用，如果LLM输出了思考文本，先展示给用户
+    if (response.content && response.content.trim()) {
+      onStatus?.({ phase: 'thinking_text', thinkingText: response.content.trim() });
     }
 
     // 执行工具调用
