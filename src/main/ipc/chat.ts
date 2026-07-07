@@ -490,12 +490,43 @@ const handleAgentStream: CommandHandler = async (ctx) => {
             text: status.thinkingText,
           });
         } else if ((status.phase === 'tool_start' || status.phase === 'tool_call') && status.toolName) {
+          if (status.phase === 'tool_start') {
+            const args = (status.toolData?.arguments || {}) as Record<string, unknown>;
+            if (status.toolName === 'update_document') {
+              const docId = args.doc_id as string | undefined;
+              const newTitle = args.title as string | undefined;
+              const newContent = args.content as string | undefined;
+              const editSummary = args.edit_summary as string | undefined;
+              if (docId) {
+                sender.send('document:ai-updating', {
+                  documentId: docId,
+                  title: newTitle,
+                  editSummary,
+                  isOnlyRename: newContent === undefined || newContent === null,
+                });
+                if (typeof newContent === 'string') {
+                  sender.send('document:ai-preview', {
+                    documentId: docId,
+                    content: newContent,
+                    title: newTitle,
+                  });
+                }
+              }
+            } else if (status.toolName === 'create_document') {
+              sender.send('document:ai-updating', {
+                documentId: null,
+                creatingTitle: args.title as string | undefined,
+                isCreating: true,
+              });
+            }
+          }
           if (status.phase === 'tool_call' && status.toolData?.documentId) {
             const docId = status.toolData.documentId as string;
             if (status.toolName === 'create_document') {
               if (!createdDocIds.includes(docId)) {
                 createdDocIds.push(docId);
               }
+              sender.send('document:ai-done', { documentId: docId });
               sender.send('document:created', {
                 documentId: docId,
                 title: status.toolData.documentTitle,
@@ -504,6 +535,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
               if (!updatedDocIds.includes(docId)) {
                 updatedDocIds.push(docId);
               }
+              sender.send('document:ai-done', { documentId: docId });
               sender.send('document:updated', {
                 documentId: docId,
                 title: status.toolData.documentTitle,

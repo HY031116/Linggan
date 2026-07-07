@@ -61,6 +61,9 @@ contextBridge.exposeInMainWorld('api', {
     onStreamingError: (callback: (data: unknown) => void) => safeOn('document:streaming-error', callback),
     onCreated: (callback: (data: unknown) => void) => safeOn('document:created', callback),
     onUpdated: (callback: (data: unknown) => void) => safeOn('document:updated', callback),
+    onAiUpdating: (callback: (data: unknown) => void) => safeOn('document:ai-updating', callback),
+    onAiPreview: (callback: (data: unknown) => void) => safeOn('document:ai-preview', callback),
+    onAiDone: (callback: (data: unknown) => void) => safeOn('document:ai-done', callback),
   },
   chat: {
     send: (message: string, projectId?: string, conversationId?: string, documentId?: string) =>

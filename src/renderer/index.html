@@ -1904,18 +1904,166 @@ input, textarea { font-family: inherit; }
 .doc-editor-textarea {
   flex: 1;
   width: 100%;
-  padding: var(--space-6) var(--space-8);
+  padding: var(--space-5) var(--space-8);
   background: var(--color-bg-primary);
   border: none;
-  border-top: 1px solid var(--color-border);
   color: var(--color-text-primary);
-  font-family: var(--font-mono, 'Consolas', 'Monaco', 'Courier New', monospace);
-  font-size: 13.5px;
-  line-height: 1.7;
+  font-family: 'SF Mono', 'Cascadia Code', 'Consolas', 'Monaco', 'Courier New', monospace;
+  font-size: 14px;
+  line-height: 1.75;
   resize: none;
   box-sizing: border-box;
   outline: none;
   tab-size: 2;
+  -webkit-font-smoothing: antialiased;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+.doc-editor-textarea::selection { background: rgba(0, 212, 170, 0.25); }
+.doc-editor-textarea:focus { background: var(--color-bg-primary); }
+
+.doc-editor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-bg-secondary);
+  border-bottom: 1px solid var(--color-border-subtle);
+  flex-wrap: wrap;
+}
+.doc-editor-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding-right: var(--space-2);
+  margin-right: var(--space-1);
+  border-right: 1px solid var(--color-border-subtle);
+}
+.doc-editor-toolbar-group:last-child { border-right: none; padding-right: 0; margin-right: 0; }
+.doc-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: 13px;
+  font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+  font-weight: 500;
+  transition: all 0.12s ease;
+  gap: 2px;
+}
+.doc-toolbar-btn:hover { background: var(--color-bg-tertiary); color: var(--color-text-primary); }
+.doc-toolbar-btn:active { background: rgba(0, 212, 170, 0.15); color: var(--color-accent); }
+.doc-toolbar-btn i { width: 14px; height: 14px; }
+.doc-toolbar-btn--bold { font-weight: 700; }
+.doc-toolbar-btn--italic { font-style: italic; }
+
+.doc-editor-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-1) var(--space-5);
+  background: var(--color-bg-secondary);
+  border-top: 1px solid var(--color-border-subtle);
+  font-size: 11.5px;
+  color: var(--color-text-tertiary);
+  user-select: none;
+}
+.doc-editor-statusbar-left,
+.doc-editor-statusbar-right { display: flex; align-items: center; gap: var(--space-3); }
+.doc-editor-dirty {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-accent);
+  font-weight: var(--font-medium);
+}
+.doc-editor-dirty::before {
+  content: '';
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  animation: pulse-dot 1.5s ease-in-out infinite;
+}
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(0.7); }
+}
+.doc-editor-shortcut-hint {
+  font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+  font-size: 10.5px;
+  color: var(--color-text-tertiary);
+  opacity: 0.7;
+}
+
+.doc-ai-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-5);
+  background: linear-gradient(90deg, rgba(0, 212, 170, 0.08), rgba(0, 212, 170, 0.02));
+  border-bottom: 1px solid rgba(0, 212, 170, 0.2);
+  font-size: var(--text-xs);
+  color: var(--color-accent);
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+.doc-ai-banner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(0, 212, 170, 0.1), transparent);
+  background-size: 200% 100%;
+  animation: shimmer 2s linear infinite;
+  pointer-events: none;
+}
+.doc-ai-banner-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  animation: pulse-dot 1s ease-in-out infinite;
+  flex-shrink: 0;
+}
+.doc-ai-banner-text { font-weight: var(--font-medium); z-index: 1; }
+.doc-ai-banner-meta { color: var(--color-text-tertiary); z-index: 1; margin-left: auto; font-size: 11px; }
+.doc-ai-banner-jump {
+  z-index: 1;
+  background: rgba(0, 212, 170, 0.15);
+  border: 1px solid rgba(0, 212, 170, 0.3);
+  color: var(--color-accent);
+  border-radius: var(--radius-md);
+  padding: 3px var(--space-2);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+  white-space: nowrap;
+}
+.doc-ai-banner-jump:hover { background: rgba(0, 212, 170, 0.25); }
+
+.doc-preview-content.ai-preview {
+  border-left: 3px solid var(--color-accent);
+  padding-left: calc(var(--space-8) - 3px);
+}
+.doc-preview-content.ai-preview .ai-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  background: var(--color-accent);
+  vertical-align: text-bottom;
+  margin-left: 2px;
+  animation: blink-cursor 0.8s step-end infinite;
+}
+@keyframes blink-cursor {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
 }
 
 .welcome-container {
@@ -2437,6 +2585,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       filteredCommands: [],
       streamingDocId: null,
       streamingDocContent: '',
+      aiUpdatingDocId: null,
+      aiUpdatingTitle: null,
+      aiUpdatingMeta: null,
+      aiPreviewDocId: null,
+      aiPreviewContent: '',
+      aiPreviewTitle: null,
       editingDocId: null,
       editOriginalContent: null,
       hasLLMConfig: false,
@@ -2728,6 +2882,71 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         }
         toast(`文档生成失败：${error || '未知错误'}`, 'error');
         if (state.currentDocumentId === documentId) { renderDocPreview(); renderDocTree(); }
+      });
+
+      window.api.document.onAiUpdating((data) => {
+        const { documentId, title, editSummary, isOnlyRename, creatingTitle, isCreating } = data;
+        if (isCreating) {
+          state.aiUpdatingDocId = null;
+          state.aiUpdatingTitle = creatingTitle || '新文档';
+          state.aiUpdatingMeta = { isCreating: true };
+        } else if (documentId) {
+          state.aiUpdatingDocId = documentId;
+          state.aiUpdatingTitle = title || '当前文档';
+          state.aiUpdatingMeta = { isOnlyRename, editSummary };
+        }
+        renderDocPreview();
+        if (documentId && !state.currentDocumentId) {
+          renderDocTree();
+        }
+      });
+
+      window.api.document.onAiPreview((data) => {
+        const { documentId, content, title } = data;
+        if (!documentId) return;
+        state.aiPreviewDocId = documentId;
+        state.aiPreviewContent = content || '';
+        if (title) state.aiPreviewTitle = title;
+        let docIdx = state.documents.findIndex(d => d.id === documentId);
+        if (docIdx < 0) {
+          state.documents.unshift({
+            id: documentId, project_id: state.currentProjectId,
+            title: title || '正在修改...', content: content || '', word_count: countWords(content || ''),
+            template_id: '', file_path: '',
+            created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+          });
+          docIdx = 0;
+        }
+        if (state.currentDocumentId === documentId) {
+          renderDocPreview();
+          const contentEl = document.querySelector('.doc-preview-content');
+          if (contentEl) contentEl.scrollTop = contentEl.scrollHeight;
+        } else {
+          renderDocPreview();
+          renderDocTree();
+        }
+      });
+
+      window.api.document.onAiDone(async (data) => {
+        const { documentId } = data;
+        state.aiPreviewDocId = null;
+        state.aiPreviewContent = '';
+        state.aiPreviewTitle = null;
+        state.aiUpdatingDocId = null;
+        state.aiUpdatingTitle = null;
+        state.aiUpdatingMeta = null;
+        if (documentId) {
+          try {
+            const result = await window.api.document.get(documentId);
+            if (result.success && result.data) {
+              const idx = state.documents.findIndex(d => d.id === documentId);
+              if (idx >= 0) state.documents[idx] = result.data;
+              else state.documents.push(result.data);
+            }
+          } catch (e) { console.error('刷新AI修改后的文档失败:', e); }
+        }
+        renderDocPreview();
+        renderDocTree();
       });
     }
 
@@ -3023,6 +3242,111 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       lucide.createIcons();
     }
 
+    function countWords(text) {
+      if (!text) return 0;
+      const chinese = (text.match(/[\u4e00-\u9fa5]/g) || []).length;
+      const english = (text.match(/[a-zA-Z0-9]+/g) || []).length;
+      return chinese + english;
+    }
+
+    function wrapEditorSelection(editor, before, after, placeholder) {
+      const start = editor.selectionStart;
+      const end = editor.selectionEnd;
+      const selected = editor.value.substring(start, end);
+      const text = selected || placeholder || '';
+      const newText = before + text + after;
+      editor.value = editor.value.substring(0, start) + newText + editor.value.substring(end);
+      const cursorPos = start + before.length;
+      editor.selectionStart = selected ? cursorPos + text.length : cursorPos;
+      editor.selectionEnd = selected ? cursorPos + text.length : cursorPos;
+      editor.focus();
+      updateEditorStatus();
+    }
+
+    function insertEditorLinePrefix(editor, prefix) {
+      const start = editor.selectionStart;
+      const lineStart = editor.value.lastIndexOf('\n', start - 1) + 1;
+      editor.value = editor.value.substring(0, lineStart) + prefix + editor.value.substring(lineStart);
+      editor.selectionStart = editor.selectionEnd = start + prefix.length;
+      editor.focus();
+      updateEditorStatus();
+    }
+
+    function updateEditorStatus() {
+      const editor = $('docEditor');
+      if (!editor) return;
+      const dirtyEl = $('editorDirty');
+      const wordsEl = $('editorWordCount');
+      const charsEl = $('editorCharCount');
+      if (dirtyEl) {
+        const isDirty = state.editOriginalContent !== null && editor.value !== state.editOriginalContent;
+        dirtyEl.style.display = isDirty ? 'inline-flex' : 'none';
+      }
+      if (wordsEl) wordsEl.textContent = countWords(editor.value) + ' 字';
+      if (charsEl) charsEl.textContent = editor.value.length + ' 字符';
+    }
+
+    function setupEditorShortcuts(editor) {
+      if (editor._shortcutsBound) return;
+      editor._shortcutsBound = true;
+
+      editor.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          const start = editor.selectionStart;
+          const end = editor.selectionEnd;
+          const indent = '  ';
+          if (e.shiftKey) {
+            const lineStart = editor.value.lastIndexOf('\n', start - 1) + 1;
+            const before = editor.value.substring(0, lineStart);
+            const after = editor.value.substring(lineStart);
+            if (after.startsWith(indent)) {
+              editor.value = before + after.substring(indent.length);
+              const newPos = Math.max(lineStart, start - indent.length);
+              editor.selectionStart = editor.selectionEnd = start === end ? newPos : newPos + (end - start);
+            }
+          } else if (start === end) {
+            editor.value = editor.value.substring(0, start) + indent + editor.value.substring(end);
+            editor.selectionStart = editor.selectionEnd = start + indent.length;
+          } else {
+            const selectedText = editor.value.substring(start, end);
+            const indented = selectedText.split('\n').map(line => indent + line).join('\n');
+            editor.value = editor.value.substring(0, start) + indented + editor.value.substring(end);
+            editor.selectionStart = start;
+            editor.selectionEnd = start + indented.length;
+          }
+          updateEditorStatus();
+          return;
+        }
+
+        const mod = e.ctrlKey || e.metaKey;
+        if (mod && !e.shiftKey && !e.altKey) {
+          switch (e.key.toLowerCase()) {
+            case 's': e.preventDefault(); saveDocEdit(); return;
+            case 'b': e.preventDefault(); wrapEditorSelection(editor, '**', '**', '粗体文字'); return;
+            case 'i': e.preventDefault(); wrapEditorSelection(editor, '*', '*', '斜体文字'); return;
+            case 'e': e.preventDefault(); wrapEditorSelection(editor, '`', '`', '代码'); return;
+            case 'k': e.preventDefault(); {
+              const url = prompt('输入链接地址:', 'https://');
+              if (url) wrapEditorSelection(editor, '[', '](' + url + ')', '链接文字');
+              return;
+            }
+            case 'enter': e.preventDefault(); saveDocEdit(); return;
+          }
+        }
+        if (mod && e.shiftKey && !e.altKey) {
+          switch (e.key) {
+            case '1': e.preventDefault(); insertEditorLinePrefix(editor, '# '); return;
+            case '2': e.preventDefault(); insertEditorLinePrefix(editor, '## '); return;
+            case '3': e.preventDefault(); insertEditorLinePrefix(editor, '### '); return;
+            case '`': e.preventDefault(); wrapEditorSelection(editor, '```\n', '\n```', '代码块'); return;
+          }
+        }
+      });
+
+      editor.addEventListener('input', updateEditorStatus);
+    }
+
     function renderDocPreview() {
       const card = $('docPreviewCard');
       if (!state.currentDocumentId) {
@@ -3042,7 +3366,21 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
                    <i data-lucide="settings" style="width:16px;height:16px;"></i>
                    <span>去配置</span>
                  </button>`));
-        card.innerHTML = `
+
+        const aiBanner = state.aiUpdatingDocId ? `
+          <div class="doc-ai-banner" onclick="jumpToAiDoc()">
+            <span class="doc-ai-banner-dot"></span>
+            <span class="doc-ai-banner-text">
+              ${state.aiUpdatingMeta?.isCreating ? 'AI 正在创建新文档' : 'AI 正在修改另一篇文档'}
+              ${state.aiUpdatingTitle ? '：' + escapeHtml(state.aiUpdatingTitle) : ''}
+            </span>
+            <button class="doc-ai-banner-jump">
+              <i data-lucide="arrow-right" style="width:12px;height:12px;vertical-align:-2px;"></i>
+              查看
+            </button>
+          </div>` : '';
+
+        card.innerHTML = aiBanner + `
           <div class="doc-preview-empty">
             <i data-lucide="file-text" style="width:48px;height:48px;color:var(--color-text-tertiary);"></i>
             <h3>文档预览</h3>
@@ -3057,90 +3395,158 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
       const isStreaming = state.streamingDocId === doc.id;
       const isEditing = state.editingDocId === doc.id;
-      const docTitle = isStreaming ? doc.title.replace(/^正在生成：/, '') : (doc.title || '未命名文档');
-      const streamingBadge = isStreaming ? `
-        <span class="badge badge--streaming">
-          <span class="badge--streaming-dot"></span>生成中
-        </span>` : '';
+      const isAiPreview = state.aiPreviewDocId === doc.id && !isEditing;
+      const isAiUpdating = state.aiUpdatingDocId === doc.id && !isEditing;
+      const displayDoc = isAiPreview
+        ? { ...doc, content: state.aiPreviewContent, title: state.aiPreviewTitle || doc.title }
+        : doc;
+      const docTitle = isStreaming ? doc.title.replace(/^正在生成：/, '') : (displayDoc.title || '未命名文档');
+
+      let statusBadges = '';
+      if (isStreaming) {
+        statusBadges += `<span class="badge badge--streaming"><span class="badge--streaming-dot"></span>生成中</span>`;
+      }
+      if (isAiUpdating && !isStreaming) {
+        const summary = state.aiUpdatingMeta?.isOnlyRename ? '重命名中' : (state.aiUpdatingMeta?.editSummary || '修改中');
+        statusBadges += `<span class="badge badge--streaming"><span class="badge--streaming-dot"></span>AI ${escapeHtml(summary)}</span>`;
+      }
+      if (isAiPreview) {
+        statusBadges += `<span class="badge badge--streaming" style="background:rgba(0,212,170,0.15);color:var(--color-accent);border-color:rgba(0,212,170,0.3);"><span class="badge--streaming-dot"></span>预览</span>`;
+      }
 
       let actionButtons;
+      const disableActions = isStreaming || isAiUpdating;
       if (isEditing) {
         actionButtons = `
           <button class="btn-secondary-sm" onclick="cancelEditDoc()">取消</button>
           <button class="btn-primary-sm" onclick="saveDocEdit()">
-            <i data-lucide="save" style="width:14px;height:14px;"></i>保存
+            <i data-lucide="save" style="width:14px;height:14px;"></i>保存 (Ctrl+S)
           </button>`;
       } else {
         actionButtons = `
-          <button class="btn-secondary-sm" onclick="startEditDoc()" ${isStreaming ? 'disabled' : ''}>
+          <button class="btn-secondary-sm" onclick="startEditDoc()" ${disableActions ? 'disabled' : ''}>
             <i data-lucide="pencil" style="width:14px;height:14px;"></i>编辑
           </button>
-          <button class="btn-primary-sm" onclick="startAiEditFromDoc()" ${isStreaming ? 'disabled' : ''}>
+          <button class="btn-primary-sm" onclick="startAiEditFromDoc()" ${disableActions ? 'disabled' : ''}>
             <i data-lucide="wand-2" style="width:14px;height:14px;"></i>AI编辑
           </button>
-          <button class="btn-secondary-sm" onclick="openVersionHistory()" ${isStreaming ? 'disabled' : ''}>
+          <button class="btn-secondary-sm" onclick="openVersionHistory()" ${disableActions ? 'disabled' : ''}>
             <i data-lucide="history" style="width:14px;height:14px;"></i>历史
           </button>
-          <button class="btn-secondary-sm" onclick="exportCurrentDoc()" ${isStreaming ? 'disabled' : ''}>
+          <button class="btn-secondary-sm" onclick="exportCurrentDoc()" ${disableActions ? 'disabled' : ''}>
             <i data-lucide="download" style="width:14px;height:14px;"></i>导出
           </button>
-          <button class="btn-secondary-sm btn-danger-sm" onclick="deleteCurrentDoc()" ${isStreaming ? 'disabled' : ''}>
+          <button class="btn-secondary-sm btn-danger-sm" onclick="deleteCurrentDoc()" ${disableActions ? 'disabled' : ''}>
             <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
           </button>`;
       }
 
+      const aiBanner = (!isEditing && !isStreaming && state.aiUpdatingDocId && state.aiUpdatingDocId !== doc.id) ? `
+        <div class="doc-ai-banner" onclick="jumpToAiDoc()">
+          <span class="doc-ai-banner-dot"></span>
+          <span class="doc-ai-banner-text">
+            AI 正在修改：${escapeHtml(state.aiUpdatingTitle || '另一篇文档')}
+          </span>
+          <button class="doc-ai-banner-jump">
+            <i data-lucide="arrow-right" style="width:12px;height:12px;vertical-align:-2px;"></i>
+            跳转查看
+          </button>
+        </div>` : '';
+
+      const editorToolbar = isEditing ? `
+        <div class="doc-editor-toolbar">
+          <div class="doc-editor-toolbar-group">
+            <button class="doc-toolbar-btn doc-toolbar-btn--bold" onclick="wrapEditorSelection($('docEditor'),'**','**','粗体')" title="粗体 (Ctrl+B)">B</button>
+            <button class="doc-toolbar-btn doc-toolbar-btn--italic" onclick="wrapEditorSelection($('docEditor'),'*','*','斜体')" title="斜体 (Ctrl+I)">I</button>
+            <button class="doc-toolbar-btn" onclick="wrapEditorSelection($('docEditor'),'\`','\`','代码')" title="行内代码 (Ctrl+E)">
+              <i data-lucide="code" style="width:13px;height:13px;"></i>
+            </button>
+            <button class="doc-toolbar-btn" onclick="wrapEditorSelection($('docEditor'),'~~','~~','删除线')" title="删除线">
+              <i data-lucide="strikethrough" style="width:13px;height:13px;"></i>
+            </button>
+          </div>
+          <div class="doc-editor-toolbar-group">
+            <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'# ')" title="一级标题 (Ctrl+Shift+1)">H1</button>
+            <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'## ')" title="二级标题 (Ctrl+Shift+2)">H2</button>
+            <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'### ')" title="三级标题 (Ctrl+Shift+3)">H3</button>
+          </div>
+          <div class="doc-editor-toolbar-group">
+            <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'- ')" title="无序列表">
+              <i data-lucide="list" style="width:13px;height:13px;"></i>
+            </button>
+            <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'1. ')" title="有序列表">
+              <i data-lucide="list-ordered" style="width:13px;height:13px;"></i>
+            </button>
+            <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'> ')" title="引用">
+              <i data-lucide="quote" style="width:13px;height:13px;"></i>
+            </button>
+          </div>
+          <div class="doc-editor-toolbar-group">
+            <button class="doc-toolbar-btn" onclick="wrapEditorSelection($('docEditor'),'[','](https://)','链接文字')" title="链接 (Ctrl+K)">
+              <i data-lucide="link" style="width:13px;height:13px;"></i>
+            </button>
+            <button class="doc-toolbar-btn" onclick="wrapEditorSelection($('docEditor'),'\`\`\`\n','\n\`\`\`','代码块')" title="代码块 (Ctrl+Shift+\`)">
+              <i data-lucide="file-code" style="width:13px;height:13px;"></i>
+            </button>
+            <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'- [ ] ')" title="任务列表">
+              <i data-lucide="square" style="width:13px;height:13px;"></i>
+            </button>
+          </div>
+        </div>` : '';
+
+      const renderContent = (content, withCursor) => {
+        const html = renderMarkdown(content || (isStreaming ? '*正在生成文档内容...*' : '暂无内容'));
+        if (withCursor) return html + '<span class="ai-cursor"></span>';
+        return html;
+      };
+
+      const contentArea = isEditing ? `
+        <textarea id="docEditor" class="doc-editor-textarea" spellcheck="false">${escapeHtml(doc.content || '')}</textarea>
+        <div class="doc-editor-statusbar">
+          <div class="doc-editor-statusbar-left">
+            <span id="editorDirty" class="doc-editor-dirty" style="display:none;">未保存</span>
+            <span id="editorWordCount">${countWords(doc.content || '')} 字</span>
+            <span id="editorCharCount">${(doc.content || '').length} 字符</span>
+          </div>
+          <div class="doc-editor-statusbar-right">
+            <span class="doc-editor-shortcut-hint">Ctrl+S 保存 · Tab 缩进 · Ctrl+B/I/E/K 格式化</span>
+          </div>
+        </div>
+      ` : `
+        <div class="doc-preview-content${isStreaming ? ' ai-streaming' : ''}${isAiPreview ? ' ai-preview' : ''}">
+          ${renderContent(displayDoc.content || '', isStreaming || isAiPreview)}
+        </div>`;
+
       card.innerHTML = `
+        ${aiBanner}
         <div class="doc-preview-header">
           <div class="doc-preview-title">
             <i data-lucide="file-text" style="width:16px;height:16px;color:var(--color-accent);"></i>
             <span>${escapeHtml(docTitle)}.md</span>
-            ${streamingBadge}
+            ${statusBadges}
           </div>
           <div class="doc-preview-actions">${actionButtons}</div>
         </div>
-        ${isEditing ? `
-        <textarea id="docEditor" class="doc-editor-textarea">${escapeHtml(doc.content || '')}</textarea>
-        ` : `
-        <div class="doc-preview-content${isStreaming ? ' ai-streaming' : ''}">
-          ${renderMarkdown(doc.content || (isStreaming ? '*正在生成文档内容...*' : '暂无内容'))}
-        </div>`}`;
+        ${editorToolbar}
+        ${contentArea}`;
       card.classList.remove('ai-editing');
       const prog = card.querySelector('.doc-edit-progress');
       if (prog) prog.remove();
+
       if (isEditing) {
         const editor = $('docEditor');
-        if (editor && !editor._tabBound) {
-          editor._tabBound = true;
-          editor.addEventListener('keydown', (e) => {
-            if (e.key === 'Tab') {
-              e.preventDefault();
-              const start = editor.selectionStart;
-              const end = editor.selectionEnd;
-              const indent = '  ';
-              if (e.shiftKey) {
-                const lineStart = editor.value.lastIndexOf('\n', start - 1) + 1;
-                const before = editor.value.substring(0, lineStart);
-                const after = editor.value.substring(lineStart);
-                if (after.startsWith(indent)) {
-                  editor.value = before + after.substring(indent.length);
-                  const newPos = Math.max(lineStart, start - indent.length);
-                  editor.selectionStart = editor.selectionEnd = start === end ? newPos : newPos + (end - start);
-                }
-              } else if (start === end) {
-                editor.value = editor.value.substring(0, start) + indent + editor.value.substring(end);
-                editor.selectionStart = editor.selectionEnd = start + indent.length;
-              } else {
-                const selectedText = editor.value.substring(start, end);
-                const indented = selectedText.split('\n').map(line => indent + line).join('\n');
-                editor.value = editor.value.substring(0, start) + indented + editor.value.substring(end);
-                editor.selectionStart = start;
-                editor.selectionEnd = start + indented.length;
-              }
-            }
-          });
+        if (editor) {
+          setupEditorShortcuts(editor);
+          updateEditorStatus();
         }
       }
       lucide.createIcons();
+    }
+
+    function jumpToAiDoc() {
+      if (state.aiUpdatingDocId) {
+        selectDocument(state.aiUpdatingDocId);
+      }
     }
 
     function renderProjectManager() {
@@ -3920,6 +4326,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       });
 
       const offDone = window.api.chat.onStreamDone(async (data) => {
+        state.aiPreviewDocId = null;
+        state.aiPreviewContent = '';
+        state.aiPreviewTitle = null;
+        state.aiUpdatingDocId = null;
+        state.aiUpdatingTitle = null;
+        state.aiUpdatingMeta = null;
         if (data.type === 'gdd_generated') {
           gddDocumentId = data.documentId;
         }
@@ -3963,6 +4375,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const offError = window.api.chat.onStreamError((data) => {
         if (hasError) return;
         hasError = true;
+        state.aiPreviewDocId = null;
+        state.aiPreviewContent = '';
+        state.aiPreviewTitle = null;
+        state.aiUpdatingDocId = null;
+        state.aiUpdatingTitle = null;
+        state.aiUpdatingMeta = null;
         if (hideThinkingTimeout) { clearTimeout(hideThinkingTimeout); hideThinkingTimeout = null; }
         removeTypingIndicator();
         const streaming = $('streamingMessage');
