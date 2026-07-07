@@ -5,13 +5,14 @@ import {
   getOrCreateConversationById,
   createConversation as createConvService,
 } from '../services/conversation.js';
+import type { GuideState } from '../../agents/gdd-generator.js';
 
 type GuideMode = 'none' | 'guide';
 export type PermissionMode = 'ask' | 'edit';
 
 export interface ConversationState {
   messages: LLMMessage[];
-  guideState: any | null;
+  guideState: GuideState | null;
   guideMode: GuideMode;
   templateId: string;
   conversationId: string;
@@ -23,8 +24,6 @@ export interface ConversationState {
 }
 
 const conversations: Map<string, ConversationState> = new Map();
-
-export const getConversationStateMap = (): Map<string, ConversationState> => conversations;
 
 export const removeConversationState = (conversationId: string): void => {
   const state = conversations.get(conversationId);
