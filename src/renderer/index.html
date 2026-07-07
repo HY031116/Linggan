@@ -3185,20 +3185,24 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         if (data.type === 'gdd_generated') {
           gddDocumentId = data.documentId;
         }
-        if (data.type === 'doc_created' && data.createdDocId) {
-          await refreshDoc(data.createdDocId);
-          if (!state.currentDocumentId) {
-            state.currentDocumentId = data.createdDocId;
-            renderDocTree();
+        if (data.type === 'doc_created' && data.createdDocIds) {
+          for (const docId of data.createdDocIds) {
+            await refreshDoc(docId);
+            if (!state.attachedDocs.includes(docId)) {
+              state.attachedDocs.push(docId);
+            }
           }
-          if (!state.attachedDocs.includes(data.createdDocId)) {
-            state.attachedDocs.push(data.createdDocId);
-            renderAttachmentChips();
+          if (!state.currentDocumentId && data.createdDocIds.length > 0) {
+            state.currentDocumentId = data.createdDocIds[0];
           }
+          renderAttachmentChips();
+          renderDocTree();
         } else if (data.type === 'doc_updated' && data.updatedDocIds) {
           for (const docId of data.updatedDocIds) {
             await refreshDoc(docId);
           }
+          renderDocTree();
+          renderDocPreview();
         }
         if (data.content && !fullResponse && !hasError) { fullResponse = data.content; updateStreamingMessage(fullResponse); }
       });

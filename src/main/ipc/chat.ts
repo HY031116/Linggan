@@ -55,6 +55,7 @@ interface RespondPayload {
   projectId: string | null;
   documentId?: string;
   createdDocId?: string;
+  createdDocIds?: string[];
   updatedDocIds?: string[];
   toolCalls?: number;
   usedTools?: string[];
@@ -85,20 +86,28 @@ const SYSTEM_PROMPT: LLMMessage = {
 
 你有两种工作模式：
 - **Ask模式（只读）**：你可以搜索、阅读、讨论文档，回答问题，但不会创建或修改任何文档。
-- **Edit模式（可写）**：除了搜索和阅读，你还可以创建新文档（create_document）和修改已有文档（update_document）。
+- **Edit模式（可写）**：除了搜索和阅读，你还可以创建新文档（create_document）、修改已有文档（update_document）和重命名文档。
 
 核心能力：
 1. 回答关于游戏设计的问题（Ask/Edit模式均可）
 2. 搜索项目中的文档，找到相关内容引用（Ask/Edit模式均可）
-3. 创建新的游戏设计文档（仅Edit模式）
-4. 修改现有文档的内容（仅Edit模式）
+3. 列出、阅读当前项目的所有文档（Ask/Edit模式均可）
+4. 创建新的游戏设计文档（仅Edit模式）
+5. 修改现有文档的内容或重命名文档（仅Edit模式）
+
+典型工作流程：
+- 当用户提到某个文档但不确定ID时：先用list_documents查看所有文档，或用search_docs搜索相关内容
+- 当需要修改文档时：先用get_document读取当前内容（或直接使用上下文已提供的内容），再用update_document提交修改
+- 当用户要求修改搜到的内容时：search_docs结果中已包含文档ID，可以直接使用
+- 用户已附件的文档（在上下文中提供）不需要重复调用get_document，可以直接参考
 
 修改文档规则：
-1. 使用 update_document 工具时，必须提供文档完整的新内容（Markdown格式），不是只提供修改部分
-2. 保留文档原有的整体结构和未被修改的部分
+1. 修改内容时：使用update_document，必须提供文档完整的新Markdown内容（不是增量diff），保留原有结构和未修改部分
+2. 只重命名不改内容：使用update_document，传入doc_id和新title，不需要传content参数
 3. 只修改用户要求的部分，其他内容保持不变
 4. 确保文档格式完整、可读
 5. 修改完成后简要说明做了什么改动
+6. 如果内容较长，可以使用get_document的section参数只读取相关章节，减少Token消耗
 
 如果用户在Ask模式下要求创建或修改文档，请提示用户切换到Edit模式（点击输入框旁的Edit按钮或按Ctrl+E）。
 
@@ -358,6 +367,7 @@ const handleGddCommandStream: CommandHandler = async (ctx) => {
     projectId,
     documentId: result.document.id,
     createdDocId: result.document.id,
+    createdDocIds: [result.document.id],
     toolCalls: 1,
   });
 };
@@ -429,6 +439,7 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
           projectId,
           documentId: genResult.document.id,
           createdDocId: genResult.document.id,
+          createdDocIds: [genResult.document.id],
           toolCalls: 1,
         });
       }
@@ -538,7 +549,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       content: finalContent,
       type: responseType,
       projectId,
-      createdDocId: conv.lastCreatedDocId || undefined,
+      createdDocIds: createdDocIds.length > 0 ? createdDocIds : undefined,
       updatedDocIds: updatedDocIds.length > 0 ? updatedDocIds : undefined,
       documentId: documentId,
       toolCalls: result.toolCalls,

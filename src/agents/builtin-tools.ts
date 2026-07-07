@@ -64,7 +64,7 @@ const registerSearchDocsTool = (): void => {
 
         results.forEach((result, index) => {
           const score = (result.score * 100).toFixed(0);
-          content += `【结果 ${index + 1}】（相关度: ${score}%，文档: ${result.doc_title}）\n`;
+          content += `【结果 ${index + 1}】（相关度: ${score}%，文档: ${result.doc_title}，文档ID: ${result.doc_id}）\n`;
           content += `${result.content}\n\n`;
         });
 
@@ -247,7 +247,7 @@ const registerGetCurrentProjectTool = (): void => {
       if (!context.projectId) {
         return {
           success: true,
-          content: '当前没有选择项目。请使用 /project switch [名称] 来选择一个项目。',
+          content: '当前没有选择项目。请在左侧边栏选择或创建一个项目。',
         };
       }
 
