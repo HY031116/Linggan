@@ -49,7 +49,7 @@ contextBridge.exposeInMainWorld('api', {
     get: (id: string) => safeInvoke('document:get', { id }),
     create: (projectId: string, title: string, content: string, templateId?: string) =>
       safeInvoke('document:create', { projectId, title, content, templateId }),
-    update: (id: string, title: string, content: string) =>
+    update: (id: string, title?: string, content?: string) =>
       safeInvoke('document:update', { id, title, content }),
     delete: (id: string) => safeInvoke('document:delete', { id }),
     export: (id: string) => safeInvoke('document:export', { id }),

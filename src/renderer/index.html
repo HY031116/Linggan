@@ -359,6 +359,13 @@ input, textarea { font-family: inherit; }
             </div>
           </div>
         </div>
+        <div class="settings-section">
+          <h4 class="settings-section-title">数据存储</h4>
+          <button class="btn-secondary" style="width:100%;" onclick="openDataFolder()">
+            <i data-lucide="folder-open" style="width:14px;height:14px;"></i>
+            打开数据文件夹
+          </button>
+        </div>
       </div>
       <div class="modal-actions">
         <button class="btn-secondary" onclick="closeSettingsModal()">取消</button>
@@ -3452,6 +3459,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           updateEmptyState();
         } else toast('保存失败：' + result.error, 'error');
       } catch (e) { toast('保存失败：' + e.message, 'error'); }
+    }
+
+    async function openDataFolder() {
+      try {
+        const result = await window.api.app.openDataFolder();
+        if (!result.success) toast('打开失败：' + result.error, 'error');
+      } catch (e) { toast('打开失败：' + e.message, 'error'); }
     }
 
     async function exportCurrentDoc() {
