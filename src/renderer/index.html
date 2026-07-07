@@ -189,9 +189,18 @@ input, textarea { font-family: inherit; }
       <aside class="workspace-sidebar" id="sidebar">
         <div class="sidebar-header">
           <span class="sidebar-title">文档</span>
-          <button class="btn-icon" onclick="createNewDocument()" title="新建文档">
-            <i data-lucide="plus" style="width:16px;height:16px;"></i>
-          </button>
+          <div style="display:flex;gap:var(--space-1);align-items:center;">
+            <div class="doc-search-wrapper">
+              <i data-lucide="search" style="width:13px;height:13px;color:var(--color-text-tertiary);"></i>
+              <input type="text" id="docSearchInput" class="doc-search-input" placeholder="搜索..." oninput="handleSearch(this.value)">
+              <button class="doc-search-clear" id="docSearchClear" onclick="clearSearch()" style="display:none;">
+                <i data-lucide="x" style="width:11px;height:11px;"></i>
+              </button>
+            </div>
+            <button class="btn-icon" onclick="createNewDocument()" title="新建文档">
+              <i data-lucide="plus" style="width:16px;height:16px;"></i>
+            </button>
+          </div>
         </div>
         <div class="sidebar-doc-list" id="docTree">
           <div class="sidebar-empty">
@@ -358,6 +367,11 @@ input, textarea { font-family: inherit; }
               <input type="number" id="cfgMaxTokens" min="100" max="32000" step="100" placeholder="4096">
             </div>
           </div>
+          <button class="btn-secondary" id="testConnectionBtn" onclick="testLLMConnection()" style="width:100%;">
+            <i data-lucide="zap" style="width:14px;height:14px;"></i>
+            <span id="testConnectionText">测试连接</span>
+          </button>
+          <div id="testConnectionResult" style="display:none;margin-top:var(--space-2);font-size:13px;"></div>
         </div>
         <div class="settings-section">
           <h4 class="settings-section-title">数据存储</h4>
@@ -671,6 +685,50 @@ input, textarea { font-family: inherit; }
   padding: var(--space-4);
   border-bottom: 1px solid var(--color-border-subtle);
 }
+.doc-search-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.doc-search-wrapper > i:first-child {
+  position: absolute;
+  left: 8px;
+  pointer-events: none;
+}
+.doc-search-input {
+  width: 140px;
+  height: 28px;
+  padding: 0 var(--space-6) 0 28px;
+  background: var(--color-bg-tertiary);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-size: var(--text-xs);
+  outline: none;
+  transition: all 0.15s ease;
+}
+.doc-search-input::placeholder { color: var(--color-text-tertiary); }
+.doc-search-input:focus {
+  border-color: var(--color-accent);
+  background: var(--color-bg-elevated);
+  width: 180px;
+}
+.doc-search-clear {
+  position: absolute;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text-tertiary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.doc-search-clear:hover { color: var(--color-text-primary); background: var(--color-bg-hover); }
 .sidebar-title {
   font-size: var(--text-xs);
   font-weight: var(--font-semibold);
@@ -736,6 +794,28 @@ input, textarea { font-family: inherit; }
   border-left-color: var(--color-accent);
   color: var(--color-text-primary);
 }
+.doc-tree-attach-btn {
+  margin-left: auto;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-tertiary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.1s ease;
+}
+.doc-tree-attach-btn:hover {
+  background: var(--color-bg-elevated);
+  color: var(--color-accent);
+}
+.doc-tree-item:hover .doc-tree-attach-btn { display: flex; }
+.doc-tree-item.active .doc-tree-attach-btn { display: flex; }
 .doc-tree-item.ai-editing {
   background: rgba(99, 102, 241, 0.08);
   border-left-color: var(--color-accent);
@@ -1442,35 +1522,84 @@ input, textarea { font-family: inherit; }
   line-height: var(--leading-relaxed);
   margin-bottom: var(--space-4);
 }
-.doc-preview-content ul { list-style: none; padding: 0; margin-bottom: var(--space-4); padding-left: var(--space-1); }
-.doc-preview-content ol { padding-left: var(--space-5); margin-bottom: var(--space-4); }
-.doc-preview-content ol li {
-  display: list-item;
+.doc-preview-content ul {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--space-4) 0;
+  padding-left: var(--space-2);
+}
+.doc-preview-content ol {
+  padding-left: 0;
+  margin: 0 0 var(--space-4) 0;
+  counter-reset: ol-counter;
+  list-style: none;
+}
+.doc-preview-content ul li {
+  position: relative;
+  padding-left: var(--space-5);
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
   line-height: var(--leading-relaxed);
-  padding: var(--space-1) 0;
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
 }
-.doc-preview-content ol li::before { display: none; }
-.doc-preview-content li {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-  line-height: var(--leading-relaxed);
-  padding: var(--space-1) 0;
-}
-.doc-preview-content li::before {
+.doc-preview-content ul li::before {
   content: '';
+  position: absolute;
+  left: 6px;
+  top: calc(0.5em + 2px);
   width: 6px;
   height: 6px;
   border-radius: var(--radius-full);
   background: var(--gradient-accent);
   flex-shrink: 0;
-  margin-top: 8px;
 }
-.doc-preview-content li > ul, .doc-preview-content li > ol { margin-top: var(--space-1); margin-bottom: 0; padding-left: var(--space-4); }
+.doc-preview-content ol li {
+  position: relative;
+  padding-left: var(--space-6);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  line-height: var(--leading-relaxed);
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
+  counter-increment: ol-counter;
+}
+.doc-preview-content ol li::before {
+  content: counter(ol-counter) '.';
+  position: absolute;
+  left: 0;
+  top: var(--space-1);
+  width: var(--space-5);
+  text-align: right;
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+  color: var(--color-accent);
+}
+.doc-preview-content li > ul,
+.doc-preview-content li > ol {
+  margin-top: var(--space-1);
+  margin-bottom: 0;
+  padding-left: var(--space-3);
+}
+.doc-preview-content ul li:has(input[type="checkbox"]) {
+  padding-left: var(--space-6);
+}
+.doc-preview-content ul li:has(input[type="checkbox"])::before {
+  display: none;
+}
+.doc-preview-content li input[type="checkbox"] {
+  position: absolute;
+  left: 4px;
+  top: calc(0.5em + 1px);
+  width: 14px;
+  height: 14px;
+  accent-color: var(--color-accent);
+  cursor: default;
+}
+.doc-preview-content li input[type="checkbox"]:checked + * {
+  text-decoration: line-through;
+  color: var(--color-text-tertiary);
+}
 .doc-preview-content strong { color: var(--color-text-primary); font-weight: var(--font-semibold); }
 .doc-preview-content em { color: var(--color-text-secondary); font-style: italic; }
 .doc-preview-content a { color: var(--color-text-link); text-decoration: none; border-bottom: 1px dashed var(--color-text-link); }
@@ -1518,27 +1647,44 @@ input, textarea { font-family: inherit; }
   margin: var(--space-6) 0;
 }
 .doc-preview-content img { max-width: 100%; border-radius: var(--radius-md); }
+.doc-preview-content .table-wrapper {
+  overflow-x: auto;
+  margin: var(--space-4) 0 var(--space-6) 0;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+}
 .doc-preview-content table {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--text-sm);
-  margin-bottom: var(--space-6);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  overflow: hidden;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+  min-width: max-content;
 }
 .doc-preview-content th, .doc-preview-content td {
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-4);
   text-align: left;
   border-bottom: 1px solid var(--color-border-subtle);
+  border-right: 1px solid var(--color-border-subtle);
+  white-space: normal;
+  word-break: break-word;
 }
+.doc-preview-content th:last-child,
+.doc-preview-content td:last-child { border-right: none; }
+.doc-preview-content tr:last-child td { border-bottom: none; }
 .doc-preview-content th {
-  color: var(--color-text-tertiary);
-  font-weight: var(--font-medium);
+  color: var(--color-text-primary);
+  font-weight: var(--font-semibold);
   background: var(--color-bg-elevated);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
 }
-.doc-preview-content td { color: var(--color-text-primary); }
-.doc-preview-content tr:nth-child(even) td { background: var(--color-bg-tertiary); }
+.doc-preview-content td { color: var(--color-text-secondary); }
+.doc-preview-content tr:nth-child(even) td { background: rgba(255,255,255,0.02); }
+.doc-preview-content tr:hover td { background: rgba(0, 212, 170, 0.04); }
 
 .doc-preview-empty {
   display: flex;
@@ -1809,6 +1955,7 @@ input, textarea { font-family: inherit; }
   white-space: nowrap;
 }
 .btn-secondary:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+.btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; pointer-events: none; }
 
 .btn-secondary-sm {
   display: inline-flex;
@@ -2180,7 +2327,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       document.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
           e.preventDefault();
-          const searchInput = $('searchInput');
+          const searchInput = $('docSearchInput') || $('searchInput');
           if (searchInput) { searchInput.focus(); searchInput.select(); }
           return;
         }
@@ -2214,13 +2361,23 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
     function handleSearch(query) {
       state.searchQuery = query.toLowerCase().trim();
+      const topInput = $('searchInput');
+      const sideInput = $('docSearchInput');
+      if (topInput && topInput.value !== query) topInput.value = query;
+      if (sideInput && sideInput.value !== query) sideInput.value = query;
+      const clearBtn = $('docSearchClear');
+      if (clearBtn) clearBtn.style.display = query ? 'flex' : 'none';
       renderDocTree();
     }
 
     function clearSearch() {
       state.searchQuery = '';
-      const searchInput = $('searchInput');
-      if (searchInput) searchInput.value = '';
+      const topInput = $('searchInput');
+      const sideInput = $('docSearchInput');
+      if (topInput) topInput.value = '';
+      if (sideInput) sideInput.value = '';
+      const clearBtn = $('docSearchClear');
+      if (clearBtn) clearBtn.style.display = 'none';
       renderDocTree();
     }
 
@@ -2553,7 +2710,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     const renderMarkdown = (text) => {
       if (!text) return '';
       try {
-        return marked.parse(text);
+        let html = marked.parse(text);
+        html = html.replace(/<table>/g, '<div class="table-wrapper"><table>');
+        html = html.replace(/<\/table>/g, '</table></div>');
+        return html;
       } catch (e) {
         return '<p>' + escapeHtml(text) + '</p>';
       }
@@ -2635,15 +2795,24 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         const isActive = d.id === state.currentDocumentId;
         const isCompleted = d.content && d.content.length > 100;
         const isStreaming = state.streamingDocId === d.id;
+        const isAttached = state.attachedDocs.includes(d.id);
         const dotClass = isStreaming ? '' : (isCompleted ? 'doc-status-dot--success' : 'doc-status-dot--warning');
         const name = d.title || '文档';
         const displayName = state.searchQuery ? escapeHtml(name) : String(i + 1).padStart(2, '0') + '-' + escapeHtml(name);
+        const attachIcon = isAttached ? 'paperclip' : 'plus';
+        const attachTitle = isAttached ? '从上下文移除' : '添加到上下文';
+        const attachAction = isAttached ? `detachDocFromContext('${d.id}')` : `attachDocToContext('${d.id}')`;
+        const attachedBadge = isAttached ? `<i data-lucide="paperclip" style="width:11px;height:11px;color:var(--color-accent);flex-shrink:0;"></i>` : '';
         const streamingBadge = isStreaming ? `<span class="badge badge--streaming" style="margin-left:auto;font-size:9px;padding:1px 5px;"><span class="badge--streaming-dot"></span></span>` : '';
         return `
           <div class="doc-tree-item ${isActive ? 'active' : ''}" onclick="selectDocument('${d.id}')">
             ${isStreaming ? '<span class="badge--streaming-dot" style="width:6px;height:6px;background:var(--color-accent);animation:pulse 1.5s infinite;border-radius:50%;flex-shrink:0;"></span>' : `<span class="doc-status-dot ${dotClass}"></span>`}
             <span class="doc-name">${displayName}</span>
+            ${attachedBadge}
             ${streamingBadge}
+            <button class="doc-tree-attach-btn" onclick="event.stopPropagation();${attachAction}" title="${attachTitle}">
+              <i data-lucide="${attachIcon}" style="width:13px;height:13px;"></i>
+            </button>
           </div>`;
       }).join('');
       lucide.createIcons();
@@ -3482,6 +3651,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         }
         state.attachedDocs.push(docId);
         renderAttachmentChips();
+        renderDocTree();
         setPermissionMode('edit');
         const input = $('chatInput');
         if (input) input.focus();
@@ -3498,6 +3668,38 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         }
         state.attachedDocs = state.attachedDocs.filter(id => id !== docId);
         renderAttachmentChips();
+        renderDocTree();
+      } catch (e) {
+        toast('移除文档失败：' + e.message, 'error');
+      }
+    }
+
+    async function attachDocToContext(docId) {
+      if (state.attachedDocs.includes(docId)) return;
+      try {
+        if (window.api.chat.attachDoc) {
+          await window.api.chat.attachDoc(docId);
+        }
+        state.attachedDocs.push(docId);
+        renderAttachmentChips();
+        renderDocTree();
+        const doc = state.documents.find(d => d.id === docId);
+        if (doc) toast(`已添加「${doc.title}」到上下文`, 'success');
+      } catch (e) {
+        toast('添加文档失败：' + e.message, 'error');
+      }
+    }
+
+    async function detachDocFromContext(docId) {
+      try {
+        if (window.api.chat.detachDoc) {
+          await window.api.chat.detachDoc(docId);
+        }
+        state.attachedDocs = state.attachedDocs.filter(id => id !== docId);
+        renderAttachmentChips();
+        renderDocTree();
+        const doc = state.documents.find(d => d.id === docId);
+        if (doc) toast(`已从上下文移除「${doc.title}」`, 'info');
       } catch (e) {
         toast('移除文档失败：' + e.message, 'error');
       }
@@ -3561,6 +3763,48 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           $('cfgMaxTokens').value = cfg.llm?.max_tokens ?? '';
         }
       } catch (e) { toast('获取配置失败', 'error'); }
+    }
+
+    async function testLLMConnection() {
+      const btn = $('testConnectionBtn');
+      const btnText = $('testConnectionText');
+      const resultEl = $('testConnectionResult');
+      const originalText = btnText.textContent;
+      const originalHTML = btn.innerHTML;
+
+      try {
+        btn.disabled = true;
+        btnText.textContent = '测试中...';
+        resultEl.style.display = 'none';
+        resultEl.textContent = '';
+
+        const llmConfig = {
+          api_key: $('cfgApiKey').value.trim(),
+          base_url: $('cfgBaseUrl').value.trim(),
+          model: $('cfgModel').value.trim()
+        };
+
+        const result = await window.api.config.testConnection(llmConfig);
+
+        resultEl.style.display = 'block';
+        if (result.success) {
+          resultEl.style.color = 'var(--color-success)';
+          resultEl.innerHTML = `<i data-lucide="check-circle" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;"></i>连接成功！响应时间：${result.elapsed}ms`;
+          lucide.createIcons();
+        } else {
+          resultEl.style.color = 'var(--color-error)';
+          resultEl.innerHTML = `<i data-lucide="x-circle" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;"></i>连接失败：${escapeHtml(result.error || '未知错误')}`;
+          lucide.createIcons();
+        }
+      } catch (e) {
+        resultEl.style.display = 'block';
+        resultEl.style.color = 'var(--color-error)';
+        resultEl.innerHTML = `<i data-lucide="x-circle" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;"></i>测试异常：${escapeHtml(e.message)}`;
+        lucide.createIcons();
+      } finally {
+        btn.disabled = false;
+        btnText.textContent = originalText;
+      }
     }
 
     async function saveSettings() {

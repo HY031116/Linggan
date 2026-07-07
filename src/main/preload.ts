@@ -91,6 +91,8 @@ contextBridge.exposeInMainWorld('api', {
   config: {
     get: () => safeInvoke('config:get'),
     update: (updates: Record<string, unknown>) => safeInvoke('config:update', updates),
+    testConnection: (llmConfig?: { api_key?: string; base_url?: string; model?: string }) =>
+      safeInvoke('config:testConnection', llmConfig),
   },
   template: {
     list: () => safeInvoke('template:list'),
