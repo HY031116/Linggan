@@ -3217,6 +3217,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       let gddDocumentId = null;
       let hasError = false;
       let toolSteps = [];
+      let hideThinkingTimeout = null;
 
       function getToolLabel(toolName, args, isDone) {
         const icon = isDone ? '✅' : ({
@@ -3230,11 +3231,19 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         let target = '';
         if (args) {
           if (toolName === 'search_docs' && args.query) target = `"${truncateText(args.query, 30)}"`;
-          else if (toolName === 'get_document') target = args.doc_id || args.section || '';
+          else if (toolName === 'get_document') {
+            if (args.doc_id) {
+              const doc = state.documents.find(d => d.id === args.doc_id);
+              target = doc ? `"${truncateText(doc.title, 25)}"` : truncateText(args.doc_id, 20);
+            } else if (args.section) target = args.section;
+          }
           else if (toolName === 'create_document' && args.title) target = `"${truncateText(args.title, 30)}"`;
           else if (toolName === 'update_document') {
             if (args.title) target = `"${truncateText(args.title, 30)}"`;
-            else if (args.doc_id) target = truncateText(args.doc_id, 20);
+            else if (args.doc_id) {
+              const doc = state.documents.find(d => d.id === args.doc_id);
+              target = doc ? `"${truncateText(doc.title, 25)}"` : truncateText(args.doc_id, 20);
+            }
           }
         }
         return { icon, label, target };
@@ -3259,19 +3268,22 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const offToken = window.api.chat.onStreamToken((data) => { if (data.content && !hasError) { fullResponse += data.content; renderToolSteps(); } });
       const offThinking = window.api.chat.onThinkingUpdate((data) => { 
         if (hasError) return;
+        if (hideThinkingTimeout) { clearTimeout(hideThinkingTimeout); hideThinkingTimeout = null; }
+        const stepId = data.toolId || data.tool;
         if (data.phase === 'tool_start' && data.tool) {
-          const existingIdx = toolSteps.findIndex(s => s.tool === data.tool && !s.done);
+          const existingIdx = toolSteps.findIndex(s => s.id === stepId);
           if (existingIdx < 0) {
-            toolSteps.push({ tool: data.tool, args: data.data?.arguments, done: false });
+            toolSteps.push({ id: stepId, tool: data.tool, args: data.data?.arguments, done: false });
           } else {
             toolSteps[existingIdx].args = data.data?.arguments;
           }
         } else if (data.phase === 'tool_call' && data.tool) {
-          const existingIdx = toolSteps.findIndex(s => s.tool === data.tool && !s.done);
+          const existingIdx = toolSteps.findIndex(s => s.id === stepId);
           if (existingIdx >= 0) {
             toolSteps[existingIdx].done = true;
+            toolSteps[existingIdx].args = data.data?.arguments;
           } else {
-            toolSteps.push({ tool: data.tool, args: data.data?.arguments, done: true });
+            toolSteps.push({ id: stepId, tool: data.tool, args: data.data?.arguments, done: true });
           }
         }
         renderToolSteps();
@@ -3307,15 +3319,21 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         if (data.content && !fullResponse && !hasError) { fullResponse = data.content; }
         toolSteps = toolSteps.map(s => ({ ...s, done: true }));
         renderToolSteps();
-        setTimeout(() => {
-          const thinking = $('streamingMessage')?.querySelector('.message-thinking');
-          if (thinking) thinking.style.display = 'none';
-        }, 500);
+        if (hideThinkingTimeout) clearTimeout(hideThinkingTimeout);
+        hideThinkingTimeout = setTimeout(() => {
+          const streaming = $('streamingMessage');
+          if (streaming) {
+            const thinking = streaming.querySelector('.message-thinking');
+            if (thinking) thinking.style.display = 'none';
+          }
+          hideThinkingTimeout = null;
+        }, 600);
       });
 
       const offError = window.api.chat.onStreamError((data) => {
         if (hasError) return;
         hasError = true;
+        if (hideThinkingTimeout) { clearTimeout(hideThinkingTimeout); hideThinkingTimeout = null; }
         removeTypingIndicator();
         const streaming = $('streamingMessage');
         if (streaming) streaming.remove();

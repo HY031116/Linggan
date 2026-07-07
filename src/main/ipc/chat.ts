@@ -529,6 +529,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
           sender.send('chat:thinking-update', {
             phase: status.phase,
             tool: status.toolName,
+            toolId: status.toolId,
             result: status.toolResult,
             data: status.toolData,
           });

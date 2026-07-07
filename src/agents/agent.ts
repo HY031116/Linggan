@@ -25,6 +25,7 @@ export interface AgentStreamResult {
 export type AgentStatusCallback = (status: {
   phase: 'thinking' | 'tool_start' | 'tool_call' | 'responding' | 'done' | 'error';
   toolName?: string;
+  toolId?: string;
   toolResult?: string;
   toolData?: Record<string, unknown>;
   error?: string;
@@ -126,7 +127,7 @@ export const runAgentStream = async (
 
       const toolArgs = tc.arguments as Record<string, unknown>;
       const startData: Record<string, unknown> = { name: tc.name, arguments: toolArgs };
-      onStatus?.({ phase: 'tool_start', toolName: tc.name, toolData: startData });
+      onStatus?.({ phase: 'tool_start', toolName: tc.name, toolId: tc.id, toolData: startData });
 
       const result = await executeToolCall(tc, context);
 
@@ -140,7 +141,7 @@ export const runAgentStream = async (
         if (titleMatch) toolData.documentTitle = titleMatch[1].trim();
       }
 
-      onStatus?.({ phase: 'tool_call', toolName: tc.name, toolResult: result.content, toolData });
+      onStatus?.({ phase: 'tool_call', toolName: tc.name, toolId: tc.id, toolResult: result.content, toolData });
 
       agentMessages.push({
         role: 'tool',
