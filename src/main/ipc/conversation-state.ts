@@ -16,6 +16,7 @@ export interface ConversationState {
   guideMode: GuideMode;
   templateId: string;
   conversationId: string;
+  projectId: string | null;
   permissionMode: PermissionMode;
   attachedDocIds: string[];
   abortController: AbortController | null;
@@ -33,6 +34,24 @@ export const removeConversationState = (conversationId: string): void => {
     }
     conversations.delete(conversationId);
     logger.info({ conversationId }, '已清理对话内存状态');
+  }
+};
+
+export const removeProjectConversationStates = (projectId: string): void => {
+  const toRemove: string[] = [];
+  for (const [id, state] of conversations) {
+    if (state.projectId === projectId) {
+      if (state.abortController) {
+        state.abortController.abort();
+      }
+      toRemove.push(id);
+    }
+  }
+  for (const id of toRemove) {
+    conversations.delete(id);
+  }
+  if (toRemove.length > 0) {
+    logger.info({ projectId, count: toRemove.length }, '已清理项目下所有对话内存状态');
   }
 };
 
@@ -65,6 +84,7 @@ export const getOrCreateConvState = (
     guideMode: 'none',
     templateId: 'mini',
     conversationId: convData.conversation.id,
+    projectId: convData.conversation.project_id || null,
     permissionMode: 'ask',
     attachedDocIds: [],
     abortController: null,
@@ -83,6 +103,7 @@ export const createNewConvState = (projectId: string | null, systemPrompt: LLMMe
     guideMode: 'none',
     templateId: 'mini',
     conversationId: conv.id,
+    projectId,
     permissionMode: 'ask',
     attachedDocIds: [],
     abortController: null,

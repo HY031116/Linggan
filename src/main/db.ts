@@ -1,4 +1,4 @@
-﻿import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
+import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
 import path from 'path';
 import fs from 'fs';
 import { logger } from '../utils/logger.js';
@@ -115,7 +115,7 @@ const createTables = () => {
       title TEXT DEFAULT '',
       created_at TEXT DEFAULT (datetime('now')),
       updated_at TEXT DEFAULT (datetime('now')),
-      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
     )
   `);
 
@@ -163,7 +163,61 @@ const createTables = () => {
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_chunks_project ON doc_chunks(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_versions_doc ON doc_versions(doc_id)`);
 
+  migrateConversationsFK();
+
   logger.info('数据库表已创建');
+};
+
+const migrateConversationsFK = () => {
+  if (!db) return;
+  try {
+    const schemaRows = db.exec("SELECT sql FROM sqlite_master WHERE type='table' AND name='conversations'");
+    if (schemaRows.length === 0 || schemaRows[0].values.length === 0) return;
+    const schema = String(schemaRows[0].values[0][0] || '');
+    if (!schema.includes('ON DELETE SET NULL')) return;
+
+    logger.info('检测到 conversations 表外键为 SET NULL，开始迁移为 CASCADE...');
+
+    const orphanRows = db.exec("SELECT COUNT(*) as cnt FROM conversations WHERE project_id IS NULL");
+    const orphanCount = orphanRows.length > 0 && orphanRows[0].values.length > 0
+      ? Number(orphanRows[0].values[0][0])
+      : 0;
+    if (orphanCount > 0) {
+      logger.info({ orphanCount }, '清理孤立对话（project_id IS NULL）');
+      db.run("DELETE FROM conversations WHERE project_id IS NULL");
+    }
+
+    db.run('PRAGMA foreign_keys = OFF');
+    db.run('BEGIN TRANSACTION');
+    try {
+      db.run(`
+        CREATE TABLE conversations_new (
+          id TEXT PRIMARY KEY,
+          project_id TEXT,
+          title TEXT DEFAULT '',
+          created_at TEXT DEFAULT (datetime('now')),
+          updated_at TEXT DEFAULT (datetime('now')),
+          FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+        )
+      `);
+      db.run(`
+        INSERT INTO conversations_new (id, project_id, title, created_at, updated_at)
+        SELECT id, project_id, title, created_at, updated_at FROM conversations
+      `);
+      db.run('DROP TABLE conversations');
+      db.run('ALTER TABLE conversations_new RENAME TO conversations');
+      db.run('CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(project_id)');
+      db.run('COMMIT');
+      logger.info('conversations 表外键迁移完成');
+    } catch (err) {
+      db.run('ROLLBACK');
+      throw err;
+    } finally {
+      db.run('PRAGMA foreign_keys = ON');
+    }
+  } catch (error) {
+    logger.error({ error }, 'conversations 外键迁移失败');
+  }
 };
 
 const flushSave = () => {

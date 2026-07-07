@@ -1,4 +1,4 @@
-﻿import { IpcMain } from 'electron';
+import { IpcMain } from 'electron';
 import {
   getAllProjects,
   getProjectById,
@@ -10,6 +10,7 @@ import {
   Project,
 } from '../services/project.js';
 import { logger } from '../../utils/logger.js';
+import { removeProjectConversationStates } from './conversation-state.js';
 
 let currentProjectId: string | null = null;
 
@@ -80,6 +81,7 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
 
   ipcMain.handle('project:delete', async (_event, { id }: { id: string }) => {
     try {
+      removeProjectConversationStates(id);
       const success = deleteProjectService(id);
       if (!success) {
         return { success: false, error: '删除项目失败' };
