@@ -7,6 +7,73 @@ import {
 } from './tools.js';
 import { logger } from '../utils/logger.js';
 
+const DSML_MARKER = '<|DSML|>';
+
+const stripDSML = (text: string): string => {
+  const idx = text.indexOf(DSML_MARKER);
+  if (idx === -1) return text;
+  return text.substring(0, idx);
+};
+
+const createSanitizedStream = (
+  llm: ReturnType<typeof getLLMProvider>,
+  messages: LLMMessage[],
+  onToken: (token: string) => void,
+  options: { model?: string; temperature?: number; signal?: AbortSignal }
+) => {
+  let dsmlDetected = false;
+  let pendingBuffer = '';
+  let cleanContent = '';
+
+  const safeOnToken = (token: string) => {
+    if (dsmlDetected) return;
+    pendingBuffer += token;
+
+    const markerIdx = pendingBuffer.indexOf(DSML_MARKER);
+    if (markerIdx !== -1) {
+      dsmlDetected = true;
+      const cleanPart = pendingBuffer.substring(0, markerIdx);
+      if (cleanPart) {
+        cleanContent += cleanPart;
+        onToken(cleanPart);
+      }
+      pendingBuffer = '';
+      logger.warn('检测到DSML工具调用标记泄露到流式输出，已截断');
+      return;
+    }
+
+    const safeFlushLen = Math.max(0, pendingBuffer.length - DSML_MARKER.length);
+    if (safeFlushLen > 0) {
+      const safe = pendingBuffer.substring(0, safeFlushLen);
+      cleanContent += safe;
+      onToken(safe);
+      pendingBuffer = pendingBuffer.substring(safeFlushLen);
+    }
+  };
+
+  const finish = () => {
+    if (!dsmlDetected && pendingBuffer) {
+      cleanContent += pendingBuffer;
+      onToken(pendingBuffer);
+      pendingBuffer = '';
+    }
+  };
+
+  const streamPromise = llm.chatStream(messages, safeOnToken, options).then((rawContent) => {
+    finish();
+    if (dsmlDetected) {
+      return cleanContent;
+    }
+    const stripped = stripDSML(rawContent);
+    if (stripped.length < rawContent.length) {
+      logger.warn('流式返回内容包含DSML标记，已截断');
+    }
+    return stripped.length < rawContent.length ? stripped : (cleanContent || stripped);
+  });
+
+  return streamPromise;
+};
+
 export interface AgentStreamOptions {
   maxIterations?: number;
   model?: string;
@@ -70,7 +137,7 @@ export const runAgentStream = async (
   // 无工具可用，直接流式回答（与普通聊天行为一致，无额外开销）
   if (!hasTools) {
     onStatus?.({ phase: 'responding' });
-    finalContent = await llm.chatStream(agentMessages, onToken, { model, temperature, signal });
+    finalContent = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
     onStatus?.({ phase: 'done' });
     return { content: finalContent, toolCalls: 0, iterations: 0, usedTools: [] };
   }
@@ -115,13 +182,16 @@ export const runAgentStream = async (
 
       // 移除草稿回答，用流式重新生成（不传 tools，确保纯文本回答）
       agentMessages.pop();
-      finalContent = await llm.chatStream(agentMessages, onToken, { model, temperature, signal });
+      finalContent = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
       break;
     }
 
     // 有工具调用，如果LLM输出了思考文本，先展示给用户
     if (response.content && response.content.trim()) {
-      onStatus?.({ phase: 'thinking_text', thinkingText: response.content.trim() });
+      const thinkingContent = stripDSML(response.content.trim());
+      if (thinkingContent) {
+        onStatus?.({ phase: 'thinking_text', thinkingText: thinkingContent });
+      }
     }
 
     // 执行工具调用
@@ -167,7 +237,7 @@ export const runAgentStream = async (
     throwIfAborted();
     logger.debug('达到最大迭代次数，强制流式总结');
     onStatus?.({ phase: 'responding' });
-    finalContent = await llm.chatStream(agentMessages, onToken, { model, temperature, signal });
+    finalContent = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
   }
 
   onStatus?.({ phase: 'done' });
@@ -185,10 +255,10 @@ export const runAgentStream = async (
 export const simpleChatStream = async (
   messages: LLMMessage[],
   onToken: (token: string) => void,
-  options: { model?: string; temperature?: number; max_tokens?: number } = {}
+  options: { model?: string; temperature?: number; max_tokens?: number; signal?: AbortSignal } = {}
 ): Promise<string> => {
   const llm = getLLMProvider();
-  return llm.chatStream(messages, onToken, options);
+  return createSanitizedStream(llm, messages, onToken, options);
 };
 
 export default {
