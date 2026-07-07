@@ -118,9 +118,7 @@ export const updateDocument = (
   const titleChanged = title !== doc.title;
   const contentChanged = finalContent !== oldContent;
 
-  if (contentChanged) {
-    createVersionSnapshot(id, oldContent, reason);
-  } else if (titleChanged) {
+  if (contentChanged || titleChanged) {
     createVersionSnapshot(id, oldContent, reason);
   }
 

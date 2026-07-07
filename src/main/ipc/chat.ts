@@ -507,16 +507,21 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       (status) => {
         if (status.phase === 'tool_call' && status.toolName) {
           if (status.toolData?.documentId) {
+            const docId = status.toolData.documentId as string;
             if (status.toolName === 'create_document') {
-              createdDocIds.push(status.toolData.documentId as string);
+              if (!createdDocIds.includes(docId)) {
+                createdDocIds.push(docId);
+              }
               sender.send('document:created', {
-                documentId: status.toolData.documentId,
+                documentId: docId,
                 title: status.toolData.documentTitle,
               });
             } else if (status.toolName === 'update_document') {
-              updatedDocIds.push(status.toolData.documentId as string);
+              if (!updatedDocIds.includes(docId)) {
+                updatedDocIds.push(docId);
+              }
               sender.send('document:updated', {
-                documentId: status.toolData.documentId,
+                documentId: docId,
                 title: status.toolData.documentTitle,
               });
             }
@@ -535,8 +540,10 @@ const handleAgentStream: CommandHandler = async (ctx) => {
 
     if (createdDocIds.length > 0) {
       conv.lastCreatedDocId = createdDocIds[createdDocIds.length - 1];
-      if (!conv.attachedDocIds.includes(conv.lastCreatedDocId)) {
-        conv.attachedDocIds.push(conv.lastCreatedDocId);
+      for (const docId of createdDocIds) {
+        if (!conv.attachedDocIds.includes(docId)) {
+          conv.attachedDocIds.push(docId);
+        }
       }
     }
     conv.lastUpdatedDocIds = updatedDocIds;
