@@ -29,11 +29,10 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
     try {
       const currentConfig = getConfig();
       const testConfig = {
-        api_key: llmConfig?.api_key || currentConfig.llm.api_key,
-        base_url: llmConfig?.base_url || currentConfig.llm.base_url,
-        model: llmConfig?.model || currentConfig.llm.model,
-        temperature: currentConfig.llm.temperature,
-        max_tokens: 50,
+        api_key: (llmConfig?.api_key !== undefined && llmConfig.api_key !== null) ? llmConfig.api_key : currentConfig.llm.api_key,
+        base_url: (llmConfig?.base_url !== undefined && llmConfig.base_url !== null) ? llmConfig.base_url : currentConfig.llm.base_url,
+        model: (llmConfig?.model !== undefined && llmConfig.model !== null) ? llmConfig.model : currentConfig.llm.model,
+        temperature: 0,
       };
 
       if (!testConfig.api_key || !testConfig.api_key.trim()) {
@@ -46,7 +45,7 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
       const startTime = Date.now();
       const result = await provider.chat(
         [{ role: 'user', content: 'hi' }],
-        { max_tokens: 10, temperature: 0 }
+        { max_tokens: 10 }
       );
       const elapsed = Date.now() - startTime;
 
@@ -61,8 +60,13 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
       let message = err.message;
       if (message.includes('401')) message = 'API Key 无效或未授权 (401)';
       else if (message.includes('404')) message = 'API 地址或模型名称错误 (404)';
-      else if (message.includes('ENOTFOUND') || message.includes('ECONNREFUSED')) message = '无法连接到服务器，请检查网络和 Base URL';
-      else if (message.includes('timeout') || message.includes('aborted')) message = '连接超时，请检查网络';
+      else if (message.includes('429')) message = '请求过于频繁或额度不足 (429)';
+      else if (message.includes('ENOTFOUND') || message.includes('ECONNREFUSED') || message.includes('ECONNRESET')) message = '无法连接到服务器，请检查网络和 Base URL';
+      else if (message.includes('timeout') || message.includes('AbortError')) message = '连接超时，请检查网络';
+      else if (message.includes('API 请求失败')) {
+        const match = message.match(/API 请求失败: (\d+)/);
+        if (match) message = `请求失败 (HTTP ${match[1]})：${message.split(' - ')[1] || '未知错误'}`;
+      }
       return { success: false, error: message };
     }
   });
