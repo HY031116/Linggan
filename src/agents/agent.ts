@@ -52,10 +52,17 @@ const createSanitizedStream = (
   };
 
   const finish = () => {
-    if (!dsmlDetected && pendingBuffer) {
-      cleanContent += pendingBuffer;
-      onToken(pendingBuffer);
-      pendingBuffer = '';
+    if (dsmlDetected || !pendingBuffer) return;
+    const originalLen = pendingBuffer.length;
+    const clean = stripDSML(pendingBuffer);
+    pendingBuffer = '';
+    if (clean) {
+      cleanContent += clean;
+      onToken(clean);
+    }
+    if (clean.length < originalLen) {
+      dsmlDetected = true;
+      logger.warn('finish中检测到DSML标记，已截断');
     }
   };
 
@@ -68,7 +75,7 @@ const createSanitizedStream = (
     if (stripped.length < rawContent.length) {
       logger.warn('流式返回内容包含DSML标记，已截断');
     }
-    return stripped.length < rawContent.length ? stripped : (cleanContent || stripped);
+    return stripped;
   });
 
   return streamPromise;

@@ -158,6 +158,7 @@ const createTables = () => {
   `);
 
   db.run(`CREATE INDEX IF NOT EXISTS idx_documents_project ON documents(project_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_chunks_doc ON doc_chunks(doc_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_chunks_project ON doc_chunks(project_id)`);
@@ -208,6 +209,12 @@ const migrateConversationsFK = () => {
       db.run('ALTER TABLE conversations_new RENAME TO conversations');
       db.run('CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(project_id)');
       db.run('COMMIT');
+
+      const fkCheck = db.exec('PRAGMA foreign_key_check');
+      if (fkCheck.length > 0 && fkCheck[0].values.length > 0) {
+        logger.error({ violations: fkCheck[0].values }, '外键完整性检查发现违规，数据可能不一致');
+      }
+
       logger.info('conversations 表外键迁移完成');
     } catch (err) {
       db.run('ROLLBACK');
