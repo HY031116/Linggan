@@ -187,25 +187,42 @@ input, textarea { font-family: inherit; }
 
     <div class="workspace" id="workspace">
       <aside class="workspace-sidebar" id="sidebar">
-        <div class="sidebar-header">
-          <span class="sidebar-title">文档</span>
-          <div style="display:flex;gap:var(--space-1);align-items:center;">
-            <div class="doc-search-wrapper">
-              <i data-lucide="search" style="width:13px;height:13px;color:var(--color-text-tertiary);"></i>
-              <input type="text" id="docSearchInput" class="doc-search-input" placeholder="搜索..." oninput="handleSearch(this.value)">
-              <button class="doc-search-clear" id="docSearchClear" onclick="clearSearch()" style="display:none;">
-                <i data-lucide="x" style="width:11px;height:11px;"></i>
+        <div class="sidebar-section">
+          <div class="sidebar-header">
+            <span class="sidebar-title">对话</span>
+            <div style="display:flex;gap:var(--space-1);align-items:center;">
+              <button class="btn-icon" onclick="newConversation()" title="新对话">
+                <i data-lucide="plus" style="width:16px;height:16px;"></i>
               </button>
             </div>
-            <button class="btn-icon" onclick="createNewDocument()" title="新建文档">
-              <i data-lucide="plus" style="width:16px;height:16px;"></i>
-            </button>
+          </div>
+          <div class="sidebar-conv-list" id="convList">
+            <div class="sidebar-empty" style="padding:var(--space-4) 0;">
+              <p style="font-size:var(--text-xs);">选择项目后开始对话</p>
+            </div>
           </div>
         </div>
-        <div class="sidebar-doc-list" id="docTree">
-          <div class="sidebar-empty">
-            <i data-lucide="folder-open" style="width:32px;height:32px;color:var(--color-text-tertiary);"></i>
-            <p>选择或创建项目以开始</p>
+        <div class="sidebar-section">
+          <div class="sidebar-header">
+            <span class="sidebar-title">文档</span>
+            <div style="display:flex;gap:var(--space-1);align-items:center;">
+              <div class="doc-search-wrapper">
+                <i data-lucide="search" style="width:13px;height:13px;color:var(--color-text-tertiary);"></i>
+                <input type="text" id="docSearchInput" class="doc-search-input" placeholder="搜索..." oninput="handleSearch(this.value)">
+                <button class="doc-search-clear" id="docSearchClear" onclick="clearSearch()" style="display:none;">
+                  <i data-lucide="x" style="width:11px;height:11px;"></i>
+                </button>
+              </div>
+              <button class="btn-icon" onclick="createNewDocument()" title="新建文档">
+                <i data-lucide="plus" style="width:16px;height:16px;"></i>
+              </button>
+            </div>
+          </div>
+          <div class="sidebar-doc-list" id="docTree">
+            <div class="sidebar-empty">
+              <i data-lucide="folder-open" style="width:32px;height:32px;color:var(--color-text-tertiary);"></i>
+              <p>选择或创建项目以开始</p>
+            </div>
           </div>
         </div>
         <div class="sidebar-footer">
@@ -220,15 +237,12 @@ input, textarea { font-family: inherit; }
         <div class="chat-header-bar">
           <div class="chat-breadcrumb">
             <span id="chatProjectName">未选择项目</span>
+            <span id="chatConvSeparator" style="display:none;margin:0 var(--space-2);color:var(--color-text-tertiary);">/</span>
+            <span id="chatConvTitle" style="color:var(--color-text-secondary);display:none;">新对话</span>
           </div>
           <div class="chat-actions">
-            <button class="btn-secondary-sm" onclick="newConversation()">
-              <i data-lucide="plus" style="width:14px;height:14px;"></i>
-              <span>新对话</span>
-            </button>
-            <button class="btn-secondary-sm btn-danger-sm" onclick="clearCurrentConversation()">
+            <button class="btn-secondary-sm" onclick="clearCurrentConversation()" title="清空当前对话">
               <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
-              <span>清空</span>
             </button>
           </div>
         </div>
@@ -438,6 +452,24 @@ input, textarea { font-family: inherit; }
           <i data-lucide="plus" style="width:14px;height:14px;"></i>
           新建项目
         </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="editProjectModal">
+    <div class="modal">
+      <h3 class="modal-title">编辑项目</h3>
+      <div class="form-group">
+        <label>项目名称</label>
+        <input type="text" id="editProjectName" placeholder="项目名称">
+      </div>
+      <div class="form-group">
+        <label>项目描述</label>
+        <textarea id="editProjectDesc" rows="3" placeholder="项目描述（可选）"></textarea>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closeEditProjectModal()">取消</button>
+        <button class="btn-primary" onclick="saveProjectEdit()">保存</button>
       </div>
     </div>
   </div>
@@ -741,6 +773,79 @@ input, textarea { font-family: inherit; }
   flex: 1;
   overflow-y: auto;
   padding: var(--space-2) 0;
+  min-height: 0;
+}
+.sidebar-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.sidebar-section:last-of-type {
+  flex: 1;
+  border-bottom: none;
+}
+.sidebar-conv-list {
+  max-height: 240px;
+  overflow-y: auto;
+  padding: var(--space-1) 0;
+  flex-shrink: 0;
+}
+.conv-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px var(--space-4);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  border-radius: 0;
+  transition: background var(--transition-fast);
+  position: relative;
+  user-select: none;
+}
+.conv-item:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+.conv-item.active {
+  background: var(--color-accent-bg);
+  color: var(--color-accent);
+}
+.conv-item__title {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.conv-item__actions {
+  display: none;
+  gap: 2px;
+  align-items: center;
+}
+.conv-item:hover .conv-item__actions {
+  display: flex;
+}
+.conv-item__action-btn {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--color-text-tertiary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  padding: 0;
+}
+.conv-item__action-btn:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+.conv-item__action-btn--danger:hover {
+  color: var(--color-error);
+  background: var(--color-error-bg);
 }
 .sidebar-empty {
   display: flex;
@@ -2319,9 +2424,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     const state = {
       projects: [],
       currentProjectId: null,
+      currentConversationId: null,
+      currentConversationTitle: '新对话',
+      conversations: [],
       currentDocumentId: null,
       documents: [],
-      conversations: 0,
       isLoading: false,
       permissionMode: 'ask',
       attachedDocs: [],
@@ -3051,9 +3158,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
                 <span class="project-dot"></span>
                 ${escapeHtml(p.name)}
               </div>
-              <div class="project-manager-item-meta">${docCount} 篇文档 · ${p.updated_at ? formatTime(p.updated_at) : '刚刚'}</div>
+              <div class="project-manager-item-meta">${docCount} 篇文档 · ${p.updated_at ? formatTime(p.updated_at) : '刚刚'}${p.description ? ' · ' + escapeHtml(p.description) : ''}</div>
             </div>
             <div class="project-manager-item-actions">
+              <button class="btn-secondary-sm" onclick="openEditProjectModal('${p.id}')">
+                <i data-lucide="pencil" style="width:14px;height:14px;"></i>
+              </button>
               <button class="btn-primary-sm" onclick="selectProject('${p.id}'); closeProjectManager();">打开</button>
               <button class="btn-secondary-sm btn-danger-sm" onclick="deleteProjectFromManager('${p.id}')">
                 <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
@@ -3066,6 +3176,43 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
     function openProjectManager() { renderProjectManager(); $('projectManagerModal').classList.add('show'); }
     function closeProjectManager() { $('projectManagerModal').classList.remove('show'); }
+
+    let editingProjectId = null;
+    function openEditProjectModal(projectId) {
+      const project = state.projects.find(p => p.id === projectId);
+      if (!project) return;
+      editingProjectId = projectId;
+      $('editProjectName').value = project.name;
+      $('editProjectDesc').value = project.description || '';
+      closeProjectManager();
+      $('editProjectModal').classList.add('show');
+      setTimeout(() => $('editProjectName').focus(), 100);
+    }
+    function closeEditProjectModal() { $('editProjectModal').classList.remove('show'); editingProjectId = null; }
+
+    async function saveProjectEdit() {
+      if (!editingProjectId) return;
+      const name = $('editProjectName').value.trim();
+      if (!name) { toast('项目名称不能为空', 'error'); return; }
+      const description = $('editProjectDesc').value.trim();
+      try {
+        const result = await window.api.project.update(editingProjectId, { name, description });
+        if (result.success) {
+          const idx = state.projects.findIndex(p => p.id === editingProjectId);
+          if (idx >= 0) {
+            state.projects[idx] = { ...state.projects[idx], name, description, updated_at: new Date().toISOString() };
+          }
+          renderProjectLists();
+          if (state.currentProjectId === editingProjectId) {
+            updateChatHeader();
+          }
+          closeEditProjectModal();
+          toast('项目信息已更新', 'success');
+        } else {
+          toast('更新失败：' + result.error, 'error');
+        }
+      } catch (e) { toast('更新失败：' + e.message, 'error'); }
+    }
 
     async function deleteProjectFromManager(projectId) {
       await deleteProject(projectId);
@@ -3265,16 +3412,35 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
     }
 
-    async function loadChatHistory() {
-      if (!state.currentProjectId) return;
+    async function loadConversations() {
+      if (!state.currentProjectId) { state.conversations = []; state.currentConversationId = null; renderConvList(); return; }
       try {
-        const result = await window.api.chat.history(state.currentProjectId);
+        const result = await window.api.conversation.list(state.currentProjectId);
+        if (result.success && result.data) {
+          state.conversations = result.data;
+        } else {
+          state.conversations = [];
+        }
+      } catch (e) { console.error('加载对话列表失败:', e); state.conversations = []; }
+      renderConvList();
+    }
+
+    async function loadChatHistory(conversationId) {
+      const cid = conversationId || state.currentConversationId;
+      if (!cid) {
         const messages = $('chatMessages');
         messages.innerHTML = '';
+        updateEmptyState();
+        return;
+      }
+      try {
+        const result = await window.api.chat.history(state.currentProjectId, cid);
+        const messages = $('chatMessages');
+        messages.innerHTML = '';
+        state.currentConversationId = cid;
         if (result.success && result.data?.messages?.length > 0) {
           result.data.messages.forEach(msg => addChatMessage(msg.role, msg.content));
         } else {
-          const project = state.projects.find(p => p.id === state.currentProjectId);
           const projectDocs = state.documents.filter(d => d.project_id === state.currentProjectId);
           if (projectDocs.length === 0) updateEmptyState();
           else {
@@ -3282,18 +3448,164 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             updateEmptyState();
           }
         }
+        renderConvList();
+        updateChatHeader();
         lucide.createIcons();
       } catch (e) { console.error('加载历史对话失败:', e); toast('加载历史对话失败', 'error'); }
+    }
+
+    function updateChatHeader() {
+      const nameEl = $('chatProjectName');
+      const sepEl = $('chatConvSeparator');
+      const titleEl = $('chatConvTitle');
+      const project = state.projects.find(p => p.id === state.currentProjectId);
+      if (nameEl) nameEl.textContent = project ? project.name : '未选择项目';
+      if (sepEl && titleEl) {
+        if (state.currentConversationId && state.currentConversationTitle) {
+          sepEl.style.display = '';
+          titleEl.style.display = '';
+          titleEl.textContent = state.currentConversationTitle || '新对话';
+        } else {
+          sepEl.style.display = 'none';
+          titleEl.style.display = 'none';
+        }
+      }
+    }
+
+    async function selectConversation(conversationId) {
+      if (!conversationId || state.isLoading) return;
+      if (conversationId === state.currentConversationId) return;
+      state.currentConversationId = conversationId;
+      state.attachedDocs = [];
+      const conv = state.conversations.find(c => c.id === conversationId);
+      state.currentConversationTitle = conv?.title || '新对话';
+      await loadChatHistory(conversationId);
+      try {
+        const modeResult = await window.api.chat.getMode(state.currentProjectId, conversationId);
+        if (modeResult?.success && modeResult.data) {
+          state.permissionMode = modeResult.data.mode || 'ask';
+          state.attachedDocs = modeResult.data.attachedDocIds || [];
+          setPermissionMode(state.permissionMode, true);
+        }
+      } catch (_) {}
+      renderAttachmentChips();
+      renderConvList();
+      updateChatHeader();
+    }
+
+    async function newConversation() {
+      if (!state.currentProjectId) { toast('请先选择项目', 'error'); return; }
+      if (state.isLoading) { toast('请等待当前对话完成', 'error'); return; }
+      try {
+        const result = await window.api.conversation.create(state.currentProjectId, '新对话');
+        if (result.success && result.data) {
+          state.currentConversationId = result.data.id;
+          state.currentConversationTitle = result.data.title || '新对话';
+          state.attachedDocs = [];
+          await loadConversations();
+          await loadChatHistory(result.data.id);
+          try { await window.api.chat.setMode('ask', state.currentProjectId, state.currentConversationId); } catch (_) {}
+          state.permissionMode = 'ask';
+          setPermissionMode('ask', true);
+          renderAttachmentChips();
+          renderConvList();
+          updateChatHeader();
+        } else {
+          toast('创建新对话失败: ' + (result.error || ''), 'error');
+        }
+      } catch (e) { console.error('创建新对话失败:', e); toast('创建新对话失败', 'error'); }
+    }
+
+    async function renameConversation(id, title) {
+      if (!title || !title.trim()) return;
+      try {
+        const result = await window.api.conversation.rename(id, title.trim());
+        if (result.success) {
+          const conv = state.conversations.find(c => c.id === id);
+          if (conv) conv.title = title.trim();
+          if (id === state.currentConversationId) state.currentConversationTitle = title.trim();
+          renderConvList();
+          updateChatHeader();
+        }
+      } catch (e) { console.error('重命名对话失败:', e); }
+    }
+
+    function showRenameConvInput(id, currentTitle) {
+      const newTitle = prompt('重命名对话', currentTitle || '新对话');
+      if (newTitle !== null && newTitle.trim()) {
+        renameConversation(id, newTitle.trim());
+      }
+    }
+
+    async function deleteConversation(id) {
+      showConfirm('删除对话', '确定要删除这个对话吗？对话中的所有消息将被永久删除，此操作不可撤销。', async () => {
+        try {
+          const result = await window.api.conversation.delete(id);
+          if (result.success) {
+            toast('对话已删除', 'success');
+            await loadConversations();
+            if (id === state.currentConversationId) {
+              if (state.conversations.length > 0) {
+                await selectConversation(state.conversations[0].id);
+              } else {
+                state.currentConversationId = null;
+                state.currentConversationTitle = '新对话';
+                const messages = $('chatMessages');
+                messages.innerHTML = '';
+                updateEmptyState();
+                renderConvList();
+                updateChatHeader();
+              }
+            }
+          }
+        } catch (e) { console.error('删除对话失败:', e); toast('删除对话失败', 'error'); }
+      }, { danger: true });
+    }
+
+    function renderConvList() {
+      const list = $('convList');
+      if (!list) return;
+      if (!state.currentProjectId) {
+        list.innerHTML = `<div class="sidebar-empty" style="padding:var(--space-4) 0;"><p style="font-size:var(--text-xs);">选择项目后开始对话</p></div>`;
+        return;
+      }
+      if (state.conversations.length === 0) {
+        list.innerHTML = `<div class="sidebar-empty" style="padding:var(--space-3) 0;"><p style="font-size:var(--text-xs);color:var(--color-text-tertiary);">暂无对话，点击+开始</p></div>`;
+        return;
+      }
+      list.innerHTML = state.conversations.map(c => {
+        const isActive = c.id === state.currentConversationId;
+        const title = escapeHtml(c.title || '新对话');
+        return `
+          <div class="conv-item${isActive ? ' active' : ''}" onclick="selectConversation('${c.id}')" title="${title}">
+            <i data-lucide="message-square" style="width:14px;height:14px;flex-shrink:0;"></i>
+            <span class="conv-item__title">${title}</span>
+            <div class="conv-item__actions">
+              <button class="conv-item__action-btn" onclick="event.stopPropagation(); showRenameConvInput('${c.id}', '${(c.title||'').replace(/'/g, "\\'")}')" title="重命名">
+                <i data-lucide="pencil" style="width:12px;height:12px;"></i>
+              </button>
+              <button class="conv-item__action-btn conv-item__action-btn--danger" onclick="event.stopPropagation(); deleteConversation('${c.id}')" title="删除">
+                <i data-lucide="trash-2" style="width:12px;height:12px;"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      lucide.createIcons({ root: list });
     }
 
     async function selectProject(projectId) {
       if (state.editingDocId) cancelEditDoc(true);
       state.currentProjectId = projectId;
       state.currentDocumentId = null;
+      state.currentConversationId = null;
+      state.currentConversationTitle = '新对话';
       state.attachedDocs = [];
       renderProjectLists();
       renderDocTree();
       renderAttachmentChips();
+      renderConvList();
+      updateChatHeader();
       try {
         await window.api.project.switch(projectId);
         const projectDocs = state.documents.filter(d => d.project_id === projectId);
@@ -3302,7 +3614,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           renderDocTree();
           await selectDocument(projectDocs[0].id);
         } else renderDocPreview();
-        await loadChatHistory();
+        await loadConversations();
+        if (state.conversations.length > 0) {
+          await selectConversation(state.conversations[0].id);
+        } else {
+          await newConversation();
+        }
       } catch (e) { console.error('切换项目失败:', e); toast('切换项目失败', 'error'); }
       updateConfigWarning();
       updateEmptyState();
@@ -3346,48 +3663,33 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       sendMessage();
     }
 
-    async function newConversation() {
-      if (!state.currentProjectId) { toast('请先选择一个项目', 'error'); return; }
-      try {
-        await window.api.chat.clear(state.currentProjectId);
-        const messages = $('chatMessages');
-        messages.innerHTML = '';
-        updateEmptyState();
-        $('chatInput').focus();
-      } catch (e) { console.error('新建对话失败:', e); toast('新建对话失败', 'error'); }
-    }
-
     async function doNewChat() {
+      if (!state.currentProjectId) { toast('请先选择项目', 'error'); return; }
       const input = $('chatInput');
-      addChatMessage('user', '/new');
-      input.value = '';
-      input.style.height = 'auto';
-      try {
-        if (state.currentProjectId) await window.api.chat.clear(state.currentProjectId);
-        const messages = $('chatMessages');
-        messages.innerHTML = '';
-        updateEmptyState();
-        toast('已开始新对话', 'success');
-      } catch (e) { toast('新建对话失败', 'error'); }
+      if (input) { input.value = ''; input.style.height = 'auto'; }
+      await newConversation();
+      toast('已创建新对话', 'success');
     }
 
     async function doClearChat() {
       const input = $('chatInput');
       if (!state.currentProjectId) { toast('请先选择项目', 'error'); return; }
-      addChatMessage('user', '/clear');
+      if (!state.currentConversationId) return;
       input.value = '';
       input.style.height = 'auto';
-      try {
-        const result = await window.api.chat.clear(state.currentProjectId);
-        if (result.success) {
-          const messages = $('chatMessages');
-          messages.innerHTML = '';
-          updateEmptyState();
-          toast('对话已清空', 'success');
-        } else {
-          toast('清空失败：' + result.error, 'error');
-        }
-      } catch (e) { toast('清空失败：' + e.message, 'error'); }
+      showConfirm('清空对话', '确定要清空当前对话的所有消息吗？此操作不可恢复。', async () => {
+        try {
+          const result = await window.api.chat.clear(state.currentProjectId, state.currentConversationId);
+          if (result.success) {
+            const messages = $('chatMessages');
+            messages.innerHTML = '';
+            updateEmptyState();
+            toast('对话已清空', 'success');
+          } else {
+            toast('清空失败：' + result.error, 'error');
+          }
+        } catch (e) { toast('清空失败：' + e.message, 'error'); }
+      });
     }
 
     function showHelpMessage() {
@@ -3437,7 +3739,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     async function cancelGeneration() {
       if (!state.isLoading) return;
       try {
-        await window.api.chat.cancel(state.currentProjectId);
+        await window.api.chat.cancel(state.currentProjectId, state.currentConversationId);
       } catch (e) {
         console.warn('取消生成失败:', e);
       }
@@ -3637,13 +3939,18 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       });
 
       try {
-        const result = await window.api.chat.stream(sendText, state.currentProjectId, state.currentDocumentId);
+        const result = await window.api.chat.stream(sendText, state.currentProjectId, state.currentConversationId, state.currentDocumentId);
         removeTypingIndicator();
         offToken(); offThinking(); offDone(); offError();
         if (hasError) return;
 
         if (result.success) {
-          state.conversations++;
+          loadConversations();
+          if (state.currentConversationId) {
+            const conv = state.conversations.find(c => c.id === state.currentConversationId);
+            if (conv) state.currentConversationTitle = conv.title || '新对话';
+            updateChatHeader();
+          }
           if (gddDocumentId) {
             state.streamingDocId = null; state.streamingDocContent = '';
             state.currentDocumentId = gddDocumentId;
@@ -3651,7 +3958,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             if (!state.attachedDocs.includes(gddDocumentId)) {
               state.attachedDocs.push(gddDocumentId);
               if (window.api.chat.attachDoc) {
-                try { window.api.chat.attachDoc(gddDocumentId); } catch (_) {}
+                try { window.api.chat.attachDoc(gddDocumentId, state.currentProjectId, state.currentConversationId); } catch (_) {}
               }
             }
             try {
@@ -3727,7 +4034,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       if (mode === 'ask') {
         state.attachedDocs = [];
         if (window.api.chat.clearAttachments) {
-          try { window.api.chat.clearAttachments(); } catch (_) {}
+          try { window.api.chat.clearAttachments(state.currentProjectId, state.currentConversationId); } catch (_) {}
         }
         if (input) input.placeholder = '提问或讨论游戏设计... (Enter发送, /查看命令)';
       } else {
@@ -3736,7 +4043,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       renderAttachmentChips();
 
       if (!skipNotify && window.api.chat.setMode) {
-        try { window.api.chat.setMode(mode); } catch (_) {}
+        try { window.api.chat.setMode(mode, state.currentProjectId, state.currentConversationId); } catch (_) {}
       }
       lucide.createIcons();
     }
@@ -3897,7 +4204,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
       try {
         if (window.api.chat.attachDoc) {
-          await window.api.chat.attachDoc(docId);
+          await window.api.chat.attachDoc(docId, state.currentProjectId, state.currentConversationId);
         }
         state.attachedDocs.push(docId);
         renderAttachmentChips();
@@ -3914,7 +4221,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     async function detachDoc(docId) {
       try {
         if (window.api.chat.detachDoc) {
-          await window.api.chat.detachDoc(docId);
+          await window.api.chat.detachDoc(docId, state.currentProjectId, state.currentConversationId);
         }
         state.attachedDocs = state.attachedDocs.filter(id => id !== docId);
         renderAttachmentChips();
@@ -3928,7 +4235,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       if (state.attachedDocs.includes(docId)) return;
       try {
         if (window.api.chat.attachDoc) {
-          await window.api.chat.attachDoc(docId);
+          await window.api.chat.attachDoc(docId, state.currentProjectId, state.currentConversationId);
         }
         state.attachedDocs.push(docId);
         renderAttachmentChips();
@@ -3943,7 +4250,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     async function detachDocFromContext(docId) {
       try {
         if (window.api.chat.detachDoc) {
-          await window.api.chat.detachDoc(docId);
+          await window.api.chat.detachDoc(docId, state.currentProjectId, state.currentConversationId);
         }
         state.attachedDocs = state.attachedDocs.filter(id => id !== docId);
         renderAttachmentChips();
@@ -3974,7 +4281,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       if (!state.attachedDocs.includes(state.currentDocumentId)) {
         state.attachedDocs.push(state.currentDocumentId);
         if (window.api.chat.attachDoc) {
-          try { window.api.chat.attachDoc(state.currentDocumentId); } catch (_) {}
+          try { window.api.chat.attachDoc(state.currentDocumentId, state.currentProjectId, state.currentConversationId); } catch (_) {}
         }
         renderAttachmentChips();
       }
@@ -4158,10 +4465,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
     async function clearCurrentConversation() {
       if (!state.currentProjectId) { toast('请先选择项目', 'error'); return; }
-      showConfirm('清空对话', '确定要清空当前项目的对话历史吗？此操作不可恢复。', async () => {
+      if (!state.currentConversationId) return;
+      showConfirm('清空对话', '确定要清空当前对话的所有消息吗？此操作不可恢复。', async () => {
         try {
-          const result = await window.api.chat.clear(state.currentProjectId);
-          if (result.success) { toast('对话已清空', 'success'); loadChatHistory(); }
+          const result = await window.api.chat.clear(state.currentProjectId, state.currentConversationId);
+          if (result.success) { toast('对话已清空', 'success'); loadChatHistory(state.currentConversationId); }
           else toast('清空失败：' + result.error, 'error');
         } catch (e) { toast('清空失败：' + e.message, 'error'); }
       });
@@ -4308,6 +4616,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     function closeTopModal() {
       if ($('confirmModal').classList.contains('show')) { closeConfirmModal(); return true; }
       if ($('versionHistoryModal').classList.contains('show')) { closeVersionHistory(); return true; }
+      if ($('editProjectModal').classList.contains('show')) { closeEditProjectModal(); return true; }
       if ($('projectManagerModal').classList.contains('show')) { closeProjectManager(); return true; }
       if ($('settingsModal').classList.contains('show')) { closeSettingsModal(); return true; }
       if ($('newProjectModal').classList.contains('show')) { closeNewProjectModal(); return true; }
@@ -4315,7 +4624,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     }
 
     function setupModalBackdropClose() {
-      const modals = ['newProjectModal', 'settingsModal', 'versionHistoryModal', 'confirmModal', 'projectManagerModal'];
+      const modals = ['newProjectModal', 'settingsModal', 'versionHistoryModal', 'confirmModal', 'projectManagerModal', 'editProjectModal'];
       modals.forEach(id => {
         const modal = $(id);
         if (modal) {
@@ -4326,6 +4635,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
               else if (id === 'versionHistoryModal') closeVersionHistory();
               else if (id === 'confirmModal') closeConfirmModal();
               else if (id === 'projectManagerModal') closeProjectManager();
+              else if (id === 'editProjectModal') closeEditProjectModal();
             }
           });
         }

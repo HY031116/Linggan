@@ -39,8 +39,8 @@ contextBridge.exposeInMainWorld('api', {
     get: (id: string) => safeInvoke('project:get', { id }),
     create: (name: string, description?: string) =>
       safeInvoke('project:create', { name, description }),
-    update: (id: string, name: string, description?: string) =>
-      safeInvoke('project:update', { id, name, description }),
+    update: (id: string, updates: { name?: string; description?: string }) =>
+      safeInvoke('project:update', { id, ...updates }),
     delete: (id: string) => safeInvoke('project:delete', { id }),
     switch: (id: string) => safeInvoke('project:switch', { id }),
   },
@@ -63,30 +63,37 @@ contextBridge.exposeInMainWorld('api', {
     onUpdated: (callback: (data: unknown) => void) => safeOn('document:updated', callback),
   },
   chat: {
-    send: (message: string, projectId?: string, documentId?: string) =>
-      safeInvoke('chat:send', { message, projectId, documentId }),
-    stream: (message: string, projectId?: string, documentId?: string) =>
-      safeInvoke('chat:stream', { message, projectId, documentId }),
-    cancel: (projectId?: string) => safeInvoke('chat:cancel', { projectId }),
-    history: (projectId?: string) =>
-      safeInvoke('chat:history', { projectId }),
-    clear: (projectId?: string) =>
-      safeInvoke('chat:clear', { projectId }),
-    setMode: (mode: 'ask' | 'edit', projectId?: string) =>
-      safeInvoke('chat:set-mode', { mode, projectId }),
-    getMode: (projectId?: string) =>
-      safeInvoke('chat:get-mode', { projectId }),
-    attachDoc: (docId: string, projectId?: string) =>
-      safeInvoke('chat:attach-doc', { docId, projectId }),
-    detachDoc: (docId: string, projectId?: string) =>
-      safeInvoke('chat:detach-doc', { docId, projectId }),
-    clearAttachments: (projectId?: string) =>
-      safeInvoke('chat:clear-attachments', { projectId }),
+    send: (message: string, projectId?: string, conversationId?: string, documentId?: string) =>
+      safeInvoke('chat:send', { message, projectId, conversationId, documentId }),
+    stream: (message: string, projectId?: string, conversationId?: string, documentId?: string) =>
+      safeInvoke('chat:stream', { message, projectId, conversationId, documentId }),
+    cancel: (projectId?: string, conversationId?: string) => safeInvoke('chat:cancel', { projectId, conversationId }),
+    history: (projectId?: string, conversationId?: string) =>
+      safeInvoke('chat:history', { projectId, conversationId }),
+    clear: (projectId?: string, conversationId?: string) =>
+      safeInvoke('chat:clear', { projectId, conversationId }),
+    setMode: (mode: 'ask' | 'edit', projectId?: string, conversationId?: string) =>
+      safeInvoke('chat:set-mode', { mode, projectId, conversationId }),
+    getMode: (projectId?: string, conversationId?: string) =>
+      safeInvoke('chat:get-mode', { projectId, conversationId }),
+    attachDoc: (docId: string, projectId?: string, conversationId?: string) =>
+      safeInvoke('chat:attach-doc', { docId, projectId, conversationId }),
+    detachDoc: (docId: string, projectId?: string, conversationId?: string) =>
+      safeInvoke('chat:detach-doc', { docId, projectId, conversationId }),
+    clearAttachments: (projectId?: string, conversationId?: string) =>
+      safeInvoke('chat:clear-attachments', { projectId, conversationId }),
     onStreamToken: (callback: (data: unknown) => void) => safeOn('chat:stream-token', callback),
     onStreamDone: (callback: (data: unknown) => void) => safeOn('chat:stream-done', callback),
     onStreamError: (callback: (data: unknown) => void) => safeOn('chat:stream-error', callback),
     onThinkingUpdate: (callback: (data: unknown) => void) => safeOn('chat:thinking-update', callback),
     onModeChanged: (callback: (data: unknown) => void) => safeOn('chat:mode-changed', callback),
+  },
+  conversation: {
+    list: (projectId?: string | null) => safeInvoke('conversation:list', { projectId }),
+    get: (id: string) => safeInvoke('conversation:get', { id }),
+    create: (projectId?: string | null, title?: string) => safeInvoke('conversation:create', { projectId, title }),
+    rename: (id: string, title: string) => safeInvoke('conversation:rename', { id, title }),
+    delete: (id: string) => safeInvoke('conversation:delete', { id }),
   },
   config: {
     get: () => safeInvoke('config:get'),

@@ -24,6 +24,48 @@ const generateId = (prefix: string): string => {
   return prefix + '_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
 };
 
+export const listConversations = (projectId: string | null): Conversation[] => {
+  if (projectId === null) {
+    return query<Conversation>('SELECT * FROM conversations WHERE project_id IS NULL ORDER BY updated_at DESC');
+  }
+  return query<Conversation>('SELECT * FROM conversations WHERE project_id = ? ORDER BY updated_at DESC', [projectId]);
+};
+
+export const getConversationById = (id: string): Conversation | null => {
+  return queryOne<Conversation>('SELECT * FROM conversations WHERE id = ?', [id]);
+};
+
+export const createConversation = (projectId: string | null, title: string = '新对话'): Conversation => {
+  const id = generateId('conv');
+  run(
+    'INSERT INTO conversations (id, project_id, title) VALUES (?, ?, ?)',
+    [id, projectId, title]
+  );
+  const conv = queryOne<Conversation>('SELECT * FROM conversations WHERE id = ?', [id]);
+  if (!conv) throw new Error('创建对话失败');
+  logger.info({ id, projectId, title }, '对话已创建');
+  return conv;
+};
+
+export const renameConversation = (id: string, title: string): boolean => {
+  try {
+    run('UPDATE conversations SET title = ?, updated_at = datetime("now") WHERE id = ?', [title, id]);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export const deleteConversation = (id: string): boolean => {
+  try {
+    run('DELETE FROM messages WHERE conversation_id = ?', [id]);
+    run('DELETE FROM conversations WHERE id = ?', [id]);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export const getOrCreateConversation = (projectId: string | null): { conversation: Conversation; messages: LLMMessage[] } => {
   let conversation: Conversation | null = null;
 
@@ -32,25 +74,27 @@ export const getOrCreateConversation = (projectId: string | null): { conversatio
       'SELECT * FROM conversations WHERE project_id = ? ORDER BY updated_at DESC LIMIT 1',
       [projectId]
     );
+  } else {
+    conversation = queryOne<Conversation>(
+      'SELECT * FROM conversations WHERE project_id IS NULL ORDER BY updated_at DESC LIMIT 1'
+    );
   }
 
   if (!conversation) {
-    const id = generateId('conv');
-    try {
-      run(
-        'INSERT INTO conversations (id, project_id, title) VALUES (?, ?, ?)',
-        [id, projectId, '新对话']
-      );
-      conversation = queryOne<Conversation>('SELECT * FROM conversations WHERE id = ?', [id]);
-      logger.info({ id, projectId }, '对话已创建');
-    } catch (error) {
-      logger.error({ error, projectId }, '创建对话失败');
-      throw error;
-    }
+    conversation = createConversation(projectId);
   }
 
-  const messages = getMessagesByConversationId(conversation!.id);
-  return { conversation: conversation!, messages };
+  const messages = getMessagesByConversationId(conversation.id);
+  return { conversation, messages };
+};
+
+export const getOrCreateConversationById = (conversationId: string, projectId: string | null): { conversation: Conversation; messages: LLMMessage[] } => {
+  const conv = getConversationById(conversationId);
+  if (!conv) {
+    return getOrCreateConversation(projectId);
+  }
+  const messages = getMessagesByConversationId(conv.id);
+  return { conversation: conv, messages };
 };
 
 export const getMessagesByConversationId = (conversationId: string): LLMMessage[] => {
@@ -76,6 +120,25 @@ export const addMessage = (
       'INSERT INTO messages (id, conversation_id, role, content, token_count) VALUES (?, ?, ?, ?, ?)',
       [id, conversationId, role, content, tokenCount]
     );
+    if (role === 'user') {
+      const convs = query<{ id: string; title: string }>(
+        'SELECT id, title FROM conversations WHERE id = ?',
+        [conversationId]
+      );
+      if (convs.length > 0 && (convs[0].title === '新对话' || !convs[0].title)) {
+        const msgCount = query<{ cnt: number }>(
+          'SELECT COUNT(*) as cnt FROM messages WHERE conversation_id = ? AND role = ?',
+          [conversationId, 'user']
+        );
+        if (msgCount[0].cnt <= 1) {
+          let title = content.trim().replace(/\s+/g, ' ');
+          if (title.length > 20) title = title.substring(0, 20) + '…';
+          if (title) {
+            run('UPDATE conversations SET title = ?, updated_at = datetime("now") WHERE id = ?', [title, conversationId]);
+          }
+        }
+      }
+    }
     run(
       'UPDATE conversations SET updated_at = datetime("now") WHERE id = ?',
       [conversationId]
@@ -86,34 +149,32 @@ export const addMessage = (
   }
 };
 
-export const clearConversation = (projectId: string | null): boolean => {
+export const clearConversation = (conversationId: string): boolean => {
   try {
-    let conversation: Conversation | null = null;
-    if (projectId === null) {
-      conversation = queryOne<Conversation>(
-        'SELECT * FROM conversations WHERE project_id IS NULL ORDER BY updated_at DESC LIMIT 1'
-      );
-    } else {
-      conversation = queryOne<Conversation>(
-        'SELECT * FROM conversations WHERE project_id = ? ORDER BY updated_at DESC LIMIT 1',
-        [projectId]
-      );
-    }
-    if (conversation) {
-      run('DELETE FROM messages WHERE conversation_id = ?', [conversation.id]);
-      run('DELETE FROM conversations WHERE id = ?', [conversation.id]);
-      logger.info({ conversationId: conversation.id }, '对话已清空');
-    }
+    run('DELETE FROM messages WHERE conversation_id = ?', [conversationId]);
+    run('UPDATE conversations SET updated_at = datetime("now") WHERE id = ?', [conversationId]);
+    logger.info({ conversationId }, '对话消息已清空');
     return true;
   } catch (error) {
-    logger.error({ error, projectId }, '清空对话失败');
+    logger.error({ error, conversationId }, '清空对话失败');
     return false;
   }
 };
 
+export const updateConversationTitle = (conversationId: string, title: string): void => {
+  run('UPDATE conversations SET title = ?, updated_at = datetime("now") WHERE id = ?', [title, conversationId]);
+};
+
 export default {
+  listConversations,
+  getConversationById,
+  createConversation,
+  renameConversation,
+  deleteConversation,
   getOrCreateConversation,
+  getOrCreateConversationById,
   getMessagesByConversationId,
   addMessage,
   clearConversation,
+  updateConversationTitle,
 };

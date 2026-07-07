@@ -14,8 +14,11 @@ import { getConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
 import {
   getOrCreateConversation,
+  getOrCreateConversationById,
   addMessage as persistMessage,
   clearConversation as clearConv,
+  createConversation as createConv,
+  getConversationById,
 } from '../services/conversation.js';
 import {
   getDocumentById,
@@ -53,17 +56,21 @@ interface RespondPayload {
   content: string;
   type: DoneType;
   projectId: string | null;
+  conversationId?: string;
+  conversationTitle?: string;
   documentId?: string;
   createdDocId?: string;
   createdDocIds?: string[];
   updatedDocIds?: string[];
   toolCalls?: number;
   usedTools?: string[];
+  isNewConversation?: boolean;
 }
 
 interface DispatchCtx {
   message: string;
   projectId: string | null;
+  conversationId: string | null;
   documentId: string | undefined;
   conv: ConversationState;
   sender: WebContents;
@@ -208,26 +215,59 @@ const buildContextMessages = (
 // Helpers
 // ============================================================================
 
-const loadConversationState = (projectId: string | null): ConversationState => {
-  const key = projectId || 'default';
-  if (conversations.has(key)) {
-    return conversations.get(key)!;
+const getConvState = (
+  projectId: string | null,
+  conversationId: string | null | undefined
+): ConversationState => {
+  if (conversationId && conversations.has(conversationId)) {
+    return conversations.get(conversationId)!;
   }
 
-  const { conversation, messages } = getOrCreateConversation(projectId);
+  let convData;
+  if (conversationId) {
+    convData = getOrCreateConversationById(conversationId, projectId);
+  } else {
+    convData = getOrCreateConversation(projectId);
+  }
+
+  const existing = conversations.get(convData.conversation.id);
+  if (existing) {
+    return existing;
+  }
+
   const state: ConversationState = {
-    messages: messages.length > 0 ? messages : [SYSTEM_PROMPT],
+    messages: convData.messages.length > 0
+      ? [SYSTEM_PROMPT, ...convData.messages]
+      : [SYSTEM_PROMPT],
     guideState: null,
     guideMode: 'none',
     templateId: 'mini',
-    conversationId: conversation.id,
+    conversationId: convData.conversation.id,
     permissionMode: 'ask',
     attachedDocIds: [],
     abortController: null,
     lastCreatedDocId: null,
     lastUpdatedDocIds: [],
   };
-  conversations.set(key, state);
+  conversations.set(convData.conversation.id, state);
+  return state;
+};
+
+const createNewConvState = (projectId: string | null): ConversationState => {
+  const conv = createConv(projectId, '新对话');
+  const state: ConversationState = {
+    messages: [SYSTEM_PROMPT],
+    guideState: null,
+    guideMode: 'none',
+    templateId: 'mini',
+    conversationId: conv.id,
+    permissionMode: 'ask',
+    attachedDocIds: [],
+    abortController: null,
+    lastCreatedDocId: null,
+    lastUpdatedDocIds: [],
+  };
+  conversations.set(conv.id, state);
   return state;
 };
 
@@ -343,11 +383,12 @@ const handleGddCommandStream: CommandHandler = async (ctx) => {
       content: guideContent,
       type: 'text',
       projectId,
+      conversationId: conv.conversationId,
     });
   }
 
   conv.permissionMode = 'edit';
-  sender.send('chat:mode-changed', { mode: 'edit' });
+  sender.send('chat:mode-changed', { mode: 'edit', conversationId: conv.conversationId });
 
   const result = await streamGDDToDocument(projectId, description, templateId, sender, signal);
 
@@ -357,7 +398,7 @@ const handleGddCommandStream: CommandHandler = async (ctx) => {
       conv.messages.pop();
     }
     addMessage(conv, 'assistant', cancelContent);
-    return respond(sender, { content: cancelContent, type: 'text', projectId });
+    return respond(sender, { content: cancelContent, type: 'text', projectId, conversationId: conv.conversationId });
   }
 
   if (!result.success || !result.document) {
@@ -376,6 +417,7 @@ const handleGddCommandStream: CommandHandler = async (ctx) => {
     content: doneContent,
     type: 'gdd_generated',
     projectId,
+    conversationId: conv.conversationId,
     documentId: result.document.id,
     createdDocId: result.document.id,
     createdDocIds: [result.document.id],
@@ -395,6 +437,7 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
       content: cancelContent,
       type: 'text',
       projectId,
+      conversationId: conv.conversationId,
     });
   }
 
@@ -412,7 +455,7 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
 
     try {
       conv.permissionMode = 'edit';
-      sender.send('chat:mode-changed', { mode: 'edit' });
+      sender.send('chat:mode-changed', { mode: 'edit', conversationId: conv.conversationId });
 
       const genResult = await generateGDDFromGuide(
         projectId,
@@ -448,6 +491,7 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
           content: doneContent,
           type: 'gdd_generated',
           projectId,
+          conversationId: conv.conversationId,
           documentId: genResult.document.id,
           createdDocId: genResult.document.id,
           createdDocIds: [genResult.document.id],
@@ -458,7 +502,7 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
       if ((genResult as any).aborted) {
         const cancelContent = '已取消 GDD 生成。';
         addMessage(conv, 'assistant', cancelContent);
-        return respond(sender, { content: cancelContent, type: 'text', projectId });
+        return respond(sender, { content: cancelContent, type: 'text', projectId, conversationId: conv.conversationId });
       }
 
       return respondError(sender, genResult.error || '生成失败');
@@ -468,7 +512,7 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
         conv.guideState = null;
         const cancelContent = '已取消 GDD 生成。';
         addMessage(conv, 'assistant', cancelContent);
-        return respond(sender, { content: cancelContent, type: 'text', projectId });
+        return respond(sender, { content: cancelContent, type: 'text', projectId, conversationId: conv.conversationId });
       }
       logger.error({ error }, '引导模式 GDD 生成失败');
       conv.guideMode = 'none';
@@ -484,6 +528,7 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
     content: questionContent,
     type: 'text',
     projectId,
+    conversationId: conv.conversationId,
   });
 };
 
@@ -493,7 +538,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
 
   const contextMessages = buildContextMessages(conv, projectId, documentId);
   const allowedTools = conv.permissionMode === 'edit' ? WRITE_TOOLS : READ_ONLY_TOOLS;
-
+  const currentConvTitle = getConversationById(conv.conversationId)?.title || '新对话';
   let fullContent = '';
   conv.lastCreatedDocId = null;
   conv.lastUpdatedDocIds = [];
@@ -574,6 +619,8 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       content: finalContent,
       type: responseType,
       projectId,
+      conversationId: conv.conversationId,
+      conversationTitle: currentConvTitle,
       createdDocIds: createdDocIds.length > 0 ? createdDocIds : undefined,
       updatedDocIds: updatedDocIds.length > 0 ? updatedDocIds : undefined,
       documentId: documentId,
@@ -595,6 +642,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
         content: cancelContent,
         type: 'text',
         projectId,
+        conversationId: conv.conversationId,
       });
     }
     logger.error({ error }, 'Agent 聊天失败');
@@ -605,6 +653,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
         content: fullContent,
         type: 'text',
         projectId,
+        conversationId: conv.conversationId,
       });
     }
     return respondError(sender, errMsg);
@@ -623,16 +672,31 @@ const dispatchMessage = async (ctx: DispatchCtx): Promise<DispatchResult> => {
   const msg = ctx.message.trim();
 
   if (msg === '/new') {
-    return respond(ctx.sender, { content: '', type: 'text', projectId: ctx.projectId });
+    const newConv = createNewConvState(ctx.projectId);
+    return respond(ctx.sender, {
+      content: '',
+      type: 'text',
+      projectId: ctx.projectId,
+      conversationId: newConv.conversationId,
+      conversationTitle: '新对话',
+      isNewConversation: true,
+    });
   }
   if (msg === '/clear') {
-    return respond(ctx.sender, { content: '', type: 'text', projectId: ctx.projectId });
+    clearConv(ctx.conv.conversationId);
+    ctx.conv.messages = [SYSTEM_PROMPT];
+    ctx.conv.guideState = null;
+    ctx.conv.guideMode = 'none';
+    ctx.conv.attachedDocIds = [];
+    ctx.conv.lastCreatedDocId = null;
+    ctx.conv.lastUpdatedDocIds = [];
+    return respond(ctx.sender, { content: '', type: 'text', projectId: ctx.projectId, conversationId: ctx.conv.conversationId });
   }
   if (msg === '/help') {
-    const helpContent = `**灵感 GDD 帮助**\n\n**命令：**\n- \`/gdd [描述]\` — 快速生成GDD（/gdd mini 迷你版，/gdd standard 标准版）\n- \`/new\` — 开始新对话\n- \`/clear\` — 清空当前对话\n- \`/help\` — 显示此帮助\n\n**模式切换：**\n- Ask模式（默认）：只读，可以搜索、阅读、讨论\n- Edit模式：可以创建和修改文档\n- 点击输入框旁的模式按钮或按 Ctrl+E 切换\n\n**快捷键：**\n- Ctrl+K：搜索文档\n- Ctrl+B：切换侧边栏\n- Ctrl+N：新对话\n- Ctrl+E：切换Ask/Edit模式\n- Esc：关闭弹窗`;
+    const helpContent = `**灵感 GDD 帮助**\n\n**命令：**\n- \`/gdd [描述]\` — 快速生成GDD（/gdd mini 迷你版，/gdd standard 标准版）\n- \`/new\` — 开始新对话\n- \`/clear\` — 清空当前对话\n- \`/help\` — 显示此帮助\n\n**模式切换：**\n- Ask模式（默认）：只读，可以搜索、阅读、讨论\n- Edit模式：可以创建和修改文档\n- 点击输入框旁的模式按钮或按 Ctrl+E 切换\n\n**多对话：**\n- 左侧边栏显示当前项目的所有对话，点击切换\n- 点击「+」按钮创建新对话\n- 右键对话可重命名或删除\n\n**快捷键：**\n- Ctrl+K：搜索文档\n- Ctrl+B：切换侧边栏\n- Ctrl+N：新对话\n- Ctrl+E：切换Ask/Edit模式\n- Esc：关闭弹窗`;
     addMessage(ctx.conv, 'user', msg);
     addMessage(ctx.conv, 'assistant', helpContent);
-    return respond(ctx.sender, { content: helpContent, type: 'text', projectId: ctx.projectId });
+    return respond(ctx.sender, { content: helpContent, type: 'text', projectId: ctx.projectId, conversationId: ctx.conv.conversationId });
   }
 
   for (const entry of commandTable) {
@@ -655,11 +719,12 @@ const dispatchMessage = async (ctx: DispatchCtx): Promise<DispatchResult> => {
 export const registerChatIpc = (ipcMain: IpcMain) => {
   const runDispatch = async (
     pid: string | null,
+    cid: string | null | undefined,
     message: string,
     documentId: string | undefined,
     sender: WebContents
   ) => {
-    const conv = loadConversationState(pid);
+    const conv = getConvState(pid, cid);
 
     if (conv.abortController) {
       conv.abortController.abort();
@@ -669,10 +734,10 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
 
     try {
       initLLMConfig();
-      return await dispatchMessage({ message, projectId: pid, documentId, conv, sender, signal });
+      return await dispatchMessage({ message, projectId: pid, conversationId: conv.conversationId, documentId, conv, sender, signal });
     } catch (error) {
       if ((error as any)?.name === 'AbortError') {
-        return respond(sender, { content: '已取消', type: 'text', projectId: pid });
+        return respond(sender, { content: '已取消', type: 'text', projectId: pid, conversationId: conv.conversationId });
       }
       logger.error({ error }, '聊天处理失败');
       return respondError(sender, error instanceof Error ? error.message : String(error));
@@ -683,36 +748,42 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     }
   };
 
-  ipcMain.handle('chat:send', async (_event, { message, projectId, documentId }: { message: string; projectId?: string; documentId?: string }) => {
+  ipcMain.handle('chat:send', async (_event, { message, projectId, conversationId, documentId }: { message: string; projectId?: string; conversationId?: string; documentId?: string }) => {
     const pid = projectId || getCurrentProjectId();
-    return runDispatch(pid, message, documentId, _event.sender);
+    return runDispatch(pid, conversationId || null, message, documentId, _event.sender);
   });
 
-  ipcMain.handle('chat:stream', async (event, { message, projectId, documentId }: { message: string; projectId?: string; documentId?: string }) => {
+  ipcMain.handle('chat:stream', async (event, { message, projectId, conversationId, documentId }: { message: string; projectId?: string; conversationId?: string; documentId?: string }) => {
     const pid = projectId || getCurrentProjectId();
-    return runDispatch(pid, message, documentId, event.sender);
+    return runDispatch(pid, conversationId || null, message, documentId, event.sender);
   });
 
-  ipcMain.handle('chat:cancel', async (_event, { projectId }: { projectId?: string }) => {
+  ipcMain.handle('chat:cancel', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = loadConversationState(pid);
+    const conv = getConvState(pid, conversationId || null);
     if (conv.abortController) {
       conv.abortController.abort();
       conv.abortController = null;
-      logger.info({ projectId: pid }, '用户取消了生成');
+      logger.info({ projectId: pid, conversationId: conv.conversationId }, '用户取消了生成');
     }
     return { success: true };
   });
 
-  ipcMain.handle('chat:history', async (_event, { projectId }: { projectId?: string }) => {
+  ipcMain.handle('chat:history', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
     try {
       const pid = projectId || getCurrentProjectId();
-      const { messages } = getOrCreateConversation(pid);
-      const nonSystemMessages = messages.filter((m) => m.role !== 'system');
+      let conv;
+      if (conversationId) {
+        conv = getConvState(pid, conversationId);
+      } else {
+        conv = getConvState(pid, null);
+      }
+      const nonSystemMessages = conv.messages.filter((m) => m.role !== 'system');
       return {
         success: true,
         data: {
           messages: nonSystemMessages,
+          conversationId: conv.conversationId,
           currentProjectId: pid,
         },
       };
@@ -722,46 +793,47 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     }
   });
 
-  ipcMain.handle('chat:clear', async (_event, { projectId }: { projectId?: string }) => {
+  ipcMain.handle('chat:clear', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const key = pid || 'default';
+    const conv = getConvState(pid, conversationId || null);
     try {
-      const conv = conversations.get(key);
-      if (conv?.abortController) {
+      if (conv.abortController) {
         conv.abortController.abort();
       }
-      conversations.delete(key);
-      const success = clearConv(pid);
-      if (!success) {
-        return { success: false, error: '清空对话失败' };
-      }
-      return { success: true, data: { cleared: true } };
+      clearConv(conv.conversationId);
+      conv.messages = [SYSTEM_PROMPT];
+      conv.guideState = null;
+      conv.guideMode = 'none';
+      conv.attachedDocIds = [];
+      conv.lastCreatedDocId = null;
+      conv.lastUpdatedDocIds = [];
+      return { success: true, data: { cleared: true, conversationId: conv.conversationId } };
     } catch (error) {
       logger.error({ error, projectId: pid }, '清空对话失败');
       return { success: false, error: error instanceof Error ? error.message : '清空对话失败' };
     }
   });
 
-  ipcMain.handle('chat:set-mode', async (_event, { projectId, mode }: { projectId?: string; mode: PermissionMode }) => {
+  ipcMain.handle('chat:set-mode', async (_event, { projectId, conversationId, mode }: { projectId?: string; conversationId?: string; mode: PermissionMode }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = loadConversationState(pid);
+    const conv = getConvState(pid, conversationId || null);
     conv.permissionMode = mode;
     if (mode === 'ask') {
       conv.attachedDocIds = [];
     }
-    logger.info({ projectId: pid, mode }, '切换权限模式');
-    return { success: true, data: { mode } };
+    logger.info({ projectId: pid, conversationId: conv.conversationId, mode }, '切换权限模式');
+    return { success: true, data: { mode, conversationId: conv.conversationId } };
   });
 
-  ipcMain.handle('chat:get-mode', async (_event, { projectId }: { projectId?: string }) => {
+  ipcMain.handle('chat:get-mode', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = loadConversationState(pid);
-    return { success: true, data: { mode: conv.permissionMode, attachedDocIds: conv.attachedDocIds } };
+    const conv = getConvState(pid, conversationId || null);
+    return { success: true, data: { mode: conv.permissionMode, attachedDocIds: conv.attachedDocIds, conversationId: conv.conversationId } };
   });
 
-  ipcMain.handle('chat:attach-doc', async (_event, { projectId, docId }: { projectId?: string; docId: string }) => {
+  ipcMain.handle('chat:attach-doc', async (_event, { projectId, conversationId, docId }: { projectId?: string; conversationId?: string; docId: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = loadConversationState(pid);
+    const conv = getConvState(pid, conversationId || null);
     const doc = getDocumentById(docId);
     if (!doc) {
       return { success: false, error: '文档不存在' };
@@ -775,22 +847,22 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     if (conv.permissionMode !== 'edit') {
       conv.permissionMode = 'edit';
     }
-    logger.info({ projectId: pid, docId }, '附件文档');
-    return { success: true, data: { attachedDocIds: conv.attachedDocIds, doc: { id: doc.id, title: doc.title } } };
+    logger.info({ projectId: pid, conversationId: conv.conversationId, docId }, '附件文档');
+    return { success: true, data: { attachedDocIds: conv.attachedDocIds, conversationId: conv.conversationId, doc: { id: doc.id, title: doc.title } } };
   });
 
-  ipcMain.handle('chat:detach-doc', async (_event, { projectId, docId }: { projectId?: string; docId: string }) => {
+  ipcMain.handle('chat:detach-doc', async (_event, { projectId, conversationId, docId }: { projectId?: string; conversationId?: string; docId: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = loadConversationState(pid);
+    const conv = getConvState(pid, conversationId || null);
     conv.attachedDocIds = conv.attachedDocIds.filter(id => id !== docId);
-    return { success: true, data: { attachedDocIds: conv.attachedDocIds } };
+    return { success: true, data: { attachedDocIds: conv.attachedDocIds, conversationId: conv.conversationId } };
   });
 
-  ipcMain.handle('chat:clear-attachments', async (_event, { projectId }: { projectId?: string }) => {
+  ipcMain.handle('chat:clear-attachments', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = loadConversationState(pid);
+    const conv = getConvState(pid, conversationId || null);
     conv.attachedDocIds = [];
-    return { success: true };
+    return { success: true, data: { conversationId: conv.conversationId } };
   });
 };
 

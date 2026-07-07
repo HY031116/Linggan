@@ -1,7 +1,8 @@
-﻿import { ipcMain } from 'electron';
+import { ipcMain } from 'electron';
 import { registerProjectIpc } from './project.js';
 import { registerDocumentIpc } from './document.js';
 import { registerChatIpc } from './chat.js';
+import { registerConversationIpc } from './conversation.js';
 import { registerConfigIpc } from './config.js';
 import { registerTemplateIpc } from './template.js';
 import { logger } from '../../utils/logger.js';
@@ -10,6 +11,7 @@ export const registerIpcHandlers = () => {
   registerProjectIpc(ipcMain);
   registerDocumentIpc(ipcMain);
   registerChatIpc(ipcMain);
+  registerConversationIpc(ipcMain);
   registerConfigIpc(ipcMain);
   registerTemplateIpc(ipcMain);
   logger.info('IPC 处理器已注册');
