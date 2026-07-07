@@ -341,7 +341,7 @@ const registerUpdateDocumentTool = (): void => {
   registerTool({
     definition: {
       name: 'update_document',
-      description: '修改一篇已有的文档，用新内容替换旧内容。会自动创建版本快照。在Ask模式下不可用（仅Edit模式可修改文档）。',
+      description: '修改一篇已有的文档。可以只修改标题、只修改内容、或同时修改两者。会自动创建版本快照。在Ask模式下不可用（仅Edit模式可修改文档）。注意：修改内容时必须传入完整的新Markdown内容（而非增量diff）。',
       parameters: [
         {
           name: 'doc_id',
@@ -352,19 +352,19 @@ const registerUpdateDocumentTool = (): void => {
         {
           name: 'title',
           type: 'string',
-          description: '文档标题（可修改，与原标题相同时不变）',
+          description: '文档标题；如果不想修改标题，传入原标题即可',
           required: true,
         },
         {
           name: 'content',
           type: 'string',
-          description: '修改后的完整Markdown内容',
-          required: true,
+          description: '修改后的完整Markdown内容。如果只想修改标题不改内容，可以不传此参数。',
+          required: false,
         },
         {
           name: 'edit_summary',
           type: 'string',
-          description: '简短描述本次修改的内容（用于版本历史）',
+          description: '简短描述本次修改的内容（用于版本历史，如"重命名文档"、"补充战斗系统章节"）',
           required: false,
         },
       ],
@@ -372,7 +372,7 @@ const registerUpdateDocumentTool = (): void => {
     handler: async (args, context) => {
       const docId = args.doc_id as string;
       const title = args.title as string;
-      const content = args.content as string;
+      const content = args.content as string | undefined;
       const editSummary = (args.edit_summary as string) || 'ai_edit';
 
       if (!context.projectId) {
@@ -411,9 +411,11 @@ const registerUpdateDocumentTool = (): void => {
         }
 
         const updatedDoc = getDocumentById(docId);
+        const isOnlyRename = content === undefined || content === null;
+        const action = isOnlyRename ? '文档已重命名' : '文档已更新';
         return {
           success: true,
-          content: `文档已更新：${title}\n修改摘要：${editSummary}\n当前字数：${updatedDoc?.word_count || 0}`,
+          content: `${action}：${title}\n修改摘要：${editSummary}\n当前字数：${updatedDoc?.word_count || 0}`,
           documentId: docId,
           documentTitle: title,
         };

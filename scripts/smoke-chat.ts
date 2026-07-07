@@ -185,6 +185,39 @@ const cases: Case[] = [
       fs.rmSync(tmpDir, { recursive: true, force: true });
     },
   },
+  {
+    name: 'update_document 只改标题不改内容（重命名）',
+    run: async (assert) => {
+      const tmpDir = makeTempDataDir();
+      setDataPath(tmpDir);
+      await initDatabase();
+
+      const project = createProject('重命名测试');
+      assert(project, 'createProject应成功');
+      const doc = createDocument(project.id, '原标题', '# 文档内容', '', false, false);
+      assert(doc, 'createDocument应成功');
+
+      const originalContent = readDocumentContent(doc.id);
+      const versionsBefore = getDocumentVersions(doc.id);
+      assert(versionsBefore.length === 1, `初始应有1个版本，实际${versionsBefore.length}`);
+
+      const ok = updateDocument(doc.id, '新标题', undefined, false, 'ai_edit');
+      assert(ok === true, 'updateDocument不传content应成功');
+
+      const renamedDoc = getDocumentById(doc.id);
+      assert(renamedDoc && renamedDoc.title === '新标题', '标题应被更新为"新标题"');
+
+      const contentAfter = readDocumentContent(doc.id);
+      assert(contentAfter === originalContent, '内容应保持不变');
+
+      const versionsAfter = getDocumentVersions(doc.id);
+      assert(versionsAfter.length === 2, `重命名后应新增版本快照（共2个），实际${versionsAfter.length}`);
+      assert(versionsAfter[0].reason === 'ai_edit', '新版本reason应为ai_edit');
+
+      closeDatabase();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    },
+  },
 ];
 
 const main = async () => {

@@ -106,15 +106,21 @@ export const getProjectDocuments = (projectId: string): Document[] => {
 export const updateDocument = (
   id: string,
   title: string,
-  content: string,
+  content?: string | null,
   skipIndex: boolean = false,
   reason: string = 'manual_edit'
 ): boolean => {
   const doc = getDocumentById(id);
   if (!doc) return false;
 
-  const oldContent = readDocumentContent(id);
-  if (oldContent !== null && oldContent !== content) {
+  const oldContent = readDocumentContent(id) || '';
+  const finalContent = (content !== null && content !== undefined) ? content : oldContent;
+  const titleChanged = title !== doc.title;
+  const contentChanged = finalContent !== oldContent;
+
+  if (contentChanged) {
+    createVersionSnapshot(id, oldContent, reason);
+  } else if (titleChanged) {
     createVersionSnapshot(id, oldContent, reason);
   }
 
@@ -126,7 +132,7 @@ export const updateDocument = (
   const safeTitle = title.replace(/[<>:"/\\|?*]/g, '_');
   const newPath = path.join(docsDir, `${safeTitle}.md`);
 
-  fs.writeFileSync(newPath, content, 'utf-8');
+  fs.writeFileSync(newPath, finalContent, 'utf-8');
 
   if (newPath !== doc.file_path && doc.file_path && fs.existsSync(doc.file_path)) {
     try {
@@ -136,18 +142,17 @@ export const updateDocument = (
     }
   }
 
-  const wordCount = countWords(content);
+  const wordCount = countWords(finalContent);
 
   run(
     'UPDATE documents SET title = ?, file_path = ?, word_count = ?, updated_at = datetime("now") WHERE id = ?',
     [title, newPath, wordCount, id]
   );
 
-  logger.info({ id, title, reason }, '文档已更新');
+  logger.info({ id, title, reason, titleChanged, contentChanged }, '文档已更新');
 
-  // 异步重新索引文档
   if (!skipIndex) {
-    indexDocument(id, doc.project_id, content).catch(e =>
+    indexDocument(id, doc.project_id, finalContent).catch(e =>
       logger.error({ error: e, id }, '异步索引文档失败')
     );
   }
