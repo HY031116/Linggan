@@ -4,6 +4,9 @@ import { getProjectById } from '../main/services/project.js';
 import { semanticSearch } from '../services/doc-chunks.js';
 import { logger } from '../utils/logger.js';
 
+export const READ_ONLY_TOOLS = ['search_docs', 'get_document', 'list_documents', 'get_current_project'];
+export const WRITE_TOOLS = [...READ_ONLY_TOOLS, 'create_document', 'update_document'];
+
 export const registerBuiltinTools = (): void => {
   registerSearchDocsTool();
   registerGetDocumentTool();

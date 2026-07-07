@@ -1,4 +1,4 @@
-﻿import crypto from 'crypto';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { query, queryOne, run } from '../db.js';
@@ -170,7 +170,7 @@ export const createVersionSnapshot = (
     );
 
     const existingVersions = query<{ id: string; created_at: string }>(
-      'SELECT id, created_at FROM doc_versions WHERE doc_id = ? ORDER BY created_at DESC',
+      'SELECT id, created_at FROM doc_versions WHERE doc_id = ? ORDER BY created_at DESC, rowid DESC',
       [docId]
     );
 
@@ -192,7 +192,7 @@ export const createVersionSnapshot = (
 
 export const getDocumentVersions = (docId: string): DocVersion[] => {
   return query<DocVersion>(
-    'SELECT id, doc_id, content, word_count, reason, created_at FROM doc_versions WHERE doc_id = ? ORDER BY created_at DESC',
+    'SELECT id, doc_id, content, word_count, reason, created_at FROM doc_versions WHERE doc_id = ? ORDER BY created_at DESC, rowid DESC',
     [docId]
   );
 };

@@ -8,6 +8,7 @@ import {
   GuideState,
 } from '../../agents/gdd-generator.js';
 import { runAgentStream } from '../../agents/agent.js';
+import { READ_ONLY_TOOLS, WRITE_TOOLS } from '../../agents/builtin-tools.js';
 import { getCurrentProjectId } from './project.js';
 import { getConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
@@ -77,9 +78,6 @@ type CommandHandler = (ctx: DispatchCtx) => Promise<DispatchResult>;
 // ============================================================================
 
 const conversations: Map<string, ConversationState> = new Map();
-
-const READ_ONLY_TOOLS = ['search_docs', 'get_document', 'list_documents', 'get_current_project'];
-const WRITE_TOOLS = [...READ_ONLY_TOOLS, 'create_document', 'update_document'];
 
 const SYSTEM_PROMPT: LLMMessage = {
   role: 'system',

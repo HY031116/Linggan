@@ -1,25 +1,38 @@
 /**
  * scripts/smoke-chat.ts
  *
- * chat.ts 重构后的最小端到端冒烟脚本（纯 Node，不启动 Electron）。
+ * 新架构（Ask/Edit双模式+统一Agent）的最小端到端冒烟脚本（纯 Node，不启动 Electron）。
  * 运行：npx tsx scripts/smoke-chat.ts
  *
- * 覆盖 3 条最高风险路径（对应最近 3 次 fix commit 的现场）：
- *   1) parseGddCommand：命令解析在 /gdd / /gdd mini / /gdd standard / /gdd <desc> 下正确
- *   2) enterMode 状态机不变式：
- *        chat     => editingDocId === null && guideState === null
- *        guide    => editingDocId === null
- *        doc_edit => guideState === null
- *   3) initGuideState / processGuideAnswer 接口存在性与失败降级：
- *        - initGuideState 返回结构正确
- *        - processGuideAnswer 在 LLM 不可用时进入 catch 分支并返回 isComplete=true
+ * 覆盖 6 条最高风险路径：
+ *   1) parseGddCommand：/gdd 命令解析正确
+ *   2) 工具系统：内置工具正确注册，read/write工具集正确
+ *   3) 工具Schema过滤：allowedTools参数正确过滤工具
+ *   4) 数据库初始化：可以正常初始化并创建项目
+ *   5) 文档CRUD：createDocument/getDocumentById/updateDocument/readDocumentContent工作正常
+ *   6) 版本快照：createDocument创建初始版本，updateDocument保留版本历史
  *
  * 全部通过 => exit 0；任一失败 => exit 1
  */
 
-import { parseGddCommand, enterMode, type Mode } from '../src/main/ipc/chat.js';
-import { initGuideState, processGuideAnswer, type GuideState } from '../src/agents/gdd-generator.js';
-import { resetLLMProvider } from '../src/services/llm.js';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import fs from 'fs';
+import os from 'os';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const projectRoot = path.join(__dirname, '..');
+
+process.chdir(projectRoot);
+
+import { parseGddCommand } from '../src/main/ipc/chat.js';
+import { registerBuiltinTools, READ_ONLY_TOOLS, WRITE_TOOLS } from '../src/agents/builtin-tools.js';
+import { getAllTools, toolsToFunctionSchema, resetTools } from '../src/agents/tools.js';
+import { initDatabase, closeDatabase } from '../src/main/db.js';
+import { setDataPath } from '../src/config/index.js';
+import { createProject } from '../src/main/services/project.js';
+import { createDocument, getDocumentById, updateDocument, readDocumentContent, getDocumentVersions } from '../src/main/services/document.js';
 
 type Assert = (cond: unknown, msg: string) => void;
 
@@ -27,6 +40,12 @@ interface Case {
   name: string;
   run: (assert: Assert) => Promise<void> | void;
 }
+
+const makeTempDataDir = () => {
+  const tmpDir = path.join(os.tmpdir(), `linggan-smoke-${Date.now()}`);
+  fs.mkdirSync(tmpDir, { recursive: true });
+  return tmpDir;
+};
 
 const cases: Case[] = [
   {
@@ -49,58 +68,121 @@ const cases: Case[] = [
     },
   },
   {
-    name: 'enterMode 状态转移不变式',
+    name: '内置工具注册：只读工具 + 写工具完整',
     run: (assert) => {
-      const mkState = () => ({
-        messages: [] as any[],
-        guideState: null as GuideState | null,
-        mode: 'chat' as Mode,
-        templateId: 'mini',
-        conversationId: 'conv_smoke',
-        editingDocId: null as string | null,
-      });
+      resetTools();
+      registerBuiltinTools();
 
-      const s1 = mkState();
-      s1.editingDocId = 'doc_x';
-      s1.guideState = { step: 3 } as unknown as GuideState;
-      enterMode(s1 as any, 'chat');
-      assert(s1.mode === 'chat', 'chat 目标 mode 应等于 chat');
-      assert(s1.editingDocId === null, 'chat 态下 editingDocId 必须为 null');
-      assert(s1.guideState === null, 'chat 态下 guideState 必须为 null');
+      const allTools = getAllTools();
+      assert(allTools.length >= 5, `应注册至少5个内置工具，实际${allTools.length}个`);
 
-      const s2 = mkState();
-      s2.editingDocId = 'doc_y';
-      const gs = initGuideState('mini');
-      enterMode(s2 as any, 'guide', { guideState: gs, templateId: 'mini' });
-      assert(s2.mode === 'guide', 'guide 目标 mode 应等于 guide');
-      assert(s2.editingDocId === null, 'guide 态下 editingDocId 必须为 null');
-      assert(s2.guideState === gs, 'guide 态下 guideState 应被 patch 设置');
+      const toolNames = new Set(allTools.map(t => t.definition.name));
+      for (const name of READ_ONLY_TOOLS) {
+        assert(toolNames.has(name), `只读工具 ${name} 应已注册`);
+      }
+      for (const name of WRITE_TOOLS) {
+        assert(toolNames.has(name), `写工具 ${name} 应已注册`);
+      }
 
-      const s3 = mkState();
-      s3.guideState = { step: 1 } as unknown as GuideState;
-      enterMode(s3 as any, 'doc_edit', { editingDocId: 'doc_z' });
-      assert(s3.mode === 'doc_edit', 'doc_edit 目标 mode 应等于 doc_edit');
-      assert(s3.guideState === null, 'doc_edit 态下 guideState 必须为 null');
-      assert(s3.editingDocId === 'doc_z', 'doc_edit 态下 editingDocId 应被 patch 设置');
+      assert(toolNames.has('search_docs'), 'search_docs 是核心只读工具');
+      assert(toolNames.has('get_document'), 'get_document 是核心只读工具');
+      assert(toolNames.has('create_document'), 'create_document 是核心写工具');
+      assert(toolNames.has('update_document'), 'update_document 是核心写工具');
     },
   },
   {
-    name: 'initGuideState & processGuideAnswer 接口存在性',
+    name: '工具Schema过滤：allowedTools正确控制可见工具',
     run: (assert) => {
-      const state = initGuideState('mini');
-      assert(state.step === 0, 'initGuideState 起始 step 应为 0');
-      assert(state.templateId === 'mini', 'initGuideState 应保留 templateId');
-      assert(Array.isArray(state.history) && state.history.length === 0, 'initGuideState history 应为空数组');
-      assert(typeof state.initialDescription === 'string', 'initGuideState 应带有 initialDescription 字段');
+      resetTools();
+      registerBuiltinTools();
 
-      // standard 模板同样应可初始化
-      const s2 = initGuideState('standard');
-      assert(s2.templateId === 'standard', 'initGuideState 应支持 standard 模板');
+      const askSchema = toolsToFunctionSchema(READ_ONLY_TOOLS);
+      const askToolNames = new Set(askSchema.map(s => s.function.name));
+      assert(askToolNames.has('search_docs'), 'Ask模式应有search_docs');
+      assert(askToolNames.has('get_document'), 'Ask模式应有get_document');
+      assert(!askToolNames.has('create_document'), 'Ask模式不应有create_document写工具');
+      assert(!askToolNames.has('update_document'), 'Ask模式不应有update_document写工具');
 
-      // processGuideAnswer 应是 async function
-      assert(typeof processGuideAnswer === 'function', 'processGuideAnswer 应为函数');
-      // resetLLMProvider 存在（便于未来接入 stub）
-      assert(typeof resetLLMProvider === 'function', 'resetLLMProvider 应可调用');
+      const editSchema = toolsToFunctionSchema(WRITE_TOOLS);
+      const editToolNames = new Set(editSchema.map(s => s.function.name));
+      assert(editToolNames.has('search_docs'), 'Edit模式应有search_docs');
+      assert(editToolNames.has('get_document'), 'Edit模式应有get_document');
+      assert(editToolNames.has('create_document'), 'Edit模式应有create_document');
+      assert(editToolNames.has('update_document'), 'Edit模式应有update_document');
+    },
+  },
+  {
+    name: '数据库初始化 + 项目创建',
+    run: async (assert) => {
+      const tmpDir = makeTempDataDir();
+      setDataPath(tmpDir);
+      await initDatabase();
+
+      const project = createProject('冒烟测试项目');
+      assert(project && project.id, 'createProject应返回项目对象和ID');
+      assert(project.name === '冒烟测试项目', '项目名称应正确');
+      assert(project.id.startsWith('proj_'), '项目ID应以proj_前缀开头');
+
+      closeDatabase();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    },
+  },
+  {
+    name: '文档CRUD + 版本快照验证',
+    run: async (assert) => {
+      const tmpDir = makeTempDataDir();
+      setDataPath(tmpDir);
+      await initDatabase();
+
+      const project = createProject('文档CRUD测试');
+      assert(project, 'createProject应成功');
+
+      const doc = createDocument(project.id, '测试文档', '# 初始内容\n\n这是第一版。', '', false, false);
+      assert(doc && doc.id, 'createDocument应返回文档');
+      assert(doc.id.startsWith('doc_'), '文档ID应以doc_前缀开头');
+      assert(doc.word_count > 0, '新文档应有字数统计');
+
+      const versions1 = getDocumentVersions(doc.id);
+      assert(versions1.length >= 1, 'createDocument应创建初始版本快照（至少1个版本）');
+      assert(versions1[0].reason === 'create', '初始版本reason应为create');
+
+      const content1 = readDocumentContent(doc.id);
+      assert(content1 && content1.includes('初始内容'), '应能读取到初始内容');
+
+      const updated = updateDocument(doc.id, '测试文档（修改后）', '# 修改后的内容\n\n这是第二版内容，更多文字。', false, 'ai_edit');
+      assert(updated === true, 'updateDocument应返回true');
+
+      const docAfter = getDocumentById(doc.id);
+      assert(docAfter && docAfter.title === '测试文档（修改后）', '标题应被更新');
+
+      const versions2 = getDocumentVersions(doc.id);
+      assert(versions2.length >= 2, `updateDocument应新增版本快照，应有>=2个版本，实际${versions2.length}个`);
+      assert(versions2[0].reason === 'ai_edit', `新版本reason应为ai_edit，实际是${versions2[0].reason}`);
+
+      const content2 = readDocumentContent(doc.id);
+      assert(content2 && content2.includes('修改后的内容'), '应能读取到修改后的内容');
+
+      closeDatabase();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    },
+  },
+  {
+    name: 'create_document skipSnapshot=false 验证（初始版本必须存在）',
+    run: async (assert) => {
+      const tmpDir = makeTempDataDir();
+      setDataPath(tmpDir);
+      await initDatabase();
+
+      const project = createProject('快照测试');
+      assert(project, 'createProject应成功');
+      const doc = createDocument(project.id, '快照验证文档', '# 内容', '', false, false);
+
+      const versions = getDocumentVersions(doc.id);
+      assert(versions.length >= 1, 'skipSnapshot=false时必须有初始版本');
+      assert(versions[0].reason === 'create', '初始版本reason=create');
+
+      closeDatabase();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     },
   },
 ];
@@ -109,6 +191,8 @@ const main = async () => {
   let passed = 0;
   let failed = 0;
   const failures: string[] = [];
+
+  console.log('Running smoke tests for Linggan (Ask/Edit unified agent architecture)...\n');
 
   for (const c of cases) {
     try {

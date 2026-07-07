@@ -61,6 +61,10 @@ export const getAllTools = (): Tool[] => {
   return Array.from(tools.values());
 };
 
+export const resetTools = (): void => {
+  tools.clear();
+};
+
 export const toolsToFunctionSchema = (allowedTools?: string[]): ToolDefinition[] => {
   return getAllTools()
     .filter(tool => !allowedTools || allowedTools.includes(tool.definition.name))
