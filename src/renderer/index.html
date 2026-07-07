@@ -1131,6 +1131,80 @@ input, textarea { font-family: inherit; }
 }
 .source-ref:hover { background: var(--color-accent-dim); }
 
+.doc-edit-card {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  border-left: 3px solid var(--color-accent);
+}
+.doc-edit-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.doc-edit-card__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+.doc-edit-card__meta {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+}
+.doc-edit-card__delta {
+  font-size: var(--text-xs);
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  font-weight: 500;
+}
+.doc-edit-card__delta--add {
+  background: rgba(34, 197, 94, 0.15);
+  color: #22c55e;
+}
+.doc-edit-card__delta--del {
+  background: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+}
+.doc-edit-card__delta--rename {
+  background: rgba(148, 163, 184, 0.15);
+  color: #94a3b8;
+}
+.doc-edit-card__actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.doc-edit-card__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-secondary);
+  transition: all var(--transition-fast);
+}
+.doc-edit-card__btn:hover {
+  border-color: var(--color-accent-border);
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+.doc-edit-card__btn--danger:hover {
+  border-color: var(--color-error);
+  background: var(--color-error-bg);
+  color: var(--color-error);
+}
+
 .message-actions {
   display: flex;
   gap: var(--space-1);
@@ -1257,6 +1331,20 @@ input, textarea { font-family: inherit; }
   opacity: 1;
   background: var(--color-error-bg);
   color: var(--color-error);
+}
+.attachment-chip--implicit {
+  border-style: dashed;
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-bg);
+  color: var(--color-text-secondary);
+}
+.attachment-chip--implicit:hover {
+  border-color: var(--color-accent);
+  background: var(--color-accent-bg);
+}
+.attachment-chip--current {
+  border-color: var(--color-accent);
+  background: var(--color-accent-bg);
 }
 .attach-doc-btn {
   display: inline-flex;
@@ -3238,6 +3326,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     async function doSelectDocument(docId) {
       state.currentDocumentId = docId;
       renderDocTree();
+      renderAttachmentChips();
       try {
         const result = await window.api.document.get(docId);
         if (result.success && result.data) {
@@ -3245,8 +3334,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           if (docIndex >= 0) state.documents[docIndex] = result.data;
           else state.documents.push(result.data);
           renderDocPreview();
-        } else { toast('加载文档失败', 'error'); state.currentDocumentId = null; renderDocTree(); renderDocPreview(); }
-      } catch (e) { console.error('加载文档失败:', e); toast('加载文档失败', 'error'); state.currentDocumentId = null; renderDocTree(); renderDocPreview(); }
+        } else { toast('加载文档失败', 'error'); state.currentDocumentId = null; renderDocTree(); renderDocPreview(); renderAttachmentChips(); }
+      } catch (e) { console.error('加载文档失败:', e); toast('加载文档失败', 'error'); state.currentDocumentId = null; renderDocTree(); renderDocPreview(); renderAttachmentChips(); }
     }
 
     function useQuickPrompt(prompt) {
@@ -3398,6 +3487,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       let toolSteps = [];
       let thinkingText = '';
       let hideThinkingTimeout = null;
+      let docEdits = [];
 
       function getToolLabel(toolName, args, isDone) {
         const icon = isDone ? '✅' : ({
@@ -3479,6 +3569,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             toolSteps[existingIdx].args = data.data?.arguments;
           } else {
             toolSteps.push({ id: stepId, tool: data.tool, args: data.data?.arguments, done: true });
+          }
+          if (data.tool === 'update_document' && data.data?.documentId && data.data?.versionId) {
+            docEdits.push({
+              docId: data.data.documentId,
+              title: data.data.documentTitle || data.data.arguments?.title || '文档',
+              versionId: data.data.versionId,
+              oldWordCount: data.data.oldWordCount,
+              newWordCount: data.data.newWordCount,
+              wordDelta: data.data.wordDelta,
+              isOnlyRename: data.data.isOnlyRename,
+            });
           }
         }
         renderToolSteps();
@@ -3578,6 +3679,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
                 if (existingRefs) existingRefs.remove();
                 bubble.insertAdjacentHTML('afterend', `<div class="message-source-refs">${refs.map(ref => `<span class="source-ref"><i data-lucide="file-text" style="width:12px;height:12px;"></i>${escapeHtml(ref)}</span>`).join('')}</div>`);
               }
+              if (docEdits.length > 0) {
+                renderDocEditCards(streaming, docEdits);
+              }
               finishStreamingMessage();
               lucide.createIcons();
             } else {
@@ -3619,18 +3723,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       if (askBtn) askBtn.classList.toggle('active', mode === 'ask');
       if (editBtn) editBtn.classList.toggle('active', mode === 'edit');
       if (workspace) workspace.classList.toggle('edit-mode', mode === 'edit');
-      if (attachmentsBar) attachmentsBar.style.display = mode === 'edit' ? 'flex' : 'none';
 
       if (mode === 'ask') {
         state.attachedDocs = [];
         if (window.api.chat.clearAttachments) {
           try { window.api.chat.clearAttachments(); } catch (_) {}
         }
-        renderAttachmentChips();
         if (input) input.placeholder = '提问或讨论游戏设计... (Enter发送, /查看命令)';
       } else {
         if (input) input.placeholder = '描述你的修改需求，AI可以创建和修改文档...';
       }
+      renderAttachmentChips();
 
       if (!skipNotify && window.api.chat.setMode) {
         try { window.api.chat.setMode(mode); } catch (_) {}
@@ -3638,27 +3741,148 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       lucide.createIcons();
     }
 
+    function renderDocEditCards(container, edits) {
+      const existing = container.querySelector('.doc-edit-cards');
+      if (existing) existing.remove();
+      if (!edits || edits.length === 0) return;
+
+      const cardsHtml = edits.map(edit => {
+        const isRename = edit.isOnlyRename;
+        const delta = edit.wordDelta || 0;
+        let deltaClass = 'doc-edit-card__delta--add';
+        let deltaText = '';
+        if (isRename) {
+          deltaClass = 'doc-edit-card__delta--rename';
+          deltaText = '重命名';
+        } else if (delta > 0) {
+          deltaText = `+${delta} 字`;
+        } else if (delta < 0) {
+          deltaClass = 'doc-edit-card__delta--del';
+          deltaText = `${delta} 字`;
+        } else {
+          deltaText = '内容调整';
+        }
+        const wordInfo = isRename ? '' : `${edit.oldWordCount} → ${edit.newWordCount}`;
+        return `
+          <div class="doc-edit-card" data-version-id="${edit.versionId}" data-doc-id="${edit.docId}">
+            <div class="doc-edit-card__header">
+              <div class="doc-edit-card__title">
+                <i data-lucide="file-pen-line" style="width:14px;height:14px;color:var(--color-accent);"></i>
+                <span>${escapeHtml(edit.title)}</span>
+              </div>
+              <span class="doc-edit-card__delta ${deltaClass}">${deltaText}</span>
+            </div>
+            ${wordInfo ? `<div class="doc-edit-card__meta">字数：${wordInfo}</div>` : ''}
+            <div class="doc-edit-card__actions">
+              <button class="doc-edit-card__btn" onclick="selectDocument('${edit.docId}')">
+                <i data-lucide="eye" style="width:12px;height:12px;"></i>查看文档
+              </button>
+              <button class="doc-edit-card__btn doc-edit-card__btn--danger" onclick="undoDocEdit('${edit.versionId}', '${edit.docId}', this)">
+                <i data-lucide="undo-2" style="width:12px;height:12px;"></i>撤销修改
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const bubble = container.querySelector('.message-bubble');
+      const refsEl = container.querySelector('.message-source-refs');
+      const insertAfter = refsEl || bubble;
+      if (insertAfter) {
+        insertAfter.insertAdjacentHTML('afterend', `<div class="doc-edit-cards">${cardsHtml}</div>`);
+      }
+    }
+
+    async function undoDocEdit(versionId, docId, btnEl) {
+      try {
+        btnEl.disabled = true;
+        btnEl.innerHTML = '<span style="opacity:0.6">撤销中...</span>';
+        const result = await window.api.document.versionRollback(versionId);
+        if (result.success) {
+          toast('已撤销修改', 'success');
+          const card = btnEl.closest('.doc-edit-card');
+          if (card) {
+            card.style.opacity = '0.5';
+            card.style.pointerEvents = 'none';
+            btnEl.innerHTML = '<i data-lucide="check" style="width:12px;height:12px;"></i>已撤销';
+          }
+          await refreshDoc(docId);
+          renderDocTree();
+          renderDocPreview();
+          renderAttachmentChips();
+          lucide.createIcons();
+        } else {
+          toast('撤销失败：' + (result.error || '未知错误'), 'error');
+          btnEl.disabled = false;
+          btnEl.innerHTML = '<i data-lucide="undo-2" style="width:12px;height:12px;"></i>撤销修改';
+          lucide.createIcons();
+        }
+      } catch (e) {
+        toast('撤销失败：' + e.message, 'error');
+        btnEl.disabled = false;
+        btnEl.innerHTML = '<i data-lucide="undo-2" style="width:12px;height:12px;"></i>撤销修改';
+        lucide.createIcons();
+      }
+    }
+
     function renderAttachmentChips() {
       const chipsContainer = $('attachmentChips');
+      const attachBtn = $('attachCurrentDocBtn');
+      const attachmentsBar = $('attachmentsBar');
+      const attachmentsLabel = attachmentsBar?.querySelector('.attachments-label');
       if (!chipsContainer) return;
-      if (state.attachedDocs.length === 0) {
-        chipsContainer.innerHTML = '';
-        return;
+      let html = '';
+
+      const isCurrentAttached = state.currentDocumentId && state.attachedDocs.includes(state.currentDocumentId);
+      const isEditMode = state.permissionMode === 'edit';
+      const hasImplicit = !!(state.currentDocumentId && !isCurrentAttached);
+      const hasManual = state.attachedDocs.length > 0;
+      const hasAny = hasImplicit || hasManual;
+
+      if (state.currentDocumentId && !isCurrentAttached) {
+        const doc = state.documents.find(d => d.id === state.currentDocumentId);
+        const title = doc ? (doc.title || '未命名文档') : '当前文档';
+        html += `
+          <div class="attachment-chip attachment-chip--implicit" onclick="selectDocument('${state.currentDocumentId}')" title="当前打开文档（自动在上下文中）">
+            <i data-lucide="eye" style="width:12px;height:12px;"></i>
+            <span>${escapeHtml(title)}</span>
+            <span style="font-size:10px;color:var(--color-text-tertiary);margin-left:2px;">当前</span>
+          </div>
+        `;
       }
-      chipsContainer.innerHTML = state.attachedDocs.map(docId => {
+
+      for (const docId of state.attachedDocs) {
         const doc = state.documents.find(d => d.id === docId);
         const title = doc ? (doc.title || '未命名文档') : '文档';
-        return `
-          <div class="attachment-chip" onclick="selectDocument('${docId}')">
+        const isCurrent = docId === state.currentDocumentId;
+        html += `
+          <div class="attachment-chip${isCurrent ? ' attachment-chip--current' : ''}" onclick="selectDocument('${docId}')">
             <i data-lucide="file-text" style="width:12px;height:12px;"></i>
             <span>${escapeHtml(title)}</span>
+            ${isCurrent ? '<span style="font-size:10px;color:var(--color-accent);margin-left:2px;">当前</span>' : ''}
             <button class="chip-remove" onclick="event.stopPropagation(); detachDoc('${docId}')" title="移除">
               <i data-lucide="x" style="width:10px;height:10px;"></i>
             </button>
           </div>
         `;
-      }).join('');
+      }
+
+      chipsContainer.innerHTML = html;
       lucide.createIcons({ root: chipsContainer });
+
+      if (attachmentsBar) {
+        attachmentsBar.style.display = hasAny ? 'flex' : 'none';
+      }
+      if (attachmentsLabel) {
+        attachmentsLabel.style.display = hasManual ? '' : 'none';
+      }
+      if (attachBtn) {
+        if (!isEditMode || !state.currentDocumentId || isCurrentAttached) {
+          attachBtn.style.display = 'none';
+        } else {
+          attachBtn.style.display = '';
+        }
+      }
     }
 
     async function attachCurrentDoc() {

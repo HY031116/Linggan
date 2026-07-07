@@ -401,8 +401,11 @@ const registerUpdateDocumentTool = (): void => {
           };
         }
 
-        const ok = updateDocument(docId, title, content, false, 'ai_edit');
-        if (!ok) {
+        const oldWordCount = existingDoc.word_count;
+        const oldTitle = existingDoc.title;
+
+        const versionId = updateDocument(docId, title, content, false, 'ai_edit');
+        if (!versionId) {
           return {
             success: false,
             content: '',
@@ -411,13 +414,21 @@ const registerUpdateDocumentTool = (): void => {
         }
 
         const updatedDoc = getDocumentById(docId);
+        const newWordCount = updatedDoc?.word_count || 0;
         const isOnlyRename = content === undefined || content === null;
+        const wordDelta = newWordCount - oldWordCount;
         const action = isOnlyRename ? '文档已重命名' : '文档已更新';
         return {
           success: true,
-          content: `${action}：${title}\n修改摘要：${editSummary}\n当前字数：${updatedDoc?.word_count || 0}`,
+          content: `${action}：${title}\n修改摘要：${editSummary}\n字数：${oldWordCount} → ${newWordCount}（${wordDelta >= 0 ? '+' : ''}${wordDelta}）`,
           documentId: docId,
           documentTitle: title,
+          versionId: versionId === 'no_change' ? null : versionId,
+          oldTitle,
+          oldWordCount,
+          newWordCount,
+          wordDelta,
+          isOnlyRename,
         };
       } catch (error) {
         logger.error({ error, docId }, 'update_document 工具执行失败');

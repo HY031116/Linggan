@@ -140,6 +140,11 @@ export const runAgentStream = async (
       const toolData: Record<string, unknown> = { name: tc.name, arguments: toolArgs };
       if (result.documentId) toolData.documentId = result.documentId;
       if (result.documentTitle) toolData.documentTitle = result.documentTitle;
+      if (result.versionId) toolData.versionId = result.versionId;
+      if (result.oldWordCount !== undefined) toolData.oldWordCount = result.oldWordCount;
+      if (result.newWordCount !== undefined) toolData.newWordCount = result.newWordCount;
+      if (result.wordDelta !== undefined) toolData.wordDelta = result.wordDelta;
+      if (result.isOnlyRename !== undefined) toolData.isOnlyRename = result.isOnlyRename;
       if (!result.documentId && (tc.name === 'create_document' || tc.name === 'update_document')) {
         const idMatch = result.content.match(/文档ID[：:]\s*(\S+)/);
         if (idMatch) toolData.documentId = idMatch[1];

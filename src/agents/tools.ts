@@ -32,6 +32,11 @@ export interface ToolResult {
   error?: string;
   documentId?: string;
   documentTitle?: string;
+  versionId?: string | null;
+  oldWordCount?: number;
+  newWordCount?: number;
+  wordDelta?: number;
+  isOnlyRename?: boolean;
 }
 
 export interface Tool {

@@ -109,17 +109,18 @@ export const updateDocument = (
   content?: string | null,
   skipIndex: boolean = false,
   reason: string = 'manual_edit'
-): boolean => {
+): string | null => {
   const doc = getDocumentById(id);
-  if (!doc) return false;
+  if (!doc) return null;
 
   const oldContent = readDocumentContent(id) || '';
   const finalContent = (content !== null && content !== undefined) ? content : oldContent;
   const titleChanged = title !== doc.title;
   const contentChanged = finalContent !== oldContent;
 
+  let versionId: string | null = null;
   if (contentChanged || titleChanged) {
-    createVersionSnapshot(id, oldContent, reason);
+    versionId = createVersionSnapshot(id, oldContent, reason);
   }
 
   const docsDir = getProjectDocsDir(doc.project_id);
@@ -155,7 +156,7 @@ export const updateDocument = (
     );
   }
 
-  return true;
+  return versionId || 'no_change';
 };
 
 export const createVersionSnapshot = (
@@ -211,7 +212,8 @@ export const rollbackToVersion = (versionId: string): boolean => {
   const doc = getDocumentById(version.doc_id);
   if (!doc) return false;
 
-  return updateDocument(doc.id, doc.title, version.content, false, 'rollback');
+  const result = updateDocument(doc.id, doc.title, version.content, false, 'rollback');
+  return result !== null;
 };
 
 export const deleteDocument = (id: string): boolean => {

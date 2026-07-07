@@ -176,15 +176,17 @@ const buildContextMessages = (
       }
       contextAdditions += `\n\n---【文档：${doc.title}】---\n${content}\n---【文档结束】---`;
     }
-  } else if (documentId) {
+  }
+
+  if (documentId) {
     const doc = getDocumentById(documentId);
-    if (doc && (!projectId || doc.project_id === projectId)) {
+    if (doc && (!projectId || doc.project_id === projectId) && !conv.attachedDocIds.includes(documentId)) {
       let content = readDocumentContent(documentId) || '';
-      const MAX_CTX = 2000;
+      const MAX_CTX = 2500;
       if (content.length > MAX_CTX) {
         content = content.substring(0, MAX_CTX) + `\n\n...（当前打开文档内容较长，以上为开头部分。如需更多内容请使用get_document工具读取）`;
       }
-      contextAdditions += `\n\n用户当前正在查看文档「${doc.title}」（未显式附件，仅作参考）。文档开头内容：\n---\n${content}\n---`;
+      contextAdditions += `\n\n用户当前正在查看文档「${doc.title}」（作为参考）。文档内容：\n---\n${content}\n---`;
     }
   }
 
