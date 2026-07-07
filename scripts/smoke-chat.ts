@@ -150,7 +150,7 @@ const cases: Case[] = [
       assert(content1 && content1.includes('初始内容'), '应能读取到初始内容');
 
       const updated = updateDocument(doc.id, '测试文档（修改后）', '# 修改后的内容\n\n这是第二版内容，更多文字。', false, 'ai_edit');
-      assert(updated === true, 'updateDocument应返回true');
+      assert(updated !== null, 'updateDocument应返回非null（versionId或\"no_change\"）表示成功');
 
       const docAfter = getDocumentById(doc.id);
       assert(docAfter && docAfter.title === '测试文档（修改后）', '标题应被更新');
@@ -202,7 +202,7 @@ const cases: Case[] = [
       assert(versionsBefore.length === 1, `初始应有1个版本，实际${versionsBefore.length}`);
 
       const ok = updateDocument(doc.id, '新标题', undefined, false, 'ai_edit');
-      assert(ok === true, 'updateDocument不传content应成功');
+      assert(ok !== null, 'updateDocument不传content应成功（返回非null）');
 
       const renamedDoc = getDocumentById(doc.id);
       assert(renamedDoc && renamedDoc.title === '新标题', '标题应被更新为"新标题"');
