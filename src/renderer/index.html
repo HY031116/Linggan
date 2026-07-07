@@ -3530,11 +3530,43 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       } catch (e) { console.error('重命名对话失败:', e); }
     }
 
+    let renamingConvId = null;
+
     function showRenameConvInput(id, currentTitle) {
-      const newTitle = prompt('重命名对话', currentTitle || '新对话');
-      if (newTitle !== null && newTitle.trim()) {
-        renameConversation(id, newTitle.trim());
-      }
+      if (renamingConvId) return;
+      renamingConvId = id;
+      const item = document.querySelector(`.conv-item[data-id="${id}"]`);
+      if (!item) { renamingConvId = null; return; }
+      const titleSpan = item.querySelector('.conv-item__title');
+      if (!titleSpan) { renamingConvId = null; return; }
+      const currentText = titleSpan.textContent || currentTitle || '';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = currentText;
+      input.style.cssText = 'flex:1;min-width:0;background:var(--color-bg-tertiary);border:1px solid var(--color-accent);color:var(--color-text-primary);font-size:var(--text-sm);padding:2px 6px;border-radius:var(--radius-sm);outline:none;font-family:inherit;';
+      titleSpan.replaceWith(input);
+      input.focus();
+      input.select();
+      const actionsEl = item.querySelector('.conv-item__actions');
+      if (actionsEl) actionsEl.style.display = 'none';
+      const finish = async (save) => {
+        if (!renamingConvId) return;
+        const newTitle = save ? input.value.trim() : '';
+        renamingConvId = null;
+        if (actionsEl) actionsEl.style.display = '';
+        if (save && newTitle && newTitle !== currentText) {
+          await renameConversation(id, newTitle);
+        } else {
+          renderConvList();
+        }
+      };
+      input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      });
+      input.addEventListener('blur', () => finish(true));
+      input.addEventListener('click', (e) => e.stopPropagation());
     }
 
     async function deleteConversation(id) {
@@ -3577,7 +3609,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         const isActive = c.id === state.currentConversationId;
         const title = escapeHtml(c.title || '新对话');
         return `
-          <div class="conv-item${isActive ? ' active' : ''}" onclick="selectConversation('${c.id}')" title="${title}">
+          <div class="conv-item${isActive ? ' active' : ''}" data-id="${c.id}" onclick="selectConversation('${c.id}')" title="${title}">
             <i data-lucide="message-square" style="width:14px;height:14px;flex-shrink:0;"></i>
             <span class="conv-item__title">${title}</span>
             <div class="conv-item__actions">
@@ -3945,7 +3977,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         if (hasError) return;
 
         if (result.success) {
-          loadConversations();
+          await loadConversations();
           if (state.currentConversationId) {
             const conv = state.conversations.find(c => c.id === state.currentConversationId);
             if (conv) state.currentConversationTitle = conv.title || '新对话';

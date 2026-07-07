@@ -87,6 +87,17 @@ type CommandHandler = (ctx: DispatchCtx) => Promise<DispatchResult>;
 
 const conversations: Map<string, ConversationState> = new Map();
 
+export const removeConversationState = (conversationId: string): void => {
+  const state = conversations.get(conversationId);
+  if (state) {
+    if (state.abortController) {
+      state.abortController.abort();
+    }
+    conversations.delete(conversationId);
+    logger.info({ conversationId }, '已清理对话内存状态');
+  }
+};
+
 const SYSTEM_PROMPT: LLMMessage = {
   role: 'system',
   content: `你是一个专业的游戏设计文档助手"灵感 GDD"，帮助用户生成、管理和迭代游戏设计文档（GDD）。

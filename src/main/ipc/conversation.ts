@@ -8,6 +8,7 @@ import {
   getMessagesByConversationId,
 } from '../services/conversation.js';
 import { getCurrentProjectId } from './project.js';
+import { removeConversationState } from './chat.js';
 import { logger } from '../../utils/logger.js';
 
 export const registerConversationIpc = (ipcMain: IpcMain) => {
@@ -59,6 +60,7 @@ export const registerConversationIpc = (ipcMain: IpcMain) => {
 
   ipcMain.handle('conversation:delete', async (_event, { id }: { id: string }) => {
     try {
+      removeConversationState(id);
       const ok = deleteConvService(id);
       if (!ok) return { success: false, error: '删除失败' };
       return { success: true, data: { deleted: true } };
