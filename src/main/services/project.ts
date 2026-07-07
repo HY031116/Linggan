@@ -1,6 +1,9 @@
-﻿import crypto from 'crypto';
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { query, queryOne, run } from '../db.js';
 import { logger } from '../../utils/logger.js';
+import { getStoragePaths } from '../../config/index.js';
 
 export interface Project {
   id: string;
@@ -46,6 +49,19 @@ export const createProject = (name: string, description: string = ''): Project |
 export const deleteProject = (id: string): boolean => {
   try {
     run('DELETE FROM projects WHERE id = ?', [id]);
+
+    const projectsDir = getStoragePaths().docs_dir;
+    const projectDir = path.resolve(projectsDir, id);
+    const resolvedProjectsDir = path.resolve(projectsDir);
+    if (projectDir.startsWith(resolvedProjectsDir + path.sep) && fs.existsSync(projectDir)) {
+      try {
+        fs.rmSync(projectDir, { recursive: true, force: true });
+        logger.info({ id, projectDir }, '项目目录已删除');
+      } catch (fsErr) {
+        logger.warn({ error: fsErr, id, projectDir }, '删除项目目录失败，不影响DB删除结果');
+      }
+    }
+
     logger.info({ id }, '项目已删除');
     return true;
   } catch (error) {
