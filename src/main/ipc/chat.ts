@@ -505,8 +505,8 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       },
       { temperature: 0.7, signal, allowedTools },
       (status) => {
-        if (status.phase === 'tool_call' && status.toolName) {
-          if (status.toolData?.documentId) {
+        if ((status.phase === 'tool_start' || status.phase === 'tool_call') && status.toolName) {
+          if (status.phase === 'tool_call' && status.toolData?.documentId) {
             const docId = status.toolData.documentId as string;
             if (status.toolName === 'create_document') {
               if (!createdDocIds.includes(docId)) {
@@ -527,6 +527,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
             }
           }
           sender.send('chat:thinking-update', {
+            phase: status.phase,
             tool: status.toolName,
             result: status.toolResult,
             data: status.toolData,

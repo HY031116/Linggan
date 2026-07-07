@@ -880,8 +880,39 @@ input, textarea { font-family: inherit; }
   background: var(--color-bg-tertiary);
   border-radius: var(--radius-md);
   display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.tool-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tool-step {
+  display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
+  line-height: 1.4;
+}
+.tool-step--done {
+  opacity: 0.7;
+}
+.tool-step-icon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.tool-step-target {
+  color: var(--color-text-secondary);
+  font-family: monospace;
+  font-size: 11px;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .thinking-indicator {
   display: inline-flex;
@@ -2880,7 +2911,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
     function removeTypingIndicator() { const el = $('typingIndicator'); if (el) el.remove(); }
 
-    function updateStreamingMessage(content, thinkingText) {
+    function truncateText(text, maxLen) {
+      if (!text) return '';
+      const str = String(text);
+      return str.length > maxLen ? str.substring(0, maxLen) + '...' : str;
+    }
+
+    function updateStreamingMessage(content, thinkingContent, isHtml) {
       let streamingMsg = $('streamingMessage');
       if (!streamingMsg) {
         removeTypingIndicator();
@@ -2902,9 +2939,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
       const bubble = streamingMsg.querySelector('.message-bubble');
       const thinking = streamingMsg.querySelector('.message-thinking');
-      if (thinkingText && thinking) {
+      if (thinkingContent && thinking) {
         thinking.style.display = 'flex';
-        thinking.innerHTML = `<span class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></span> ${escapeHtml(thinkingText)}`;
+        thinking.innerHTML = isHtml ? thinkingContent : escapeHtml(thinkingContent);
       } else if (thinking) { thinking.style.display = 'none'; }
       if (bubble && content) bubble.innerHTML = renderMarkdown(content);
       const messages = $('chatMessages');
@@ -3179,13 +3216,65 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       let fullResponse = '';
       let gddDocumentId = null;
       let hasError = false;
+      let toolSteps = [];
 
-      const offToken = window.api.chat.onStreamToken((data) => { if (data.content && !hasError) { fullResponse += data.content; updateStreamingMessage(fullResponse); } });
-      const toolNames = { search_docs: '🔍 搜索文档中...', get_document: '📖 读取文档中...', list_documents: '📋 列出文档...', get_current_project: '📂 获取项目信息...', create_document: '📝 创建文档中...', update_document: '✏️ 更新文档中...' };
+      function getToolLabel(toolName, args, isDone) {
+        const icon = isDone ? '✅' : ({
+          search_docs: '🔍', get_document: '📖', list_documents: '📋',
+          get_current_project: '📂', create_document: '📝', update_document: '✏️'
+        }[toolName] || '🤔');
+        const label = {
+          search_docs: '搜索文档', get_document: '读取文档', list_documents: '列出文档',
+          get_current_project: '获取项目信息', create_document: '创建文档', update_document: '更新文档'
+        }[toolName] || toolName;
+        let target = '';
+        if (args) {
+          if (toolName === 'search_docs' && args.query) target = `"${truncateText(args.query, 30)}"`;
+          else if (toolName === 'get_document') target = args.doc_id || args.section || '';
+          else if (toolName === 'create_document' && args.title) target = `"${truncateText(args.title, 30)}"`;
+          else if (toolName === 'update_document') {
+            if (args.title) target = `"${truncateText(args.title, 30)}"`;
+            else if (args.doc_id) target = truncateText(args.doc_id, 20);
+          }
+        }
+        return { icon, label, target };
+      }
+
+      function renderToolSteps() {
+        if (toolSteps.length === 0) {
+          updateStreamingMessage(fullResponse || '', null);
+          return;
+        }
+        const stepsHtml = toolSteps.map(step => {
+          const { icon, label, target } = getToolLabel(step.tool, step.args, step.done);
+          const statusIcon = step.done ? icon : `<span class="thinking-indicator"><span class="thinking-dot" style="animation-delay:0s"></span><span class="thinking-dot" style="animation-delay:0.2s"></span><span class="thinking-dot" style="animation-delay:0.4s"></span></span>`;
+          const targetHtml = target ? `<span class="tool-step-target">${escapeHtml(target)}</span>` : '';
+          const doneClass = step.done ? ' tool-step--done' : '';
+          return `<div class="tool-step${doneClass}"><span class="tool-step-icon">${statusIcon}</span><span>${step.done ? icon + ' ' : ''}${label}</span>${targetHtml}</div>`;
+        }).join('');
+        const html = `<div class="tool-steps">${stepsHtml}</div>`;
+        updateStreamingMessage(fullResponse || '', html, true);
+      }
+
+      const offToken = window.api.chat.onStreamToken((data) => { if (data.content && !hasError) { fullResponse += data.content; renderToolSteps(); } });
       const offThinking = window.api.chat.onThinkingUpdate((data) => { 
-        if (hasError) return; 
-        const toolLabel = data.tool ? (toolNames[data.tool] || `🤔 ${data.tool}...`) : (data.content || '🤔 思考中...');
-        updateStreamingMessage(fullResponse || '', toolLabel); 
+        if (hasError) return;
+        if (data.phase === 'tool_start' && data.tool) {
+          const existingIdx = toolSteps.findIndex(s => s.tool === data.tool && !s.done);
+          if (existingIdx < 0) {
+            toolSteps.push({ tool: data.tool, args: data.data?.arguments, done: false });
+          } else {
+            toolSteps[existingIdx].args = data.data?.arguments;
+          }
+        } else if (data.phase === 'tool_call' && data.tool) {
+          const existingIdx = toolSteps.findIndex(s => s.tool === data.tool && !s.done);
+          if (existingIdx >= 0) {
+            toolSteps[existingIdx].done = true;
+          } else {
+            toolSteps.push({ tool: data.tool, args: data.data?.arguments, done: true });
+          }
+        }
+        renderToolSteps();
       });
 
       const offDone = window.api.chat.onStreamDone(async (data) => {
@@ -3198,6 +3287,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             if (!state.attachedDocs.includes(docId)) {
               state.attachedDocs.push(docId);
             }
+            const doc = state.documents.find(d => d.id === docId);
+            if (doc && !gddDocumentId) toast(`✅ 已创建文档：${doc.title}`, 'success');
           }
           if (!state.currentDocumentId && data.createdDocIds.length > 0) {
             state.currentDocumentId = data.createdDocIds[0];
@@ -3207,11 +3298,19 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         } else if (data.type === 'doc_updated' && data.updatedDocIds) {
           for (const docId of data.updatedDocIds) {
             await refreshDoc(docId);
+            const doc = state.documents.find(d => d.id === docId);
+            if (doc) toast(`✅ 已更新文档：${doc.title}`, 'success');
           }
           renderDocTree();
           renderDocPreview();
         }
-        if (data.content && !fullResponse && !hasError) { fullResponse = data.content; updateStreamingMessage(fullResponse); }
+        if (data.content && !fullResponse && !hasError) { fullResponse = data.content; }
+        toolSteps = toolSteps.map(s => ({ ...s, done: true }));
+        renderToolSteps();
+        setTimeout(() => {
+          const thinking = $('streamingMessage')?.querySelector('.message-thinking');
+          if (thinking) thinking.style.display = 'none';
+        }, 500);
       });
 
       const offError = window.api.chat.onStreamError((data) => {

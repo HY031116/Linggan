@@ -23,7 +23,7 @@ export interface AgentStreamResult {
 }
 
 export type AgentStatusCallback = (status: {
-  phase: 'thinking' | 'tool_call' | 'responding' | 'done' | 'error';
+  phase: 'thinking' | 'tool_start' | 'tool_call' | 'responding' | 'done' | 'error';
   toolName?: string;
   toolResult?: string;
   toolData?: Record<string, unknown>;
@@ -124,9 +124,13 @@ export const runAgentStream = async (
       usedTools.push(tc.name);
       logger.debug({ tool: tc.name }, '执行工具调用');
 
+      const toolArgs = tc.arguments as Record<string, unknown>;
+      const startData: Record<string, unknown> = { name: tc.name, arguments: toolArgs };
+      onStatus?.({ phase: 'tool_start', toolName: tc.name, toolData: startData });
+
       const result = await executeToolCall(tc, context);
 
-      const toolData: Record<string, unknown> = { name: tc.name, arguments: tc.arguments };
+      const toolData: Record<string, unknown> = { name: tc.name, arguments: toolArgs };
       if (result.documentId) toolData.documentId = result.documentId;
       if (result.documentTitle) toolData.documentTitle = result.documentTitle;
       if (!result.documentId && (tc.name === 'create_document' || tc.name === 'update_document')) {
