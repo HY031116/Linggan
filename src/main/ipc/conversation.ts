@@ -8,7 +8,7 @@ import {
   getMessagesByConversationId,
 } from '../services/conversation.js';
 import { getCurrentProjectId } from './project.js';
-import { removeConversationState } from './chat.js';
+import { removeConversationState } from './conversation-state.js';
 import { logger } from '../../utils/logger.js';
 
 export const registerConversationIpc = (ipcMain: IpcMain) => {

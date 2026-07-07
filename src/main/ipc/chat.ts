@@ -5,7 +5,6 @@ import {
   initGuideState,
   processGuideAnswer,
   generateGDDFromGuide,
-  GuideState,
 } from '../../agents/gdd-generator.js';
 import { runAgentStream } from '../../agents/agent.js';
 import { READ_ONLY_TOOLS, WRITE_TOOLS } from '../../agents/builtin-tools.js';
@@ -13,44 +12,30 @@ import { getCurrentProjectId } from './project.js';
 import { getConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
 import {
-  getOrCreateConversation,
-  getOrCreateConversationById,
   addMessage as persistMessage,
   clearConversation as clearConv,
-  createConversation as createConv,
   getConversationById,
 } from '../services/conversation.js';
 import {
   getDocumentById,
   readDocumentContent,
 } from '../services/document.js';
+import {
+  ConversationState,
+  PermissionMode,
+  getOrCreateConvState,
+  createNewConvState,
+} from './conversation-state.js';
 
 // ============================================================================
 // Types
 // ============================================================================
-
-type GuideMode = 'none' | 'guide';
 
 export type DoneType =
   | 'text'
   | 'gdd_generated'
   | 'doc_created'
   | 'doc_updated';
-
-export type PermissionMode = 'ask' | 'edit';
-
-interface ConversationState {
-  messages: LLMMessage[];
-  guideState: GuideState | null;
-  guideMode: GuideMode;
-  templateId: string;
-  conversationId: string;
-  permissionMode: PermissionMode;
-  attachedDocIds: string[];
-  abortController: AbortController | null;
-  lastCreatedDocId: string | null;
-  lastUpdatedDocIds: string[];
-}
 
 interface RespondPayload {
   content: string;
@@ -80,23 +65,6 @@ interface DispatchCtx {
 type DispatchResult = { success: true } | { success: false; error: string; type: 'error' };
 
 type CommandHandler = (ctx: DispatchCtx) => Promise<DispatchResult>;
-
-// ============================================================================
-// State
-// ============================================================================
-
-const conversations: Map<string, ConversationState> = new Map();
-
-export const removeConversationState = (conversationId: string): void => {
-  const state = conversations.get(conversationId);
-  if (state) {
-    if (state.abortController) {
-      state.abortController.abort();
-    }
-    conversations.delete(conversationId);
-    logger.info({ conversationId }, '已清理对话内存状态');
-  }
-};
 
 const SYSTEM_PROMPT: LLMMessage = {
   role: 'system',
@@ -225,62 +193,6 @@ const buildContextMessages = (
 // ============================================================================
 // Helpers
 // ============================================================================
-
-const getConvState = (
-  projectId: string | null,
-  conversationId: string | null | undefined
-): ConversationState => {
-  if (conversationId && conversations.has(conversationId)) {
-    return conversations.get(conversationId)!;
-  }
-
-  let convData;
-  if (conversationId) {
-    convData = getOrCreateConversationById(conversationId, projectId);
-  } else {
-    convData = getOrCreateConversation(projectId);
-  }
-
-  const existing = conversations.get(convData.conversation.id);
-  if (existing) {
-    return existing;
-  }
-
-  const state: ConversationState = {
-    messages: convData.messages.length > 0
-      ? [SYSTEM_PROMPT, ...convData.messages]
-      : [SYSTEM_PROMPT],
-    guideState: null,
-    guideMode: 'none',
-    templateId: 'mini',
-    conversationId: convData.conversation.id,
-    permissionMode: 'ask',
-    attachedDocIds: [],
-    abortController: null,
-    lastCreatedDocId: null,
-    lastUpdatedDocIds: [],
-  };
-  conversations.set(convData.conversation.id, state);
-  return state;
-};
-
-const createNewConvState = (projectId: string | null): ConversationState => {
-  const conv = createConv(projectId, '新对话');
-  const state: ConversationState = {
-    messages: [SYSTEM_PROMPT],
-    guideState: null,
-    guideMode: 'none',
-    templateId: 'mini',
-    conversationId: conv.id,
-    permissionMode: 'ask',
-    attachedDocIds: [],
-    abortController: null,
-    lastCreatedDocId: null,
-    lastUpdatedDocIds: [],
-  };
-  conversations.set(conv.id, state);
-  return state;
-};
 
 const addMessage = (conv: ConversationState, role: LLMMessage['role'], content: string) => {
   conv.messages.push({ role, content });
@@ -683,7 +595,7 @@ const dispatchMessage = async (ctx: DispatchCtx): Promise<DispatchResult> => {
   const msg = ctx.message.trim();
 
   if (msg === '/new') {
-    const newConv = createNewConvState(ctx.projectId);
+    const newConv = createNewConvState(ctx.projectId, SYSTEM_PROMPT);
     return respond(ctx.sender, {
       content: '',
       type: 'text',
@@ -735,7 +647,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     documentId: string | undefined,
     sender: WebContents
   ) => {
-    const conv = getConvState(pid, cid);
+    const conv = getOrCreateConvState(cid, pid, SYSTEM_PROMPT);
 
     if (conv.abortController) {
       conv.abortController.abort();
@@ -771,7 +683,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
 
   ipcMain.handle('chat:cancel', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = getConvState(pid, conversationId || null);
+    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
     if (conv.abortController) {
       conv.abortController.abort();
       conv.abortController = null;
@@ -783,12 +695,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('chat:history', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
     try {
       const pid = projectId || getCurrentProjectId();
-      let conv;
-      if (conversationId) {
-        conv = getConvState(pid, conversationId);
-      } else {
-        conv = getConvState(pid, null);
-      }
+      const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
       const nonSystemMessages = conv.messages.filter((m) => m.role !== 'system');
       return {
         success: true,
@@ -806,7 +713,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
 
   ipcMain.handle('chat:clear', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = getConvState(pid, conversationId || null);
+    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
     try {
       if (conv.abortController) {
         conv.abortController.abort();
@@ -827,7 +734,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
 
   ipcMain.handle('chat:set-mode', async (_event, { projectId, conversationId, mode }: { projectId?: string; conversationId?: string; mode: PermissionMode }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = getConvState(pid, conversationId || null);
+    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
     conv.permissionMode = mode;
     if (mode === 'ask') {
       conv.attachedDocIds = [];
@@ -838,13 +745,13 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
 
   ipcMain.handle('chat:get-mode', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = getConvState(pid, conversationId || null);
+    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
     return { success: true, data: { mode: conv.permissionMode, attachedDocIds: conv.attachedDocIds, conversationId: conv.conversationId } };
   });
 
   ipcMain.handle('chat:attach-doc', async (_event, { projectId, conversationId, docId }: { projectId?: string; conversationId?: string; docId: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = getConvState(pid, conversationId || null);
+    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
     const doc = getDocumentById(docId);
     if (!doc) {
       return { success: false, error: '文档不存在' };
@@ -864,14 +771,14 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
 
   ipcMain.handle('chat:detach-doc', async (_event, { projectId, conversationId, docId }: { projectId?: string; conversationId?: string; docId: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = getConvState(pid, conversationId || null);
+    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
     conv.attachedDocIds = conv.attachedDocIds.filter(id => id !== docId);
     return { success: true, data: { attachedDocIds: conv.attachedDocIds, conversationId: conv.conversationId } };
   });
 
   ipcMain.handle('chat:clear-attachments', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
     const pid = projectId || getCurrentProjectId();
-    const conv = getConvState(pid, conversationId || null);
+    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
     conv.attachedDocIds = [];
     return { success: true, data: { conversationId: conv.conversationId } };
   });
