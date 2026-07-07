@@ -41,6 +41,8 @@ export interface AgentContext {
   projectId: string | null;
   documentId?: string;
   conversationId?: string;
+  permissionMode?: 'ask' | 'edit';
+  attachedDocIds?: string[];
 }
 
 const tools: Map<string, Tool> = new Map();
@@ -57,15 +59,17 @@ export const getAllTools = (): Tool[] => {
   return Array.from(tools.values());
 };
 
-export const toolsToFunctionSchema = (): ToolDefinition[] => {
-  return getAllTools().map((tool) => ({
-    type: 'function',
-    function: {
-      name: tool.definition.name,
-      description: tool.definition.description,
-      parameters: parametersToJsonSchema(tool.definition.parameters),
-    },
-  }));
+export const toolsToFunctionSchema = (allowedTools?: string[]): ToolDefinition[] => {
+  return getAllTools()
+    .filter(tool => !allowedTools || allowedTools.includes(tool.definition.name))
+    .map((tool) => ({
+      type: 'function',
+      function: {
+        name: tool.definition.name,
+        description: tool.definition.description,
+        parameters: parametersToJsonSchema(tool.definition.parameters),
+      },
+    }));
 };
 
 const parametersToJsonSchema = (params: ToolParameter[]): Record<string, unknown> => {

@@ -12,6 +12,7 @@ export interface AgentStreamOptions {
   model?: string;
   temperature?: number;
   signal?: AbortSignal;
+  allowedTools?: string[];
 }
 
 export interface AgentStreamResult {
@@ -25,6 +26,7 @@ export type AgentStatusCallback = (status: {
   phase: 'thinking' | 'tool_call' | 'responding' | 'done' | 'error';
   toolName?: string;
   toolResult?: string;
+  toolData?: Record<string, unknown>;
   error?: string;
 }) => void;
 
@@ -40,12 +42,12 @@ export const runAgentStream = async (
     model,
     temperature,
     signal,
+    allowedTools,
   } = options;
 
   const llm = getLLMProvider();
 
-  // 无项目时所有内置工具都会失败，跳过工具注册
-  const tools = context.projectId ? toolsToFunctionSchema() : [];
+  const tools = context.projectId ? toolsToFunctionSchema(allowedTools) : [];
   const hasTools = tools.length > 0;
 
   const agentMessages: LLMMessage[] = [...messages];
@@ -121,9 +123,18 @@ export const runAgentStream = async (
       totalToolCalls++;
       usedTools.push(tc.name);
       logger.debug({ tool: tc.name }, '执行工具调用');
-      onStatus?.({ phase: 'tool_call', toolName: tc.name });
 
       const result = await executeToolCall(tc, context);
+
+      const toolData: Record<string, unknown> = { name: tc.name, arguments: tc.arguments };
+      if (tc.name === 'create_document' || tc.name === 'update_document') {
+        const idMatch = result.content.match(/文档ID[：:]\s*(\S+)/);
+        if (idMatch) toolData.documentId = idMatch[1];
+        const titleMatch = result.content.match(/文档[已]?[创建更新]+[：:]\s*\*{0,2}([^**\n]+)/);
+        if (titleMatch) toolData.documentTitle = titleMatch[1].trim();
+      }
+
+      onStatus?.({ phase: 'tool_call', toolName: tc.name, toolResult: result.content, toolData });
 
       agentMessages.push({
         role: 'tool',

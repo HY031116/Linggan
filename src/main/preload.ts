@@ -59,6 +59,8 @@ contextBridge.exposeInMainWorld('api', {
     onStreamingUpdate: (callback: (data: unknown) => void) => safeOn('document:streaming-update', callback),
     onStreamingStart: (callback: (data: unknown) => void) => safeOn('document:streaming-start', callback),
     onStreamingError: (callback: (data: unknown) => void) => safeOn('document:streaming-error', callback),
+    onCreated: (callback: (data: unknown) => void) => safeOn('document:created', callback),
+    onUpdated: (callback: (data: unknown) => void) => safeOn('document:updated', callback),
   },
   chat: {
     send: (message: string, projectId?: string, documentId?: string) =>
@@ -70,10 +72,21 @@ contextBridge.exposeInMainWorld('api', {
       safeInvoke('chat:history', { projectId }),
     clear: (projectId?: string) =>
       safeInvoke('chat:clear', { projectId }),
+    setMode: (mode: 'ask' | 'edit', projectId?: string) =>
+      safeInvoke('chat:set-mode', { mode, projectId }),
+    getMode: (projectId?: string) =>
+      safeInvoke('chat:get-mode', { projectId }),
+    attachDoc: (docId: string, projectId?: string) =>
+      safeInvoke('chat:attach-doc', { docId, projectId }),
+    detachDoc: (docId: string, projectId?: string) =>
+      safeInvoke('chat:detach-doc', { docId, projectId }),
+    clearAttachments: (projectId?: string) =>
+      safeInvoke('chat:clear-attachments', { projectId }),
     onStreamToken: (callback: (data: unknown) => void) => safeOn('chat:stream-token', callback),
     onStreamDone: (callback: (data: unknown) => void) => safeOn('chat:stream-done', callback),
     onStreamError: (callback: (data: unknown) => void) => safeOn('chat:stream-error', callback),
     onThinkingUpdate: (callback: (data: unknown) => void) => safeOn('chat:thinking-update', callback),
+    onModeChanged: (callback: (data: unknown) => void) => safeOn('chat:mode-changed', callback),
   },
   config: {
     get: () => safeInvoke('config:get'),

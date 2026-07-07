@@ -1,5 +1,5 @@
 import { registerTool } from './tools.js';
-import { getDocumentById, readDocumentContent, getProjectDocuments } from '../main/services/document.js';
+import { getDocumentById, readDocumentContent, getProjectDocuments, createDocument, updateDocument } from '../main/services/document.js';
 import { getProjectById } from '../main/services/project.js';
 import { semanticSearch } from '../services/doc-chunks.js';
 import { logger } from '../utils/logger.js';
@@ -9,6 +9,8 @@ export const registerBuiltinTools = (): void => {
   registerGetDocumentTool();
   registerListDocumentsTool();
   registerGetCurrentProjectTool();
+  registerCreateDocumentTool();
+  registerUpdateDocumentTool();
 
   logger.info('内置工具已注册');
 };
@@ -79,12 +81,11 @@ const registerSearchDocsTool = (): void => {
   });
 };
 
-// 获取完整文档工具
 const registerGetDocumentTool = (): void => {
   registerTool({
     definition: {
       name: 'get_document',
-      description: '获取某篇文档的完整内容，通过文档 ID 获取',
+      description: '获取某篇文档的内容。可以通过doc_id获取完整文档，或通过section参数只读取特定章节。',
       parameters: [
         {
           name: 'doc_id',
@@ -92,10 +93,24 @@ const registerGetDocumentTool = (): void => {
           description: '文档 ID',
           required: true,
         },
+        {
+          name: 'section',
+          type: 'string',
+          description: '只读取包含此关键词的章节（匹配## 标题），不填则读取全文',
+          required: false,
+        },
+        {
+          name: 'max_length',
+          type: 'number',
+          description: '最大读取字符数，默认3000，超出会截断',
+          required: false,
+        },
       ],
     },
     handler: async (args) => {
       const docId = args.doc_id as string;
+      const section = args.section as string | undefined;
+      const maxLen = (args.max_length as number) || 3000;
 
       try {
         const doc = getDocumentById(docId);
@@ -108,7 +123,40 @@ const registerGetDocumentTool = (): void => {
           };
         }
 
-        const content = readDocumentContent(docId) || '文档内容为空';
+        let content = readDocumentContent(docId) || '文档内容为空';
+
+        if (section && section.trim()) {
+          const lines = content.split('\n');
+          const matchingLines: string[] = [];
+          let inSection = false;
+          let sectionLevel = 0;
+          for (const line of lines) {
+            const headerMatch = line.match(/^(#{1,4})\s+(.+)/);
+            if (headerMatch) {
+              const level = headerMatch[1].length;
+              const title = headerMatch[2];
+              if (title.includes(section)) {
+                inSection = true;
+                sectionLevel = level;
+                matchingLines.push(line);
+                continue;
+              }
+              if (inSection && level <= sectionLevel) {
+                break;
+              }
+            }
+            if (inSection) {
+              matchingLines.push(line);
+            }
+          }
+          if (matchingLines.length > 0) {
+            content = matchingLines.join('\n');
+          }
+        }
+
+        if (content.length > maxLen) {
+          content = content.substring(0, maxLen) + `\n\n...（内容过长，已截断。完整文档共${content.length}字）`;
+        }
 
         return {
           success: true,
@@ -208,6 +256,146 @@ const registerGetCurrentProjectTool = (): void => {
           content: `当前项目：${project.name}\n项目描述：${project.description || '暂无描述'}\n创建时间：${project.created_at}`,
         };
       } catch (error) {
+        return {
+          success: false,
+          content: '',
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    },
+  });
+};
+
+const registerCreateDocumentTool = (): void => {
+  registerTool({
+    definition: {
+      name: 'create_document',
+      description: '创建一篇新的游戏设计文档。文档将保存为Markdown文件。在Ask模式下不可用（仅Edit模式可创建文档）。',
+      parameters: [
+        {
+          name: 'title',
+          type: 'string',
+          description: '文档标题，例如"核心玩法设计"、"角色系统"',
+          required: true,
+        },
+        {
+          name: 'content',
+          type: 'string',
+          description: '文档的完整Markdown内容',
+          required: true,
+        },
+      ],
+    },
+    handler: async (args, context) => {
+      const title = args.title as string;
+      const content = args.content as string;
+
+      if (!context.projectId) {
+        return {
+          success: false,
+          content: '',
+          error: '没有选择项目，请先选择一个项目',
+        };
+      }
+
+      try {
+        const doc = createDocument(context.projectId, title, content, '', false, true);
+        if (!doc) {
+          return {
+            success: false,
+            content: '',
+            error: '创建文档失败',
+          };
+        }
+
+        return {
+          success: true,
+          content: `文档已创建：${doc.title}\n文档ID：${doc.id}\n字数：${doc.word_count}`,
+        };
+      } catch (error) {
+        logger.error({ error, title }, 'create_document 工具执行失败');
+        return {
+          success: false,
+          content: '',
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    },
+  });
+};
+
+const registerUpdateDocumentTool = (): void => {
+  registerTool({
+    definition: {
+      name: 'update_document',
+      description: '修改一篇已有的文档，用新内容替换旧内容。会自动创建版本快照。在Ask模式下不可用（仅Edit模式可修改文档）。',
+      parameters: [
+        {
+          name: 'doc_id',
+          type: 'string',
+          description: '要修改的文档ID',
+          required: true,
+        },
+        {
+          name: 'title',
+          type: 'string',
+          description: '文档标题（可修改，与原标题相同时不变）',
+          required: true,
+        },
+        {
+          name: 'content',
+          type: 'string',
+          description: '修改后的完整Markdown内容',
+          required: true,
+        },
+        {
+          name: 'edit_summary',
+          type: 'string',
+          description: '简短描述本次修改的内容（用于版本历史）',
+          required: false,
+        },
+      ],
+    },
+    handler: async (args, context) => {
+      const docId = args.doc_id as string;
+      const title = args.title as string;
+      const content = args.content as string;
+      const editSummary = (args.edit_summary as string) || 'ai_edit';
+
+      if (!context.projectId) {
+        return {
+          success: false,
+          content: '',
+          error: '没有选择项目，请先选择一个项目',
+        };
+      }
+
+      try {
+        const existingDoc = getDocumentById(docId);
+        if (!existingDoc) {
+          return {
+            success: false,
+            content: '',
+            error: `找不到文档: ${docId}`,
+          };
+        }
+
+        const ok = updateDocument(docId, title, content, false, 'ai_edit');
+        if (!ok) {
+          return {
+            success: false,
+            content: '',
+            error: '更新文档失败',
+          };
+        }
+
+        const updatedDoc = getDocumentById(docId);
+        return {
+          success: true,
+          content: `文档已更新：${title}\n修改摘要：${editSummary}\n当前字数：${updatedDoc?.word_count || 0}`,
+        };
+      } catch (error) {
+        logger.error({ error, docId }, 'update_document 工具执行失败');
         return {
           success: false,
           content: '',
