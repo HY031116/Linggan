@@ -228,15 +228,18 @@ export const runAgentStream = async (
     }
 
     for (const tc of toolCalls) {
-      throwIfAborted();
-      totalToolCalls++;
-      usedTools.push(tc.name);
-      logger.debug({ tool: tc.name }, '执行工具调用');
-
       const toolArgs = tc.arguments as Record<string, unknown>;
       const startData: Record<string, unknown> = { name: tc.name, arguments: toolArgs };
       onStatus?.({ phase: 'tool_start', toolName: tc.name, toolId: tc.id, toolData: startData });
+      totalToolCalls++;
+      usedTools.push(tc.name);
+    }
 
+    const toolResults_list = await Promise.all(toolCalls.map(async (tc) => {
+      throwIfAborted();
+      logger.debug({ tool: tc.name }, '执行工具调用');
+
+      const toolArgs = tc.arguments as Record<string, unknown>;
       const result = await executeToolCall(tc, context);
 
       const toolData: Record<string, unknown> = { name: tc.name, arguments: toolArgs };
@@ -268,13 +271,17 @@ export const runAgentStream = async (
         cachedContent = cachedContent.substring(0, MAX_TOOL_RESULT_CACHE) +
           `\n\n...（工具返回内容过长，已截断至${MAX_TOOL_RESULT_CACHE}字，如需更多请再次调用工具）`;
       }
-      toolResults.push({ toolName: tc.name, docId: resultDocId, content: cachedContent });
 
+      return { tcId: tc.id, content: result.content, cachedEntry: { toolName: tc.name, docId: resultDocId, content: cachedContent } };
+    }));
+
+    for (const r of toolResults_list) {
       agentMessages.push({
         role: 'tool',
-        tool_call_id: tc.id,
-        content: result.content,
+        tool_call_id: r.tcId,
+        content: r.content,
       });
+      toolResults.push(r.cachedEntry);
     }
   }
 
