@@ -3764,7 +3764,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         thinking.style.display = 'flex';
         thinking.innerHTML = isHtml ? thinkingContent : escapeHtml(thinkingContent);
       } else if (thinking) { thinking.style.display = 'none'; }
-      if (bubble && content) bubble.innerHTML = renderMarkdown(content);
+      if (bubble && content) {
+        bubble.innerHTML = renderMarkdown(content);
+        streamingMsg.setAttribute('data-raw', content);
+      }
       const messages = $('chatMessages');
       messages.scrollTop = messages.scrollHeight;
       lucide.createIcons();
@@ -4359,16 +4362,15 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           renderDocTree();
           renderDocPreview();
         }
-        if (data.truncated && fullResponse && !fullResponse.includes('⚠️ *输出已达到长度上限')) {
-          fullResponse += '\n\n⚠️ *输出已达到长度上限被截断，你可以发送「继续」让AI接着说完。*';
-          const streaming = $('streamingMessage');
-          if (streaming) {
-            const bubble = streaming.querySelector('.message-bubble');
-            if (bubble) bubble.innerHTML = renderMarkdown(fullResponse);
-            streaming.setAttribute('data-raw', fullResponse);
+        if (data.content && !hasError) {
+          let finalContent = data.content;
+          if (data.truncated && !finalContent.includes('输出已达到长度上限')) {
+            finalContent += '\n\n⚠️ *输出已达到长度上限被截断，你可以发送「继续」让AI接着说完。*';
+          }
+          if (finalContent !== fullResponse) {
+            fullResponse = finalContent;
           }
         }
-        if (data.content && !fullResponse && !hasError) { fullResponse = data.content; }
         toolSteps = toolSteps.map(s => ({ ...s, done: true }));
         renderToolSteps();
         if (hideThinkingTimeout) clearTimeout(hideThinkingTimeout);

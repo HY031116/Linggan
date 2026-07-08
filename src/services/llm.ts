@@ -36,6 +36,7 @@ export interface ToolDefinition {
 export interface LLMResponse {
   content: string | null;
   tool_calls?: ToolCall[];
+  finishReason?: FinishReason;
   usage?: {
     prompt_tokens: number;
     completion_tokens: number;
@@ -143,17 +144,20 @@ export class LLMProvider {
 
         const content: string | null = message.content || null;
         const tool_calls: ToolCall[] | undefined = message.tool_calls;
+        const finishReason: FinishReason = choice?.finish_reason || null;
 
         logger.debug({
           contentLength: content?.length || 0,
           hasToolCalls: !!tool_calls,
           toolCallCount: tool_calls?.length || 0,
+          finishReason,
           usage: data.usage,
         }, '大模型 API 调用成功');
 
         return {
           content,
           tool_calls,
+          finishReason,
           usage: data.usage,
         };
       } catch (error) {

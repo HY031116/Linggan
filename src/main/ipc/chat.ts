@@ -589,14 +589,14 @@ const handleAgentStream: CommandHandler = async (ctx) => {
     });
   } catch (error) {
     if ((error as any)?.name === 'AbortError') {
-      const cancelContent = fullContent || '已停止生成。';
+      const cancelContent = fullContent ? fullContent + '\n\n_（已停止）_' : '已停止生成。';
       if (fullContent) {
-        addMessage(conv, 'assistant', fullContent + '\n\n_（已停止）_');
+        addMessage(conv, 'assistant', cancelContent);
       } else {
         if (conv.messages[conv.messages.length - 1]?.role === 'user') {
           conv.messages.pop();
         }
-        addMessage(conv, 'assistant', '已停止生成。');
+        addMessage(conv, 'assistant', cancelContent);
       }
       return respond(sender, {
         content: cancelContent,

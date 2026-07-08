@@ -110,6 +110,18 @@ export type AgentStatusCallback = (status: {
   error?: string;
 }) => void;
 
+const emitContentAsStream = (
+  content: string,
+  onToken: (token: string) => void
+): string => {
+  if (!content) return '';
+  const clean = stripDSML(content);
+  if (clean) {
+    onToken(clean);
+  }
+  return clean;
+};
+
 export const runAgentStream = async (
   messages: LLMMessage[],
   context: AgentContext,
@@ -146,7 +158,7 @@ export const runAgentStream = async (
 
   onStatus?.({ phase: 'thinking' });
 
-  // 无工具可用，直接流式回答（与普通聊天行为一致，无额外开销）
+  // 无工具可用，直接流式回答
   if (!hasTools) {
     onStatus?.({ phase: 'responding' });
     const res = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
@@ -170,10 +182,11 @@ export const runAgentStream = async (
     });
 
     const toolCalls = parseToolCalls(response);
+    const responseContent = response.content || '';
 
     const assistantMsg: LLMMessage = {
       role: 'assistant',
-      content: response.content,
+      content: responseContent,
     };
 
     if (toolCalls.length > 0) {
@@ -190,27 +203,28 @@ export const runAgentStream = async (
     agentMessages.push(assistantMsg);
 
     if (toolCalls.length === 0) {
-      // LLM 决定不调用工具，流式输出最终回答
-      logger.debug({ iterations }, 'Agent 完成（无工具调用），流式输出最终回答');
+      logger.debug({ iterations, finishReason: response.finishReason, contentLen: responseContent.length }, 'Agent 完成（无工具调用）');
       onStatus?.({ phase: 'responding' });
 
-      // 移除草稿回答，用流式重新生成（不传 tools，确保纯文本回答）
-      agentMessages.pop();
-      const res = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
-      finalContent = res.content;
-      finalFinishReason = res.finishReason;
+      if (response.finishReason === 'stop' && responseContent) {
+        finalContent = emitContentAsStream(responseContent, onToken);
+        finalFinishReason = response.finishReason;
+      } else {
+        agentMessages.pop();
+        const res = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
+        finalContent = res.content;
+        finalFinishReason = res.finishReason;
+      }
       break;
     }
 
-    // 有工具调用，如果LLM输出了思考文本，先展示给用户
-    if (response.content && response.content.trim()) {
-      const thinkingContent = stripDSML(response.content.trim());
+    if (responseContent.trim()) {
+      const thinkingContent = stripDSML(responseContent.trim());
       if (thinkingContent) {
         onStatus?.({ phase: 'thinking_text', thinkingText: thinkingContent });
       }
     }
 
-    // 执行工具调用
     for (const tc of toolCalls) {
       throwIfAborted();
       totalToolCalls++;
@@ -248,10 +262,9 @@ export const runAgentStream = async (
     }
   }
 
-  // 达到 maxIterations，LLM 仍在调用工具，强制流式总结（不带 tools）
   if (!finalContent) {
     throwIfAborted();
-    logger.debug('达到最大迭代次数，强制流式总结');
+    logger.debug('达到最大迭代次数或无最终内容，流式生成回答');
     onStatus?.({ phase: 'responding' });
     const res = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
     finalContent = res.content;
@@ -260,7 +273,7 @@ export const runAgentStream = async (
 
   onStatus?.({ phase: 'done' });
 
-  logger.info({ iterations, toolCalls: totalToolCalls, usedTools, finishReason: finalFinishReason }, 'Agent 执行完成');
+  logger.info({ iterations, toolCalls: totalToolCalls, usedTools, finishReason: finalFinishReason, contentLen: finalContent.length }, 'Agent 执行完成');
 
   return {
     content: finalContent,
