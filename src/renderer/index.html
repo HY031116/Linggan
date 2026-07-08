@@ -4359,6 +4359,15 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           renderDocTree();
           renderDocPreview();
         }
+        if (data.truncated && fullResponse && !fullResponse.includes('⚠️ *输出已达到长度上限')) {
+          fullResponse += '\n\n⚠️ *输出已达到长度上限被截断，你可以发送「继续」让AI接着说完。*';
+          const streaming = $('streamingMessage');
+          if (streaming) {
+            const bubble = streaming.querySelector('.message-bubble');
+            if (bubble) bubble.innerHTML = renderMarkdown(fullResponse);
+            streaming.setAttribute('data-raw', fullResponse);
+          }
+        }
         if (data.content && !fullResponse && !hasError) { fullResponse = data.content; }
         toolSteps = toolSteps.map(s => ({ ...s, done: true }));
         renderToolSteps();

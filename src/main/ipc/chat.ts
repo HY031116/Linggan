@@ -50,6 +50,7 @@ interface RespondPayload {
   toolCalls?: number;
   usedTools?: string[];
   isNewConversation?: boolean;
+  truncated?: boolean;
 }
 
 interface DispatchCtx {
@@ -553,7 +554,10 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       }
     );
 
-    const finalContent = result.content || fullContent;
+    let finalContent = result.content || fullContent;
+    if (result.finishReason === 'length' && finalContent && !finalContent.includes('输出已达到长度上限')) {
+      finalContent += '\n\n⚠️ *输出已达到长度上限被截断，你可以发送「继续」让AI接着说完。*';
+    }
     addMessage(conv, 'assistant', finalContent);
 
     if (createdDocIds.length > 0) {
@@ -581,6 +585,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       documentId: documentId,
       toolCalls: result.toolCalls,
       usedTools: result.usedTools,
+      truncated: result.finishReason === 'length',
     });
   } catch (error) {
     if ((error as any)?.name === 'AbortError') {

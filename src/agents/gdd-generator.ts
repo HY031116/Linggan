@@ -240,11 +240,12 @@ export const generateGDDStream = async (
       }
     };
 
-    const content = await llm.chatStream(messages, wrappedOnToken, {
+    const streamRes = await llm.chatStream(messages, wrappedOnToken, {
       temperature: 0.7,
       max_tokens: 8000,
       signal,
     });
+    const content = streamRes.content;
 
     const gameName = extractGameName(content);
     finalTitle = `${gameName} 游戏设计文档`;

@@ -1,4 +1,4 @@
-import { getLLMProvider, LLMMessage } from '../services/llm.js';
+import { getLLMProvider, LLMMessage, FinishReason } from '../services/llm.js';
 import {
   toolsToFunctionSchema,
   parseToolCalls,
@@ -19,7 +19,7 @@ const createSanitizedStream = (
   llm: ReturnType<typeof getLLMProvider>,
   messages: LLMMessage[],
   onToken: (token: string) => void,
-  options: { model?: string; temperature?: number; signal?: AbortSignal }
+  options: { model?: string; temperature?: number; max_tokens?: number; signal?: AbortSignal }
 ) => {
   let dsmlDetected = false;
   let pendingBuffer = '';
@@ -66,16 +66,19 @@ const createSanitizedStream = (
     }
   };
 
-  const streamPromise = llm.chatStream(messages, safeOnToken, options).then((rawContent) => {
+  const streamPromise = llm.chatStream(messages, safeOnToken, options).then((result) => {
     finish();
     if (dsmlDetected) {
-      return cleanContent;
+      return { content: cleanContent, finishReason: result.finishReason };
     }
-    const stripped = stripDSML(rawContent);
-    if (stripped.length < rawContent.length) {
+    const stripped = stripDSML(result.content);
+    if (stripped.length < result.content.length) {
       logger.warn('流式返回内容包含DSML标记，已截断');
     }
-    return stripped;
+    return {
+      content: stripped.length < result.content.length ? stripped : (cleanContent || stripped),
+      finishReason: result.finishReason,
+    };
   });
 
   return streamPromise;
@@ -94,6 +97,7 @@ export interface AgentStreamResult {
   toolCalls: number;
   iterations: number;
   usedTools: string[];
+  finishReason: FinishReason;
 }
 
 export type AgentStatusCallback = (status: {
@@ -132,6 +136,7 @@ export const runAgentStream = async (
   let totalToolCalls = 0;
   const usedTools: string[] = [];
   let finalContent = '';
+  let finalFinishReason: FinishReason = null;
 
   const throwIfAborted = () => {
     if (signal?.aborted) {
@@ -144,9 +149,11 @@ export const runAgentStream = async (
   // 无工具可用，直接流式回答（与普通聊天行为一致，无额外开销）
   if (!hasTools) {
     onStatus?.({ phase: 'responding' });
-    finalContent = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
+    const res = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
+    finalContent = res.content;
+    finalFinishReason = res.finishReason;
     onStatus?.({ phase: 'done' });
-    return { content: finalContent, toolCalls: 0, iterations: 0, usedTools: [] };
+    return { content: finalContent, toolCalls: 0, iterations: 0, usedTools: [], finishReason: finalFinishReason };
   }
 
   while (iterations < maxIterations) {
@@ -189,7 +196,9 @@ export const runAgentStream = async (
 
       // 移除草稿回答，用流式重新生成（不传 tools，确保纯文本回答）
       agentMessages.pop();
-      finalContent = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
+      const res = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
+      finalContent = res.content;
+      finalFinishReason = res.finishReason;
       break;
     }
 
@@ -244,18 +253,21 @@ export const runAgentStream = async (
     throwIfAborted();
     logger.debug('达到最大迭代次数，强制流式总结');
     onStatus?.({ phase: 'responding' });
-    finalContent = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
+    const res = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
+    finalContent = res.content;
+    finalFinishReason = res.finishReason;
   }
 
   onStatus?.({ phase: 'done' });
 
-  logger.info({ iterations, toolCalls: totalToolCalls, usedTools }, 'Agent 执行完成');
+  logger.info({ iterations, toolCalls: totalToolCalls, usedTools, finishReason: finalFinishReason }, 'Agent 执行完成');
 
   return {
     content: finalContent,
     toolCalls: totalToolCalls,
     iterations,
     usedTools,
+    finishReason: finalFinishReason,
   };
 };
 
@@ -263,7 +275,7 @@ export const simpleChatStream = async (
   messages: LLMMessage[],
   onToken: (token: string) => void,
   options: { model?: string; temperature?: number; max_tokens?: number; signal?: AbortSignal } = {}
-): Promise<string> => {
+): Promise<{ content: string; finishReason: FinishReason }> => {
   const llm = getLLMProvider();
   return createSanitizedStream(llm, messages, onToken, options);
 };

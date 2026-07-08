@@ -51,6 +51,13 @@ export interface LLMOptions {
   signal?: AbortSignal;
 }
 
+export type FinishReason = 'stop' | 'length' | 'content_filter' | 'tool_calls' | null;
+
+export interface StreamResult {
+  content: string;
+  finishReason: FinishReason;
+}
+
 interface LLMProviderConfig {
   api_key: string;
   base_url: string;
@@ -171,7 +178,7 @@ export class LLMProvider {
     messages: LLMMessage[],
     onToken: (token: string) => void,
     options: LLMOptions = {}
-  ): Promise<string> {
+  ): Promise<StreamResult> {
     const {
       temperature = this.config.temperature,
       max_tokens = this.config.max_tokens,
@@ -223,49 +230,92 @@ export class LLMProvider {
         }
 
         const reader = response.body?.getReader();
-        const decoder = new TextDecoder();
-        let fullContent = '';
-
         if (!reader) {
           throw new Error('响应体不可读');
         }
 
-        while (true) {
-          if (signal?.aborted) {
-            try { reader.cancel(); } catch {}
-            throw new DOMException('Aborted', 'AbortError');
-          }
-          const { done, value } = await reader.read();
-          if (done) break;
+        const decoder = new TextDecoder();
+        let sseBuffer = '';
+        let fullContent = '';
+        let finishReason: FinishReason = null;
 
-          const chunk = decoder.decode(value, { stream: true });
-          const lines = chunk.split('\n').filter((line) => line.trim() !== '');
+        try {
+          while (true) {
+            if (signal?.aborted) {
+              try { reader.cancel(); } catch {}
+              throw new DOMException('Aborted', 'AbortError');
+            }
+            const { done, value } = await reader.read();
+            if (done) break;
 
-          for (const line of lines) {
-            if (line.startsWith('data: ')) {
+            sseBuffer += decoder.decode(value, { stream: true });
+
+            let newlineIdx: number;
+            while ((newlineIdx = sseBuffer.indexOf('\n')) !== -1) {
+              const rawLine = sseBuffer.substring(0, newlineIdx);
+              sseBuffer = sseBuffer.substring(newlineIdx + 1);
+              const line = rawLine.replace(/\r$/, '');
+              if (!line.startsWith('data: ')) continue;
               const dataStr = line.slice(6);
               if (dataStr === '[DONE]') continue;
 
               try {
                 const parsed = JSON.parse(dataStr);
-                const delta = parsed.choices?.[0]?.delta;
-                if (delta?.content) {
-                  fullContent += delta.content;
-                  onToken(delta.content);
+                const choice = parsed.choices?.[0];
+                if (!choice) continue;
+                if (choice.delta?.content) {
+                  fullContent += choice.delta.content;
+                  onToken(choice.delta.content);
+                }
+                if (choice.finish_reason) {
+                  finishReason = choice.finish_reason as FinishReason;
                 }
               } catch {
-                // ignore parse errors
+                // ignore parse errors on individual SSE lines
               }
             }
           }
+
+          const tail = decoder.decode();
+          if (tail) {
+            sseBuffer += tail;
+            let newlineIdx: number;
+            while ((newlineIdx = sseBuffer.indexOf('\n')) !== -1) {
+              const rawLine = sseBuffer.substring(0, newlineIdx);
+              sseBuffer = sseBuffer.substring(newlineIdx + 1);
+              const line = rawLine.replace(/\r$/, '');
+              if (!line.startsWith('data: ')) continue;
+              const dataStr = line.slice(6);
+              if (dataStr === '[DONE]') continue;
+              try {
+                const parsed = JSON.parse(dataStr);
+                const choice = parsed.choices?.[0];
+                if (!choice) continue;
+                if (choice.delta?.content) {
+                  fullContent += choice.delta.content;
+                  onToken(choice.delta.content);
+                }
+                if (choice.finish_reason) {
+                  finishReason = choice.finish_reason as FinishReason;
+                }
+              } catch {}
+            }
+          }
+        } finally {
+          try { reader.releaseLock(); } catch {}
         }
 
-        if (!fullContent) {
+        if (!fullContent && finishReason !== 'length') {
           throw new Error('流式响应为空');
         }
 
-        logger.debug({ contentLength: fullContent.length }, '大模型流式 API 调用成功');
-        return fullContent;
+        if (finishReason === 'length') {
+          logger.warn({ contentLength: fullContent.length, max_tokens }, '流式输出因达到 max_tokens 被截断');
+        } else {
+          logger.debug({ contentLength: fullContent.length, finishReason }, '大模型流式 API 调用成功');
+        }
+
+        return { content: fullContent, finishReason };
       } catch (error) {
         lastError = error as Error;
         if ((error as any)?.name === 'AbortError') {
