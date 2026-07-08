@@ -98,6 +98,7 @@ export interface AgentStreamResult {
   iterations: number;
   usedTools: string[];
   finishReason: FinishReason;
+  toolResults: Array<{ toolName: string; docId?: string; content: string }>;
 }
 
 export type AgentStatusCallback = (status: {
@@ -147,6 +148,7 @@ export const runAgentStream = async (
   let iterations = 0;
   let totalToolCalls = 0;
   const usedTools: string[] = [];
+  const toolResults: Array<{ toolName: string; docId?: string; content: string }> = [];
   let finalContent = '';
   let finalFinishReason: FinishReason = null;
 
@@ -165,7 +167,7 @@ export const runAgentStream = async (
     finalContent = res.content;
     finalFinishReason = res.finishReason;
     onStatus?.({ phase: 'done' });
-    return { content: finalContent, toolCalls: 0, iterations: 0, usedTools: [], finishReason: finalFinishReason };
+    return { content: finalContent, toolCalls: 0, iterations: 0, usedTools: [], finishReason: finalFinishReason, toolResults: [] };
   }
 
   while (iterations < maxIterations) {
@@ -254,6 +256,20 @@ export const runAgentStream = async (
 
       onStatus?.({ phase: 'tool_call', toolName: tc.name, toolId: tc.id, toolResult: result.content, toolData });
 
+      let resultDocId: string | undefined = result.documentId || (toolData.documentId as string | undefined);
+      if (!resultDocId && (tc.name === 'create_document' || tc.name === 'update_document')) {
+        const idMatch = result.content.match(/文档ID[：:]\s*(\S+)/);
+        if (idMatch) resultDocId = idMatch[1];
+      }
+
+      const MAX_TOOL_RESULT_CACHE = 4000;
+      let cachedContent = result.content;
+      if (cachedContent.length > MAX_TOOL_RESULT_CACHE) {
+        cachedContent = cachedContent.substring(0, MAX_TOOL_RESULT_CACHE) +
+          `\n\n...（工具返回内容过长，已截断至${MAX_TOOL_RESULT_CACHE}字，如需更多请再次调用工具）`;
+      }
+      toolResults.push({ toolName: tc.name, docId: resultDocId, content: cachedContent });
+
       agentMessages.push({
         role: 'tool',
         tool_call_id: tc.id,
@@ -281,6 +297,7 @@ export const runAgentStream = async (
     iterations,
     usedTools,
     finishReason: finalFinishReason,
+    toolResults,
   };
 };
 

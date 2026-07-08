@@ -93,9 +93,11 @@ const SYSTEM_PROMPT: LLMMessage = {
 
 典型工作流程：
 - 当用户提到某个文档但不确定ID时：先用list_documents查看所有文档，或用search_docs搜索相关内容
-- 当需要修改文档时：先用get_document读取当前内容（或直接使用上下文已提供的内容），再用update_document提交修改
+- 当需要修改文档时：如果上下文中已经提供了该文档的内容（包括已附件文档、当前查看文档、或上一轮工具返回结果），可以直接基于已有内容修改；否则先用get_document读取当前内容，再用update_document提交修改
 - 当用户要求修改搜到的内容时：search_docs结果中已包含文档ID，可以直接使用
 - 用户已附件的文档（在上下文中提供）不需要重复调用get_document，可以直接参考
+- **重要**：如果上下文中已有"上一轮工具结果"部分，说明相关文档内容已经读取过了，请直接使用这些信息回答，不要重复调用相同的工具读取相同内容。只有当需要的信息不在已有上下文中时，才调用新的工具
+- 如果上下文标注某个文档已被更新（上轮修改过），则旧的工具结果已失效，需要重新读取
 
 修改文档规则：
 1. 修改内容时：使用update_document，必须提供文档完整的新Markdown内容（不是增量diff），保留原有结构和未修改部分
@@ -114,12 +116,12 @@ const SYSTEM_PROMPT: LLMMessage = {
 // Unified response outlets
 // ============================================================================
 
-const respond = (sender: WebContents, payload: RespondPayload): { success: true } => {
+const respond = (sender: WebContents, payload: RespondPayload): { success: true; data: RespondPayload } => {
   sender.send('chat:stream-done', {
     toolCalls: 0,
     ...payload,
   });
-  return { success: true };
+  return { success: true, data: { toolCalls: 0, ...payload } };
 };
 
 const respondError = (
@@ -174,6 +176,21 @@ const buildContextMessages = (
         content = content.substring(0, MAX_CTX) + `\n\n...（当前打开文档内容较长，以上为开头部分。如需更多内容请使用get_document工具读取）`;
       }
       contextAdditions += `\n\n用户当前正在查看文档「${doc.title}」（作为参考）。文档内容：\n---\n${content}\n---`;
+    }
+  }
+
+  if (conv.recentToolResults.length > 0) {
+    const updatedDocIds = new Set(conv.lastUpdatedDocIds || []);
+    const stillRelevant = conv.recentToolResults.filter(r => {
+      if (r.docId && updatedDocIds.has(r.docId)) return false;
+      return true;
+    });
+    if (stillRelevant.length > 0) {
+      contextAdditions += '\n\n【上一轮对话中你已经通过工具获取了以下信息，请直接参考使用，不要重复调用相同的工具读取相同内容】：';
+      for (const r of stillRelevant) {
+        const label = r.docId ? `（文档ID: ${r.docId}）` : '';
+        contextAdditions += `\n\n--- [${r.toolName}结果${label}] ---\n${r.content}\n--- [${r.toolName}结果结束] ---`;
+      }
     }
   }
 
@@ -326,6 +343,8 @@ const handleGddCommandStream: CommandHandler = async (ctx) => {
   }
 
   if (!result.success || !result.document) {
+    const errContent = `❌ 错误：${result.error || '生成失败'}`;
+    addMessage(conv, 'assistant', errContent);
     return respondError(sender, result.error || '生成失败');
   }
 
@@ -372,6 +391,8 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
 
   if (result.isComplete) {
     if (!projectId) {
+      const errContent = '❌ 错误：请先创建项目';
+      addMessage(conv, 'assistant', errContent);
       return respondError(sender, '请先创建项目');
     }
 
@@ -429,6 +450,8 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
         return respond(sender, { content: cancelContent, type: 'text', projectId, conversationId: conv.conversationId });
       }
 
+      const errContent = `❌ 错误：${genResult.error || '生成失败'}`;
+      addMessage(conv, 'assistant', errContent);
       return respondError(sender, genResult.error || '生成失败');
     } catch (error) {
       if ((error as any)?.name === 'AbortError') {
@@ -441,7 +464,10 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
       logger.error({ error }, '引导模式 GDD 生成失败');
       conv.guideMode = 'none';
       conv.guideState = null;
-      return respondError(sender, error instanceof Error ? error.message : String(error));
+      const errMsg = error instanceof Error ? error.message : String(error);
+      const errContent = `❌ 错误：${errMsg}`;
+      addMessage(conv, 'assistant', errContent);
+      return respondError(sender, errMsg);
     }
   }
 
@@ -560,6 +586,8 @@ const handleAgentStream: CommandHandler = async (ctx) => {
     }
     addMessage(conv, 'assistant', finalContent);
 
+    conv.recentToolResults = result.toolResults || [];
+
     if (createdDocIds.length > 0) {
       conv.lastCreatedDocId = createdDocIds[createdDocIds.length - 1];
       for (const docId of createdDocIds) {
@@ -616,6 +644,8 @@ const handleAgentStream: CommandHandler = async (ctx) => {
         conversationId: conv.conversationId,
       });
     }
+    const errorContent = `❌ 错误：${errMsg}`;
+    addMessage(conv, 'assistant', errorContent);
     return respondError(sender, errMsg);
   }
 };
@@ -700,7 +730,11 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
         return respond(sender, { content: '已取消', type: 'text', projectId: pid, conversationId: conv.conversationId });
       }
       logger.error({ error }, '聊天处理失败');
-      return respondError(sender, error instanceof Error ? error.message : String(error));
+      const errMsg = error instanceof Error ? error.message : String(error);
+      if (conv.messages.length > 0 && conv.messages[conv.messages.length - 1].role === 'user') {
+        addMessage(conv, 'assistant', `❌ 错误：${errMsg}`);
+      }
+      return respondError(sender, errMsg);
     } finally {
       if (conv.abortController?.signal === signal) {
         conv.abortController = null;
@@ -762,6 +796,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
       conv.attachedDocIds = [];
       conv.lastCreatedDocId = null;
       conv.lastUpdatedDocIds = [];
+      conv.recentToolResults = [];
       return { success: true, data: { cleared: true, conversationId: conv.conversationId } };
     } catch (error) {
       logger.error({ error, projectId: pid }, '清空对话失败');

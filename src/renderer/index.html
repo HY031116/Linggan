@@ -1023,12 +1023,16 @@ input, textarea { font-family: inherit; }
 }
 .prompt-btn:hover:not(:disabled) { border-color: var(--color-accent-border); color: var(--color-accent); background: var(--color-accent-bg); }
 .prompt-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-
 .chat-message {
   display: flex;
   gap: var(--space-3);
   align-items: flex-start;
   max-width: 800px;
+  animation: msgFadeIn 0.2s ease-out;
+}
+@keyframes msgFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 .chat-message.user { margin-left: auto; flex-direction: row-reverse; }
 
@@ -1067,6 +1071,7 @@ input, textarea { font-family: inherit; }
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  animation: msgFadeIn 0.15s ease-out;
 }
 .thinking-narration {
   font-size: var(--text-sm);
@@ -1081,16 +1086,25 @@ input, textarea { font-family: inherit; }
 .tool-steps {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+  padding: var(--space-1) 0;
 }
 .tool-step {
   display: flex;
   align-items: center;
-  gap: 6px;
-  line-height: 1.4;
+  gap: 8px;
+  line-height: 1.5;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  padding: 3px 0;
+  animation: toolStepIn 0.2s ease-out;
+}
+@keyframes toolStepIn {
+  from { opacity: 0; transform: translateX(-4px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 .tool-step--done {
-  opacity: 0.7;
+  opacity: 0.6;
 }
 .tool-step-icon {
   width: 16px;
@@ -1099,15 +1113,73 @@ input, textarea { font-family: inherit; }
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  font-size: 11px;
+}
+.tool-step-icon .spinner {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--color-border);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+.tool-step-icon .check {
+  color: #3fb950;
+  font-size: 12px;
+  font-weight: bold;
+}
+.tool-step-label {
+  color: var(--color-text-secondary);
 }
 .tool-step-target {
-  color: var(--color-text-secondary);
-  font-family: monospace;
+  color: var(--color-text-tertiary);
+  font-family: var(--font-mono);
   font-size: 11px;
-  max-width: 200px;
+  max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.tool-step-duration {
+  color: var(--color-text-tertiary);
+  font-size: 10px;
+  font-family: var(--font-mono);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.tool-steps-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  padding: 6px 10px;
+  background: var(--color-bg-secondary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+  user-select: none;
+}
+.tool-steps-summary:hover {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
+}
+.tool-steps-summary .check {
+  color: #3fb950;
+  font-size: 11px;
+}
+.tool-steps.collapsed {
+  display: none;
+}
+.toggle-icon {
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+.toggle-icon.collapsed {
+  transform: rotate(-90deg);
 }
 .thinking-indicator {
   display: inline-flex;
@@ -1115,8 +1187,8 @@ input, textarea { font-family: inherit; }
   gap: 3px;
 }
 .thinking-dot {
-  width: 5px;
-  height: 5px;
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
   background: var(--color-accent);
   animation: thinkingBounce 1.2s ease-in-out infinite;
@@ -1126,6 +1198,19 @@ input, textarea { font-family: inherit; }
 @keyframes thinkingBounce {
   0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
   40% { transform: scale(1); opacity: 1; }
+}
+.streaming-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  background: var(--color-accent);
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  animation: blink 1s step-end infinite;
+}
+@keyframes blink {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0; }
 }
 .chat-message.assistant .message-bubble {
   background: var(--color-bg-tertiary);
@@ -3716,21 +3801,27 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const messages = $('chatMessages');
       const div = document.createElement('div');
       div.className = 'chat-message assistant';
-      div.id = 'typingIndicator';
+      div.id = 'streamingMessage';
       div.innerHTML = `
         <div class="message-avatar ai"><img src="assets/ai-avatar.png" alt="AI"></div>
         <div class="message-content">
-          <div class="message-bubble">
-            <div class="typing-indicator">
-              <span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>
+          <div class="message-thinking" style="display:flex;">
+            <div class="thinking-indicator">
+              <span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span>
             </div>
           </div>
+          <div class="message-bubble"></div>
         </div>`;
       messages.appendChild(div);
       messages.scrollTop = messages.scrollHeight;
     }
 
-    function removeTypingIndicator() { const el = $('typingIndicator'); if (el) el.remove(); }
+    function removeTypingIndicator() {
+      const el = $('typingIndicator');
+      if (el) el.remove();
+      const sm = $('streamingMessage');
+      if (sm) sm.remove();
+    }
 
     function truncateText(text, maxLen) {
       if (!text) return '';
@@ -3738,40 +3829,129 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       return str.length > maxLen ? str.substring(0, maxLen) + '...' : str;
     }
 
-    function updateStreamingMessage(content, thinkingContent, isHtml) {
-      let streamingMsg = $('streamingMessage');
-      if (!streamingMsg) {
-        removeTypingIndicator();
-        const messages = $('chatMessages');
-        const div = document.createElement('div');
-        div.className = 'chat-message assistant';
-        div.id = 'streamingMessage';
-        div.innerHTML = `
-          <div class="message-avatar ai"><img src="assets/ai-avatar.png" alt="AI"></div>
-          <div class="message-content">
-            <div class="message-thinking" style="display:none;"></div>
-            <div class="message-bubble"></div>
-            <div class="message-meta">
-              <span class="message-time">灵感 GDD · 刚刚</span>
-            </div>
-          </div>`;
-        messages.appendChild(div);
-        streamingMsg = div;
-      }
+    let _rafPending = false;
+    let _rafDirty = false;
+    function scheduleRender() {
+      _rafDirty = true;
+      if (_rafPending) return;
+      _rafPending = true;
+      requestAnimationFrame(() => {
+        _rafPending = false;
+        if (!_rafDirty) return;
+        _rafDirty = false;
+        flushRender();
+      });
+    }
+
+    function flushRender() {
+      const streamingMsg = $('streamingMessage');
+      if (!streamingMsg) return;
       const bubble = streamingMsg.querySelector('.message-bubble');
       const thinking = streamingMsg.querySelector('.message-thinking');
-      if (thinkingContent && thinking) {
-        thinking.style.display = 'flex';
-        thinking.innerHTML = isHtml ? thinkingContent : escapeHtml(thinkingContent);
-      } else if (thinking) { thinking.style.display = 'none'; }
-      if (bubble && content) {
-        bubble.innerHTML = renderMarkdown(content);
-        streamingMsg.setAttribute('data-raw', content);
+
+      const stepsHtml = buildToolStepsHtml();
+      const hasThinking = thinkingText && thinkingText.trim();
+      const hasSteps = toolSteps.length > 0;
+      const hasContent = fullResponse && fullResponse.length > 0;
+
+      let thinkingHtml = '';
+      if (!isStreamingDone && (hasSteps || hasThinking || !hasContent)) {
+        const narrationHtml = hasThinking ? `<div class="thinking-narration">${escapeHtml(thinkingText)}</div>` : '';
+        const stepsHtmlRendered = hasSteps ? stepsHtml : '';
+        const waitingHtml = (!hasSteps && !hasThinking) ? `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>` : '';
+        thinkingHtml = `<div class="message-thinking" style="display:flex;">${narrationHtml}${stepsHtmlRendered}${waitingHtml}</div>`;
+      } else {
+        thinkingHtml = '<div class="message-thinking" style="display:none;"></div>';
       }
+
+      let contentInner = '';
+      if (hasContent) {
+        contentInner = renderMarkdown(fullResponse);
+        if (!isStreamingDone) {
+          contentInner += '<span class="streaming-cursor"></span>';
+        }
+      }
+
+      if (thinking) {
+        thinking.outerHTML = thinkingHtml;
+      }
+      if (bubble) {
+        bubble.innerHTML = contentInner;
+        streamingMsg.setAttribute('data-raw', fullResponse);
+      }
+
       const messages = $('chatMessages');
       messages.scrollTop = messages.scrollHeight;
       lucide.createIcons();
     }
+
+    function buildToolStepsHtml() {
+      if (toolSteps.length === 0) return '';
+      if (isStreamingDone && toolSteps.length > 0) {
+        const doneCount = toolSteps.filter(s => s.done).length;
+        const totalDuration = toolSteps.reduce((sum, s) => sum + (s.durationMs || 0), 0);
+        const durStr = totalDuration > 0 ? `${(totalDuration / 1000).toFixed(1)}s` : '';
+        return `<div class="tool-steps-summary" onclick="this.nextElementSibling.classList.toggle('collapsed');this.querySelector('.toggle-icon').classList.toggle('collapsed');">
+          <span class="check">✓</span>
+          <span>已完成 ${doneCount} 个操作</span>
+          ${durStr ? `<span style="color:var(--color-text-tertiary);">· ${durStr}</span>` : ''}
+          <span class="toggle-icon collapsed" style="margin-left:auto;font-size:10px;">▾</span>
+        </div><div class="tool-steps collapsed">${toolSteps.map(renderSingleStep).join('')}</div>`;
+      }
+      return `<div class="tool-steps">${toolSteps.map(renderSingleStep).join('')}</div>`;
+    }
+
+    function renderSingleStep(step) {
+      const { label, target } = getToolLabel(step.tool, step.args, step.done);
+      let statusIcon;
+      if (step.done) {
+        statusIcon = '<span class="check">✓</span>';
+      } else {
+        statusIcon = '<span class="spinner"></span>';
+      }
+      const targetHtml = target ? `<span class="tool-step-target">${escapeHtml(target)}</span>` : '';
+      const durStr = step.done && step.durationMs ? `<span class="tool-step-duration">${(step.durationMs / 1000).toFixed(1)}s</span>` : '';
+      const doneClass = step.done ? ' tool-step--done' : '';
+      return `<div class="tool-step${doneClass}"><span class="tool-step-icon">${statusIcon}</span><span class="tool-step-label">${escapeHtml(label)}</span>${targetHtml}${durStr}</div>`;
+    }
+
+    function updateStreamingMessage(content, thinkingContent, isHtml) {
+      scheduleRender();
+    }
+
+    function getToolLabel(toolName, args, isDone) {
+      const label = {
+        search_docs: '搜索文档', get_document: '读取文档', list_documents: '列出文档',
+        get_current_project: '获取项目信息', create_document: '创建文档', update_document: '更新文档'
+      }[toolName] || toolName;
+      let target = '';
+      if (args) {
+        if (toolName === 'search_docs' && args.query) target = `"${truncateText(args.query, 30)}"`;
+        else if (toolName === 'get_document') {
+          if (args.doc_id) {
+            const doc = state.documents.find(d => d.id === args.doc_id);
+            target = doc ? `"${truncateText(doc.title, 25)}"` : truncateText(args.doc_id, 20);
+          } else if (args.section) target = args.section;
+        }
+        else if (toolName === 'create_document' && args.title) target = `"${truncateText(args.title, 30)}"`;
+        else if (toolName === 'update_document') {
+          if (args.title) target = `"${truncateText(args.title, 30)}"`;
+          else if (args.doc_id) {
+            const doc = state.documents.find(d => d.id === args.doc_id);
+            target = doc ? `"${truncateText(doc.title, 25)}"` : truncateText(args.doc_id, 20);
+          }
+        }
+      }
+      return { label, target };
+    }
+
+    let isStreamingDone = false;
+    let fullResponse = '';
+    let gddDocumentId = null;
+    let hasError = false;
+    let toolSteps = [];
+    let thinkingText = '';
+    let docEdits = [];
 
     function finishStreamingMessage() {
       const streamingMsg = $('streamingMessage');
@@ -4223,78 +4403,24 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       addChatMessage('user', text);
       input.value = '';
       input.style.height = 'auto';
+
+      isStreamingDone = false;
+      fullResponse = '';
+      gddDocumentId = null;
+      hasError = false;
+      toolSteps = [];
+      thinkingText = '';
+      docEdits = [];
       addTypingIndicator();
+      scheduleRender();
 
-      let fullResponse = '';
-      let gddDocumentId = null;
-      let hasError = false;
-      let toolSteps = [];
-      let thinkingText = '';
-      let hideThinkingTimeout = null;
-      let docEdits = [];
-
-      function getToolLabel(toolName, args, isDone) {
-        const icon = isDone ? '✅' : ({
-          search_docs: '🔍', get_document: '📖', list_documents: '📋',
-          get_current_project: '📂', create_document: '📝', update_document: '✏️'
-        }[toolName] || '🤔');
-        const label = {
-          search_docs: '搜索文档', get_document: '读取文档', list_documents: '列出文档',
-          get_current_project: '获取项目信息', create_document: '创建文档', update_document: '更新文档'
-        }[toolName] || toolName;
-        let target = '';
-        if (args) {
-          if (toolName === 'search_docs' && args.query) target = `"${truncateText(args.query, 30)}"`;
-          else if (toolName === 'get_document') {
-            if (args.doc_id) {
-              const doc = state.documents.find(d => d.id === args.doc_id);
-              target = doc ? `"${truncateText(doc.title, 25)}"` : truncateText(args.doc_id, 20);
-            } else if (args.section) target = args.section;
-          }
-          else if (toolName === 'create_document' && args.title) target = `"${truncateText(args.title, 30)}"`;
-          else if (toolName === 'update_document') {
-            if (args.title) target = `"${truncateText(args.title, 30)}"`;
-            else if (args.doc_id) {
-              const doc = state.documents.find(d => d.id === args.doc_id);
-              target = doc ? `"${truncateText(doc.title, 25)}"` : truncateText(args.doc_id, 20);
-            }
-          }
-        }
-        return { icon, label, target };
-      }
-
-      function renderToolSteps() {
-        const hasSteps = toolSteps.length > 0;
-        const hasThinking = thinkingText && thinkingText.trim();
-        if (!hasSteps && !hasThinking) {
-          updateStreamingMessage(fullResponse || '', null);
-          return;
-        }
-        let html = '';
-        if (hasThinking) {
-          html += `<div class="thinking-narration">${escapeHtml(thinkingText)}</div>`;
-        }
-        if (hasSteps) {
-          const stepsHtml = toolSteps.map(step => {
-            const { icon, label, target } = getToolLabel(step.tool, step.args, step.done);
-            const statusIcon = step.done ? icon : `<span class="thinking-indicator"><span class="thinking-dot" style="animation-delay:0s"></span><span class="thinking-dot" style="animation-delay:0.2s"></span><span class="thinking-dot" style="animation-delay:0.4s"></span></span>`;
-            const targetHtml = target ? `<span class="tool-step-target">${escapeHtml(target)}</span>` : '';
-            const doneClass = step.done ? ' tool-step--done' : '';
-            return `<div class="tool-step${doneClass}"><span class="tool-step-icon">${statusIcon}</span><span>${step.done ? icon + ' ' : ''}${label}</span>${targetHtml}</div>`;
-          }).join('');
-          html += `<div class="tool-steps">${stepsHtml}</div>`;
-        }
-        updateStreamingMessage(fullResponse || '', html, true);
-      }
-
-      const offToken = window.api.chat.onStreamToken((data) => { if (data.content && !hasError) { fullResponse += data.content; renderToolSteps(); } });
-      const offThinking = window.api.chat.onThinkingUpdate((data) => { 
+      const offToken = window.api.chat.onStreamToken((data) => { if (data.content && !hasError) { fullResponse += data.content; scheduleRender(); } });
+      const offThinking = window.api.chat.onThinkingUpdate((data) => {
         if (hasError) return;
-        if (hideThinkingTimeout) { clearTimeout(hideThinkingTimeout); hideThinkingTimeout = null; }
 
         if (data.phase === 'thinking_text' && data.text) {
           thinkingText = data.text;
-          renderToolSteps();
+          scheduleRender();
           return;
         }
 
@@ -4302,7 +4428,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         if (data.phase === 'tool_start' && data.tool) {
           const existingIdx = toolSteps.findIndex(s => s.id === stepId);
           if (existingIdx < 0) {
-            toolSteps.push({ id: stepId, tool: data.tool, args: data.data?.arguments, done: false });
+            toolSteps.push({ id: stepId, tool: data.tool, args: data.data?.arguments, done: false, startTime: performance.now() });
           } else {
             toolSteps[existingIdx].args = data.data?.arguments;
           }
@@ -4311,8 +4437,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           if (existingIdx >= 0) {
             toolSteps[existingIdx].done = true;
             toolSteps[existingIdx].args = data.data?.arguments;
+            toolSteps[existingIdx].durationMs = performance.now() - (toolSteps[existingIdx].startTime || performance.now());
           } else {
-            toolSteps.push({ id: stepId, tool: data.tool, args: data.data?.arguments, done: true });
+            toolSteps.push({ id: stepId, tool: data.tool, args: data.data?.arguments, done: true, durationMs: 0 });
           }
           if (data.tool === 'update_document' && data.data?.documentId && data.data?.versionId) {
             docEdits.push({
@@ -4326,7 +4453,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             });
           }
         }
-        renderToolSteps();
+        scheduleRender();
       });
 
       const offDone = window.api.chat.onStreamDone(async (data) => {
@@ -4371,30 +4498,21 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             fullResponse = finalContent;
           }
         }
+        isStreamingDone = true;
         toolSteps = toolSteps.map(s => ({ ...s, done: true }));
-        renderToolSteps();
-        if (hideThinkingTimeout) clearTimeout(hideThinkingTimeout);
-        hideThinkingTimeout = setTimeout(() => {
-          const streaming = $('streamingMessage');
-          if (streaming) {
-            const thinking = streaming.querySelector('.message-thinking');
-            if (thinking) thinking.style.display = 'none';
-          }
-          hideThinkingTimeout = null;
-        }, 600);
+        scheduleRender();
       });
 
       const offError = window.api.chat.onStreamError((data) => {
         if (hasError) return;
         hasError = true;
+        isStreamingDone = true;
         state.aiPreviewDocId = null;
         state.aiPreviewContent = '';
         state.aiPreviewTitle = null;
         state.aiUpdatingDocId = null;
         state.aiUpdatingTitle = null;
         state.aiUpdatingMeta = null;
-        if (hideThinkingTimeout) { clearTimeout(hideThinkingTimeout); hideThinkingTimeout = null; }
-        removeTypingIndicator();
         const streaming = $('streamingMessage');
         if (streaming) streaming.remove();
         addChatMessage('assistant', '❌ 错误：' + data.error);
@@ -4402,7 +4520,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
       try {
         const result = await window.api.chat.stream(sendText, state.currentProjectId, state.currentConversationId, state.currentDocumentId);
-        removeTypingIndicator();
         offToken(); offThinking(); offDone(); offError();
         if (hasError) return;
 
@@ -4435,12 +4552,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             renderDocTree(); renderDocPreview();
             toast('GDD 文档已生成！', 'success');
           }
-          const reply = fullResponse || result.data?.content;
+          const reply = result.data?.content || fullResponse;
           if (reply) {
             const streaming = $('streamingMessage');
             if (streaming) {
+              streaming.removeAttribute('id');
               const bubble = streaming.querySelector('.message-bubble');
-              if (bubble) bubble.innerHTML = renderMarkdown(reply);
+              if (bubble) {
+                bubble.innerHTML = renderMarkdown(reply);
+                const cursor = bubble.querySelector('.streaming-cursor');
+                if (cursor) cursor.remove();
+              }
               streaming.setAttribute('data-raw', reply);
               const refs = gddDocumentId ? ['GDD 文档'] : [];
               if (refs.length > 0) {
@@ -4450,6 +4572,25 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
               }
               if (docEdits.length > 0) {
                 renderDocEditCards(streaming, docEdits);
+              }
+              if (!streaming.querySelector('.message-meta')) {
+                const contentDiv = streaming.querySelector('.message-content');
+                if (contentDiv) {
+                  contentDiv.insertAdjacentHTML('beforeend', `<div class="message-meta">
+                    <span class="message-time">灵感 GDD · 刚刚</span>
+                    <div class="message-actions">
+                      <button class="message-action-btn copy-btn">
+                        <i data-lucide="copy" style="width:12px;height:12px;"></i>
+                        <span>复制</span>
+                      </button>
+                    </div>
+                  </div>`);
+                  const copyBtn = contentDiv.querySelector('.copy-btn');
+                  if (copyBtn) {
+                    copyBtn.setAttribute('data-raw', reply);
+                    copyBtn.addEventListener('click', () => copyMessage(copyBtn));
+                  }
+                }
               }
               finishStreamingMessage();
               lucide.createIcons();
@@ -4462,7 +4603,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           if (!hasError) { const streaming = $('streamingMessage'); if (streaming) streaming.remove(); addChatMessage('assistant', '❌ 错误：' + result.error); }
         }
       } catch (e) {
-        if (!hasError) { removeTypingIndicator(); const streaming = $('streamingMessage'); if (streaming) streaming.remove(); addChatMessage('assistant', '❌ 发送失败：' + e.message); }
+        if (!hasError) { const streaming = $('streamingMessage'); if (streaming) streaming.remove(); addChatMessage('assistant', '❌ 发送失败：' + e.message); }
       } finally {
         state.isLoading = false;
         sendBtn.classList.remove('stop-btn');

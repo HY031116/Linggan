@@ -22,6 +22,7 @@ export interface ConversationState {
   abortController: AbortController | null;
   lastCreatedDocId: string | null;
   lastUpdatedDocIds: string[];
+  recentToolResults: Array<{ toolName: string; docId?: string; content: string }>;
 }
 
 const conversations: Map<string, ConversationState> = new Map();
@@ -90,6 +91,7 @@ export const getOrCreateConvState = (
     abortController: null,
     lastCreatedDocId: null,
     lastUpdatedDocIds: [],
+    recentToolResults: [],
   };
   conversations.set(convData.conversation.id, state);
   return state;
@@ -109,6 +111,7 @@ export const createNewConvState = (projectId: string | null, systemPrompt: LLMMe
     abortController: null,
     lastCreatedDocId: null,
     lastUpdatedDocIds: [],
+    recentToolResults: [],
   };
   conversations.set(conv.id, state);
   return state;
