@@ -239,6 +239,36 @@ export class LLMProvider {
         let fullContent = '';
         let finishReason: FinishReason = null;
 
+        const processSseLine = (line: string) => {
+          const trimmed = line.replace(/\r$/, '');
+          if (!trimmed.startsWith('data: ')) return;
+          const dataStr = trimmed.slice(6);
+          if (dataStr === '[DONE]') return;
+          try {
+            const parsed = JSON.parse(dataStr);
+            const choice = parsed.choices?.[0];
+            if (!choice) return;
+            if (choice.delta?.content) {
+              fullContent += choice.delta.content;
+              onToken(choice.delta.content);
+            }
+            if (choice.finish_reason) {
+              finishReason = choice.finish_reason as FinishReason;
+            }
+          } catch {
+            // ignore parse errors on individual SSE lines
+          }
+        };
+
+        const flushSseBuffer = () => {
+          let newlineIdx: number;
+          while ((newlineIdx = sseBuffer.indexOf('\n')) !== -1) {
+            const rawLine = sseBuffer.substring(0, newlineIdx);
+            sseBuffer = sseBuffer.substring(newlineIdx + 1);
+            processSseLine(rawLine);
+          }
+        };
+
         try {
           while (true) {
             if (signal?.aborted) {
@@ -249,57 +279,15 @@ export class LLMProvider {
             if (done) break;
 
             sseBuffer += decoder.decode(value, { stream: true });
-
-            let newlineIdx: number;
-            while ((newlineIdx = sseBuffer.indexOf('\n')) !== -1) {
-              const rawLine = sseBuffer.substring(0, newlineIdx);
-              sseBuffer = sseBuffer.substring(newlineIdx + 1);
-              const line = rawLine.replace(/\r$/, '');
-              if (!line.startsWith('data: ')) continue;
-              const dataStr = line.slice(6);
-              if (dataStr === '[DONE]') continue;
-
-              try {
-                const parsed = JSON.parse(dataStr);
-                const choice = parsed.choices?.[0];
-                if (!choice) continue;
-                if (choice.delta?.content) {
-                  fullContent += choice.delta.content;
-                  onToken(choice.delta.content);
-                }
-                if (choice.finish_reason) {
-                  finishReason = choice.finish_reason as FinishReason;
-                }
-              } catch {
-                // ignore parse errors on individual SSE lines
-              }
-            }
+            flushSseBuffer();
           }
 
-          const tail = decoder.decode();
-          if (tail) {
-            sseBuffer += tail;
-            let newlineIdx: number;
-            while ((newlineIdx = sseBuffer.indexOf('\n')) !== -1) {
-              const rawLine = sseBuffer.substring(0, newlineIdx);
-              sseBuffer = sseBuffer.substring(newlineIdx + 1);
-              const line = rawLine.replace(/\r$/, '');
-              if (!line.startsWith('data: ')) continue;
-              const dataStr = line.slice(6);
-              if (dataStr === '[DONE]') continue;
-              try {
-                const parsed = JSON.parse(dataStr);
-                const choice = parsed.choices?.[0];
-                if (!choice) continue;
-                if (choice.delta?.content) {
-                  fullContent += choice.delta.content;
-                  onToken(choice.delta.content);
-                }
-                if (choice.finish_reason) {
-                  finishReason = choice.finish_reason as FinishReason;
-                }
-              } catch {}
-            }
+          sseBuffer += decoder.decode();
+          flushSseBuffer();
+
+          if (sseBuffer.trim()) {
+            processSseLine(sseBuffer);
+            sseBuffer = '';
           }
         } finally {
           try { reader.releaseLock(); } catch {}
