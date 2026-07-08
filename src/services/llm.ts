@@ -50,6 +50,8 @@ export interface LLMOptions {
   model?: string;
   tools?: ToolDefinition[];
   signal?: AbortSignal;
+  onToolCallStart?: (tc: { index: number; id: string; name: string }) => void;
+  onToolCallReady?: (tc: { index: number; id: string; name: string; arguments: Record<string, unknown> }) => void;
 }
 
 export type FinishReason = 'stop' | 'length' | 'content_filter' | 'tool_calls' | null;
@@ -190,6 +192,8 @@ export class LLMProvider {
       model = this.config.model,
       tools,
       signal,
+      onToolCallStart,
+      onToolCallReady,
     } = options;
 
     const url = `${this.config.base_url}/chat/completions`;
@@ -213,6 +217,7 @@ export class LLMProvider {
     let lastError: Error | null = null;
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
+      let eventsFired = false;
       try {
         const timeoutSignal = AbortSignal.timeout(120000);
         const combinedSignal = signal
@@ -243,7 +248,36 @@ export class LLMProvider {
         let sseBuffer = '';
         let fullContent = '';
         let finishReason: FinishReason = null;
-        const toolCallDeltas: Map<number, { id?: string; name?: string; arguments: string }> = new Map();
+        const toolCallDeltas: Map<number, { id?: string; name?: string; arguments: string; started: boolean; ready: boolean }> = new Map();
+
+        const fireStart = (idx: number, id: string, name: string) => {
+          eventsFired = true;
+          onToolCallStart?.({ index: idx, id, name });
+        };
+        const fireReady = (idx: number, id: string, name: string, args: Record<string, unknown>) => {
+          eventsFired = true;
+          onToolCallReady?.({ index: idx, id, name, arguments: args });
+        };
+
+        const tryFireToolEvents = (idx: number) => {
+          const tc = toolCallDeltas.get(idx);
+          if (!tc) return;
+          if (!tc.started && tc.id && tc.name) {
+            tc.started = true;
+            fireStart(idx, tc.id, tc.name);
+          }
+          if (!tc.ready && tc.id && tc.name && tc.arguments) {
+            try {
+              const parsed = JSON.parse(tc.arguments);
+              if (parsed && typeof parsed === 'object') {
+                tc.ready = true;
+                fireReady(idx, tc.id, tc.name, parsed);
+              }
+            } catch {
+              // arguments not yet complete JSON, wait for more chunks
+            }
+          }
+        };
 
         const processSseLine = (line: string) => {
           const trimmed = line.replace(/\r$/, '');
@@ -263,12 +297,13 @@ export class LLMProvider {
                 const idx = tcDelta.index ?? 0;
                 let existing = toolCallDeltas.get(idx);
                 if (!existing) {
-                  existing = { arguments: '' };
+                  existing = { arguments: '', started: false, ready: false };
                   toolCallDeltas.set(idx, existing);
                 }
                 if (tcDelta.id) existing.id = tcDelta.id;
                 if (tcDelta.function?.name) existing.name = tcDelta.function.name;
                 if (tcDelta.function?.arguments) existing.arguments += tcDelta.function.arguments;
+                tryFireToolEvents(idx);
               }
             }
             if (choice.finish_reason) {
@@ -312,6 +347,21 @@ export class LLMProvider {
           try { reader.releaseLock(); } catch {}
         }
 
+        for (const [idx, tc] of toolCallDeltas) {
+          if (!tc.started && tc.id && tc.name) {
+            tc.started = true;
+            fireStart(idx, tc.id, tc.name);
+          }
+          if (!tc.ready && tc.id && tc.name) {
+            let parsed: Record<string, unknown> | null = null;
+            try { parsed = JSON.parse(tc.arguments || '{}'); } catch { parsed = {}; }
+            if (parsed && typeof parsed === 'object') {
+              tc.ready = true;
+              fireReady(idx, tc.id, tc.name, parsed);
+            }
+          }
+        }
+
         const tool_calls: ToolCall[] = [];
         for (const [, tc] of toolCallDeltas) {
           if (tc.name) {
@@ -343,6 +393,10 @@ export class LLMProvider {
       } catch (error) {
         lastError = error as Error;
         if ((error as any)?.name === 'AbortError') {
+          throw error;
+        }
+        if (eventsFired) {
+          logger.warn({ error: lastError.message }, '流式过程中已触发工具事件，不重试以避免重复执行');
           throw error;
         }
         logger.warn({ error: lastError.message, attempt: attempt + 1 }, '大模型流式 API 调用失败');
