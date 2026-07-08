@@ -175,12 +175,10 @@ export const runAgentStream = async (
     iterations++;
     logger.debug({ iteration: iterations }, 'Agent 迭代中...');
 
-    let streamContent = '';
     let streamToolCalls: ReturnType<typeof parseToolCalls> = [];
     let streamFinishReason: FinishReason = null;
 
-    const streamResult = await llm.chatStream(agentMessages, (token) => {
-      streamContent += token;
+    const streamResult = await llm.chatStream(agentMessages, () => {
     }, {
       model,
       temperature,
@@ -188,7 +186,7 @@ export const runAgentStream = async (
       signal,
     });
 
-    streamContent = stripDSML(streamContent);
+    let streamContent = stripDSML(streamResult.content || '');
     streamFinishReason = streamResult.finishReason;
     streamToolCalls = parseToolCalls(streamResult);
 

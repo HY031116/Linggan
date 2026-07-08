@@ -134,7 +134,7 @@ const SYSTEM_PROMPT: LLMMessage = {
 4. **简洁**：避免冗余，直接回应问题核心
 5. **中文回答**：始终使用中文回复
 
-当前日期：${new Date().toISOString().split('T')[0]}`,
+当前日期：{{CURRENT_DATE}}`,
 };
 
 // ============================================================================
@@ -167,6 +167,12 @@ const buildContextMessages = (
   documentId: string | undefined
 ): LLMMessage[] => {
   const msgs = [...conv.messages];
+
+  const sysIdx = msgs.findIndex(m => m.role === 'system');
+  if (sysIdx >= 0) {
+    const today = new Date().toISOString().split('T')[0];
+    msgs[sysIdx] = { ...msgs[sysIdx], content: (msgs[sysIdx].content ?? '').replace('{{CURRENT_DATE}}', today) };
+  }
 
   let contextAdditions = '';
 
@@ -225,7 +231,9 @@ const buildContextMessages = (
       const existing = msgs[sysIdx].content ?? '';
       msgs[sysIdx] = { ...msgs[sysIdx], content: existing + contextAdditions };
     } else {
-      msgs.unshift({ role: 'system', content: (SYSTEM_PROMPT.content ?? '') + contextAdditions });
+      const today = new Date().toISOString().split('T')[0];
+      const sysContent = (SYSTEM_PROMPT.content ?? '').replace('{{CURRENT_DATE}}', today);
+      msgs.unshift({ role: 'system', content: sysContent + contextAdditions });
     }
   }
 
@@ -262,6 +270,11 @@ const buildContextMessages = (
         if (pendingToolCallIds.size === 0) break;
       }
     }
+  }
+
+  if (pendingToolCallIds.size > 0) {
+    logger.warn({ orphanIds: Array.from(pendingToolCallIds) }, '滑动窗口截断后仍存在孤立tool消息，已过滤');
+    truncated = truncated.filter(msg => !(msg.role === 'tool' && msg.tool_call_id && pendingToolCallIds.has(msg.tool_call_id)));
   }
 
   return [systemMsg, ...truncated];
