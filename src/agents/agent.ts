@@ -1,9 +1,5 @@
 import { getLLMProvider, LLMMessage, FinishReason } from '../services/llm.js';
-import {
-  toolsToFunctionSchema,
-  executeToolCall,
-  AgentContext,
-} from './tools.js';
+import { toolsToFunctionSchema, executeToolCall, AgentContext } from './tools.js';
 import { logger } from '../utils/logger.js';
 
 const DSML_MARKER = '<|DSML|>';
@@ -18,7 +14,7 @@ const createSanitizedStream = (
   llm: ReturnType<typeof getLLMProvider>,
   messages: LLMMessage[],
   onToken: (token: string) => void,
-  options: { model?: string; temperature?: number; max_tokens?: number; signal?: AbortSignal }
+  options: { model?: string; temperature?: number; max_tokens?: number; signal?: AbortSignal },
 ) => {
   let dsmlDetected = false;
   let pendingBuffer = '';
@@ -75,7 +71,7 @@ const createSanitizedStream = (
       logger.warn('流式返回内容包含DSML标记，已截断');
     }
     return {
-      content: stripped.length < result.content.length ? stripped : (cleanContent || stripped),
+      content: stripped.length < result.content.length ? stripped : cleanContent || stripped,
       finishReason: result.finishReason,
     };
   });
@@ -101,7 +97,8 @@ export interface AgentStreamResult {
 }
 
 export type AgentStatusCallback = (status: {
-  phase: 'thinking' | 'thinking_text' | 'tool_start' | 'tool_call' | 'responding' | 'done' | 'error';
+  phase:
+    'thinking' | 'thinking_text' | 'tool_start' | 'tool_call' | 'responding' | 'done' | 'error';
   thinkingText?: string;
   toolName?: string;
   toolId?: string;
@@ -110,10 +107,7 @@ export type AgentStatusCallback = (status: {
   error?: string;
 }) => void;
 
-const emitContentAsStream = (
-  content: string,
-  onToken: (token: string) => void
-): string => {
+const emitContentAsStream = (content: string, onToken: (token: string) => void): string => {
   if (!content) return '';
   const clean = stripDSML(content);
   if (clean) {
@@ -127,15 +121,9 @@ export const runAgentStream = async (
   context: AgentContext,
   onToken: (token: string) => void,
   options: AgentStreamOptions = {},
-  onStatus?: AgentStatusCallback
+  onStatus?: AgentStatusCallback,
 ): Promise<AgentStreamResult> => {
-  const {
-    maxIterations = 5,
-    model,
-    temperature,
-    signal,
-    allowedTools,
-  } = options;
+  const { maxIterations = 5, model, temperature, signal, allowedTools } = options;
 
   const llm = getLLMProvider();
 
@@ -162,11 +150,22 @@ export const runAgentStream = async (
   // 无工具可用，直接流式回答
   if (!hasTools) {
     onStatus?.({ phase: 'responding' });
-    const res = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
+    const res = await createSanitizedStream(llm, agentMessages, onToken, {
+      model,
+      temperature,
+      signal,
+    });
     finalContent = res.content;
     finalFinishReason = res.finishReason;
     onStatus?.({ phase: 'done' });
-    return { content: finalContent, toolCalls: 0, iterations: 0, usedTools: [], finishReason: finalFinishReason, toolResults: [] };
+    return {
+      content: finalContent,
+      toolCalls: 0,
+      iterations: 0,
+      usedTools: [],
+      finishReason: finalFinishReason,
+      toolResults: [],
+    };
   }
 
   while (iterations < maxIterations) {
@@ -176,8 +175,20 @@ export const runAgentStream = async (
 
     let contentBuffer = '';
     let seenToolCall = false;
-    const toolDefs = new Map<number, { id: string; name: string; arguments?: Record<string, unknown>; argumentsRaw?: string }>();
-    const toolExecutions = new Map<number, Promise<{ tcId: string; name: string; content: string; cachedEntry: { toolName: string; docId?: string; content: string }; toolData: Record<string, unknown> }>>();
+    const toolDefs = new Map<
+      number,
+      { id: string; name: string; arguments?: Record<string, unknown> }
+    >();
+    const toolExecutions = new Map<
+      number,
+      Promise<{
+        tcId: string;
+        name: string;
+        content: string;
+        cachedEntry: { toolName: string; docId?: string; content: string };
+        toolData: Record<string, unknown>;
+      }>
+    >();
     let lastSentThinking = '';
 
     const flushThinking = () => {
@@ -190,7 +201,11 @@ export const runAgentStream = async (
       }
     };
 
-    const executeSingleTool = async (tcId: string, tcName: string, tcArgs: Record<string, unknown>) => {
+    const executeSingleTool = async (
+      tcId: string,
+      tcName: string,
+      tcArgs: Record<string, unknown>,
+    ) => {
       throwIfAborted();
       logger.debug({ tool: tcName }, '执行工具调用');
       const agentTc = { id: tcId, name: tcName, arguments: tcArgs };
@@ -211,9 +226,16 @@ export const runAgentStream = async (
         if (titleMatch) toolData.documentTitle = titleMatch[1].trim();
       }
 
-      onStatus?.({ phase: 'tool_call', toolName: tcName, toolId: tcId, toolResult: result.content, toolData });
+      onStatus?.({
+        phase: 'tool_call',
+        toolName: tcName,
+        toolId: tcId,
+        toolResult: result.content,
+        toolData,
+      });
 
-      let resultDocId: string | undefined = result.documentId || (toolData.documentId as string | undefined);
+      let resultDocId: string | undefined =
+        result.documentId || (toolData.documentId as string | undefined);
       if (!resultDocId && (tcName === 'create_document' || tcName === 'update_document')) {
         const idMatch = result.content.match(/文档ID[：:]\s*(\S+)/);
         if (idMatch) resultDocId = idMatch[1];
@@ -222,44 +244,55 @@ export const runAgentStream = async (
       const MAX_TOOL_RESULT_CACHE = 4000;
       let cachedContent = result.content;
       if (cachedContent.length > MAX_TOOL_RESULT_CACHE) {
-        cachedContent = cachedContent.substring(0, MAX_TOOL_RESULT_CACHE) +
+        cachedContent =
+          cachedContent.substring(0, MAX_TOOL_RESULT_CACHE) +
           `\n\n...（工具返回内容过长，已截断至${MAX_TOOL_RESULT_CACHE}字，如需更多请再次调用工具）`;
       }
 
-      return { tcId, name: tcName, content: result.content, cachedEntry: { toolName: tcName, docId: resultDocId, content: cachedContent }, toolData };
+      return {
+        tcId,
+        name: tcName,
+        content: result.content,
+        cachedEntry: { toolName: tcName, docId: resultDocId, content: cachedContent },
+        toolData,
+      };
     };
 
-    const streamResult = await llm.chatStream(agentMessages, (token) => {
-      contentBuffer += token;
-      if (seenToolCall) {
-        flushThinking();
-      }
-    }, {
-      model,
-      temperature,
-      tools,
-      signal,
-      onToolCallStart: ({ index, id, name }) => {
-        if (!seenToolCall) {
-          seenToolCall = true;
+    const streamResult = await llm.chatStream(
+      agentMessages,
+      (token) => {
+        contentBuffer += token;
+        if (seenToolCall) {
           flushThinking();
         }
-        toolDefs.set(index, { id, name });
-        const startData: Record<string, unknown> = { name, arguments: {} };
-        onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
-        totalToolCalls++;
-        usedTools.push(name);
       },
-      onToolCallReady: ({ index, id, name, arguments: tcArgs }) => {
-        const def = toolDefs.get(index);
-        if (def) def.arguments = tcArgs;
-        if (toolExecutions.has(index)) return;
-        const startData: Record<string, unknown> = { name, arguments: tcArgs };
-        onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
-        const execPromise = executeSingleTool(id, name, tcArgs);
-        toolExecutions.set(index, execPromise);
+      {
+        model,
+        temperature,
+        tools,
+        signal,
+        onToolCallStart: ({ index, id, name }) => {
+          if (!seenToolCall) {
+            seenToolCall = true;
+            flushThinking();
+          }
+          toolDefs.set(index, { id, name });
+          const startData: Record<string, unknown> = { name, arguments: {} };
+          onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
+          totalToolCalls++;
+          usedTools.push(name);
+        },
+        onToolCallReady: ({ index, id, name, arguments: tcArgs }) => {
+          const def = toolDefs.get(index);
+          if (def) def.arguments = tcArgs;
+          if (toolExecutions.has(index)) return;
+          const startData: Record<string, unknown> = { name, arguments: tcArgs };
+          onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
+          const execPromise = executeSingleTool(id, name, tcArgs);
+          toolExecutions.set(index, execPromise);
+        },
       },
-    });
+    );
 
     const streamContent = stripDSML(streamResult.content || '');
     const streamFinishReason = streamResult.finishReason;
@@ -277,7 +310,7 @@ export const runAgentStream = async (
     };
 
     if (hasAnyTool) {
-      assistantMsg.tool_calls = orderedIndices.map(idx => {
+      assistantMsg.tool_calls = orderedIndices.map((idx) => {
         const def = toolDefs.get(idx)!;
         const args = def.arguments || {};
         return {
@@ -294,7 +327,10 @@ export const runAgentStream = async (
     agentMessages.push(assistantMsg);
 
     if (!hasAnyTool) {
-      logger.debug({ iterations, finishReason: streamFinishReason, contentLen: streamContent.length }, 'Agent 完成（无工具调用）');
+      logger.debug(
+        { iterations, finishReason: streamFinishReason, contentLen: streamContent.length },
+        'Agent 完成（无工具调用）',
+      );
       onStatus?.({ phase: 'responding' });
 
       if (streamContent) {
@@ -302,14 +338,18 @@ export const runAgentStream = async (
         finalFinishReason = streamFinishReason;
       } else {
         agentMessages.pop();
-        const res = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
+        const res = await createSanitizedStream(llm, agentMessages, onToken, {
+          model,
+          temperature,
+          signal,
+        });
         finalContent = res.content;
         finalFinishReason = res.finishReason;
       }
       break;
     }
 
-    const allResults = await Promise.all(orderedIndices.map(idx => toolExecutions.get(idx)!));
+    const allResults = await Promise.all(orderedIndices.map((idx) => toolExecutions.get(idx)!));
 
     for (const r of allResults) {
       agentMessages.push({
@@ -325,14 +365,27 @@ export const runAgentStream = async (
     throwIfAborted();
     logger.debug('达到最大迭代次数或无最终内容，流式生成回答');
     onStatus?.({ phase: 'responding' });
-    const res = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
+    const res = await createSanitizedStream(llm, agentMessages, onToken, {
+      model,
+      temperature,
+      signal,
+    });
     finalContent = res.content;
     finalFinishReason = res.finishReason;
   }
 
   onStatus?.({ phase: 'done' });
 
-  logger.info({ iterations, toolCalls: totalToolCalls, usedTools, finishReason: finalFinishReason, contentLen: finalContent.length }, 'Agent 执行完成');
+  logger.info(
+    {
+      iterations,
+      toolCalls: totalToolCalls,
+      usedTools,
+      finishReason: finalFinishReason,
+      contentLen: finalContent.length,
+    },
+    'Agent 执行完成',
+  );
 
   return {
     content: finalContent,
@@ -347,7 +400,7 @@ export const runAgentStream = async (
 export const simpleChatStream = async (
   messages: LLMMessage[],
   onToken: (token: string) => void,
-  options: { model?: string; temperature?: number; max_tokens?: number; signal?: AbortSignal } = {}
+  options: { model?: string; temperature?: number; max_tokens?: number; signal?: AbortSignal } = {},
 ): Promise<{ content: string; finishReason: FinishReason }> => {
   const llm = getLLMProvider();
   return createSanitizedStream(llm, messages, onToken, options);

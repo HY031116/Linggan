@@ -25,14 +25,18 @@
 
 | 层 | 技术 | 选择理由 |
 |----|------|----------|
-| 桌面框架 | Electron | 100% 复用现有 Node.js 代码，开发速度最快 |
-| 主进程 | Node.js + TypeScript | 现有的后端代码直接搬过来 |
-| 渲染进程 | 原生 HTML/CSS/JS | 界面复杂度不高，零构建，开发速度快 |
-| 数据库 | SQL.js (SQLite WASM) | 纯文件数据库，零部署，兼容 Windows 无编译环境 |
-| LLM 接入 | OpenAI 兼容协议 | 通用于 DeepSeek/OpenAI/本地 Ollama 等 |
-| Embedding | @xenova/transformers | 本地运行，不依赖外部 Embedding API |
+| 桌面框架 | Electron 43 | 100% 复用现有 Node.js 代码，开发速度最快 |
+| 主进程 | Node.js v20+ + TypeScript 5.5 (strict) | ESM 模块，现代特性支持 |
+| 渲染进程 | 原生 HTML/CSS/JS | 单文件架构，零构建，修改即生效 |
+| 数据库 | SQL.js (SQLite WASM) | 纯文件数据库，零编译依赖，500ms debounce 写入 |
+| LLM 接入 | OpenAI 兼容协议 | 通用于 DeepSeek/OpenAI/本地 Ollama 等，流式输出 |
+| Embedding | @xenova/transformers | 本地运行向量模型，异步索引，不阻塞主流程 |
+| 参数验证 | Zod | 所有 IPC 参数验证、配置 Schema 验证 |
+| 日志 | Pino + pino-pretty | 结构化日志 |
 | Markdown 渲染 | marked.js + highlight.js | 轻量，CDN 引入，零构建 |
-| 打包工具 | electron-builder | 社区最成熟，支持多平台打包 |
+| 取消控制 | AbortController | 用户可中断 LLM 生成 |
+| 配置 | js-yaml | YAML 格式配置文件 |
+| 打包工具 | electron-builder | 社区最成熟，支持 NSIS/DMG/AppImage 多平台打包 |
 
 > **为什么不选 Tauri？**
 > 第一性原则推导：
@@ -50,31 +54,59 @@
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
 │                        Electron 主进程                              │
-│  （Node.js 环境，业务逻辑全在这里）                                │
+│  （Node.js 环境，所有业务逻辑）                                    │
 │                                                                     │
 │  ┌─────────────────────────────────────────────────────────────┐   │
+│  │                    初始化顺序（强制）                        │   │
+│  │  setDataPath → loadConfig → initDatabase                    │   │
+│  │    → registerIpcHandlers → registerBuiltinTools             │   │
+│  │    → createWindow                                           │   │
+│  └─────────────────────────────────────────────────────────────┘   │
+│                                                                     │
+│  ┌─────────────────────────────────────────────────────────────┐   │
+│  │              对话内存状态管理 (conversation-state)          │   │
+│  │  ┌─────────────────────────────────────────────────────┐   │   │
+│  │  │  Map<conversationId, ConversationState>             │   │   │
+│  │  │  • messages: LLMMessage[] (含system prompt)         │   │   │
+│  │  │  • permissionMode: 'ask' | 'edit' (权限模式)        │   │   │
+│  │  │  • attachedDocIds: string[] (附件文档)              │   │   │
+│  │  │  • guideState/guideMode (GDD引导状态)               │   │   │
+│  │  │  • abortController (取消控制)                       │   │   │
+│  │  │  • recentToolResults (最近一轮工具结果缓存)         │   │   │
+│  │  │  • lastCreatedDocId/lastUpdatedDocIds               │   │   │
+│  │  └─────────────────────────────────────────────────────┘   │   │
+│  │  并发保护：新消息到达时先abort()上一个请求                  │   │
+│  │  状态清理：删除对话/项目时同步abort并清理内存               │   │
+│  └─────────────────────────────────────────────────────────────┘   │
+│                           │                                         │
+│  ┌────────────────────────▼───────────────────────────────────┐   │
 │  │                      业务服务层                              │   │
 │  │                                                             │   │
 │  │  ┌─────────────────────────────────────────────────────┐   │   │
-│  │  │              Agent 编排（统一入口）                   │   │   │
-│  │  │  ReAct 循环 → 工具调用 → 流式响应                    │   │   │
+│  │  │              Agent 编排（流式ReAct循环）              │   │   │
+│  │  │  • 增量解析tool_calls：id+name就绪即触发UI spinner  │   │   │
+│  │  │  • 参数JSON解析成功立即执行工具（无需等待完整响应）  │   │   │
+│  │  │  • 内容缓冲：检测到tool_call时flush为thinking文本   │   │   │
+│  │  │  • 并行工具执行：Promise.all + 有序tool消息组装     │   │   │
+│  │  │  • 错误自修复：参数错误重试/文档错误重查（最多2次）  │   │   │
 │  │  │  Ask模式（只读工具）/ Edit模式（读写工具）            │   │   │
 │  │  └──────────────────────┬──────────────────────────────┘   │   │
 │  │                         │                                   │   │
 │  │  ┌──────────────────────▼──────────────────────────────┐   │   │
 │  │  │                    工具系统（动态注册）                │   │   │
-│  │  │  只读: search_docs / get_document / list_documents   │   │   │
-│  │  │  写: create_document / update_document              │   │   │
+│  │  │  只读(ASK): search_docs / get_document / list_docs   │   │   │
+│  │  │  写(EDIT): 上述 + create_document / update_document  │   │   │
 │  │  │  项目: get_current_project                           │   │   │
 │  │  └──────┬───────────┬───────────┬──────────────────────┘   │   │
 │  │         │           │           │                          │   │
 │  │  ┌──────▼──┐  ┌─────▼─────┐  ┌──▼──────────────┐          │   │
 │  │  │GDD生成器│  │ LLM 服务   │  │  RAG 检索       │          │   │
-│  │  │模板渲染 │  │(统一接口)  │  │ (向量检索)      │          │   │
+│  │  │引导式  │  │(统一接口)  │  │ (向量检索)      │          │   │
+│  │  │模板渲染│  │流式/非流式 │  │ 异步索引        │          │   │
 │  │  └─────────┘  └───────────┘  └─────────────────┘          │   │
 │  │                                                             │   │
 │  │  ┌─────────────────────────────────────────────────────┐   │   │
-│  │  │ 项目/文档管理  CRUD + 版本历史 + Markdown读写       │   │   │
+│  │  │ 项目/文档/对话管理  CRUD + 版本历史 + 向量索引触发   │   │   │
 │  │  └─────────────────────────────────────────────────────┘   │   │
 │  └─────────────────────────────────────────────────────────────┘   │
 │                           │                                         │
@@ -84,12 +116,15 @@
 │  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────┐     │   │
 │  │  │ SQLite      │  │ Embedding   │  │ Markdown        │     │   │
 │  │  │ (sql.js)    │  │ (本地模型)  │  │ 文件存储         │     │   │
+│  │  │ 500ms防抖   │  │ indexes/    │  │ projects/       │     │   │
+│  │  │ 外键CASCADE │  │ 异步索引    │  │  安全文件名处理  │     │   │
 │  │  └─────────────┘  └─────────────┘  └─────────────────┘     │   │
 │  └─────────────────────────────────────────────────────────────┘   │
 │                           │                                         │
 │  ┌────────────────────────▼───────────────────────────────────┐   │
 │  │                   IPC 服务层                                │   │
-│  │  （把业务能力封装成 IPC 通道，供渲染进程调用）              │   │
+│  │  （7个模块：project/document/chat/conversation/            │   │
+│  │    conversation-state/config/template）                     │   │
 │  └─────────────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────────────┘
                               │
@@ -97,23 +132,25 @@
                               │
 ┌─────────────────────────────────────────────────────────────────────┐
 │                      Electron 渲染进程                              │
-│  （Chromium 环境，负责 UI 渲染和用户交互）                        │
+│  （Chromium 环境，负责 UI 渲染和用户交互，contextIsolation: true）  │
 │                                                                     │
 │  ┌─────────────────────────────────────────────────────────────┐   │
 │  │              统一工作台（单文件 index.html）                │   │
 │  │                                                             │   │
 │  │  ┌─────────────────────────────────────────────────────┐   │   │
-│  │  │ 自定义标题栏 (无边框窗口)                            │   │   │
+│  │  │ 自定义标题栏 (无边框窗口 frame:false)                │   │   │
 │  │  │ [≡ 菜单] [Logo] [项目切换器] [🔍搜索] [⚙设置] [─□✕] │   │   │
 │  │  ├──────────┬──────────────────────────┬─────────────────┤   │   │
 │  │  │ 左栏     │   中栏                    │   右栏          │   │   │
-│  │  │ 文档导航  │   AI 对话                 │   文档预览/编辑  │   │   │
-│  │  │ (可折叠)  │   (聊天界面+流式渲染)     │   (Markdown)    │   │   │
+│  │  │ 对话导航  │   AI 对话                 │   文档预览/编辑  │   │   │
+│  │  │ (可折叠)  │   (流式渲染+思考动画)     │   (Markdown+编辑)│   │   │
+│  │  │ 项目切换  │   Ask/Edit模式切换        │   AI编辑预览    │   │   │
+│  │  │          │   📎附件区域(Edit模式)     │   版本历史      │   │   │
 │  │  └──────────┴──────────────────────────┴─────────────────┘   │   │
 │  └─────────────────────────────────────────────────────────────┘   │
 │                                                                     │
 │  ┌─────────────────────────────────────────────────────────────┐   │
-│  │ 模态框层：新建项目 / 设置 / 版本历史 / 确认框 / 项目管理   │   │
+│  │ 模态框层：新建项目 / 设置 / 版本历史 / 确认框 / 欢迎页     │   │
 │  └─────────────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────────────┘
 ```
@@ -124,19 +161,30 @@
 
 | 模块 | 路径 | 核心职责 |
 |------|------|----------|
-| **应用入口** | `src/main/main.ts` | Electron 应用初始化、窗口管理、生命周期 |
-| **IPC 通信** | `src/main/ipc/` | 注册 IPC 通道，转发调用到业务服务 |
-| **Agent 编排** | `src/main/agents/agent.ts` | ReAct 循环、工具调用、对话管理 |
-| **工具系统** | `src/main/agents/tools.ts` | 工具注册、调用、Function Calling Schema 生成 |
-| **内置工具** | `src/main/agents/builtin-tools.ts` | search_docs、get_document、list_documents、get_current_project、create_document、update_document（Agent可读写文档） |
-| **GDD 生成器** | `src/main/agents/gdd-generator.ts` | 快速生成、引导式生成、模板渲染 |
-| **模板系统** | `src/main/services/template.ts` | GDD 模板管理、变量替换、渲染 |
-| **项目管理** | `src/main/services/project.ts` | 项目 CRUD、项目切换、最近项目 |
-| **文档管理** | `src/main/services/document.ts` | 文档 CRUD、内容读写、版本管理 |
-| **LLM 服务** | `src/main/services/llm.ts` | 统一大模型接口，多 Provider 适配 |
-| **数据库** | `src/main/db/index.ts` | SQLite 初始化、查询封装、迁移 |
-| **配置管理** | `src/main/config/index.ts` | 应用配置、模型配置、加载与持久化 |
-| **日志** | `src/main/utils/logger.ts` | 结构化日志输出 |
+| **应用入口** | [main.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/main.ts) | Electron 应用初始化、窗口管理、生命周期、全局错误处理 |
+| **预加载脚本** | [preload.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/preload.ts) | contextBridge 安全暴露 window.api，禁止暴露通用 ipcRenderer |
+| **数据库** | [db.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/db.ts) | SQLite 初始化、迁移、query/queryOne/run 封装、500ms防抖写入 |
+| **IPC 入口** | [ipc/index.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/index.ts) | 统一注册所有 7 个 IPC 子模块 |
+| **项目IPC** | [ipc/project.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/project.ts) | 项目 CRUD、当前项目切换 |
+| **文档IPC** | [ipc/document.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/document.ts) | 文档 CRUD、版本历史、版本回滚 |
+| **聊天IPC** | [ipc/chat.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/chat.ts) | 聊天消息分发、Agent 调度、流式响应、斜杠命令、权限模式、附件管理 |
+| **对话IPC** | [ipc/conversation.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/conversation.ts) | 多对话 CRUD（列表/创建/重命名/删除） |
+| **对话状态** | [ipc/conversation-state.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/conversation-state.ts) | **对话内存状态管理**（核心模块），见下方详细说明 |
+| **配置IPC** | [ipc/config.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/config.ts) | 配置读取/更新/LLM 连接测试 |
+| **模板IPC** | [ipc/template.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/template.ts) | GDD 模板列表/读取 |
+| **Agent 编排** | [agents/agent.ts](file:///d:/My%20Project/SOLO/Linggan/src/agents/agent.ts) | 流式 ReAct 循环、增量工具调用解析、并行工具执行、错误自修复 |
+| **工具系统** | [agents/tools.ts](file:///d:/My%20Project/SOLO/Linggan/src/agents/tools.ts) | 工具注册、调用、Function Calling Schema 生成 |
+| **内置工具** | [agents/builtin-tools.ts](file:///d:/My%20Project/SOLO/Linggan/src/agents/builtin-tools.ts) | READ_ONLY_TOOLS / WRITE_TOOLS 分组，按权限模式隔离 |
+| **GDD 生成器** | [agents/gdd-generator.ts](file:///d:/My%20Project/SOLO/Linggan/src/agents/gdd-generator.ts) | 快速生成、引导式生成、模板渲染 |
+| **项目服务** | [services/project.ts](file:///d:/My%20Project/SOLO/Linggan/src/services/project.ts) | 项目数据库操作 |
+| **文档服务** | [services/document.ts](file:///d:/My%20Project/SOLO/Linggan/src/services/document.ts) | 文档 CRUD + 文件读写 + 版本快照 + 向量索引触发 |
+| **对话服务** | [services/conversation.ts](file:///d:/My%20Project/SOLO/Linggan/src/services/conversation.ts) | 对话/消息数据库操作（含首条用户消息自动命名对话） |
+| **LLM 服务** | [services/llm.ts](file:///d:/My%20Project/SOLO/Linggan/src/services/llm.ts) | 统一大模型接口，多 Provider 适配，流式/非流式调用，增量tool_call解析 |
+| **向量检索** | [services/doc-chunks.ts](file:///d:/My%20Project/SOLO/Linggan/src/services/doc-chunks.ts) | 文档分块、向量索引、RAG 检索、索引清理 |
+| **Embedding** | [services/embedding.ts](file:///d:/My%20Project/SOLO/Linggan/src/services/embedding.ts) | 本地向量嵌入计算 |
+| **模板服务** | [services/template.ts](file:///d:/My%20Project/SOLO/Linggan/src/services/template.ts) | GDD 模板管理、变量替换、渲染 |
+| **配置管理** | [config/index.ts](file:///d:/My%20Project/SOLO/Linggan/src/config/index.ts) | 应用配置加载与持久化（YAML）、数据路径管理 |
+| **日志** | [utils/logger.ts](file:///d:/My%20Project/SOLO/Linggan/src/utils/logger.ts) | Pino 结构化日志输出 |
 
 #### 渲染进程模块
 
@@ -144,13 +192,13 @@
 
 | 模块 | 路径 | 核心职责 |
 |------|------|----------|
-| **统一工作台** | `src/renderer/index.html` | 三栏布局主界面（单文件包含所有UI逻辑） |
+| **统一工作台** | [index.html](file:///d:/My%20Project/SOLO/Linggan/src/renderer/index.html) | 三栏布局主界面（单文件包含所有UI逻辑） |
 | ├ 自定义标题栏 | index.html 内 | 窗口控制（最小化/最大化/关闭）、项目切换、全局搜索入口 |
-| ├ 左栏（文档导航） | index.html 内 | 项目下文档列表、搜索过滤（Ctrl+K）、折叠/展开（Ctrl+B） |
-| ├ 中栏（对话区） | index.html 内 | 聊天消息渲染、流式输出、输入处理、斜杠命令、模式切换 |
-| ├ 右栏（文档区） | index.html 内 | Markdown 渲染预览、手动编辑、AI编辑模式、版本历史 |
-| └ 模态框层 | index.html 内 | 新建项目、设置、版本历史、确认框、项目管理 |
-| **资源** | `src/renderer/assets/` | 图片等静态资源（如 AI 头像） |
+| ├ 左栏（对话导航） | index.html 内 | 项目下对话列表、搜索过滤（Ctrl+K）、折叠/展开（Ctrl+B）、新建对话（Ctrl+N） |
+| ├ 中栏（对话区） | index.html 内 | 聊天消息渲染、流式输出+思考动画、工具步骤流、输入处理、斜杠命令、Ask/Edit模式切换、附件管理、继续生成/停止按钮 |
+| ├ 右栏（文档区） | index.html 内 | Markdown 渲染预览、手动编辑、AI编辑实时预览、版本历史、回滚 |
+| └ 模态框层 | index.html 内 | 新建项目、设置、版本历史、确认框（支持danger类型） |
+| **资源** | [assets/](file:///d:/My%20Project/SOLO/Linggan/src/renderer/assets/) | 图片等静态资源（如 AI 头像） |
 
 ---
 
@@ -158,42 +206,40 @@
 
 ### 3.1 数据存储位置
 
-开发环境（`npm start`）：
-```
-<项目根目录>/data/
-```
+- **开发环境检测**：使用 `process.execPath` 正则 `/[\\/]node_modules[\\/]electron[\\/]/` 判断，**不要使用 `app.isPackaged`**（Electron 43 兼容性问题）
+- **开发环境**：`<项目根目录>/data/`（通过 `process.execPath` 检测，匹配 `/node_modules/electron/`）
+- **生产环境（打包后）**：
+  - Windows: `%APPDATA%/linggan/`
+  - macOS: `~/Library/Application Support/linggan/`
+  - Linux: `~/.config/linggan/`
 
-生产环境（打包安装后）：
-```
-Windows: %APPDATA%/linggan/
-macOS:   ~/Library/Application Support/linggan/
-Linux:   ~/.config/linggan/
-```
+开发环境需在 `app.whenReady()` 前调用 `app.setPath('userData', dataRoot)`。
 
-目录结构：
+### 3.2 数据目录结构
+
 ```
-Linggan/
-├── config.yaml              # 应用配置
-├── linggan.db                 # SQLite 数据库
-├── projects/                # 项目文档（Markdown 文件）
-│   ├── project-id-1/
-│   │   ├── document-id-1.md
-│   │   └── document-id-2.md
-│   └── project-id-2/
-│       └── document-id-3.md
-├── embeddings/              # 向量索引
+<dataRoot>/
+├── config.yaml              # 应用配置（YAML格式，Zod验证）
+├── linggan.db               # SQLite 数据库（500ms防抖写入）
+├── projects/                # Markdown 文档文件
+│   └── <projectId>/
+│       └── <safeTitle>.md   # 文件名安全处理：<>:"/\|?* 替换为 _
+├── indexes/                 # 向量索引目录（原embeddings/）
 ├── logs/                    # 日志文件
-└── models/                  # 本地模型缓存（Embedding 等）
+│   └── main.log
+└── models/                  # 本地模型缓存（Embedding）
 ```
 
-### 3.2 数据库表结构
+### 3.3 数据库表结构（共7张表）
+
+SQLite 必须启用外键约束：`PRAGMA foreign_keys = ON`。所有表使用 TEXT 类型 UUID 主键（格式：`{prefix}_{uuidWithoutDashes,slice(0,16)}`，如 `proj_`、`doc_`、`conv_`、`msg_`、`chunk_`、`ver_`）。
 
 #### projects（项目表）
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| id | TEXT (UUID) | 项目 ID |
-| name | TEXT | 项目名称 |
+| id | TEXT (UUID) | 项目 ID（`proj_` 前缀） |
+| name | TEXT | 项目名称（UNIQUE NOT NULL） |
 | description | TEXT | 项目描述 |
 | created_at | TEXT | 创建时间 |
 | updated_at | TEXT | 更新时间 |
@@ -203,22 +249,22 @@ Linggan/
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| id | TEXT (UUID) | 文档 ID |
-| project_id | TEXT | 所属项目 ID |
+| id | TEXT (UUID) | 文档 ID（`doc_` 前缀） |
+| project_id | TEXT | 所属项目 ID（外键 CASCADE） |
 | title | TEXT | 文档标题 |
 | template_id | TEXT | 使用的模板 ID |
 | file_path | TEXT | Markdown 文件相对路径 |
 | created_at | TEXT | 创建时间 |
 | updated_at | TEXT | 更新时间 |
-| word_count | INTEGER | 字数统计 |
+| word_count | INTEGER | 字数统计（中英文混合：中文字符每字1，英文连续字母串每词1） |
 
 #### conversations（会话表）
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| id | TEXT (UUID) | 会话 ID |
-| project_id | TEXT | 所属项目 ID |
-| title | TEXT | 会话标题 |
+| id | TEXT (UUID) | 会话 ID（`conv_` 前缀） |
+| project_id | TEXT | 所属项目 ID（外键 CASCADE，可为null） |
+| title | TEXT | 会话标题（首条用户消息自动命名，取前20字） |
 | created_at | TEXT | 创建时间 |
 | updated_at | TEXT | 更新时间 |
 
@@ -226,125 +272,203 @@ Linggan/
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| id | TEXT (UUID) | 消息 ID |
-| conversation_id | TEXT | 所属会话 ID |
+| id | TEXT (UUID) | 消息 ID（`msg_` 前缀） |
+| conversation_id | TEXT | 所属会话 ID（外键 CASCADE） |
 | role | TEXT | user / assistant / system |
 | content | TEXT | 消息内容 |
 | created_at | TEXT | 创建时间 |
 | token_count | INTEGER | Token 数量 |
 
-#### config（配置表）
+#### doc_chunks（向量分块表）
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| key | TEXT | 配置键 |
-| value | TEXT | 配置值（JSON 格式） |
-| updated_at | TEXT | 更新时间 |
+| id | TEXT (UUID) | 分块 ID（`chunk_` 前缀） |
+| doc_id | TEXT | 所属文档 ID（外键 CASCADE） |
+| project_id | TEXT | 所属项目 ID（外键 CASCADE） |
+| content | TEXT | 分块内容 |
+| embedding | TEXT | 向量嵌入（JSON序列化） |
+| position | INTEGER | 分块位置 |
+| created_at | TEXT | 创建时间 |
+
+#### doc_versions（版本历史表）
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| id | TEXT (UUID) | 版本 ID（`ver_` 前缀） |
+| doc_id | TEXT | 所属文档 ID（外键 CASCADE） |
+| content | TEXT | 版本快照内容 |
+| reason | TEXT | 版本原因：create/manual_edit/ai_edit/gdd_generate/rollback |
+| word_count | INTEGER | 版本字数 |
+| created_at | TEXT | 创建时间 |
+
+> 版本历史规则：内容变化时自动快照，最多保留 30 个版本；回滚时通过 `updateDocument(reason='rollback')` 创建新快照，不直接覆盖历史。
 
 ---
 
 ## 4. 核心流程
 
-### 4.1 应用启动流程
+### 4.1 应用启动流程（强制顺序）
 
 ```
-用户双击应用图标
+setDataPath（开发环境设置userData到项目目录data/）
     ↓
-Electron 主进程启动
+loadConfig（加载YAML配置，Zod验证，环境变量覆盖）
     ↓
-初始化配置 → 初始化数据库 → 注册内置工具/IPC
+initDatabase（加载/创建SQLite，启用外键，创建表，启动防抖保存）
     ↓
-创建无边框主窗口(frame:false)，加载统一工作台(index.html)
+registerIpcHandlers（按顺序注册7个IPC模块）
     ↓
-渲染进程初始化：检查LLM配置 → 加载项目列表 → 设置事件监听
+registerBuiltinTools（注册Agent工具，按权限分组）
     ↓
-工作台显示：左侧文档导航 + 中间对话区 + 右侧预览区
+createWindow（创建无边框窗口frame:false，加载index.html）
+    ↓
+渲染进程初始化：检查LLM配置 → 加载项目/对话列表 → 设置事件监听
+    ↓
+工作台显示：左侧对话导航 + 中间对话区 + 右侧预览区
     ↓
 若未配置LLM → 显示配置警告引导用户设置
     ↓
-用户选择/新建项目 → 自动选择第一个文档 → 加载对话历史
+用户选择/新建项目 → 选择/新建对话 → 加载对话历史
 ```
 
-### 4.2 对话与权限模式
+### 4.2 对话内存状态（ConversationState）架构
 
-所有AI交互统一通过Agent ReAct循环处理，不再有独立的硬编码分支。根据当前权限模式，Agent可用的工具集不同：
+每个活跃对话在内存中维护一个 `ConversationState` 对象（存储于 `Map<conversationId, ConversationState>`），这是整个应用的核心状态管理模块：
 
-**Ask 模式（只读，默认）**
-- Agent工具：search_docs、get_document、list_documents、get_current_project
-- AI行为：搜索文档、回答问题、讨论设计，不会修改任何文档
-- 用户场景："主角有哪些技能？"、"帮我分析一下经济系统是否平衡"
+**核心字段**：
+- `messages: LLMMessage[]`: 包含 system prompt 的完整消息链
+- `guideState: GuideState | null`: GDD 引导式生成状态机
+- `guideMode: 'none' | 'guide'`: 是否处于引导问答模式
+- `templateId: string`: 当前 GDD 模板（mini/standard）
+- `conversationId: string`: 对话 ID
+- `projectId: string | null`: 项目 ID
+- `permissionMode: 'ask' | 'edit'`: **权限模式**（核心安全机制）
+  - `ask`（默认/只读）：Agent 只能使用 READ_ONLY_TOOLS（搜索、读取、列表），不能创建/修改文档
+  - `edit`（可写）：Agent 可使用 WRITE_TOOLS（create_document / update_document）
+  - 切换到 ask 模式时自动清空 attachedDocIds
+  - 快捷键 Ctrl+E 切换，GDD 生成后自动切到 edit 模式
+- `attachedDocIds: string[]`: 用户手动附加到对话上下文的文档 ID 列表
+- `abortController: AbortController | null`: 当前生成任务的取消控制器
+- `lastCreatedDocId: string | null`: 最近创建的文档 ID
+- `lastUpdatedDocIds: string[]`: 最近更新的文档 ID 列表
+- `recentToolResults: Array<{toolName, docId?, content}>`: 上一轮工具结果缓存（避免重复调用）
 
-**Edit 模式（可写）**
-- Agent工具：所有只读工具 + create_document、update_document
-- AI行为：除了搜索和阅读，还可以创建新文档、修改现有文档
-- 用户场景："帮我在角色系统里加一个战士职业"、"重新设计核心玩法章节"
-- 安全提示：输入框边框变色、发送按钮显示编辑图标，明确告知用户AI可以修改文档
+**状态生命周期**：
+- **创建**：首次访问对话时 `getOrCreateConvState()` 从数据库加载消息构建状态
+- **并发保护**：新消息到达时先 `abort()` 上一个 AbortController 再创建新的
+- **清理**：删除对话时调用 `removeConversationState()`（会 abort 正在进行的请求）；删除项目时调用 `removeProjectConversationStates()` 清理所有关联对话状态
 
-**权限切换**：
-- 点击输入框旁的模式切换按钮（Ask ✅ / Edit ✏️）
-- 快捷键 `Ctrl/Cmd+E` 快速切换
-- GDD生成后自动切换到Edit模式并附件新文档
-- 模式切换不丢失对话上下文，不重置对话
+### 4.3 LLM 上下文构建规则
 
-### 4.3 上下文附件机制（Edit模式）
+- **历史滑动窗口**: 最多保留最近 20 条消息（不含 system），截断时确保孤立 tool 消息不残留（回溯补全或过滤）
+- **系统 Prompt 动态注入**:
+  - 当前日期替换 `{{CURRENT_DATE}}`
+  - 当前权限模式提示（ask/edit）
+  - 附件文档内容（每个最多 3000 字，超长截断提示）
+  - 当前打开文档内容（最多 2500 字，超长截断提示）
+  - 上一轮工具结果（排除已更新文档的过时结果）
+- **tool 孤立保护**: 截断后若存在无对应 assistant tool_calls 的 tool 消息，回溯补全或过滤
 
-Edit模式下，用户可以将文档"附件"到对话上下文中，让AI聚焦于特定文档：
+### 4.4 流式 ReAct Agent 架构（核心体验升级）
+
+传统 ReAct 是批次处理（等完整 LLM 输出 → 执行工具 → 等下一轮），现在改为**真正的流式处理**：
 
 ```
-┌─────────────────────────────────────────────┐
-│  [Ask ✅] [Edit ✏️]                          │
-├─────────────────────────────────────────────┤
-│  📎核心玩法.md ×  📎角色系统.md ×  [+]      │  ← 附件区域（仅Edit模式显示）
-├─────────────────────────────────────────────┤
-│  输入框...                            [发送] │
-└─────────────────────────────────────────────┘
+LLM 流式输出 token
+    ↓
+增量解析 SSE 数据
+    ↓
+┌─ 检测到普通文本 content → 缓冲，暂不输出（思考阶段）
+├─ 检测到 tool_call id + name → 立即触发 onToolCallStart（UI显示spinner）
+├─ 检测到 tool_call arguments JSON 完整 → 立即触发 onToolCallReady（执行工具！）
+│     ↓
+│   无需等待LLM输出完成！参数解析成功就执行
+│     ↓
+│   Promise.all 并行执行多个就绪的工具
+│     ↓
+│   工具执行完成 → 补发 tool_start 事件（UI更新）+ ai-preview 文档预览
+└─ LLM 输出结束（[DONE]）→ flush 缓冲的content作为thinking文本
+    ↓
+有序组装 tool 消息（按LLM输出顺序，而非执行完成顺序）
+    ↓
+继续下一轮 ReAct 循环（如果还有工具调用）
+    ↓
+最终回复 → 流式输出到聊天区
 ```
 
-**附件方式**：
-- 📎按钮：一键将当前打开的文档加入上下文
-- +按钮：弹出文档选择器，搜索/多选要附加的文档
-- @提及：输入@时弹出文档选择器（类似Notion/Slack）
-- 自动推断：未手动附件时，AI通过search_docs语义搜索自动找到相关文档
+**关键优化点**：
+- **边思考边输出**：thinking 文本实时显示，用户看到"💭 思考中..."的增量内容
+- **工具就绪即执行**：不用等整个响应结束，参数 JSON 一完整就跑工具，大幅减少多轮工具调用的延迟
+- **并行工具执行**：多个工具同时就绪时用 Promise.all 并行跑，总耗时 = max(工具耗时) 而非 sum
+- **错误自修复**：参数错误自动重试、文档不存在自动重查，最多失败 2 次
+- **DSML 过滤**：DeepSeek 模型在流式时可能输出内部 DSML 标记，自动 sanitize 防止泄露到 UI
 
-**Token控制（分层上下文策略）**：
+### 4.5 斜杠命令（Slash Commands）
 
-| 层级 | 内容 | Token成本 | 注入时机 |
-|------|------|-----------|----------|
-| L0 | 当前项目信息、当前文档标题+摘要、最近5-10轮对话 | ~500 | 始终 |
-| L1 | 用户显式附件的文档（单篇≤3000字，最多3篇，超限截断+警告） | 0~9000 | 用户添加时 |
-| L2 | Agent通过search_docs检索的相关片段（每段≈200字，最多5段） | 0~1000 | Agent调用工具时 |
-| L3 | get_document按需读取全文/特定章节（≤3000字） | 0~3000 | Agent明确需要时 |
+- `/gdd [mini|standard] [描述]` — 快速生成 GDD；无描述则进入引导式问答模式
+- `/new` — 创建新对话
+- `/clear` — 清空当前对话消息（不删除对话本身，同时清空 recentToolResults）
+- `/help` — 显示帮助信息
+- `/cancel` 或「取消」— 在引导模式下退出引导
 
-- 附件chip上显示字数，超长文档显示⚠️警告
-- 对话历史采用滑动窗口（保留最近10轮+系统提示+工具结果）
-- get_document支持section参数，可按章节标题读取而不必加载全文
-
-### 4.4 GDD生成流程
+### 4.6 GDD 流式生成流程
 
 ```
 用户输入"/gdd"或描述游戏想法，或点击"生成GDD"
     ↓
-Agent判断需要创建文档 → 调用GDD生成器提取信息
+Agent判断需要创建文档 → 调用GDD生成器提取信息/进入引导
     ↓
-流式输出生成内容 → 调用create_document工具创建文档
+流式输出生成内容 → document:streaming-start 通知UI
+    ↓
+token 逐字推送 → document:streaming-update 右栏实时预览
+    ↓
+最终一次性调用 updateDocument(skipSnapshot: true, reason='gdd_generate')
+    ↓
+（跳过初始快照，最终写入完整内容后才创建版本快照）
     ↓
 文档自动保存为Markdown文件 + 数据库记录
     ↓
 自动切换到Edit模式 → 新文档自动加入上下文附件
     ↓
-聊天区显示结果 + 右栏实时预览生成的文档
+document:ai-done 通知UI完成
+    ↓
+聊天区显示结果 + 右栏显示最终文档
     ↓
 用户可直接继续在Edit模式下修改文档
 ```
 
-### 4.5 智能问答流程（Ask模式）
+### 4.7 文档 AI 编辑流程（Edit模式）
+
+```
+用户切换到Edit模式 + 附件相关文档（或AI自动搜索）
+    ↓
+用户描述修改需求
+    ↓
+document:ai-updating 事件通知UI（显示"AI正在修改..."）
+    ↓
+Agent ReAct循环（流式）：
+  1. 判断需要修改哪些文档
+  2. 调用search_docs/get_document读取当前内容
+  3. 流式生成新内容 → document:ai-preview 实时预览修改
+  4. 调用update_document保存（创建版本快照 reason='ai_edit'）
+    ↓
+document:ai-done 事件通知UI完成，显示预览卡片（字数变化+回滚按钮）
+    ↓
+聊天区显示修改摘要 + 右栏显示更新后的文档
+    ↓
+撤销：点击回滚按钮 → 调用version:rollback创建新快照（reason='rollback'）
+继续修改：直接输入新需求，无需重新进入模式
+```
+
+### 4.8 智能问答流程（Ask模式）
 
 ```
 用户提问（Ask模式）
     ↓
-Agent ReAct循环启动
+Agent ReAct循环启动（流式思考可见）
     ↓
-判断需要检索 → 调用search_docs语义搜索
+判断需要检索 → 调用search_docs语义搜索（RAG向量检索）
     ↓
 拿到相关片段 → 如需更多细节调用get_document读取
     ↓
@@ -353,37 +477,6 @@ Agent ReAct循环启动
 聊天区显示回答（可引用相关文档段落）
 ```
 
-### 4.6 文档编辑流程（Edit模式）
-
-```
-用户切换到Edit模式 + 附件相关文档（或AI自动搜索）
-    ↓
-用户描述修改需求
-    ↓
-Agent ReAct循环：
-  1. 判断需要修改哪些文档
-  2. 调用search_docs/get_document读取当前内容
-  3. 流式生成新内容（前端实时预览文档变化）
-  4. 调用update_document保存（创建版本快照）
-    ↓
-聊天区显示修改摘要 + 右栏显示更新后的文档
-    ↓
-撤销：回退到编辑前版本（保留撤销前的快照）
-继续修改：直接输入新需求，无需重新进入模式
-```
-
-### 4.7 Agent流式体验优化
-
-为解决多轮工具调用导致的响应延迟，采用阶段式进度反馈：
-
-| 阶段 | onStatus回调 | 前端显示 |
-|------|-------------|----------|
-| 思考 | `phase: 'thinking'` | 输入框上方显示"💭 思考中..." |
-| 工具调用 | `phase: 'tool_call', toolName` | "🔍 搜索文档..."、"📖 读取《xxx》..."、"✏️ 修改文档..." |
-| 内容生成 | `phase: 'responding'` | 流式输出token到聊天区+文档预览区 |
-| 完成 | `phase: 'done'` | 清除进度提示，显示完成状态 |
-| 错误 | `phase: 'error', error` | 显示错误提示，恢复输入 |
-
 ---
 
 ## 5. IPC 接口设计
@@ -391,45 +484,33 @@ Agent ReAct循环：
 ### 5.1 设计原则
 
 - **Request/Response 模式**：类似 HTTP，渲染进程发请求，主进程返回结果
-- **统一错误处理**：所有 IPC 调用返回 `{ success: boolean, data?: any, error?: string }`
+- **统一返回格式**：所有 IPC 必须返回 `{ success: boolean, data?: T, error?: string, code?: string }`
 - **命名约定**：`domain:action`，如 `project:list`、`chat:send`
-- **通道注册**：主进程集中注册，渲染进程统一封装
+- **通道注册**：主进程集中注册，渲染进程通过 preload 暴露的 `window.api` 具名方法调用
+- **参数验证**：所有 IPC 入参必须使用 Zod schema 验证
+- **禁止暴露通用 IPC**：preload.ts 不得暴露 `ipcRenderer.invoke`/`ipcRenderer.on` 等通用方法
+- **Preload API 结构**：`window.api.{app,window,project,document,chat,conversation,config,template}`
 
-### 5.2 核心 IPC 通道
+### 5.2 流式事件通道（主→渲染推送）
 
-| 通道 | 方向 | 说明 |
-|------|------|------|
-| **项目管理** | | |
-| `project:list` | 渲染→主 | 获取项目列表（含最近项目） |
-| `project:create` | 渲染→主 | 创建新项目 |
-| `project:update` | 渲染→主 | 更新项目信息 |
-| `project:delete` | 渲染→主 | 删除项目 |
-| `project:get` | 渲染→主 | 获取单个项目详情 |
-| **文档管理** | | |
-| `document:list` | 渲染→主 | 获取项目下的文档列表 |
-| `document:get` | 渲染→主 | 获取文档内容 |
-| `document:create` | 渲染→主 | 创建新文档 |
-| `document:update` | 渲染→主 | 更新文档内容 |
-| `document:delete` | 渲染→主 | 删除文档 |
-| `document:export` | 渲染→主 | 导出文档（MD/其他格式） |
-| **AI 对话** | | |
-| `chat:send` | 渲染→主 | 发送消息（返回完整回复） |
-| `chat:stream` | 渲染→主 | 发送消息（流式返回，SSE 风格） |
-| `chat:history` | 渲染→主 | 获取对话历史 |
-| `chat:clear` | 渲染→主 | 清空对话 |
-| **配置** | | |
-| `config:get` | 渲染→主 | 获取配置 |
-| `config:set` | 渲染→主 | 保存配置 |
-| **系统** | | |
-| `app:info` | 渲染→主 | 获取应用信息（版本、路径等） |
-| `app:openDataFolder` | 渲染→主 | 打开数据目录 |
-| `app:openExternal` | 渲染→主 | 安全打开外部 http(s) 链接 |
-| **窗口控制** | | |
-| `window:minimize` | 渲染→主 | 最小化窗口 |
-| `window:maximize` | 渲染→主 | 最大化/还原窗口（切换） |
-| `window:close` | 渲染→主 | 关闭窗口 |
-| `window:isMaximized` | 渲染→主 | 查询窗口是否最大化 |
-| `window:maximized-changed` | 主→渲染 | 窗口最大化状态变化事件（推送） |
+所有主进程到渲染进程的事件推送通道：
+
+| 通道 | 触发时机 | 数据 |
+|------|----------|------|
+| `chat:stream-token` | 逐 token 流式输出 | `{ content: string }` |
+| `chat:stream-done` | 回复完成 | `{ content, type, createdDocIds, updatedDocIds, toolCalls, usedTools, truncated }` |
+| `chat:stream-error` | 回复出错 | `{ error: string }` |
+| `chat:thinking-update` | Agent 思考状态更新 | `{ phase: 'thinking_text'/'tool_start'/'tool_call', toolName?, thinking_text? }` |
+| `chat:mode-changed` | 权限模式切换 | `{ mode: 'ask'/'edit' }` |
+| `document:streaming-start` | GDD 流式生成开始 | `{ documentId, title }` |
+| `document:streaming-update` | GDD 流式 token 推送 | `{ content, documentId }` |
+| `document:streaming-error` | GDD 流式生成出错 | `{ error, documentId }` |
+| `document:ai-updating` | AI 即将创建/修改文档 | `{ isCreating, isOnlyRename, editSummary }` |
+| `document:ai-preview` | AI 修改文档的预览内容 | `{ content, documentId }` |
+| `document:ai-done` | AI 文档操作完成 | `{ documentId, isCreated, wordCount, prevWordCount }` |
+| `document:created` | 新文档已创建 | `{ id, title, project_id }` |
+| `document:updated` | 文档已更新 | `{ id, title, word_count }` |
+| `window:maximized-changed` | 窗口最大化状态变化 | `{ isMaximized: boolean }` |
 
 ---
 
@@ -439,48 +520,55 @@ Agent ReAct循环：
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│ [≡] 灵感 GDD │ ●当前项目 ▼ │  🔍 搜索文档...⌘K  │ ⚙ │ ─ □ ✕ │ ← 自定义标题栏（拖拽区）
+│ [≡] 灵感 GDD │ ●当前项目 ▼ │  🔍 搜索对话...⌘K  │ ⚙ │ ─ □ ✕ │ ← 自定义标题栏（拖拽区）
 ├──────────┬──────────────────────────────┬───────────────────────┤
 │          │                              │                       │
-│  文档导航 │        对话工作区             │    文档预览/编辑区     │
+│  对话导航 │        对话工作区             │    文档预览/编辑区     │
 │ (可折叠)  │                              │                       │
 │  ┌──────┐│  [Ask ✅] [Edit ✏️]           │  ┌─────────────────┐  │
-│  │ ●01- ││  [新对话] [清空]              │  │ 📄 文档标题      │  │
-│  │ ●02- │├──────────────────────────────┤  │ [编辑][AI修改]  │  │
-│  │ ●03- ││  📎文档1 × 📎文档2 × [+]     │  │ [历史][导出][🗑]│  │
+│  │ 💬对话1││  [+新对话] [清空]            │  │ 📄 文档标题      │  │
+│  │ 💬对话2│├──────────────────────────────┤  │ [编辑][版本历史] │  │
+│  │ 💬对话3││  📎文档1 × 📎文档2 × [+]     │  │ [导出]          │  │
 │  │      ││  (Edit模式附件区)            │  ├─────────────────┤  │
 │  │      │├──────────────────────────────┤  │ # 游戏名称      │  │
 │  │      ││                              │  │ ## 核心玩法     │  │
 │  │      ││  ┌──────────────────────┐    │  │ - ...           │  │
-│  │      ││  │ AI: 这是回复内容...  │    │  │                 │  │
+│  │      ││  │ 💭 思考中...         │    │  │                 │  │
+│  │      ││  │ 🔍 搜索文档...      │    │  │                 │  │
+│  │      ││  │ 🤖 AI: 这是回复...  │    │  │                 │  │
 │  │      ││  └──────────────────────┘    │  │                 │  │
 │  │      ││  ┌──────────────────────┐    │  │                 │  │
-│  │      ││  │ 用户: 我的输入...    │    │  │                 │  │
+│  │      ││  │ 👤 用户: 我的输入...│    │  │                 │  │
 │  │      ││  └──────────────────────┘    │  │                 │  │
-│  ⚠ 配置 │                              │  │                 │  │
-│  [+新建] │  💬 输入消息...        [发送]│  └─────────────────┘  │
+│  │ [+新建]│                              │  └─────────────────┘  │
+│ ╚══════╝│  💬 输入消息...  [继续][发送⏹]│                       │
 └──────────┴──────────────────────────────┴───────────────────────┘
 ```
 
 **Ask/Edit权限模式**：
 - Ask（只读默认）：蓝色发送按钮，AI只能搜索和阅读文档，不能修改
 - Edit（可写）：输入框边框变为accent色，发送按钮显示✏️图标，AI可以创建/修改文档；显示📎附件区域
-- 模式切换不重置对话上下文，可以随时切换
+- 模式切换不重置对话上下文，可以随时切换（Ctrl+E）
 
-**斜杠命令（简化）**：
-- `/gdd [描述]`：快速生成GDD文档
+**斜杠命令**：
+- `/gdd [mini|standard] [描述]`：快速生成GDD文档
 - `/new`：开始新对话
 - `/clear`：清空当前对话历史
 - `/help`：查看帮助
-- `/edit`和`/cancel`已废弃——模式切换通过按钮和快捷键（Ctrl+E）完成，不再需要命令
+- `/cancel`：在引导模式下退出
 
 **快捷键**：
-- `Ctrl/Cmd+K`：聚焦搜索框
-- `Ctrl/Cmd+B`：切换侧边栏
-- `Ctrl/Cmd+N`：新建对话
-- `Ctrl/Cmd+E`：切换Ask/Edit模式
-- `@`：在输入框中提及文档（Edit模式下弹出文档选择器）
-- `Esc`：关闭模态框/取消手动编辑/清除搜索
+- `Ctrl/Cmd+K`: 聚焦搜索框
+- `Ctrl/Cmd+B`: 切换侧边栏
+- `Ctrl/Cmd+N`: 新建对话
+- `Ctrl/Cmd+E`: 切换Ask/Edit权限模式
+- `Esc`: 关闭模态框/取消编辑/清除搜索
+- 编辑器快捷键 `Ctrl+B/I/E/K/S/Enter` 必须调用 `e.stopPropagation()` 防止冲突
+
+**文档编辑器**：
+- 支持 Markdown 源码编辑
+- URL 插入：使用 `[链接文字](https://)` 占位符，自动选中"链接文字"可直接替换
+- 无选中时插入占位符，选中整个占位符文本（类似 VSCode/Typora 行为）
 
 **响应式断点**：
 - `>1024px`：三栏完整显示
@@ -494,7 +582,7 @@ Agent ReAct循环：
 **设计 Token 系统**（CSS 变量）：
 - **颜色**：`--color-bg-primary` / `--color-bg-secondary` / `--color-bg-tertiary`（三级灰阶背景）；`--color-accent`（靛蓝主色 `#6366f1`）；`--color-text-primary` / `--color-text-secondary` / `--color-text-tertiary`（三级文字）；`--color-border`（统一边框色）；`--color-success` / `--color-danger` / `--color-warning`（语义色）
 - **圆角**：`--radius-sm`(4px) / `--radius-md`(8px) / `--radius-lg`(12px)，基于 4px 倍数
-- **间距**：`--space-1`(4px) ~ `--space-8`(32px)，基于 4px 倍数
+- **间距**：使用 CSS `gap` 属性（如 `var(--space-2)`）而非 inline margin
 - **字号**：`--font-size-xs`(11px) ~ `--font-size-xl`(18px)
 - **过渡**：`--transition-fast`(150ms) / `--transition-normal`(200ms)
 - **阴影**：`--shadow-sm` / `--shadow-md` / `--shadow-lg`
@@ -503,48 +591,46 @@ Agent ReAct循环：
 
 **UI 风格一致性铁律**：
 1. 所有颜色必须使用 CSS 变量，禁止硬编码颜色值
-2. 按钮统一使用 `btn-primary` / `btn-secondary` / `btn-ghost` 等预置类
-3. 模态框统一使用 `modal-overlay` + `modal-container` 结构，支持点击遮罩关闭和 Esc 关闭
-4. 所有图标使用 lucide，通过 `data-lucide` 属性统一渲染
-5. 消息提示统一使用 `toast()` 函数
-6. 所有 IPC 调用返回 `{ success, data?, error? }` 统一格式
+2. 按钮统一使用 `.btn-primary` / `.btn-secondary` / `.btn-danger` / `.btn-ghost` 类，小按钮加 `-sm` 后缀
+3. 按钮内图标保持 14px 尺寸
+4. 模态框统一使用 `.modal-overlay` + `.modal-container` 结构，支持点击遮罩关闭和 Esc 关闭，支持 `danger` 类型红色样式
+5. 所有图标使用 lucide，通过 `data-lucide` 属性统一渲染
+6. 消息提示统一使用 `toast()` 函数
+7. 所有用户可见错误消息必须 HTML 转义（`escapeHtml()`）防止 XSS
+8. 禁止使用 Electron 原生 `prompt()`/`alert()`/`confirm()`（现代版本不支持），使用自定义模态框
+
+**安全规范**：
+- 外部 URL 打开：仅允许 `http:` / `https:` 协议，禁止 `file:` / `javascript:` 等，使用 `openExternalSafe()` 白名单校验
+- `setWindowOpenHandler`：所有新窗口请求走 `openExternalSafe`，默认 `action: 'deny'`
+
+**动画**：
+- 微交互优先：hover 状态、淡入效果、模态框过渡使用纯 CSS
+- 消息/步骤动画：RAF 批量渲染、流式光标效果、工具步骤活动流
 
 ---
 
-## 7. 扩展点与未来规划
+## 7. 向量检索与 RAG
 
-### 7.1 可插拔的飞书接入
+### 7.1 文档分块与索引
 
-飞书不作为默认入口，但保留接入能力：
+- **触发时机**：文档 create/update 后 `indexDocument()` 异步执行，失败仅 log warn，不阻塞主流程
+- **删除同步**：删除文档必须同步调用 `removeDocumentChunks()` 清理向量分块
+- **分块策略**：按段落/章节智能分块，每块约 200-500 字
+- **Embedding**：使用 @xenova/transformers 本地运行向量模型，模型缓存到 `models/` 目录
 
-- 配置开关：`FEISHU_ENABLED=false`
-- 开启后：后台运行飞书事件消费，消息处理逻辑复用
-- 适用场景：团队多人使用时，可选择开启飞书入口
+### 7.2 RAG 检索流程
 
-### 7.2 文档版本历史（已实现）
-
-- 每次文档修改自动保存版本快照
-- 支持查看历史版本内容、回滚到任意版本
-- 回滚时自动将当前内容保存为新版本，不会丢失历史
-- 版本原因标签：创建/手动编辑/AI修改/GDD生成/版本回滚
-
-### 7.3 多文档类型
-
-当前只有 GDD，未来可扩展：
-- 角色设定文档
-- 关卡设计文档
-- 数值平衡表
-- 美术需求文档
-- 技术设计文档
-
-每种文档有对应的模板和 AI 生成能力。
-
-### 7.4 系统级集成
-
-- 全局快捷键唤起（如 Ctrl+Shift+G）
-- 系统托盘常驻
-- 通知提醒（如 GDD 生成完成通知）
-- 文件关联（双击 .md 文件用应用打开）
+```
+用户提问（Ask模式）
+    ↓
+Agent 调用 search_docs 工具
+    ↓
+查询 doc_chunks 表（向量相似度 + 关键词匹配）
+    ↓
+返回 Top-K 相关片段（每段≈200字，最多5段）
+    ↓
+Agent 如需要完整内容，再调用 get_document 读取特定章节
+```
 
 ---
 
@@ -553,15 +639,37 @@ Agent ReAct循环：
 | 决策 | 收益 | 代价 | 适用场景 |
 |------|------|------|----------|
 | **Electron 而非 Tauri** | 100% 复用 Node 代码，开发快 3-5 倍 | 安装包大（~100MB） | 快速验证产品阶段 |
-| **单文件 HTML 而非多模块打包** | 零构建步骤，修改即生效，调试简单 | 文件较长（~3000行），无组件化 | 界面复杂度中等、快速迭代阶段 |
+| **单文件 HTML 而非多模块打包** | 零构建步骤，修改即生效，调试简单 | 文件较长，无组件化 | 界面复杂度中等、快速迭代阶段 |
 | **原生 JS 而非框架** | 零构建，开发快，无依赖地狱 | 复杂交互时代码组织需要自律 | 界面复杂度中等的应用 |
-| **SQL.js 而非 better-sqlite3** | 无编译依赖，Windows 直接跑 | 性能稍低（但足够） | 中小规模数据，跨平台兼容 |
+| **SQL.js 而非 better-sqlite3** | 无编译依赖，Windows 直接跑 | 性能稍低（但足够）；需手动防抖写入 | 中小规模数据，跨平台兼容 |
 | **三栏统一工作台** | 文档+对话同屏，无页面切换，工作流不中断 | 小屏（<1024px）需要折叠预览区 | 文档是核心工作对象的深度工作场景 |
-| **无边框自定义标题栏** | UI 完全可控，视觉一致性高，可集成搜索/项目切换 | 失去部分原生窗口行为（Aero Snap、系统菜单等） | 追求产品感和统一视觉体验 |
-| **设置页模态框而非独立页面** | 不打断当前工作上下文 | 复杂设置表单空间有限 | 设置项不多、快速配置场景 |
+| **无边框自定义标题栏** | UI 完全可控，视觉一致性高 | 失去部分原生窗口行为（Aero Snap等） | 追求产品感和统一视觉体验 |
 | **单用户而非多用户** | 架构简单，无权限/同步问题 | 团队协作受限 | 制作人/主策划个人深度使用 |
 | **本地存储而非云端** | 数据安全，零服务器成本 | 多设备同步需要额外方案 | 单机深度使用场景 |
-| **Ask/Edit双权限模式而非多模式切换** | 只有两种简单状态（只读/可写），用户不困惑；类比Cursor的Ask/Edit符合用户心智；Edit模式有明确视觉提示防误操作 | 比"所有输入都是编辑指令"的持续模式少了一点"沉浸编辑"感 | 需要平衡安全性和便捷性的AI文档工具 |
-| **统一Agent+Tools而非硬编码分支** | 所有AI操作走同一个ReAct循环，架构统一；新增能力只需注册新工具；工具权限可按模式动态控制 | 多轮工具调用比单次LLM调用延迟稍高（需阶段式进度反馈补偿） | 需要可扩展Agent能力的产品 |
-| **上下文附件机制而非自动绑定当前文档** | 用户明确控制AI能看到什么文档（📎附件+@mention）；支持多文档同时编辑；降低无关文档的token消耗 | 需要用户多一步操作（点📎或@），但有RAG自动检索兜底 | 需要灵活控制AI上下文的多文档编辑场景 |
-| **分层上下文注入而非全量塞prompt** | L0始终注入+L1用户附件+L2 RAG检索+L3按需读取，token用量可控；单文档3000字/3篇上限 | 实现复杂度略高（文档截断、章节读取、字数警告） | 长文档/多文档场景避免context overflow |
+| **Ask/Edit双权限模式** | 只有两种简单状态（只读/可写），类比Cursor符合用户心智；Edit模式有明确视觉提示防误操作 | 比持续编辑模式少一点"沉浸感" | 需要平衡安全性和便捷性的AI文档工具 |
+| **流式ReAct而非批次ReAct** | 思考过程实时可见；工具就绪即执行减少等待；并行工具大幅提速 | 实现复杂度高；需处理增量解析边界case | 追求 Codex/Claude Code 级别的流畅体验 |
+| **最近一轮工具结果缓存** | 避免刚读过的文档重复调用工具；节省token和延迟 | 只有单轮记忆，多轮追问仍需重读；文档更新时需失效缓存 | 折中token成本、信息衰减、实现复杂度的MVP方案 |
+| **GDD流式生成跳过快照** | 避免流式过程中每token都写版本历史造成大量无用快照 | 生成失败可能丢失内容（但最终是一次性完整写入） | 长文档流式生成场景 |
+| **本地Embedding而非云端API** | 零成本、数据不出本地、离线可用 | 首次加载模型慢；向量质量不如商用API | 本地优先、隐私敏感场景 |
+
+---
+
+## 9. 错误处理与可靠性
+
+### 9.1 全局错误处理
+
+- 主进程：监听 `uncaughtException` 和 `unhandledRejection`，Pino 记录 error 日志
+- 渲染进程：`window.onerror` 和 `unhandledrejection` 全局监听
+- 数据库保存：失败重试 5 次，每次间隔 500ms，记录 error 日志但不崩溃
+
+### 9.2 消息持久化保证
+
+- 用户消息保存后才调用 LLM
+- 错误路径必须先保存 assistant 错误消息再返回，防止孤立用户消息
+- respond() 返回值必须包含 `{ success: true, data: payload }`，前端使用后端权威版本更新UI，避免 IPC 竞态
+
+### 9.3 取消机制
+
+- 每个对话状态维护独立的 AbortController
+- 用户点"停止"或发新消息时 abort 上一个请求
+- abort 后清理状态，不残留半完成的消息

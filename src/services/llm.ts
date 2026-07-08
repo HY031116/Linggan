@@ -51,7 +51,12 @@ export interface LLMOptions {
   tools?: ToolDefinition[];
   signal?: AbortSignal;
   onToolCallStart?: (tc: { index: number; id: string; name: string }) => void;
-  onToolCallReady?: (tc: { index: number; id: string; name: string; arguments: Record<string, unknown> }) => void;
+  onToolCallReady?: (tc: {
+    index: number;
+    id: string;
+    name: string;
+    arguments: Record<string, unknown>;
+  }) => void;
 }
 
 export type FinishReason = 'stop' | 'length' | 'content_filter' | 'tool_calls' | null;
@@ -88,10 +93,7 @@ export class LLMProvider {
     this.config = { ...this.config, ...config };
   }
 
-  async chat(
-    messages: LLMMessage[],
-    options: LLMOptions = {}
-  ): Promise<LLMResponse> {
+  async chat(messages: LLMMessage[], options: LLMOptions = {}): Promise<LLMResponse> {
     const {
       temperature = this.config.temperature,
       max_tokens = this.config.max_tokens,
@@ -114,7 +116,10 @@ export class LLMProvider {
       payload.tool_choice = 'auto';
     }
 
-    logger.debug({ url, model, messageCount: messages.length, hasTools: !!tools }, '调用大模型 API');
+    logger.debug(
+      { url, model, messageCount: messages.length, hasTools: !!tools },
+      '调用大模型 API',
+    );
 
     const maxRetries = 3;
     let lastError: Error | null = null;
@@ -122,15 +127,13 @@ export class LLMProvider {
     for (let attempt = 0; attempt < maxRetries; attempt++) {
       try {
         const timeoutSignal = AbortSignal.timeout(60000);
-        const combinedSignal = signal
-          ? AbortSignal.any([signal, timeoutSignal])
-          : timeoutSignal;
+        const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 
         const response = await fetch(url, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${this.config.api_key}`,
+            Authorization: `Bearer ${this.config.api_key}`,
           },
           body: JSON.stringify(payload),
           signal: combinedSignal,
@@ -141,7 +144,7 @@ export class LLMProvider {
           throw new Error(`API 请求失败: ${response.status} ${response.statusText} - ${errorText}`);
         }
 
-        const data = await response.json() as any;
+        const data = (await response.json()) as any;
         const choice = data.choices?.[0];
         const message = choice?.message || {};
 
@@ -149,13 +152,16 @@ export class LLMProvider {
         const tool_calls: ToolCall[] | undefined = message.tool_calls;
         const finishReason: FinishReason = choice?.finish_reason || null;
 
-        logger.debug({
-          contentLength: content?.length || 0,
-          hasToolCalls: !!tool_calls,
-          toolCallCount: tool_calls?.length || 0,
-          finishReason,
-          usage: data.usage,
-        }, '大模型 API 调用成功');
+        logger.debug(
+          {
+            contentLength: content?.length || 0,
+            hasToolCalls: !!tool_calls,
+            toolCallCount: tool_calls?.length || 0,
+            finishReason,
+            usage: data.usage,
+          },
+          '大模型 API 调用成功',
+        );
 
         return {
           content,
@@ -172,7 +178,7 @@ export class LLMProvider {
 
         if (attempt < maxRetries - 1) {
           const delay = Math.pow(2, attempt) * 1000;
-          await new Promise(resolve => setTimeout(resolve, delay));
+          await new Promise((resolve) => setTimeout(resolve, delay));
         }
       }
     }
@@ -184,7 +190,7 @@ export class LLMProvider {
   async chatStream(
     messages: LLMMessage[],
     onToken: (token: string) => void,
-    options: LLMOptions = {}
+    options: LLMOptions = {},
   ): Promise<StreamResult> {
     const {
       temperature = this.config.temperature,
@@ -211,7 +217,10 @@ export class LLMProvider {
       payload.tool_choice = 'auto';
     }
 
-    logger.debug({ url, model, messageCount: messages.length, hasTools: !!tools }, '调用大模型流式 API');
+    logger.debug(
+      { url, model, messageCount: messages.length, hasTools: !!tools },
+      '调用大模型流式 API',
+    );
 
     const maxRetries = 2;
     let lastError: Error | null = null;
@@ -220,15 +229,13 @@ export class LLMProvider {
       let eventsFired = false;
       try {
         const timeoutSignal = AbortSignal.timeout(120000);
-        const combinedSignal = signal
-          ? AbortSignal.any([signal, timeoutSignal])
-          : timeoutSignal;
+        const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 
         const response = await fetch(url, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${this.config.api_key}`,
+            Authorization: `Bearer ${this.config.api_key}`,
           },
           body: JSON.stringify(payload),
           signal: combinedSignal,
@@ -248,13 +255,21 @@ export class LLMProvider {
         let sseBuffer = '';
         let fullContent = '';
         let finishReason: FinishReason = null;
-        const toolCallDeltas: Map<number, { id?: string; name?: string; arguments: string; started: boolean; ready: boolean }> = new Map();
+        const toolCallDeltas: Map<
+          number,
+          { id?: string; name?: string; arguments: string; started: boolean; ready: boolean }
+        > = new Map();
 
         const fireStart = (idx: number, id: string, name: string) => {
           eventsFired = true;
           onToolCallStart?.({ index: idx, id, name });
         };
-        const fireReady = (idx: number, id: string, name: string, args: Record<string, unknown>) => {
+        const fireReady = (
+          idx: number,
+          id: string,
+          name: string,
+          args: Record<string, unknown>,
+        ) => {
           eventsFired = true;
           onToolCallReady?.({ index: idx, id, name, arguments: args });
         };
@@ -324,9 +339,13 @@ export class LLMProvider {
         };
 
         try {
+          // eslint-disable-next-line no-constant-condition
           while (true) {
             if (signal?.aborted) {
-              try { reader.cancel(); } catch {}
+              try {
+                reader.cancel();
+                // eslint-disable-next-line no-empty
+              } catch {}
               throw new DOMException('Aborted', 'AbortError');
             }
             const { done, value } = await reader.read();
@@ -344,17 +363,27 @@ export class LLMProvider {
             sseBuffer = '';
           }
         } finally {
-          try { reader.releaseLock(); } catch {}
+          try {
+            reader.releaseLock();
+            // eslint-disable-next-line no-empty
+          } catch {}
         }
 
         for (const [idx, tc] of toolCallDeltas) {
+          if (tc.name && !tc.id) {
+            tc.id = `call_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+          }
           if (!tc.started && tc.id && tc.name) {
             tc.started = true;
             fireStart(idx, tc.id, tc.name);
           }
           if (!tc.ready && tc.id && tc.name) {
             let parsed: Record<string, unknown> | null = null;
-            try { parsed = JSON.parse(tc.arguments || '{}'); } catch { parsed = {}; }
+            try {
+              parsed = JSON.parse(tc.arguments || '{}');
+            } catch {
+              parsed = {};
+            }
             if (parsed && typeof parsed === 'object') {
               tc.ready = true;
               fireReady(idx, tc.id, tc.name, parsed);
@@ -382,9 +411,15 @@ export class LLMProvider {
         }
 
         if (finishReason === 'length') {
-          logger.warn({ contentLength: fullContent.length, max_tokens }, '流式输出因达到 max_tokens 被截断');
+          logger.warn(
+            { contentLength: fullContent.length, max_tokens },
+            '流式输出因达到 max_tokens 被截断',
+          );
         } else {
-          logger.debug({ contentLength: fullContent.length, toolCallCount: tool_calls.length, finishReason }, '大模型流式 API 调用成功');
+          logger.debug(
+            { contentLength: fullContent.length, toolCallCount: tool_calls.length, finishReason },
+            '大模型流式 API 调用成功',
+          );
         }
 
         const result: StreamResult = { content: fullContent, finishReason };
@@ -396,14 +431,17 @@ export class LLMProvider {
           throw error;
         }
         if (eventsFired) {
-          logger.warn({ error: lastError.message }, '流式过程中已触发工具事件，不重试以避免重复执行');
+          logger.warn(
+            { error: lastError.message },
+            '流式过程中已触发工具事件，不重试以避免重复执行',
+          );
           throw error;
         }
         logger.warn({ error: lastError.message, attempt: attempt + 1 }, '大模型流式 API 调用失败');
 
         if (attempt < maxRetries - 1) {
           const delay = Math.pow(2, attempt) * 1000;
-          await new Promise(resolve => setTimeout(resolve, delay));
+          await new Promise((resolve) => setTimeout(resolve, delay));
         }
       }
     }
