@@ -3253,12 +3253,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const start = editor.selectionStart;
       const end = editor.selectionEnd;
       const selected = editor.value.substring(start, end);
-      const text = selected || placeholder || '';
+      const hasSelection = selected.length > 0;
+      const text = hasSelection ? selected : (placeholder || '');
       const newText = before + text + after;
       editor.value = editor.value.substring(0, start) + newText + editor.value.substring(end);
-      const cursorPos = start + before.length;
-      editor.selectionStart = selected ? cursorPos + text.length : cursorPos;
-      editor.selectionEnd = selected ? cursorPos + text.length : cursorPos;
+      if (hasSelection) {
+        editor.selectionStart = start + before.length;
+        editor.selectionEnd = start + before.length + text.length;
+      } else {
+        editor.selectionStart = start + before.length;
+        editor.selectionEnd = start + before.length + text.length;
+      }
       editor.focus();
       updateEditorStatus();
     }
@@ -3322,16 +3327,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         const mod = e.ctrlKey || e.metaKey;
         if (mod && !e.shiftKey && !e.altKey) {
           switch (e.key.toLowerCase()) {
-            case 's': e.preventDefault(); saveDocEdit(); return;
-            case 'b': e.preventDefault(); wrapEditorSelection(editor, '**', '**', '粗体文字'); return;
-            case 'i': e.preventDefault(); wrapEditorSelection(editor, '*', '*', '斜体文字'); return;
-            case 'e': e.preventDefault(); wrapEditorSelection(editor, '`', '`', '代码'); return;
-            case 'k': e.preventDefault(); {
-              const url = prompt('输入链接地址:', 'https://');
-              if (url) wrapEditorSelection(editor, '[', '](' + url + ')', '链接文字');
-              return;
-            }
-            case 'enter': e.preventDefault(); saveDocEdit(); return;
+            case 's': e.preventDefault(); e.stopPropagation(); saveDocEdit(); return;
+            case 'b': e.preventDefault(); e.stopPropagation(); wrapEditorSelection(editor, '**', '**', '粗体文字'); return;
+            case 'i': e.preventDefault(); e.stopPropagation(); wrapEditorSelection(editor, '*', '*', '斜体文字'); return;
+            case 'e': e.preventDefault(); e.stopPropagation(); wrapEditorSelection(editor, '`', '`', '代码'); return;
+            case 'k': e.preventDefault(); e.stopPropagation(); wrapEditorSelection(editor, '[', '](https://)', '链接文字'); return;
+            case 'enter': e.preventDefault(); e.stopPropagation(); saveDocEdit(); return;
           }
         }
         if (mod && e.shiftKey && !e.altKey) {
