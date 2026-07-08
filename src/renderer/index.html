@@ -1212,6 +1212,27 @@ input, textarea { font-family: inherit; }
   0%, 50% { opacity: 1; }
   51%, 100% { opacity: 0; }
 }
+.continue-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--space-3);
+  padding: 6px 14px;
+  font-size: var(--text-xs);
+  color: var(--color-accent);
+  background: var(--color-accent-bg);
+  border: 1px solid var(--color-accent-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+.continue-btn:hover {
+  background: var(--color-accent);
+  color: white;
+}
+.continue-btn:active {
+  transform: scale(0.97);
+}
 .chat-message.assistant .message-bubble {
   background: var(--color-bg-tertiary);
   border-left: 3px solid transparent;
@@ -1704,9 +1725,23 @@ input, textarea { font-family: inherit; }
   background: var(--gradient-accent);
   flex-shrink: 0;
   transition: all var(--transition-fast);
+  border: none;
+  color: white;
+  cursor: pointer;
+}
+.send-btn svg {
+  transition: transform 0.2s ease, opacity 0.15s ease;
+}
+.send-btn.stop-btn svg {
+  animation: pulseStop 1.5s ease-in-out infinite;
+}
+@keyframes pulseStop {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
 }
 .send-btn:hover { box-shadow: var(--glow-accent); }
-.send-btn:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
+.send-btn:active:not(:disabled) { transform: scale(0.94); }
+.send-btn:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; transform: none; }
 .send-btn.stop-btn {
   background: var(--color-error);
 }
@@ -2556,14 +2591,22 @@ input, textarea { font-family: inherit; }
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0,0,0,0.6);
-  display: none;
+  background: rgba(0,0,0,0);
+  display: flex;
   align-items: center;
   justify-content: center;
   z-index: var(--z-modal);
+  backdrop-filter: blur(0px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, background 0.2s ease, backdrop-filter 0.2s ease;
+}
+.modal-overlay.show {
+  opacity: 1;
+  pointer-events: auto;
+  background: rgba(0,0,0,0.6);
   backdrop-filter: blur(4px);
 }
-.modal-overlay.show { display: flex; }
 .modal {
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
@@ -2575,6 +2618,14 @@ input, textarea { font-family: inherit; }
   display: flex;
   flex-direction: column;
   max-height: 80vh;
+  transform: scale(0.95) translateY(8px);
+  opacity: 0;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+  transition-delay: 0.05s;
+}
+.modal-overlay.show .modal {
+  transform: scale(1) translateY(0);
+  opacity: 1;
 }
 .modal--large .modal { max-width: 800px; width: 90vw; }
 .modal-title {
@@ -4367,9 +4418,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
     }
 
-    async function sendMessage() {
+    async function sendMessage(presetText) {
       const input = $('chatInput');
-      const text = input.value.trim();
+      const text = (presetText || input.value).trim();
       if (!text || state.isLoading) return;
       if (!state.currentProjectId) { toast('请先选择一个项目', 'error'); return; }
       if (!state.hasLLMConfig) { toast('请先配置 API Key', 'error'); return; }
@@ -4401,8 +4452,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       sendBtnIcon.setAttribute('data-lucide', 'square');
       lucide.createIcons();
       addChatMessage('user', text);
-      input.value = '';
-      input.style.height = 'auto';
+      if (!presetText) {
+        input.value = '';
+        input.style.height = 'auto';
+      }
 
       isStreamingDone = false;
       fullResponse = '';
@@ -4572,6 +4625,20 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
               }
               if (docEdits.length > 0) {
                 renderDocEditCards(streaming, docEdits);
+              }
+              const wasTruncated = (result.data?.truncated) || (reply && (reply.includes('输出已达到长度上限') || reply.includes('_（已停止）_')));
+              if (wasTruncated && !streaming.querySelector('.continue-btn')) {
+                const contentDiv = streaming.querySelector('.message-content');
+                if (contentDiv) {
+                  const btn = document.createElement('button');
+                  btn.className = 'continue-btn';
+                  btn.innerHTML = '<i data-lucide="refresh-cw" style="width:12px;height:12px;"></i><span>继续生成</span>';
+                  btn.addEventListener('click', () => {
+                    btn.remove();
+                    sendMessage('请继续', true);
+                  });
+                  contentDiv.appendChild(btn);
+                }
               }
               if (!streaming.querySelector('.message-meta')) {
                 const contentDiv = streaming.querySelector('.message-content');
