@@ -57,6 +57,7 @@ export type FinishReason = 'stop' | 'length' | 'content_filter' | 'tool_calls' |
 export interface StreamResult {
   content: string;
   finishReason: FinishReason;
+  tool_calls?: ToolCall[];
 }
 
 interface LLMProviderConfig {
@@ -242,6 +243,7 @@ export class LLMProvider {
         let sseBuffer = '';
         let fullContent = '';
         let finishReason: FinishReason = null;
+        const toolCallDeltas: Map<number, { id?: string; name?: string; arguments: string }> = new Map();
 
         const processSseLine = (line: string) => {
           const trimmed = line.replace(/\r$/, '');
@@ -255,6 +257,19 @@ export class LLMProvider {
             if (choice.delta?.content) {
               fullContent += choice.delta.content;
               onToken(choice.delta.content);
+            }
+            if (choice.delta?.tool_calls && Array.isArray(choice.delta.tool_calls)) {
+              for (const tcDelta of choice.delta.tool_calls) {
+                const idx = tcDelta.index ?? 0;
+                let existing = toolCallDeltas.get(idx);
+                if (!existing) {
+                  existing = { arguments: '' };
+                  toolCallDeltas.set(idx, existing);
+                }
+                if (tcDelta.id) existing.id = tcDelta.id;
+                if (tcDelta.function?.name) existing.name = tcDelta.function.name;
+                if (tcDelta.function?.arguments) existing.arguments += tcDelta.function.arguments;
+              }
             }
             if (choice.finish_reason) {
               finishReason = choice.finish_reason as FinishReason;
@@ -297,17 +312,34 @@ export class LLMProvider {
           try { reader.releaseLock(); } catch {}
         }
 
-        if (!fullContent && finishReason !== 'length') {
+        const tool_calls: ToolCall[] = [];
+        for (const [, tc] of toolCallDeltas) {
+          if (tc.name) {
+            tool_calls.push({
+              id: tc.id || `call_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+              type: 'function',
+              function: {
+                name: tc.name,
+                arguments: tc.arguments || '{}',
+              },
+            });
+          }
+        }
+
+        const hasToolCalls = tool_calls.length > 0;
+        if (!fullContent && finishReason !== 'length' && !hasToolCalls) {
           throw new Error('流式响应为空');
         }
 
         if (finishReason === 'length') {
           logger.warn({ contentLength: fullContent.length, max_tokens }, '流式输出因达到 max_tokens 被截断');
         } else {
-          logger.debug({ contentLength: fullContent.length, finishReason }, '大模型流式 API 调用成功');
+          logger.debug({ contentLength: fullContent.length, toolCallCount: tool_calls.length, finishReason }, '大模型流式 API 调用成功');
         }
 
-        return { content: fullContent, finishReason };
+        const result: StreamResult = { content: fullContent, finishReason };
+        if (tool_calls.length > 0) result.tool_calls = tool_calls;
+        return result;
       } catch (error) {
         lastError = error as Error;
         if ((error as any)?.name === 'AbortError') {

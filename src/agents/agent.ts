@@ -175,24 +175,30 @@ export const runAgentStream = async (
     iterations++;
     logger.debug({ iteration: iterations }, 'Agent 迭代中...');
 
-    // 决策轮：非流式 + tools，判断是否需要调用工具
-    const response = await llm.chat(agentMessages, {
+    let streamContent = '';
+    let streamToolCalls: ReturnType<typeof parseToolCalls> = [];
+    let streamFinishReason: FinishReason = null;
+
+    const streamResult = await llm.chatStream(agentMessages, (token) => {
+      streamContent += token;
+    }, {
       model,
       temperature,
       tools,
       signal,
     });
 
-    const toolCalls = parseToolCalls(response);
-    const responseContent = response.content || '';
+    streamContent = stripDSML(streamContent);
+    streamFinishReason = streamResult.finishReason;
+    streamToolCalls = parseToolCalls(streamResult);
 
     const assistantMsg: LLMMessage = {
       role: 'assistant',
-      content: responseContent,
+      content: streamContent,
     };
 
-    if (toolCalls.length > 0) {
-      assistantMsg.tool_calls = toolCalls.map(tc => ({
+    if (streamToolCalls.length > 0) {
+      assistantMsg.tool_calls = streamToolCalls.map(tc => ({
         id: tc.id,
         type: 'function' as const,
         function: {
@@ -204,13 +210,13 @@ export const runAgentStream = async (
 
     agentMessages.push(assistantMsg);
 
-    if (toolCalls.length === 0) {
-      logger.debug({ iterations, finishReason: response.finishReason, contentLen: responseContent.length }, 'Agent 完成（无工具调用）');
+    if (streamToolCalls.length === 0) {
+      logger.debug({ iterations, finishReason: streamFinishReason, contentLen: streamContent.length }, 'Agent 完成（无工具调用）');
       onStatus?.({ phase: 'responding' });
 
-      if (response.finishReason === 'stop' && responseContent) {
-        finalContent = emitContentAsStream(responseContent, onToken);
-        finalFinishReason = response.finishReason;
+      if (streamContent) {
+        finalContent = emitContentAsStream(streamContent, onToken);
+        finalFinishReason = streamFinishReason;
       } else {
         agentMessages.pop();
         const res = await createSanitizedStream(llm, agentMessages, onToken, { model, temperature, signal });
@@ -220,12 +226,11 @@ export const runAgentStream = async (
       break;
     }
 
-    if (responseContent.trim()) {
-      const thinkingContent = stripDSML(responseContent.trim());
-      if (thinkingContent) {
-        onStatus?.({ phase: 'thinking_text', thinkingText: thinkingContent });
-      }
+    if (streamContent.trim()) {
+      onStatus?.({ phase: 'thinking_text', thinkingText: streamContent.trim() });
     }
+
+    const toolCalls = streamToolCalls;
 
     for (const tc of toolCalls) {
       const toolArgs = tc.arguments as Record<string, unknown>;
