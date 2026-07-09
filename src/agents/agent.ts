@@ -1,5 +1,5 @@
 import { getLLMProvider, LLMMessage, FinishReason } from '../services/llm.js';
-import { toolsToFunctionSchema, executeToolCall, AgentContext } from './tools.js';
+import { toolsToFunctionSchema, executeToolCall, AgentContext, READ_ONLY_TOOLS, WRITE_TOOLS } from './tools.js';
 import { logger } from '../utils/logger.js';
 
 const DSML_MARKER = '<|DSML|>';
@@ -123,12 +123,9 @@ export const runAgentStream = async (
   options: AgentStreamOptions = {},
   onStatus?: AgentStatusCallback,
 ): Promise<AgentStreamResult> => {
-  const { maxIterations = 5, model, temperature, signal, allowedTools } = options;
+  const { maxIterations = 5, model, temperature, signal } = options;
 
   const llm = getLLMProvider();
-
-  const tools = context.projectId ? toolsToFunctionSchema(allowedTools) : [];
-  const hasTools = tools.length > 0;
 
   const agentMessages: LLMMessage[] = [...messages];
 
@@ -147,31 +144,36 @@ export const runAgentStream = async (
 
   onStatus?.({ phase: 'thinking' });
 
-  // 无工具可用，直接流式回答
-  if (!hasTools) {
-    onStatus?.({ phase: 'responding' });
-    const res = await createSanitizedStream(llm, agentMessages, onToken, {
-      model,
-      temperature,
-      signal,
-    });
-    finalContent = res.content;
-    finalFinishReason = res.finishReason;
-    onStatus?.({ phase: 'done' });
-    return {
-      content: finalContent,
-      toolCalls: 0,
-      iterations: 0,
-      usedTools: [],
-      finishReason: finalFinishReason,
-      toolResults: [],
-    };
-  }
-
   while (iterations < maxIterations) {
     throwIfAborted();
     iterations++;
     logger.debug({ iteration: iterations }, 'Agent 迭代中...');
+
+    const currentAllowedTools = context.projectId
+      ? (context.permissionMode === 'edit' ? WRITE_TOOLS : READ_ONLY_TOOLS)
+      : [];
+    const tools = context.projectId ? toolsToFunctionSchema(currentAllowedTools) : [];
+    const hasTools = tools.length > 0;
+
+    if (!hasTools && iterations === 1) {
+      onStatus?.({ phase: 'responding' });
+      const res = await createSanitizedStream(llm, agentMessages, onToken, {
+        model,
+        temperature,
+        signal,
+      });
+      finalContent = res.content;
+      finalFinishReason = res.finishReason;
+      onStatus?.({ phase: 'done' });
+      return {
+        content: finalContent,
+        toolCalls: 0,
+        iterations: 0,
+        usedTools: [],
+        toolResults: [],
+        finishReason: finalFinishReason,
+      };
+    }
 
     let contentBuffer = '';
     let seenToolCall = false;
@@ -219,7 +221,10 @@ export const runAgentStream = async (
       if (result.newWordCount !== undefined) toolData.newWordCount = result.newWordCount;
       if (result.wordDelta !== undefined) toolData.wordDelta = result.wordDelta;
       if (result.isOnlyRename !== undefined) toolData.isOnlyRename = result.isOnlyRename;
-      if (!result.documentId && (tcName === 'create_document' || tcName === 'update_document')) {
+      if (result.newContent !== undefined) toolData.newContent = result.newContent;
+      toolData.success = result.success;
+      if (result.error) toolData.error = result.error;
+      if (!result.documentId && (tcName === 'create_document' || tcName === 'update_document' || tcName === 'edit_document')) {
         const idMatch = result.content.match(/文档ID[：:]\s*(\S+)/);
         if (idMatch) toolData.documentId = idMatch[1];
         const titleMatch = result.content.match(/文档[已]?[创建更新]+[：:]\s*\*{0,2}([^**\n]+)/);
@@ -236,7 +241,7 @@ export const runAgentStream = async (
 
       let resultDocId: string | undefined =
         result.documentId || (toolData.documentId as string | undefined);
-      if (!resultDocId && (tcName === 'create_document' || tcName === 'update_document')) {
+      if (!resultDocId && (tcName === 'create_document' || tcName === 'update_document' || tcName === 'edit_document')) {
         const idMatch = result.content.match(/文档ID[：:]\s*(\S+)/);
         if (idMatch) resultDocId = idMatch[1];
       }

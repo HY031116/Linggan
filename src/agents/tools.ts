@@ -1,5 +1,8 @@
 import type { ToolDefinition, ToolCall } from '../services/llm.js';
 
+export const READ_ONLY_TOOLS = ['search_docs', 'get_document', 'list_documents', 'get_current_project'];
+export const WRITE_TOOLS = [...READ_ONLY_TOOLS, 'create_document', 'edit_document', 'update_document'];
+
 export interface ToolParameter {
   name: string;
   type: 'string' | 'number' | 'boolean' | 'array' | 'object';
@@ -37,6 +40,7 @@ export interface ToolResult {
   newWordCount?: number;
   wordDelta?: number;
   isOnlyRename?: boolean;
+  newContent?: string;
 }
 
 export interface Tool {
@@ -127,7 +131,7 @@ const parametersToJsonSchema = (params: ToolParameter[]): Record<string, unknown
 
 export const executeToolCall = async (
   toolCall: AgentToolCall,
-  context: AgentContext
+  context: AgentContext,
 ): Promise<ToolResult> => {
   const tool = tools.get(toolCall.name);
 
@@ -135,6 +139,17 @@ export const executeToolCall = async (
     return {
       success: false,
       content: `未知工具: ${toolCall.name}`,
+    };
+  }
+
+  const allowedTools = context.permissionMode === 'edit' ? WRITE_TOOLS : READ_ONLY_TOOLS;
+  if (!allowedTools.includes(toolCall.name)) {
+    const isAskMode = context.permissionMode !== 'edit';
+    const modeLabel = isAskMode ? 'Ask（只读）' : 'Edit（可写）';
+    return {
+      success: false,
+      content: `权限不足：当前处于${modeLabel}模式，工具"${toolCall.name}"不可用。${isAskMode ? '请切换到Edit模式后再执行修改操作。' : ''}`,
+      error: `工具${toolCall.name}在当前模式下被禁止`,
     };
   }
 

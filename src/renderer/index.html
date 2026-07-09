@@ -3973,7 +3973,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     function getToolLabel(toolName, args, isDone) {
       const label = {
         search_docs: '搜索文档', get_document: '读取文档', list_documents: '列出文档',
-        get_current_project: '获取项目信息', create_document: '创建文档', update_document: '更新文档'
+        get_current_project: '获取项目信息', create_document: '创建文档',
+        edit_document: '精准修改', update_document: '更新文档'
       }[toolName] || toolName;
       let target = '';
       if (args) {
@@ -3985,6 +3986,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           } else if (args.section) target = args.section;
         }
         else if (toolName === 'create_document' && args.title) target = `"${truncateText(args.title, 30)}"`;
+        else if (toolName === 'edit_document') {
+          if (args.doc_id) {
+            const doc = state.documents.find(d => d.id === args.doc_id);
+            target = doc ? `"${truncateText(doc.title, 25)}"` : truncateText(args.doc_id, 20);
+          }
+          if (args.edit_summary) target += ` · ${truncateText(args.edit_summary, 20)}`;
+        }
         else if (toolName === 'update_document') {
           if (args.title) target = `"${truncateText(args.title, 30)}"`;
           else if (args.doc_id) {
@@ -4494,7 +4502,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           } else {
             toolSteps.push({ id: stepId, tool: data.tool, args: data.data?.arguments, done: true, durationMs: 0 });
           }
-          if (data.tool === 'update_document' && data.data?.documentId && data.data?.versionId) {
+          if ((data.tool === 'update_document' || data.tool === 'edit_document') && data.data?.documentId) {
             docEdits.push({
               docId: data.data.documentId,
               title: data.data.documentTitle || data.data.arguments?.title || '文档',
@@ -4503,6 +4511,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
               newWordCount: data.data.newWordCount,
               wordDelta: data.data.wordDelta,
               isOnlyRename: data.data.isOnlyRename,
+              tool: data.tool,
             });
           }
         }

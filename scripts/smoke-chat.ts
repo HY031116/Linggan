@@ -27,8 +27,8 @@ const projectRoot = path.join(__dirname, '..');
 process.chdir(projectRoot);
 
 import { parseGddCommand } from '../src/main/ipc/chat.js';
-import { registerBuiltinTools, READ_ONLY_TOOLS, WRITE_TOOLS } from '../src/agents/builtin-tools.js';
-import { getAllTools, toolsToFunctionSchema, resetTools } from '../src/agents/tools.js';
+import { registerBuiltinTools } from '../src/agents/builtin-tools.js';
+import { getAllTools, toolsToFunctionSchema, resetTools, READ_ONLY_TOOLS, WRITE_TOOLS } from '../src/agents/tools.js';
 import { initDatabase, closeDatabase } from '../src/main/db.js';
 import { setDataPath } from '../src/config/index.js';
 import { createProject } from '../src/main/services/project.js';

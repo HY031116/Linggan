@@ -4,15 +4,13 @@ import { getProjectById } from '../main/services/project.js';
 import { semanticSearch } from '../services/doc-chunks.js';
 import { logger } from '../utils/logger.js';
 
-export const READ_ONLY_TOOLS = ['search_docs', 'get_document', 'list_documents', 'get_current_project'];
-export const WRITE_TOOLS = [...READ_ONLY_TOOLS, 'create_document', 'update_document'];
-
 export const registerBuiltinTools = (): void => {
   registerSearchDocsTool();
   registerGetDocumentTool();
   registerListDocumentsTool();
   registerGetCurrentProjectTool();
   registerCreateDocumentTool();
+  registerEditDocumentTool();
   registerUpdateDocumentTool();
 
   logger.info('内置工具已注册');
@@ -337,11 +335,215 @@ const registerCreateDocumentTool = (): void => {
   });
 };
 
+const findAllOccurrences = (text: string, search: string): number[] => {
+  const positions: number[] = [];
+  if (!search) return positions;
+  let idx = 0;
+  while ((idx = text.indexOf(search, idx)) !== -1) {
+    positions.push(idx);
+    idx += search.length;
+  }
+  return positions;
+};
+
+const getContextAround = (text: string, pos: number, length: number, contextLen: number = 30): string => {
+  const start = Math.max(0, pos - contextLen);
+  const end = Math.min(text.length, pos + length + contextLen);
+  let snippet = text.substring(start, end);
+  if (start > 0) snippet = '...' + snippet;
+  if (end < text.length) snippet = snippet + '...';
+  return snippet;
+};
+
+const registerEditDocumentTool = (): void => {
+  registerTool({
+    definition: {
+      name: 'edit_document',
+      description: '精准修改文档：查找并替换文档中的文本片段。这是修改文档内容的首选工具，比update_document更高效更安全，不需要输出完整文档。使用前必须先用get_document读取包含待修改区域的内容，确保old_text精确匹配原文。',
+      parameters: [
+        {
+          name: 'doc_id',
+          type: 'string',
+          description: '要修改的文档ID',
+          required: true,
+        },
+        {
+          name: 'old_text',
+          type: 'string',
+          description: '文档中要被替换的原始文本片段，必须与文档中的内容完全一致（包括空格、换行、标点符号）。用于精确定位要修改的位置。在Ask模式下不可用（仅Edit模式可修改文档）。',
+          required: true,
+        },
+        {
+          name: 'new_text',
+          type: 'string',
+          description: '替换后的新文本内容。如果传入空字符串则表示删除old_text对应的内容。',
+          required: true,
+        },
+        {
+          name: 'edit_summary',
+          type: 'string',
+          description: '简短描述本次修改（用于版本历史）',
+          required: false,
+        },
+        {
+          name: 'replace_all',
+          type: 'boolean',
+          description: '是否替换所有匹配项。默认false，表示old_text必须在文档中唯一匹配（只出现一次），否则会报错并列出所有匹配位置让你确认。如果确实需要替换所有相同文本，设为true。',
+          required: false,
+        },
+      ],
+    },
+    handler: async (args, context) => {
+      const docId = args.doc_id as string;
+      const oldText = args.old_text as string;
+      const newText = args.new_text as string;
+      const editSummary = (args.edit_summary as string) || 'ai_edit';
+      const replaceAll = args.replace_all as boolean | undefined;
+
+      if (!context.projectId) {
+        return {
+          success: false,
+          content: '',
+          error: '没有选择项目，请先选择一个项目',
+        };
+      }
+
+      if (!oldText) {
+        return {
+          success: false,
+          content: '',
+          error: 'old_text不能为空。要重命名文档请使用update_document只传title不传content。',
+        };
+      }
+
+      try {
+        const existingDoc = getDocumentById(docId);
+        if (!existingDoc) {
+          return {
+            success: false,
+            content: '',
+            error: `找不到文档: ${docId}`,
+          };
+        }
+
+        if (existingDoc.project_id !== context.projectId) {
+          return {
+            success: false,
+            content: '',
+            error: '无权修改其他项目的文档',
+          };
+        }
+
+        const currentContent = readDocumentContent(docId) || '';
+        const oldWordCount = existingDoc.word_count;
+        const positions = findAllOccurrences(currentContent, oldText);
+
+        if (positions.length === 0) {
+          const oldTextStart = oldText.substring(0, Math.min(30, oldText.length)).trim();
+          const lines = currentContent.split('\n');
+          let suggestions = '';
+          if (oldTextStart.length >= 2) {
+            const searchKey = oldTextStart.replace(/^[#>\-\*\s\d\.]+/, '').substring(0, 8);
+            if (searchKey.length >= 2) {
+              for (let i = 0; i < lines.length; i++) {
+                if (lines[i].includes(searchKey)) {
+                  const startLine = Math.max(0, i - 1);
+                  const endLine = Math.min(lines.length, i + 3);
+                  suggestions += `可能在第${i + 1}行附近：\n\`\`\`\n${lines.slice(startLine, endLine).join('\n')}\n\`\`\`\n\n`;
+                  break;
+                }
+              }
+            }
+          }
+          return {
+            success: false,
+            content: `错误：在文档中找不到old_text指定的文本片段。可能是因为：\n1. 文本不完全匹配（注意换行、空格、标点符号必须完全一致）\n2. 文本已被之前的修改改变\n\n请重新读取文档的相关部分，复制精确的文本作为old_text。\n${suggestions ? '根据关键词推测的位置：\n' + suggestions : ''}`,
+            error: 'old_text在文档中未找到',
+          };
+        }
+
+        if (oldText === newText) {
+          return {
+            success: true,
+            content: `文档未修改：new_text与old_text完全相同，无需替换。`,
+            documentId: docId,
+            documentTitle: existingDoc.title,
+            versionId: null,
+            oldWordCount,
+            newWordCount: oldWordCount,
+            wordDelta: 0,
+            newContent: currentContent,
+          };
+        }
+
+        if (positions.length > 1 && !replaceAll) {
+          let matchDetails = `找到 ${positions.length} 处匹配（需要唯一匹配才能替换），位置如下：\n\n`;
+          positions.forEach((pos, i) => {
+            const lineNum = currentContent.substring(0, pos).split('\n').length;
+            matchDetails += `【匹配 ${i + 1}】（第${lineNum}行）：\n\`\`\`\n${getContextAround(currentContent, pos, oldText.length)}\n\`\`\`\n\n`;
+          });
+          matchDetails += `请选择以下方案之一：\n1. 提供更精确的old_text（增加前后文使其唯一匹配）\n2. 如果确实要替换所有${positions.length}处，传入replace_all=true`;
+          return {
+            success: false,
+            content: matchDetails,
+            error: `old_text匹配到${positions.length}处，需要唯一匹配`,
+          };
+        }
+
+        let newContent: string;
+
+        if (replaceAll) {
+          newContent = currentContent.split(oldText).join(newText);
+        } else {
+          const pos = positions[0];
+          newContent = currentContent.substring(0, pos) + newText + currentContent.substring(pos + oldText.length);
+        }
+
+        const title = existingDoc.title;
+        const versionId = updateDocument(docId, title, newContent, false, 'ai_edit');
+        if (!versionId) {
+          return {
+            success: false,
+            content: '',
+            error: '更新文档失败',
+          };
+        }
+
+        const updatedDoc = getDocumentById(docId);
+        const newWordCount = updatedDoc?.word_count || 0;
+        const wordDelta = newWordCount - oldWordCount;
+        const oldLen = oldText.length;
+        const newLen = newText.length;
+        const charDelta = newLen - oldLen;
+
+        return {
+          success: true,
+          content: `文档已精准修改：${title}\n修改摘要：${editSummary}\n替换次数：${replaceAll ? positions.length : 1} 处\n字数：${oldWordCount} → ${newWordCount}（${wordDelta >= 0 ? '+' : ''}${wordDelta}）\n字符变化：${charDelta >= 0 ? '+' : ''}${charDelta}`,
+          documentId: docId,
+          documentTitle: title,
+          versionId: versionId === 'no_change' ? null : versionId,
+          oldWordCount,
+          newWordCount,
+          wordDelta,
+          newContent,
+        };
+      } catch (error) {
+        logger.error({ error, docId }, 'edit_document 工具执行失败');
+        return {
+          success: false,
+          content: '',
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    },
+  });
+};
+
 const registerUpdateDocumentTool = (): void => {
   registerTool({
     definition: {
       name: 'update_document',
-      description: '修改一篇已有的文档。可以只修改标题、只修改内容、或同时修改两者。会自动创建版本快照。在Ask模式下不可用（仅Edit模式可修改文档）。注意：修改内容时必须传入完整的新Markdown内容（而非增量diff）。',
+      description: '修改一篇已有的文档。【已不推荐用于内容修改】：请优先使用edit_document进行文本替换，更高效更安全。此工具仅适合以下场景：1) 只重命名标题（只传title不传content）；2) 整篇文档重写（极少数情况）。会自动创建版本快照。在Ask模式下不可用（仅Edit模式可修改文档）。注意：修改内容时必须传入完整的新Markdown内容（而非增量diff）。',
       parameters: [
         {
           name: 'doc_id',

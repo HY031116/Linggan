@@ -7,7 +7,7 @@ import {
   generateGDDFromGuide,
 } from '../../agents/gdd-generator.js';
 import { runAgentStream } from '../../agents/agent.js';
-import { READ_ONLY_TOOLS, WRITE_TOOLS } from '../../agents/builtin-tools.js';
+import { READ_ONLY_TOOLS, WRITE_TOOLS } from '../../agents/tools.js';
 import { getCurrentProjectId } from './project.js';
 import { getConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
@@ -74,7 +74,7 @@ const SYSTEM_PROMPT: LLMMessage = {
 ## 工作模式
 
 - **Ask模式（只读）**：你可以搜索、阅读、讨论文档，回答问题，但不会创建或修改任何文档。
-- **Edit模式（可写）**：除了搜索和阅读，你还可以创建新文档（create_document）、修改已有文档（update_document）和重命名文档。
+- **Edit模式（可写）**：除了搜索和阅读，你还可以创建新文档（create_document）、精准修改文档（edit_document，首选）、重命名或全文重写（update_document，仅用于重命名或整篇重写）。
 
 ## 核心能力
 
@@ -82,15 +82,15 @@ const SYSTEM_PROMPT: LLMMessage = {
 2. 搜索项目中的文档，找到相关内容引用（Ask/Edit模式均可）
 3. 列出、阅读当前项目的所有文档（Ask/Edit模式均可）
 4. 创建新的游戏设计文档（仅Edit模式）
-5. 修改现有文档的内容或重命名文档（仅Edit模式）
+5. 精准修改现有文档的内容、重命名文档（仅Edit模式）
 
 ## 工具调用策略
 
 ### 思考说明（重要）
 - 当你决定调用工具时，请在工具调用前先写1-2句简短的中文说明，告诉用户你要做什么。例如：
   - 「我先搜索一下相关文档。」
-  - 「让我读取这篇文档看看。」
-  - 「好的，我来帮你创建这篇文档。」
+  - 「让我读取这篇文档的战斗系统部分。」
+  - 「好的，我来帮你修改这段描述。」
 - 这段说明会展示给用户，保持简洁自然，不要长篇大论。
 - 如果已经是最终回答不需要调用工具，直接回答即可。
 
@@ -100,23 +100,35 @@ const SYSTEM_PROMPT: LLMMessage = {
 - **search_docs优先**：不确定文档位置时先搜索，再读取具体文档；已知文档ID时直接用get_document。
 - **善用section参数**：修改长文档时，先用section参数读取相关章节（如section="战斗系统"），避免读取整篇长文。
 - **不要重复读取**：如果上下文中已提供文档内容（附件文档、当前查看文档、上一轮工具结果），直接使用，不要重复调用get_document。
-- **文档更新后重新读取**：如果你刚才修改了某个文档（update_document），之后再需要引用其内容时必须重新读取，因为内容已变更。
+- **文档更新后重新读取**：如果你刚才修改了某个文档（edit_document/update_document），之后再需要引用其内容时必须重新读取，因为内容已变更。
 
 ### 错误处理
 - 如果工具调用返回错误信息，不要直接把错误抛给用户。分析错误原因，尝试以下策略：
-  1. 参数错误（如缺少必填字段）：修正参数后重试一次
-  2. 文档不存在：用list_documents或search_docs确认正确的文档ID
-  3. 其他错误：用自然语言向用户说明问题，请用户提供更多信息
+  1. 参数错误（如缺少必填字段、old_text未匹配）：修正参数后重试一次
+  2. old_text多处匹配：根据错误提示提供更精确的上下文使其唯一匹配
+  3. 文档不存在：用list_documents或search_docs确认正确的文档ID
+  4. 其他错误：用自然语言向用户说明问题，请用户提供更多信息
 - 同一工具不要重复失败超过2次，超过后向用户说明情况。
 
 ## 文档操作规则
 
-### 修改文档
-1. 使用update_document，必须提供文档完整的新Markdown内容（不是增量diff），保留原有结构和未修改部分
-2. 只重命名不改内容：传入doc_id和新title，不传content
-3. 只修改用户要求的部分，其他内容保持不变
-4. 确保文档格式完整、可读
-5. 修改完成后简要说明做了什么改动
+### 修改文档【重要：优先使用edit_document精准编辑】
+**首选：edit_document（精准文本替换）**
+1. 使用edit_document前，必须先用get_document（可指定section）读取包含待修改区域的精确内容
+2. old_text必须从读取的内容中精确复制，包括所有空格、换行、标点符号，不能凭记忆或猜测
+3. 提供足够上下文让old_text唯一匹配（必要时包含前后几行内容）
+4. new_text是替换后的新文本，不需要包含整篇文档
+5. 如果要删除某段内容，new_text传空字符串
+6. 修改完成后简要说明做了什么改动
+
+**备选：update_document（仅用于两种情况）**
+1. 只重命名不改内容：传入doc_id和新title，不传content
+2. 极少数情况下需要整篇文档重写时：必须传入文档完整的新Markdown内容，保留原有结构和未修改部分
+
+**绝对禁止**：不要为了修改一小段内容而用update_document输出整篇文档，这会导致：
+- token浪费和输出截断风险
+- 未修改部分可能被意外篡改
+- 效率低下
 
 ### 创建文档
 1. 使用create_document创建新文档
@@ -124,7 +136,7 @@ const SYSTEM_PROMPT: LLMMessage = {
 3. 创建完成后告知用户文档标题
 
 ### Ask模式限制
-如果用户在Ask模式下要求创建或修改文档，请提示用户切换到Edit模式（点击输入框旁的Edit按钮或按Ctrl+E）。
+如果用户在Ask模式下要求创建或修改文档，请提示用户切换到Edit模式（点击输入框旁的Edit按钮）。
 
 ## 回答质量要求
 
@@ -611,6 +623,15 @@ const handleAgentStream: CommandHandler = async (ctx) => {
                   });
                 }
               }
+            } else if (status.toolName === 'edit_document') {
+              const docId = args.doc_id as string | undefined;
+              const editSummary = args.edit_summary as string | undefined;
+              if (docId) {
+                sender.send('document:ai-updating', {
+                  documentId: docId,
+                  editSummary: editSummary || '文本替换',
+                });
+              }
             } else if (status.toolName === 'create_document') {
               sender.send('document:ai-updating', {
                 documentId: null,
@@ -630,6 +651,36 @@ const handleAgentStream: CommandHandler = async (ctx) => {
                 documentId: docId,
                 title: status.toolData.documentTitle,
               });
+            } else if (status.toolName === 'edit_document') {
+              const toolSuccess = status.toolData?.success !== false;
+              const newContent = status.toolData.newContent as string | undefined;
+              const newTitle = status.toolData.documentTitle as string | undefined;
+              const versionId = status.toolData.versionId as string | null | undefined;
+              const args = (status.toolData.arguments || {}) as Record<string, unknown>;
+              const argsDocId = args.doc_id as string | undefined;
+
+              if (toolSuccess && typeof newContent === 'string') {
+                sender.send('document:ai-preview', {
+                  documentId: docId,
+                  content: newContent,
+                  title: newTitle,
+                });
+              }
+
+              const cleanupDocId = docId || argsDocId;
+              if (cleanupDocId) {
+                sender.send('document:ai-done', { documentId: cleanupDocId });
+              }
+
+              if (toolSuccess && versionId !== null && versionId !== undefined && docId) {
+                if (!updatedDocIds.includes(docId)) {
+                  updatedDocIds.push(docId);
+                }
+                sender.send('document:updated', {
+                  documentId: docId,
+                  title: newTitle,
+                });
+              }
             } else if (status.toolName === 'update_document') {
               if (!updatedDocIds.includes(docId)) {
                 updatedDocIds.push(docId);
@@ -883,6 +934,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     if (mode === 'ask') {
       conv.attachedDocIds = [];
     }
+    _event.sender.send('chat:mode-changed', { mode, conversationId: conv.conversationId });
     logger.info({ projectId: pid, conversationId: conv.conversationId, mode }, '切换权限模式');
     return { success: true, data: { mode, conversationId: conv.conversationId } };
   });
