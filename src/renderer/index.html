@@ -33,6 +33,7 @@
   --gradient-accent:        linear-gradient(135deg, #00D4AA 0%, #6366F1 100%);
   --gradient-accent-subtle:  linear-gradient(135deg, rgba(0,212,170,0.08) 0%, rgba(99,102,241,0.08) 100%);
   --gradient-accent-border:  linear-gradient(90deg, #00D4AA, #6366F1);
+  --gradient-warning:        linear-gradient(135deg, #FFB020, #FFC94D);
 
   --color-success: #00D4AA;
   --color-warning: #FFB020;
@@ -41,6 +42,7 @@
 
   --color-success-bg: rgba(0, 212, 170, 0.08);
   --color-warning-bg: rgba(255, 176, 32, 0.08);
+  --color-warning-dim: rgba(255, 176, 32, 0.15);
   --color-error-bg:   rgba(255, 77, 106, 0.08);
   --color-info-bg:    rgba(56, 189, 248, 0.08);
 
@@ -50,6 +52,7 @@
   --color-text-inverse:   #0B0E14;
   --color-text-accent:    #00D4AA;
   --color-text-link:      #38BDF8;
+  --color-text-on-accent: #FFFFFF;
 
   --font-sans:    "Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --font-mono:    "JetBrains Mono", "Fira Code", "Source Code Pro", "Consolas", monospace;
@@ -89,6 +92,8 @@
   --shadow-md:  0 4px 8px rgba(0, 0, 0, 0.3);
   --shadow-lg:  0 8px 24px rgba(0, 0, 0, 0.4);
   --shadow-modal:  0 16px 48px rgba(0, 0, 0, 0.4);
+  --shadow-accent:       0 2px 8px rgba(0, 212, 170, 0.2);
+  --shadow-accent-strong: 0 4px 12px rgba(0, 212, 170, 0.35);
   --glow-accent:       0 0 20px rgba(0, 212, 170, 0.15);
   --glow-accent-strong: 0 0 40px rgba(0, 212, 170, 0.25);
 
@@ -286,17 +291,13 @@ input, textarea { font-family: inherit; }
             </button>
           </div>
           <div class="chat-input-wrapper" id="chatInputWrapper">
-            <div class="mode-toggle">
-              <button class="mode-btn active" id="modeAskBtn" onclick="setPermissionMode('ask')">
-                <i data-lucide="message-square" style="width:14px;height:14px;"></i>
-                <span>Ask</span>
-              </button>
-              <button class="mode-btn" id="modeEditBtn" onclick="setPermissionMode('edit')">
-                <i data-lucide="pencil" style="width:14px;height:14px;"></i>
-                <span>Edit</span>
-              </button>
-              <button class="mode-btn-quick" onclick="quickStartGDD()" title="快速生成GDD">
+            <div class="chat-input-toolbar">
+              <button class="gdd-quick-btn" id="gddQuickBtn" onclick="quickStartGDD()" title="一键生成GDD">
                 <i data-lucide="sparkles" style="width:14px;height:14px;"></i>
+                <span>生成 GDD</span>
+              </button>
+              <button class="mode-lock-btn" id="modeLockBtn" onclick="toggleReadOnlyMode()" title="只读模式：AI只能回答问题，不能修改文档">
+                <i id="modeLockIcon" data-lucide="lock-open" style="width:14px;height:14px;"></i>
               </button>
             </div>
             <div class="command-suggestions" id="commandSuggestions">
@@ -306,7 +307,7 @@ input, textarea { font-family: inherit; }
             <div class="input-row">
               <textarea 
                 id="chatInput" 
-                placeholder="提问或讨论游戏设计... (Enter发送, /查看命令)"
+                placeholder="描述你的游戏想法，例如：做一个赛博朋克题材的Roguelike卡牌游戏... (Enter发送)"
                 rows="1"
                 onkeydown="handleChatKeydown(event)"
                 oninput="handleChatInput(event)"
@@ -358,38 +359,64 @@ input, textarea { font-family: inherit; }
       </h3>
       <div class="settings-body">
         <div class="settings-section">
-          <h4 class="settings-section-title">LLM 配置</h4>
-          <div class="form-group">
-            <label>API Base URL</label>
-            <input type="text" id="cfgBaseUrl" placeholder="https://api.deepseek.com">
+          <div class="settings-intro-card">
+            <div class="settings-intro-icon"><i data-lucide="sparkles" style="width:18px;height:18px;"></i></div>
+            <div class="settings-intro-text">
+              <div class="settings-intro-title">使用 DeepSeek AI 驱动</div>
+              <div class="settings-intro-desc">推荐使用 DeepSeek，首充 10 元可用数月，性价比高。你的 API Key 和数据都存储在本地，不会上传到第三方服务器。</div>
+            </div>
           </div>
           <div class="form-group">
-            <label>API Key</label>
-            <input type="password" id="cfgApiKey" placeholder="sk-...">
+            <label>API Key <span class="label-badge">必填</span></label>
+            <div style="display:flex;gap:var(--space-2);">
+              <input type="password" id="cfgApiKey" placeholder="sk-..." style="flex:1;">
+              <button type="button" class="btn-secondary-sm" onclick="window.api.app.openExternal('https://platform.deepseek.com/api_keys')" style="white-space:nowrap;">
+                <i data-lucide="external-link" style="width:12px;height:12px;"></i>
+                获取 Key
+              </button>
+            </div>
+            <div class="form-hint">前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal('https://platform.deepseek.com/api_keys')" style="color:var(--color-text-link);">DeepSeek 开放平台</a> 注册账号后获取 API Key</div>
+          </div>
+          <div class="form-group">
+            <label>API Base URL</label>
+            <input type="text" id="cfgBaseUrl" placeholder="https://api.deepseek.com" value="https://api.deepseek.com">
           </div>
           <div class="form-group">
             <label>模型名称</label>
-            <input type="text" id="cfgModel" placeholder="deepseek-chat">
+            <input type="text" id="cfgModel" placeholder="deepseek-chat" value="deepseek-chat">
           </div>
-          <div class="form-row">
-            <div class="form-group flex-1">
-              <label>Temperature</label>
-              <input type="number" id="cfgTemperature" min="0" max="2" step="0.1" placeholder="0.7">
+          <details class="settings-advanced">
+            <summary class="settings-advanced-toggle">
+              <i data-lucide="chevron-right" style="width:14px;height:14px;transition:transform 0.15s;"></i>
+              高级参数（通常无需修改）
+            </summary>
+            <div class="settings-advanced-body">
+              <div class="form-row">
+                <div class="form-group flex-1">
+                  <label>Temperature（创造性）</label>
+                  <input type="number" id="cfgTemperature" min="0" max="2" step="0.1" placeholder="0.7" value="0.7">
+                  <div class="form-hint">值越高回复越有创意，值越低越稳定</div>
+                </div>
+                <div class="form-group flex-1">
+                  <label>Max Tokens（最大长度）</label>
+                  <input type="number" id="cfgMaxTokens" min="100" max="32000" step="100" placeholder="8000" value="8000">
+                </div>
+              </div>
             </div>
-            <div class="form-group flex-1">
-              <label>Max Tokens</label>
-              <input type="number" id="cfgMaxTokens" min="100" max="32000" step="100" placeholder="4096">
-            </div>
-          </div>
-          <button class="btn-secondary" id="testConnectionBtn" onclick="testLLMConnection()" style="width:100%;">
+          </details>
+          <button class="btn-secondary" id="testConnectionBtn" onclick="testLLMConnection()" style="width:100%;margin-top:var(--space-3);">
             <i data-lucide="zap" style="width:14px;height:14px;"></i>
             <span id="testConnectionText">测试连接</span>
           </button>
           <div id="testConnectionResult" style="display:none;margin-top:var(--space-2);font-size:13px;"></div>
         </div>
         <div class="settings-section">
-          <h4 class="settings-section-title">数据存储</h4>
-          <button class="btn-secondary" style="width:100%;" onclick="openDataFolder()">
+          <h4 class="settings-section-title">数据与隐私</h4>
+          <div class="settings-info-card">
+            <i data-lucide="shield-check" style="width:16px;height:16px;color:var(--color-success);flex-shrink:0;"></i>
+            <span>所有文档和对话数据均存储在你的电脑本地，仅在调用 AI 生成内容时联网。API Key 加密保存在本地配置文件中。</span>
+          </div>
+          <button class="btn-secondary" style="width:100%;margin-top:var(--space-3);" onclick="openDataFolder()">
             <i data-lucide="folder-open" style="width:14px;height:14px;"></i>
             打开数据文件夹
           </button>
@@ -1581,51 +1608,70 @@ input, textarea { font-family: inherit; }
   margin: 0 auto;
   position: relative;
 }
-.mode-toggle {
-  display: inline-flex;
+.chat-input-toolbar {
+  display: flex;
   align-items: center;
-  padding: 3px;
-  background: var(--color-bg-tertiary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  margin-bottom: var(--space-3);
-  gap: 2px;
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
 }
-.mode-btn {
+.gdd-quick-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 12px;
-  border-radius: calc(var(--radius-md) - 2px);
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-  font-weight: var(--font-medium);
+  padding: 6px 14px;
+  background: var(--gradient-accent);
+  color: var(--color-text-inverse);
+  border: none;
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  font-weight: var(--font-semibold);
+  cursor: pointer;
   transition: all var(--transition-fast);
+  box-shadow: var(--shadow-accent);
 }
-.mode-btn.active { 
-  background: var(--color-accent); 
-  color: var(--color-text-inverse); 
+.gdd-quick-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-accent-strong);
 }
-.mode-btn:hover:not(.active) { color: var(--color-text-primary); }
-.mode-btn-quick {
-  display: flex;
+.gdd-quick-btn:active {
+  transform: translateY(0) scale(0.97);
+}
+.gdd-quick-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+.mode-lock-btn {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 30px;
   height: 30px;
-  margin-left: var(--space-2);
-  border-radius: calc(var(--radius-md) - 2px);
-  color: var(--color-text-tertiary);
+  border: none;
   background: transparent;
+  color: var(--color-text-tertiary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
   transition: all var(--transition-fast);
 }
-.mode-btn-quick:hover {
-  color: var(--color-accent);
-  background: var(--color-accent-bg);
+.mode-lock-btn:hover {
+  color: var(--color-text-secondary);
+  background: var(--color-bg-tertiary);
 }
-.workspace.edit-mode .input-row { 
-  border-color: var(--color-accent); 
-  box-shadow: 0 0 0 2px var(--color-accent-dim); 
+.mode-lock-btn.locked {
+  color: var(--color-warning);
+  background: var(--color-warning-bg);
+}
+.workspace.readonly-mode .input-row {
+  border-color: var(--color-warning);
+  box-shadow: 0 0 0 1px var(--color-warning-dim);
+}
+.workspace.readonly-mode .send-btn {
+  background: var(--gradient-warning);
+}
+.workspace.readonly-mode .gdd-quick-btn {
+  display: none;
 }
 
 .command-suggestions {
@@ -2204,7 +2250,7 @@ input, textarea { font-family: inherit; }
   justify-content: center;
   box-shadow: 0 8px 32px rgba(0, 212, 170, 0.3);
 }
-.welcome-logo i { width: 32px; height: 32px; color: #fff; }
+.welcome-logo i { width: 32px; height: 32px; color: var(--color-text-on-accent); }
 .welcome-title { font-size: var(--text-2xl); font-weight: var(--font-bold); color: var(--color-text-primary); margin: 0 0 var(--space-2); }
 .welcome-subtitle { font-size: var(--text-sm); color: var(--color-text-secondary); margin: 0; line-height: 1.6; }
 
@@ -2269,7 +2315,7 @@ input, textarea { font-family: inherit; }
   height: 22px;
   border-radius: 50%;
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-text-on-accent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2292,6 +2338,58 @@ input, textarea { font-family: inherit; }
 }
 .welcome-cta { padding: 10px 24px; font-size: var(--text-sm); }
 .welcome-footer-note { margin-top: var(--space-3); font-size: var(--text-xs); color: var(--color-text-tertiary); }
+
+.config-setup-card {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: var(--space-8);
+  text-align: center;
+}
+.config-setup-icon {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto var(--space-5);
+  background: var(--gradient-warning);
+  border-radius: var(--radius-xl);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 24px rgba(255, 176, 32, 0.25);
+}
+.config-setup-icon i { width: 28px; height: 28px; color: var(--color-text-on-accent); }
+.config-setup-title { font-size: var(--text-xl); font-weight: var(--font-bold); color: var(--color-text-primary); margin: 0 0 var(--space-2); }
+.config-setup-desc { font-size: var(--text-sm); color: var(--color-text-secondary); margin: 0 0 var(--space-5); line-height: 1.6; }
+.config-setup-steps {
+  text-align: left;
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+.config-setup-step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+}
+.config-setup-step + .config-setup-step { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--color-border-subtle); }
+.config-setup-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-xs);
+  font-weight: var(--font-semibold);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
 
 .btn-primary {
   display: inline-flex;
@@ -2588,6 +2686,154 @@ input, textarea { font-family: inherit; }
 .form-row { display: flex; gap: var(--space-4); }
 .flex-1 { flex: 1; }
 
+.form-hint {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  margin-top: 6px;
+  line-height: 1.5;
+}
+.label-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  background: var(--color-error-bg);
+  color: var(--color-error);
+  border-radius: var(--radius-sm);
+  font-weight: var(--font-medium);
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.settings-intro-card {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--gradient-accent-subtle);
+  border: 1px solid var(--color-accent-border);
+  border-radius: var(--radius-lg);
+  margin-bottom: var(--space-5);
+}
+.settings-intro-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  background: var(--color-accent-dim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-accent);
+  flex-shrink: 0;
+}
+.settings-intro-title {
+  font-size: var(--text-sm);
+  font-weight: var(--font-semibold);
+  color: var(--color-text-primary);
+  margin-bottom: 4px;
+}
+.settings-intro-desc {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+}
+
+.settings-advanced {
+  margin-top: var(--space-2);
+}
+.settings-advanced-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  padding: var(--space-2) 0;
+  list-style: none;
+  user-select: none;
+}
+.settings-advanced-toggle::-webkit-details-marker { display: none; }
+.settings-advanced[open] .settings-advanced-toggle i { transform: rotate(90deg); }
+.settings-advanced-body {
+  padding-top: var(--space-2);
+}
+
+.settings-info-card {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-success-bg);
+  border: 1px solid rgba(0, 212, 170, 0.2);
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+}
+
+.config-setup-card {
+  max-width: 420px;
+  margin: 0 auto;
+  padding: var(--space-8);
+  text-align: center;
+}
+.config-setup-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-xl);
+  background: var(--gradient-accent-subtle);
+  border: 2px solid var(--color-accent-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto var(--space-5);
+  color: var(--color-accent);
+}
+.config-setup-icon i { width: 32px; height: 32px; }
+.config-setup-title {
+  font-size: var(--text-xl);
+  font-weight: var(--font-bold);
+  color: var(--color-text-primary);
+  margin-bottom: var(--space-2);
+}
+.config-setup-desc {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  line-height: 1.7;
+  margin-bottom: var(--space-5);
+}
+.config-setup-steps {
+  text-align: left;
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+.config-setup-step {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  align-items: flex-start;
+}
+.config-setup-step + .config-setup-step {
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: var(--space-3);
+  margin-top: var(--space-1);
+}
+.config-setup-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--color-accent-dim);
+  color: var(--color-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-xs);
+  font-weight: var(--font-semibold);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -2714,7 +2960,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       currentDocumentId: null,
       documents: [],
       isLoading: false,
-      permissionMode: 'ask',
+      permissionMode: 'edit',
       attachedDocs: [],
       commandSuggestionsVisible: false,
       selectedCommandIndex: 0,
@@ -2845,7 +3091,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         }
         if ((e.ctrlKey || e.metaKey) && e.key === 'e') {
           e.preventDefault();
-          setPermissionMode(state.permissionMode === 'ask' ? 'edit' : 'ask');
+          toggleReadOnlyMode();
           return;
         }
         if ((e.ctrlKey || e.metaKey) && e.key === 's') {
@@ -2928,15 +3174,27 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         `;
       } else if (!state.hasLLMConfig) {
         emptyContent.innerHTML = `
-          <div class="welcome-container">
-            <div class="welcome-hero">
-              <div class="welcome-logo"><i data-lucide="sparkles"></i></div>
-              <h1 class="welcome-title">配置 AI 模型</h1>
-              <p class="welcome-subtitle">请先配置 API Key 才能开始对话生成</p>
+          <div class="config-setup-card">
+            <div class="config-setup-icon"><i data-lucide="key"></i></div>
+            <h2 class="config-setup-title">配置 AI 密钥以开始</h2>
+            <p class="config-setup-desc">灵感使用 DeepSeek AI 来生成游戏设计文档。你需要先配置一个 API Key 才能开始使用。Key 只保存在你的电脑本地。</p>
+            <div class="config-setup-steps">
+              <div class="config-setup-step">
+                <div class="config-setup-step-num">1</div>
+                <div>前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal('https://platform.deepseek.com/api_keys')" style="color:var(--color-text-link);">DeepSeek 开放平台</a> 注册账号并充值（首充10元可用数月）</div>
+              </div>
+              <div class="config-setup-step">
+                <div class="config-setup-step-num">2</div>
+                <div>在 API Keys 页面创建一个新的 Secret Key 并复制</div>
+              </div>
+              <div class="config-setup-step">
+                <div class="config-setup-step-num">3</div>
+                <div>点击下方按钮，将 Key 粘贴到设置中保存</div>
+              </div>
             </div>
-            <button class="btn-primary" onclick="openSettingsModal()" style="margin-top:var(--space-4);">
+            <button class="btn-primary" onclick="openSettingsModal()" style="width:100%;justify-content:center;">
               <i data-lucide="settings" style="width:16px;height:16px;"></i>
-              <span>去配置</span>
+              <span>去配置 API Key</span>
             </button>
           </div>
         `;
@@ -2946,20 +3204,25 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         if (projectDocs.length === 0) {
           emptyContent.innerHTML = `
             <div class="ai-avatar-large"><img src="assets/ai-avatar.png" alt="AI"></div>
-            <h3>开始与「${escapeHtml(project?.name || '项目')}」对话</h3>
-            <p>描述你的游戏想法，AI 将帮你生成 GDD 文档</p>
+            <h3>你好，游戏制作人 👋</h3>
+            <p style="margin-bottom:var(--space-5);">我是灵感，你的 AI 游戏设计助手。描述你的游戏想法，我来帮你生成完整的 GDD 文档。</p>
+            <button class="btn-primary welcome-cta" onclick="quickStartGDD()" style="margin-bottom:var(--space-5);">
+              <i data-lucide="sparkles" style="width:16px;height:16px;"></i>
+              <span>一键生成 GDD 文档</span>
+            </button>
             <div class="quick-prompts">
-              <button class="prompt-btn" onclick="useQuickPrompt('帮我生成一份完整的游戏设计文档')">
-                <i data-lucide="sparkles" style="width:16px;height:16px;"></i>
-                生成完整 GDD
-              </button>
-              <button class="prompt-btn" onclick="useQuickPrompt('描述这个游戏的核心玩法机制')">
+              <div style="font-size:var(--text-xs);color:var(--color-text-tertiary);margin-bottom:var(--space-2);text-align:center;">或者直接描述你的想法开始：</div>
+              <button class="prompt-btn" onclick="useQuickPrompt('我想做一个赛博朋克风格的Roguelike卡牌游戏')">
                 <i data-lucide="gamepad-2" style="width:16px;height:16px;"></i>
-                核心玩法设计
+                赛博朋克 Roguelike
               </button>
-              <button class="prompt-btn" onclick="useQuickPrompt('帮我设计游戏的角色系统')">
-                <i data-lucide="users" style="width:16px;height:16px;"></i>
-                角色系统设计
+              <button class="prompt-btn" onclick="useQuickPrompt('帮我设计一款治愈系田园模拟经营游戏')">
+                <i data-lucide="sprout" style="width:16px;height:16px;"></i>
+                治愈系模拟经营
+              </button>
+              <button class="prompt-btn" onclick="useQuickPrompt('设计一款2D平台跳跃游戏，核心机制是时间倒流')">
+                <i data-lucide="clock" style="width:16px;height:16px;"></i>
+                时间倒流平台跳跃
               </button>
             </div>
           `;
@@ -3782,17 +4045,49 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       lucide.createIcons();
     }
 
-    function addChatMessage(role, content, sourceRefs = []) {
+    function humanizeError(err) {
+      const msg = String(err || '').toLowerCase();
+      if (!msg || msg === 'unknown error' || msg === 'error') {
+        return '抱歉，出了点小问题，请检查网络连接后重试。';
+      }
+      if (msg.includes('api key') || msg.includes('apikey') || msg.includes('401') || msg.includes('unauthorized') || msg.includes('invalid key') || msg.includes('authentication')) {
+        return '❌ **API Key 无效或未配置**\n\n请检查你的 API Key 是否正确填写。如果还没有 Key，请先去 DeepSeek 平台获取。\n\n点击右上角「设置」按钮重新配置。';
+      }
+      if (msg.includes('402') || msg.includes('insufficient') || msg.includes('balance') || msg.includes('quota') || msg.includes('billing') || msg.includes('充值') || msg.includes('余额')) {
+        return '❌ **账户余额不足**\n\n你的 DeepSeek 账户余额已用完，请充值后再试。首充 10 元即可使用很长时间。';
+      }
+      if (msg.includes('429') || msg.includes('rate limit') || msg.includes('too many requests')) {
+        return '⏳ **请求太频繁了**\n\n服务器有点忙，请稍等几秒钟再试。';
+      }
+      if (msg.includes('timeout') || msg.includes('econnaborted') || msg.includes('network') || msg.includes('fetch failed') || msg.includes('enotfound') || msg.includes('econnrefused') || msg.includes('socket')) {
+        return '🌐 **网络连接失败**\n\n无法连接到 AI 服务器，请检查你的网络连接后重试。如果使用的是自定义模型地址，请确认地址是否正确。';
+      }
+      if (msg.includes('model') && (msg.includes('not found') || msg.includes('does not exist') || msg.includes('invalid'))) {
+        return '❌ **模型名称错误**\n\n你填写的模型名称不存在，请在设置中检查模型名称是否正确（DeepSeek 用户填写 `deepseek-chat`）。';
+      }
+      if (msg.includes('context length') || msg.includes('maximum context') || msg.includes('token limit') || msg.includes('too long')) {
+        return '📝 **对话太长了**\n\n当前对话内容已超出模型处理上限，建议新建一个对话重新开始，或者发送「/clear」清空当前对话。';
+      }
+      if (msg.includes('abort') || msg.includes('canceled') || msg.includes('cancelled')) {
+        return '已取消生成。';
+      }
+      return '抱歉，遇到了一个问题：' + escapeHtml(String(err).replace(/^Error:\s*/i, '')) + '\n\n你可以重试，或者检查设置中的 API 配置。';
+    }
+
+    function addChatMessage(role, content, sourceRefs = [], isError = false, retryText = null) {
       const messages = $('chatMessages');
       const empty = $('chatEmpty');
       if (empty) empty.style.display = 'none';
       const div = document.createElement('div');
       div.className = `chat-message ${role}`;
       if (role === 'assistant') {
+        const actionsHtml = isError
+          ? `<button class="message-action-btn retry-btn"><i data-lucide="refresh-cw" style="width:12px;height:12px;"></i><span>重试</span></button><button class="message-action-btn copy-btn"><i data-lucide="copy" style="width:12px;height:12px;"></i><span>复制</span></button>`
+          : `<button class="message-action-btn copy-btn"><i data-lucide="copy" style="width:12px;height:12px;"></i><span>复制</span></button>`;
         div.innerHTML = `
           <div class="message-avatar ai"><img src="assets/ai-avatar.png" alt="AI"></div>
           <div class="message-content">
-            <div class="message-bubble">
+            <div class="message-bubble" style="${isError ? 'border-left:3px solid var(--color-error);' : ''}">
               ${renderMarkdown(content)}
               ${sourceRefs.length > 0 ? `
                 <div class="message-source-refs">
@@ -3801,12 +4096,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             </div>
             <div class="message-meta">
               <span class="message-time">灵感 GDD · 刚刚</span>
-              <div class="message-actions">
-                <button class="message-action-btn copy-btn">
-                  <i data-lucide="copy" style="width:12px;height:12px;"></i>
-                  <span>复制</span>
-                </button>
-              </div>
+              <div class="message-actions">${actionsHtml}</div>
             </div>
           </div>`;
       } else {
@@ -3822,6 +4112,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       if (copyBtn) {
         copyBtn.setAttribute('data-raw', content);
         copyBtn.addEventListener('click', () => copyMessage(copyBtn));
+      }
+      const retryBtn = div.querySelector('.retry-btn');
+      if (retryBtn && retryText) {
+        retryBtn.addEventListener('click', () => {
+          const prevUserMsg = div.previousElementSibling;
+          if (prevUserMsg && prevUserMsg.classList.contains('chat-message') && prevUserMsg.classList.contains('user')) {
+            prevUserMsg.remove();
+          }
+          div.remove();
+          sendMessage(retryText);
+        });
       }
       messages.scrollTop = messages.scrollHeight;
       lucide.createIcons();
@@ -3940,12 +4241,15 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       if (toolSteps.length === 0) return '';
       if (isStreamingDone && toolSteps.length > 0) {
         const doneCount = toolSteps.filter(s => s.done).length;
-        const totalDuration = toolSteps.reduce((sum, s) => sum + (s.durationMs || 0), 0);
-        const durStr = totalDuration > 0 ? `${(totalDuration / 1000).toFixed(1)}s` : '';
+        const hasCreate = toolSteps.some(s => s.tool === 'create_document');
+        const hasUpdate = toolSteps.some(s => ['update_document', 'edit_document'].includes(s.tool));
+        let summaryText = `已完成 ${doneCount} 个操作`;
+        if (hasCreate && hasUpdate) summaryText = '已创建并更新文档';
+        else if (hasCreate) summaryText = '已创建文档';
+        else if (hasUpdate) summaryText = '已更新文档';
         return `<div class="tool-steps-summary" onclick="this.nextElementSibling.classList.toggle('collapsed');this.querySelector('.toggle-icon').classList.toggle('collapsed');">
           <span class="check">✓</span>
-          <span>已完成 ${doneCount} 个操作</span>
-          ${durStr ? `<span style="color:var(--color-text-tertiary);">· ${durStr}</span>` : ''}
+          <span>${summaryText}</span>
           <span class="toggle-icon collapsed" style="margin-left:auto;font-size:10px;">▾</span>
         </div><div class="tool-steps collapsed">${toolSteps.map(renderSingleStep).join('')}</div>`;
       }
@@ -3961,9 +4265,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         statusIcon = '<span class="spinner"></span>';
       }
       const targetHtml = target ? `<span class="tool-step-target">${escapeHtml(target)}</span>` : '';
-      const durStr = step.done && step.durationMs ? `<span class="tool-step-duration">${(step.durationMs / 1000).toFixed(1)}s</span>` : '';
       const doneClass = step.done ? ' tool-step--done' : '';
-      return `<div class="tool-step${doneClass}"><span class="tool-step-icon">${statusIcon}</span><span class="tool-step-label">${escapeHtml(label)}</span>${targetHtml}${durStr}</div>`;
+      return `<div class="tool-step${doneClass}"><span class="tool-step-icon">${statusIcon}</span><span class="tool-step-label">${escapeHtml(label)}</span>${targetHtml}</div>`;
     }
 
     function updateStreamingMessage(content, thinkingContent, isHtml) {
@@ -3971,33 +4274,31 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     }
 
     function getToolLabel(toolName, args, isDone) {
-      const label = {
-        search_docs: '搜索文档', get_document: '读取文档', list_documents: '列出文档',
-        get_current_project: '获取项目信息', create_document: '创建文档',
-        edit_document: '精准修改', update_document: '更新文档'
-      }[toolName] || toolName;
+      const labelMap = {
+        search_docs: isDone ? '检索了相关文档' : '检索相关文档中',
+        get_document: isDone ? '读取了文档' : '读取文档中',
+        list_documents: isDone ? '查看了文档列表' : '查看文档列表中',
+        get_current_project: isDone ? '获取了项目信息' : '获取项目信息中',
+        create_document: isDone ? '创建了新文档' : '正在创建文档',
+        edit_document: isDone ? '修改了文档' : '正在修改文档',
+        update_document: isDone ? '更新了文档内容' : '正在更新文档'
+      };
+      const label = labelMap[toolName] || toolName;
       let target = '';
       if (args) {
-        if (toolName === 'search_docs' && args.query) target = `"${truncateText(args.query, 30)}"`;
+        if (toolName === 'search_docs' && args.query) target = `"${truncateText(args.query, 25)}"`;
         else if (toolName === 'get_document') {
           if (args.doc_id) {
             const doc = state.documents.find(d => d.id === args.doc_id);
-            target = doc ? `"${truncateText(doc.title, 25)}"` : truncateText(args.doc_id, 20);
-          } else if (args.section) target = args.section;
+            target = doc ? `《${truncateText(doc.title, 22)}》` : '';
+          } else if (args.title) target = `《${truncateText(args.title, 22)}》`;
         }
-        else if (toolName === 'create_document' && args.title) target = `"${truncateText(args.title, 30)}"`;
-        else if (toolName === 'edit_document') {
-          if (args.doc_id) {
-            const doc = state.documents.find(d => d.id === args.doc_id);
-            target = doc ? `"${truncateText(doc.title, 25)}"` : truncateText(args.doc_id, 20);
-          }
-          if (args.edit_summary) target += ` · ${truncateText(args.edit_summary, 20)}`;
-        }
-        else if (toolName === 'update_document') {
-          if (args.title) target = `"${truncateText(args.title, 30)}"`;
+        else if (toolName === 'create_document' && args.title) target = `《${truncateText(args.title, 25)}》`;
+        else if (toolName === 'edit_document' || toolName === 'update_document') {
+          if (args.title) target = `《${truncateText(args.title, 25)}》`;
           else if (args.doc_id) {
             const doc = state.documents.find(d => d.id === args.doc_id);
-            target = doc ? `"${truncateText(doc.title, 25)}"` : truncateText(args.doc_id, 20);
+            target = doc ? `《${truncateText(doc.title, 22)}》` : '';
           }
         }
       }
@@ -4153,9 +4454,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           state.attachedDocs = [];
           await loadConversations();
           await loadChatHistory(result.data.id);
-          try { await window.api.chat.setMode('ask', state.currentProjectId, state.currentConversationId); } catch (_) {}
-          state.permissionMode = 'ask';
-          setPermissionMode('ask', true);
+          try { await window.api.chat.setMode('edit', state.currentProjectId, state.currentConversationId); } catch (_) {}
+          state.permissionMode = 'edit';
+          setPermissionMode('edit', true);
           renderAttachmentChips();
           renderConvList();
           updateChatHeader();
@@ -4577,7 +4878,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         state.aiUpdatingMeta = null;
         const streaming = $('streamingMessage');
         if (streaming) streaming.remove();
-        addChatMessage('assistant', '❌ 错误：' + data.error);
+        const errMsg = humanizeError(data.error);
+        addChatMessage('assistant', errMsg, null, true, sendText);
       });
 
       try {
@@ -4676,10 +4978,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
             }
           }
         } else {
-          if (!hasError) { const streaming = $('streamingMessage'); if (streaming) streaming.remove(); addChatMessage('assistant', '❌ 错误：' + result.error); }
+          if (!hasError) { const streaming = $('streamingMessage'); if (streaming) streaming.remove(); const errMsg = humanizeError(result.error); addChatMessage('assistant', errMsg, null, true, sendText); }
         }
       } catch (e) {
-        if (!hasError) { const streaming = $('streamingMessage'); if (streaming) streaming.remove(); addChatMessage('assistant', '❌ 发送失败：' + e.message); }
+        if (!hasError) { const streaming = $('streamingMessage'); if (streaming) streaming.remove(); const errMsg = humanizeError(e.message); addChatMessage('assistant', errMsg, null, true, sendText); }
       } finally {
         state.isLoading = false;
         sendBtn.classList.remove('stop-btn');
@@ -4700,24 +5002,29 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     function setPermissionMode(mode, skipNotify) {
       if (mode !== 'ask' && mode !== 'edit') return;
       state.permissionMode = mode;
-      const askBtn = $('modeAskBtn');
-      const editBtn = $('modeEditBtn');
+      const lockBtn = $('modeLockBtn');
+      const lockIcon = $('modeLockIcon');
       const workspace = $('workspace');
       const input = $('chatInput');
-      const attachmentsBar = $('attachmentsBar');
+      const quickBtn = $('gddQuickBtn');
 
-      if (askBtn) askBtn.classList.toggle('active', mode === 'ask');
-      if (editBtn) editBtn.classList.toggle('active', mode === 'edit');
-      if (workspace) workspace.classList.toggle('edit-mode', mode === 'edit');
+      const isReadOnly = mode === 'ask';
+      if (lockBtn) lockBtn.classList.toggle('locked', isReadOnly);
+      if (lockIcon) lockIcon.setAttribute('data-lucide', isReadOnly ? 'lock' : 'lock-open');
+      if (workspace) {
+        workspace.classList.toggle('edit-mode', !isReadOnly);
+        workspace.classList.toggle('readonly-mode', isReadOnly);
+      }
+      if (quickBtn) quickBtn.disabled = isReadOnly;
 
-      if (mode === 'ask') {
+      if (isReadOnly) {
         state.attachedDocs = [];
         if (window.api.chat.clearAttachments) {
           try { window.api.chat.clearAttachments(state.currentProjectId, state.currentConversationId); } catch (_) {}
         }
-        if (input) input.placeholder = '提问或讨论游戏设计... (Enter发送, /查看命令)';
+        if (input) input.placeholder = '只读模式：我只能回答你的问题，不会修改文档... (点击锁图标切换回编辑模式)';
       } else {
-        if (input) input.placeholder = '描述你的修改需求，AI可以创建和修改文档...';
+        if (input) input.placeholder = '描述你的游戏想法，例如：做一个赛博朋克题材的Roguelike卡牌游戏... (Enter发送)';
       }
       renderAttachmentChips();
 
@@ -4725,6 +5032,16 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         try { window.api.chat.setMode(mode, state.currentProjectId, state.currentConversationId); } catch (_) {}
       }
       lucide.createIcons();
+    }
+
+    function toggleReadOnlyMode() {
+      const newMode = state.permissionMode === 'edit' ? 'ask' : 'edit';
+      if (newMode === 'ask') {
+        toast('已切换到只读模式 · AI 只会回答问题，不会修改你的文档', 'info');
+      } else {
+        toast('已切换到编辑模式 · AI 可以创建和修改文档', 'success');
+      }
+      setPermissionMode(newMode);
     }
 
     function renderDocEditCards(container, edits) {
@@ -4992,11 +5309,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         const result = await window.api.config.get();
         if (result.success) {
           const cfg = result.data;
-          $('cfgBaseUrl').value = cfg.llm?.base_url || '';
+          $('cfgBaseUrl').value = cfg.llm?.base_url || 'https://api.deepseek.com';
           $('cfgApiKey').value = cfg.llm?.api_key || '';
-          $('cfgModel').value = cfg.llm?.model || '';
-          $('cfgTemperature').value = cfg.llm?.temperature ?? '';
-          $('cfgMaxTokens').value = cfg.llm?.max_tokens ?? '';
+          $('cfgModel').value = cfg.llm?.model || 'deepseek-chat';
+          $('cfgTemperature').value = cfg.llm?.temperature ?? 0.7;
+          $('cfgMaxTokens').value = cfg.llm?.max_tokens ?? 8000;
         }
       } catch (e) { toast('获取配置失败', 'error'); }
     }
@@ -5024,17 +5341,19 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         resultEl.style.display = 'block';
         if (result.success) {
           resultEl.style.color = 'var(--color-success)';
-          resultEl.innerHTML = `<i data-lucide="check-circle" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;"></i>连接成功！响应时间：${result.elapsed}ms`;
+          resultEl.innerHTML = `<i data-lucide="check-circle" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;"></i>连接成功！可以开始使用了`;
           lucide.createIcons();
         } else {
           resultEl.style.color = 'var(--color-error)';
-          resultEl.innerHTML = `<i data-lucide="x-circle" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;"></i>连接失败：${escapeHtml(result.error || '未知错误')}`;
+          const friendlyMsg = humanizeError(result.error).split('\n')[0].replace(/^[^\u4e00-\u9fa5a-zA-Z]+/, '').replace(/\*\*/g, '');
+          resultEl.innerHTML = `<i data-lucide="x-circle" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;"></i>${escapeHtml(friendlyMsg)}`;
           lucide.createIcons();
         }
       } catch (e) {
         resultEl.style.display = 'block';
         resultEl.style.color = 'var(--color-error)';
-        resultEl.innerHTML = `<i data-lucide="x-circle" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;"></i>测试异常：${escapeHtml(e.message)}`;
+        const friendlyMsg = humanizeError(e.message).split('\n')[0].replace(/^[^\u4e00-\u9fa5a-zA-Z]+/, '').replace(/\*\*/g, '');
+        resultEl.innerHTML = `<i data-lucide="x-circle" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;"></i>${escapeHtml(friendlyMsg)}`;
         lucide.createIcons();
       } finally {
         btn.disabled = false;
@@ -5044,7 +5363,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
 
     async function saveSettings() {
       const apiKey = $('cfgApiKey').value.trim();
-      const updates = { llm: { base_url: $('cfgBaseUrl').value.trim(), api_key: apiKey, model: $('cfgModel').value.trim(), temperature: parseFloat($('cfgTemperature').value) || 0.7, max_tokens: parseInt($('cfgMaxTokens').value) || 4096 } };
+      const updates = { llm: { base_url: $('cfgBaseUrl').value.trim(), api_key: apiKey, model: $('cfgModel').value.trim(), temperature: parseFloat($('cfgTemperature').value) || 0.7, max_tokens: parseInt($('cfgMaxTokens').value) || 8000 } };
       try {
         const result = await window.api.config.update(updates);
         if (result.success) {
