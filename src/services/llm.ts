@@ -3,6 +3,11 @@ import { logger } from '../utils/logger.js';
 
 export type LLMMessageRole = 'system' | 'user' | 'assistant' | 'tool';
 
+/** 判断错误是否为 AbortController 触发的取消错误 */
+export function isAbortError(error: unknown): boolean {
+  return (error as { name?: string })?.name === 'AbortError';
+}
+
 export interface ToolCallFunction {
   name: string;
   arguments: string;
@@ -171,7 +176,7 @@ export class LLMProvider {
         };
       } catch (error) {
         lastError = error as Error;
-        if ((error as any)?.name === 'AbortError') {
+        if (isAbortError(error)) {
           throw error;
         }
         logger.warn({ error: lastError.message, attempt: attempt + 1 }, '大模型 API 调用失败');
@@ -427,7 +432,7 @@ export class LLMProvider {
         return result;
       } catch (error) {
         lastError = error as Error;
-        if ((error as any)?.name === 'AbortError') {
+        if (isAbortError(error)) {
           throw error;
         }
         if (eventsFired) {

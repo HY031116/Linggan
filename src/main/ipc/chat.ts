@@ -1,5 +1,5 @@
 import type { IpcMain, WebContents } from 'electron';
-import { getLLMProvider, LLMMessage } from '../../services/llm.js';
+import { getLLMProvider, LLMMessage, isAbortError } from '../../services/llm.js';
 import {
   generateGDDStream,
   initGuideState,
@@ -369,7 +369,7 @@ const streamGDDToDocument = async (
     );
     return result;
   } catch (error) {
-    if ((error as any)?.name === 'AbortError') {
+    if (isAbortError(error)) {
       logger.info({ projectId }, 'GDD 生成被用户取消');
       return { success: false, error: '已取消生成', aborted: true };
     }
@@ -538,7 +538,7 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
       addMessage(conv, 'assistant', errContent);
       return respondError(sender, genResult.error || '生成失败');
     } catch (error) {
-      if ((error as any)?.name === 'AbortError') {
+      if (isAbortError(error)) {
         conv.guideMode = 'none';
         conv.guideState = null;
         const cancelContent = '已取消 GDD 生成。';
@@ -739,7 +739,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       truncated: result.finishReason === 'length',
     });
   } catch (error) {
-    if ((error as any)?.name === 'AbortError') {
+    if (isAbortError(error)) {
       const cancelContent = fullContent ? fullContent + '\n\n_（已停止）_' : '已停止生成。';
       if (fullContent) {
         addMessage(conv, 'assistant', cancelContent);
@@ -849,7 +849,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
       initLLMConfig();
       return await dispatchMessage({ message, projectId: pid, conversationId: conv.conversationId, documentId, conv, sender, signal });
     } catch (error) {
-      if ((error as any)?.name === 'AbortError') {
+      if (isAbortError(error)) {
         return respond(sender, { content: '已取消', type: 'text', projectId: pid, conversationId: conv.conversationId });
       }
       logger.error({ error }, '聊天处理失败');
