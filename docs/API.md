@@ -9,7 +9,7 @@
 - **Request/Response 模式**：类似 HTTP，渲染进程发请求，主进程返回结果
 - **统一返回格式**：所有接口返回 `{ success: boolean, data?: T, error?: string, code?: string }`
 - **命名约定**：`domain:action`，如 `project:list`、`chat:send`
-- **通道隔离**：按功能模块分组注册，共 7 个模块
+- **通道隔离**：按功能模块分组注册，共 6 个 IPC 模块（conversation-state 为内部状态管理模块，不直接注册 IPC 通道）
 - **参数验证**：所有 IPC 入参必须使用 Zod schema 验证
 - **事件推送**：主进程→渲染进程使用 `webContents.send()`，通道名同 IPC 命名规范
 
@@ -402,7 +402,9 @@ window.api
 
 ### 5.4 document:update — 更新文档
 
-支持部分更新（只传 title 或只传 content）。内容变化时自动创建版本快照（reason='manual_edit'/'ai_edit'/'gdd_generate'/'rollback'）。文件名非法字符 `<>:"/\|?*` 自动替换为 `_`。
+支持部分更新（只传 title 或只传 content）。通过 IPC 调用时，内容变化自动创建版本快照（reason='manual_edit'）。文件名非法字符 `<>:"/\|?*` 自动替换为 `_`。
+
+> **注意**：`reason` 和 `skipSnapshot` 参数仅在主进程内部（Agent 工具调用）使用，不通过 IPC 暴露给渲染进程。GDD 流式生成通过内部服务层调用 `createDocument(skipSnapshot=true)` 跳过初始快照。
 
 **请求参数**：
 ```typescript
@@ -410,8 +412,6 @@ window.api
   id: string;           // 文档 ID（必填）
   title?: string;       // 新标题（可选）
   content?: string;     // 新 Markdown 内容（可选）
-  reason?: string;      // 版本原因（可选）
-  skipSnapshot?: boolean; // 跳过版本快照（GDD流式生成用，默认false）
 }
 ```
 
@@ -433,6 +433,8 @@ window.api
 
 ### 5.6 document:export — 导出文档
 
+获取文档的本地文件路径，用户可在系统文件管理器中打开或复制。
+
 **请求参数**：
 ```typescript
 {
@@ -441,7 +443,15 @@ window.api
 }
 ```
 
-**响应数据**：弹出系统保存对话框，用户选择路径后保存。
+**响应数据**：
+```typescript
+{
+  success: true,
+  data: {
+    path: string;     // 文档的本地绝对路径
+  }
+}
+```
 
 ### 5.7 版本历史接口
 

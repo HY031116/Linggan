@@ -123,8 +123,8 @@
 │                           │                                         │
 │  ┌────────────────────────▼───────────────────────────────────┐   │
 │  │                   IPC 服务层                                │   │
-│  │  （7个模块：project/document/chat/conversation/            │   │
-│  │    conversation-state/config/template）                     │   │
+│  │  （6个模块：project/document/chat/conversation/            │   │
+│  │    config/template；conversation-state为内部状态模块）       │   │
 │  └─────────────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────────────┘
                               │
@@ -164,12 +164,12 @@
 | **应用入口** | [main.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/main.ts) | Electron 应用初始化、窗口管理、生命周期、全局错误处理 |
 | **预加载脚本** | [preload.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/preload.ts) | contextBridge 安全暴露 window.api，禁止暴露通用 ipcRenderer |
 | **数据库** | [db.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/db.ts) | SQLite 初始化、迁移、query/queryOne/run 封装、500ms防抖写入 |
-| **IPC 入口** | [ipc/index.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/index.ts) | 统一注册所有 7 个 IPC 子模块 |
+| **IPC 入口** | [ipc/index.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/index.ts) | 统一注册所有 6 个 IPC 子模块 |
 | **项目IPC** | [ipc/project.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/project.ts) | 项目 CRUD、当前项目切换 |
 | **文档IPC** | [ipc/document.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/document.ts) | 文档 CRUD、版本历史、版本回滚 |
 | **聊天IPC** | [ipc/chat.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/chat.ts) | 聊天消息分发、Agent 调度、流式响应、斜杠命令、权限模式、附件管理 |
 | **对话IPC** | [ipc/conversation.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/conversation.ts) | 多对话 CRUD（列表/创建/重命名/删除） |
-| **对话状态** | [ipc/conversation-state.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/conversation-state.ts) | **对话内存状态管理**（核心模块），见下方详细说明 |
+| **对话状态** | [ipc/conversation-state.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/conversation-state.ts) | **对话内存状态管理**（核心内部模块，不直接注册IPC通道，被chat/conversation/project模块内部使用），见下方详细说明 |
 | **配置IPC** | [ipc/config.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/config.ts) | 配置读取/更新/LLM 连接测试 |
 | **模板IPC** | [ipc/template.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/template.ts) | GDD 模板列表/读取 |
 | **Agent 编排** | [agents/agent.ts](file:///d:/My%20Project/SOLO/Linggan/src/agents/agent.ts) | 流式 ReAct 循环、增量工具调用解析、并行工具执行、错误自修复 |
@@ -230,7 +230,7 @@
 └── models/                  # 本地模型缓存（Embedding）
 ```
 
-### 3.3 数据库表结构（共7张表）
+### 3.3 数据库表结构（共6张表）
 
 SQLite 必须启用外键约束：`PRAGMA foreign_keys = ON`。所有表使用 TEXT 类型 UUID 主键（格式：`{prefix}_{uuidWithoutDashes,slice(0,16)}`，如 `proj_`、`doc_`、`conv_`、`msg_`、`chunk_`、`ver_`）。
 
@@ -317,7 +317,7 @@ loadConfig（加载YAML配置，Zod验证，环境变量覆盖）
     ↓
 initDatabase（加载/创建SQLite，启用外键，创建表，启动防抖保存）
     ↓
-registerIpcHandlers（按顺序注册7个IPC模块）
+registerIpcHandlers（按顺序注册6个IPC模块）
     ↓
 registerBuiltinTools（注册Agent工具，按权限分组）
     ↓
@@ -344,8 +344,8 @@ createWindow（创建无边框窗口frame:false，加载index.html）
 - `conversationId: string`: 对话 ID
 - `projectId: string | null`: 项目 ID
 - `permissionMode: 'ask' | 'edit'`: **权限模式**（核心安全机制）
-  - `ask`（默认/只读）：Agent 只能使用 READ_ONLY_TOOLS（搜索、读取、列表），不能创建/修改文档
-  - `edit`（可写）：Agent 可使用 WRITE_TOOLS（create_document / update_document）
+  - `edit`（默认/可写）：Agent 可使用 WRITE_TOOLS（create_document / update_document）
+  - `ask`（只读）：Agent 只能使用 READ_ONLY_TOOLS（搜索、读取、列表），不能创建/修改文档；UI 中隐藏在锁图标后，供需要只读的用户显式切换
   - 切换到 ask 模式时自动清空 attachedDocIds
   - 快捷键 Ctrl+E 切换，GDD 生成后自动切到 edit 模式
 - `attachedDocIds: string[]`: 用户手动附加到对话上下文的文档 ID 列表
@@ -546,8 +546,8 @@ Agent ReAct循环启动（流式思考可见）
 ```
 
 **Ask/Edit权限模式**：
-- Ask（只读默认）：蓝色发送按钮，AI只能搜索和阅读文档，不能修改
-- Edit（可写）：输入框边框变为accent色，发送按钮显示✏️图标，AI可以创建/修改文档；显示📎附件区域
+- Edit（可写默认）：输入框边框为accent色，发送按钮显示✏️图标，AI可以创建/修改文档；显示📎附件区域
+- Ask（只读）：蓝色发送按钮，AI只能搜索和阅读文档，不能修改
 - 模式切换不重置对话上下文，可以随时切换（Ctrl+E）
 
 **斜杠命令**：
@@ -646,7 +646,7 @@ Agent 如需要完整内容，再调用 get_document 读取特定章节
 | **无边框自定义标题栏** | UI 完全可控，视觉一致性高 | 失去部分原生窗口行为（Aero Snap等） | 追求产品感和统一视觉体验 |
 | **单用户而非多用户** | 架构简单，无权限/同步问题 | 团队协作受限 | 制作人/主策划个人深度使用 |
 | **本地存储而非云端** | 数据安全，零服务器成本 | 多设备同步需要额外方案 | 单机深度使用场景 |
-| **Ask/Edit双权限模式** | 只有两种简单状态（只读/可写），类比Cursor符合用户心智；Edit模式有明确视觉提示防误操作 | 比持续编辑模式少一点"沉浸感" | 需要平衡安全性和便捷性的AI文档工具 |
+| **Ask/Edit双权限模式** | 默认Edit可写模式，开箱即用无需额外切换；Ask模式类比Cursor符合用户心智，只读防误操作；Edit模式有明确视觉提示 | 比持续只读模式多一点"防误操作安全感"但需要手动切换到Ask；比全部只读模式更符合开箱即用直觉 | 平衡便捷性和安全性的AI文档工具；默认可写降低首次使用门槛 |
 | **流式ReAct而非批次ReAct** | 思考过程实时可见；工具就绪即执行减少等待；并行工具大幅提速 | 实现复杂度高；需处理增量解析边界case | 追求 Codex/Claude Code 级别的流畅体验 |
 | **最近一轮工具结果缓存** | 避免刚读过的文档重复调用工具；节省token和延迟 | 只有单轮记忆，多轮追问仍需重读；文档更新时需失效缓存 | 折中token成本、信息衰减、实现复杂度的MVP方案 |
 | **GDD流式生成跳过快照** | 避免流式过程中每token都写版本历史造成大量无用快照 | 生成失败可能丢失内容（但最终是一次性完整写入） | 长文档流式生成场景 |

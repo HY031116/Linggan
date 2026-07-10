@@ -77,9 +77,11 @@ npm run build:all
 ```
 
 构建产物输出到 `dist-build/` 目录（package.json 中配置）：
-- Windows: `灵感 Setup x.x.x.exe`
-- macOS: `Linggan-x.x.x.dmg`
-- Linux: `linggan_x.x.x.AppImage`
+- Windows: `灵感 Setup x.x.x.exe`（NSIS 有默认图标，无需 build/ 目录）
+- macOS: `Linggan-x.x.x.dmg`（需要 `build/icon.icns`）
+- Linux: `linggan_x.x.x.AppImage`（需要 `build/icon.png`）
+
+> **注意**：当前项目仓库中不含 `build/` 目录及应用图标。macOS 和 Linux 打包前需自行准备图标文件并放入 `build/` 目录；Windows NSIS 打包可使用默认图标正常工作。
 
 ### 2.5 冒烟测试
 
@@ -101,47 +103,47 @@ linggan/
 │   │   ├── main.ts               # 应用入口、窗口管理、生命周期
 │   │   ├── preload.ts            # 预加载脚本，contextBridge 暴露 window.api
 │   │   ├── db.ts                 # SQLite 初始化、查询封装、500ms防抖写入
-│   │   ├── ipc/                  # IPC 通信层（7个模块）
-│   │   │   ├── index.ts          # IPC 注册入口
+│   │   ├── ipc/                  # IPC 通信层（6个注册模块 + 1个内部状态模块）
+│   │   │   ├── index.ts          # IPC 注册入口（统一注册6个模块）
 │   │   │   ├── project.ts        # 项目 CRUD、当前项目切换
 │   │   │   ├── document.ts       # 文档 CRUD、版本历史、版本回滚
 │   │   │   ├── chat.ts           # 聊天消息分发、Agent调度、流式响应、斜杠命令
 │   │   │   ├── conversation.ts   # 多对话 CRUD（列表/创建/重命名/删除）
-│   │   │   ├── conversation-state.ts # 对话内存状态管理（核心）
+│   │   │   ├── conversation-state.ts # 对话内存状态管理（核心内部模块，不注册IPC通道）
 │   │   │   ├── config.ts         # 配置读取/更新/LLM连接测试
 │   │   │   └── template.ts       # GDD模板列表/读取
-│   │   ├── agents/               # Agent 编排层（ReAct模式）
-│   │   │   ├── agent.ts          # 流式ReAct循环、增量工具解析、并行执行
-│   │   │   ├── tools.ts          # 工具注册系统、Function Calling Schema
-│   │   │   ├── builtin-tools.ts  # 内置工具（READ_ONLY_TOOLS/WRITE_TOOLS分组）
-│   │   │   └── gdd-generator.ts  # GDD快速生成、引导式生成、模板渲染
-│   │   ├── services/             # 业务服务层（持久化层）
-│   │   │   ├── project.ts        # 项目数据库操作
-│   │   │   ├── document.ts       # 文档CRUD + 文件读写 + 版本快照 + 向量索引触发
-│   │   │   ├── conversation.ts   # 对话/消息数据库操作
-│   │   │   ├── llm.ts            # 统一大模型接口、多Provider适配、流式/非流式
-│   │   │   ├── embedding.ts      # 本地向量嵌入计算（@xenova/transformers）
-│   │   │   ├── doc-chunks.ts     # 文档分块、向量索引、RAG检索、索引清理
-│   │   │   └── template.ts       # GDD模板管理与变量替换
-│   │   ├── config/               # 应用配置加载与持久化（YAML）
-│   │   │   └── index.ts          # 数据路径管理、Zod schema验证、环境变量覆盖
-│   │   ├── utils/                # 工具函数
-│   │   │   └── logger.ts         # Pino 结构化日志
-│   │   └── types/                # TypeScript 类型声明（sql.js补丁等）
+│   │   └── services/             # 主进程业务服务层（持久化层）
+│   │       ├── project.ts        # 项目数据库操作
+│   │       ├── document.ts       # 文档CRUD + 文件读写 + 版本快照 + 向量索引触发
+│   │       └── conversation.ts   # 对话/消息数据库操作
+│   ├── agents/                   # Agent 编排层（ReAct模式，与main/平级）
+│   │   ├── agent.ts              # 流式ReAct循环、增量工具解析、并行执行
+│   │   ├── tools.ts              # 工具注册系统、Function Calling Schema
+│   │   ├── builtin-tools.ts      # 内置工具（READ_ONLY_TOOLS/WRITE_TOOLS分组）
+│   │   └── gdd-generator.ts      # GDD快速生成、引导式生成、模板渲染
+│   ├── services/                 # 跨进程共享服务（与main/平级）
+│   │   ├── llm.ts                # 统一大模型接口、多Provider适配、流式/非流式
+│   │   ├── embedding.ts          # 本地向量嵌入计算（@xenova/transformers）
+│   │   ├── doc-chunks.ts         # 文档分块、向量索引、RAG检索、索引清理
+│   │   └── template.ts           # GDD模板管理与变量替换
+│   ├── config/                   # 应用配置加载与持久化（YAML）
+│   │   └── index.ts              # 数据路径管理、Zod schema验证、环境变量覆盖
 │   ├── renderer/                 # Electron 渲染进程（Chromium 环境）
 │   │   ├── index.html            # 🎯 三栏统一工作台（单文件包含所有HTML/CSS/JS）
 │   │   └── assets/               # 静态资源（AI头像等图片）
 │   ├── prompts/                  # LLM Prompt 模板
-│   │   ├── system.md             # Agent系统prompt
-│   │   ├── gdd-generate.md       # GDD生成prompt
-│   │   ├── gdd-extract.md        # GDD信息提取prompt
-│   │   └── gdd-guide.md          # 引导式生成prompt
-│   └── templates/                # GDD 文档模板
-│       ├── mini-gdd.md           # 迷你模板
-│       └── standard-gdd.md       # 标准模板
+│   │   ├── system-prompt.md      # Agent系统prompt
+│   │   ├── gdd-generate-prompt.md # GDD生成prompt
+│   │   ├── gdd-extract-prompt.md # GDD信息提取prompt
+│   │   └── gdd-guide-prompt.md   # 引导式生成prompt
+│   ├── templates/                # GDD 文档模板
+│   │   ├── mini-gdd.md           # 迷你模板
+│   │   └── standard-gdd.md       # 标准模板
+│   ├── utils/                    # 工具函数
+│   │   └── logger.ts             # Pino 结构化日志
+│   └── types/                    # TypeScript 类型声明（sql.js补丁等）
 ├── scripts/
 │   └── smoke-chat.ts             # 冒烟测试脚本
-├── build/                        # electron-builder 资源（图标等）
 ├── docs/                         # 项目文档（你正在看的）
 ├── data/                         # 开发环境数据目录（gitignore）
 │   ├── config.yaml               # 应用配置
@@ -193,7 +195,7 @@ linggan/
 ### 4.3 数据库说明
 
 - **SQL.js (SQLite WASM)**：纯文件数据库，零编译依赖
-- **7张表**：projects / documents / conversations / messages / doc_chunks / doc_versions
+- **6张表**：projects / documents / conversations / messages / doc_chunks / doc_versions
 - **外键约束**：必须启用 `PRAGMA foreign_keys = ON`，所有外键使用 `ON DELETE CASCADE`
 - **UUID主键**：格式 `{prefix}_{uuidWithoutDashes,slice(0,16)}`（proj_/doc_/conv_/msg_/chunk_/ver_）
 - **写入防抖**：修改后 500ms debounce 自动持久化，退出时 flush，失败最多重试5次
@@ -434,20 +436,13 @@ npx tsx scripts/smoke-chat.ts
 
 ---
 
-## 9. 飞书接入（可选高级功能）
+## 9. 飞书接入（规划中，当前未实现）
 
-> ⚠️ 这是团队协作功能，个人使用不需要。
+> ⚠️ 飞书集成是**规划中的团队协作功能**，目前配置 Schema 已预留但功能代码尚未实现。个人用户完全不需要配置，默认关闭即可。
 
-飞书集成默认关闭，开启后可以：
+飞书集成计划实现的功能：
 - 在飞书群里 @ 机器人发消息
 - 消息同步到灵感进行处理
 - 回复同步回飞书
 
-**启用步骤**：
-1. 在飞书开放平台创建企业自建应用
-2. 开通机器人能力
-3. 配置权限（消息读写等）
-4. 在灵感设置中填入 App ID 和 App Secret，开启飞书
-5. 重启应用
-
-详细配置参考飞书开放平台文档。
+当前状态：config.yaml 中保留了 `feishu.enabled`/`feishu.app_id`/`feishu.app_secret` 配置项，package.json 中包含 `@larksuiteoapi/node-sdk` 依赖，但实际飞书消息收发代码尚未编写。
