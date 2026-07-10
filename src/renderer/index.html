@@ -58,11 +58,15 @@
   --color-success-strong:    #22c55e;
   --color-success-strong-bg: rgba(34, 197, 94, 0.15);
   --color-success-strong-bg-subtle: rgba(34, 197, 94, 0.1);
+  --color-check:             #3fb950;
   --color-error-strong:      #ef4444;
   --color-error-strong-bg:   rgba(239, 68, 68, 0.15);
   --color-neutral:           #94a3b8;
   --color-neutral-bg:        rgba(148, 163, 184, 0.15);
   --color-overlay:           rgba(0, 0, 0, 0.3);
+  --color-overlay-strong:    rgba(0, 0, 0, 0.6);
+  --color-code-bg:           #0d1117;
+  --color-code-text:         #c9d1d9;
   --color-white-subtle:      rgba(255, 255, 255, 0.02);
 
   --color-text-primary:   #E8ECF4;
@@ -1177,7 +1181,7 @@ input, textarea { font-family: inherit; }
   to { transform: rotate(360deg); }
 }
 .tool-step-icon .check {
-  color: #3fb950;
+  color: var(--color-check);
   font-size: 12px;
   font-weight: bold;
 }
@@ -1218,7 +1222,7 @@ input, textarea { font-family: inherit; }
   color: var(--color-text-secondary);
 }
 .tool-steps-summary .check {
-  color: #3fb950;
+  color: var(--color-check);
   font-size: 11px;
 }
 .tool-steps.collapsed {
@@ -1327,7 +1331,7 @@ input, textarea { font-family: inherit; }
 .message-bubble pre {
   margin: var(--space-3) 0;
   padding: var(--space-3) var(--space-4);
-  background: #0d1117;
+  background: var(--color-code-bg);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   overflow-x: auto;
@@ -1339,7 +1343,7 @@ input, textarea { font-family: inherit; }
   padding: 0;
   border-radius: 0;
   font-size: inherit;
-  color: #c9d1d9;
+  color: var(--color-code-text);
 }
 .message-bubble blockquote {
   margin: var(--space-3) 0;
@@ -2010,7 +2014,7 @@ input, textarea { font-family: inherit; }
 .doc-preview-content pre {
   margin: var(--space-4) 0;
   padding: var(--space-4);
-  background: #0d1117;
+  background: var(--color-code-bg);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   overflow-x: auto;
@@ -2023,7 +2027,7 @@ input, textarea { font-family: inherit; }
   border-radius: 0;
   font-size: inherit;
   font-family: var(--font-mono);
-  color: #c9d1d9;
+  color: var(--color-code-text);
 }
 .doc-preview-content code {
   background: var(--color-bg-tertiary);
@@ -2361,58 +2365,6 @@ input, textarea { font-family: inherit; }
 }
 .welcome-cta { padding: 10px 24px; font-size: var(--text-sm); }
 .welcome-footer-note { margin-top: var(--space-3); font-size: var(--text-xs); color: var(--color-text-tertiary); }
-
-.config-setup-card {
-  max-width: 480px;
-  margin: 0 auto;
-  padding: var(--space-8);
-  text-align: center;
-}
-.config-setup-icon {
-  width: 56px;
-  height: 56px;
-  margin: 0 auto var(--space-5);
-  background: var(--gradient-warning);
-  border-radius: var(--radius-xl);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: var(--glow-warning);
-}
-.config-setup-icon i { width: 28px; height: 28px; color: var(--color-text-on-accent); }
-.config-setup-title { font-size: var(--text-xl); font-weight: var(--font-bold); color: var(--color-text-primary); margin: 0 0 var(--space-2); }
-.config-setup-desc { font-size: var(--text-sm); color: var(--color-text-secondary); margin: 0 0 var(--space-5); line-height: 1.6; }
-.config-setup-steps {
-  text-align: left;
-  background: var(--color-bg-tertiary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-4);
-  margin-bottom: var(--space-5);
-}
-.config-setup-step {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-  line-height: 1.6;
-}
-.config-setup-step + .config-setup-step { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--color-border-subtle); }
-.config-setup-step-num {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--color-accent);
-  color: var(--color-text-on-accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
-  flex-shrink: 0;
-  margin-top: 1px;
-}
 
 .btn-primary {
   display: inline-flex;
@@ -2808,7 +2760,7 @@ input, textarea { font-family: inherit; }
   margin: 0 auto var(--space-5);
   color: var(--color-accent);
 }
-.config-setup-icon i { width: 32px; height: 32px; }
+.config-setup-icon i { width: 32px; height: 32px; color: inherit; }
 .config-setup-title {
   font-size: var(--text-xl);
   font-weight: var(--font-bold);
@@ -2873,7 +2825,7 @@ input, textarea { font-family: inherit; }
 .modal-overlay.show {
   opacity: 1;
   pointer-events: auto;
-  background: rgba(0,0,0,0.6);
+  background: var(--color-overlay-strong);
   backdrop-filter: blur(4px);
 }
 .modal {
@@ -3047,7 +2999,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         if (window.api.chat.getMode) {
           const modeResult = await window.api.chat.getMode();
           if (modeResult && modeResult.success && modeResult.data) {
-            state.permissionMode = modeResult.data.mode || 'ask';
+            state.permissionMode = modeResult.data.mode || 'edit';
             state.attachedDocs = modeResult.data.attachedDocIds || [];
           }
         }
@@ -3063,7 +3015,23 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           }
         });
       }
+      syncSidebarLayout(true);
+      window.addEventListener('resize', () => syncSidebarLayout(false));
     });
+
+    function syncSidebarLayout(isInit) {
+      const sidebar = $('sidebar');
+      if (!sidebar) return;
+      const isMobile = window.innerWidth <= 768;
+      if (isMobile) {
+        sidebar.classList.remove('collapsed');
+        if (isInit) state.sidebarOpen = false;
+        sidebar.classList.toggle('open', state.sidebarOpen);
+      } else {
+        sidebar.classList.remove('open');
+        sidebar.classList.toggle('collapsed', !state.sidebarOpen);
+      }
+    }
 
     async function minimizeWindow() { await window.api.window.minimize(); }
     async function maximizeWindow() { await window.api.window.maximize(); }
@@ -4971,7 +4939,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
                   btn.innerHTML = '<i data-lucide="refresh-cw" style="width:12px;height:12px;"></i><span>继续生成</span>';
                   btn.addEventListener('click', () => {
                     btn.remove();
-                    sendMessage('请继续', true);
+                    sendMessage('请继续');
                   });
                   contentDiv.appendChild(btn);
                 }
