@@ -1,6 +1,6 @@
 import { getLLMProvider, LLMMessage, isAbortError } from '../services/llm.js';
 import { getTemplateById, getTemplateContent } from '../services/template.js';
-import { createDocument, getDocumentById, updateDocument } from '../main/services/document.js';
+import { createDocument, getDocumentById, updateDocument, deleteDocument } from '../main/services/document.js';
 import { logger } from '../utils/logger.js';
 import fs from 'fs';
 import path from 'path';
@@ -204,6 +204,8 @@ export const generateGDDStream = async (
 }> => {
   logger.info({ projectId, templateId }, '开始流式生成 GDD');
 
+  let docId: string | null = null;
+
   try {
     const llm = getLLMProvider();
     const template = getTemplateById(templateId);
@@ -220,7 +222,6 @@ export const generateGDDStream = async (
     ];
 
     let fullContent = '';
-    let docId: string | null = null;
     let finalTitle = '未命名游戏 游戏设计文档';
     let filePath = '';
 
@@ -272,6 +273,10 @@ export const generateGDDStream = async (
       content,
     };
   } catch (error) {
+    if (docId) {
+      deleteDocument(docId);
+      logger.info({ projectId, docId }, 'GDD 生成失败，已清理临时文档');
+    }
     if (isAbortError(error)) {
       logger.info({ projectId }, 'GDD 流式生成被用户取消');
       return {

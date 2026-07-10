@@ -14,6 +14,7 @@ import { logger } from '../../utils/logger.js';
 import {
   addMessage as persistMessage,
   clearConversation as clearConv,
+  deleteLastMessage,
   getConversationById,
 } from '../services/conversation.js';
 import {
@@ -301,6 +302,13 @@ const addMessage = (conv: ConversationState, role: LLMMessage['role'], content: 
   persistMessage(conv.conversationId, role, content);
 };
 
+const removeLastUserMessage = (conv: ConversationState) => {
+  if (conv.messages[conv.messages.length - 1]?.role === 'user') {
+    conv.messages.pop();
+    deleteLastMessage(conv.conversationId, 'user');
+  }
+};
+
 const initLLMConfig = () => {
   const config = getConfig();
   const llm = getLLMProvider();
@@ -419,9 +427,7 @@ const handleGddCommandStream: CommandHandler = async (ctx) => {
 
   if (result.aborted) {
     const cancelContent = '已取消 GDD 生成。';
-    if (conv.messages[conv.messages.length - 1]?.role === 'user') {
-      conv.messages.pop();
-    }
+    removeLastUserMessage(conv);
     addMessage(conv, 'assistant', cancelContent);
     return respond(sender, { content: cancelContent, type: 'text', projectId, conversationId: conv.conversationId });
   }
@@ -744,9 +750,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       if (fullContent) {
         addMessage(conv, 'assistant', cancelContent);
       } else {
-        if (conv.messages[conv.messages.length - 1]?.role === 'user') {
-          conv.messages.pop();
-        }
+        removeLastUserMessage(conv);
         addMessage(conv, 'assistant', cancelContent);
       }
       return respond(sender, {

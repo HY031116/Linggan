@@ -149,6 +149,26 @@ export const addMessage = (
   }
 };
 
+export const deleteLastMessage = (conversationId: string, role?: string): boolean => {
+  try {
+    if (role) {
+      run(
+        'DELETE FROM messages WHERE id = (SELECT id FROM messages WHERE conversation_id = ? AND role = ? ORDER BY created_at DESC LIMIT 1)',
+        [conversationId, role]
+      );
+    } else {
+      run(
+        'DELETE FROM messages WHERE id = (SELECT id FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1)',
+        [conversationId]
+      );
+    }
+    return true;
+  } catch (error) {
+    logger.error({ error, conversationId, role }, '删除消息失败');
+    return false;
+  }
+};
+
 export const clearConversation = (conversationId: string): boolean => {
   try {
     run('DELETE FROM messages WHERE conversation_id = ?', [conversationId]);
@@ -175,6 +195,7 @@ export default {
   getOrCreateConversationById,
   getMessagesByConversationId,
   addMessage,
+  deleteLastMessage,
   clearConversation,
   updateConversationTitle,
 };
