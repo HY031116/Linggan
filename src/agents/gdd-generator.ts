@@ -1,6 +1,11 @@
 import { getLLMProvider, LLMMessage, isAbortError } from '../services/llm.js';
 import { getTemplateById, getTemplateContent } from '../services/template.js';
-import { createDocument, getDocumentById, updateDocument, deleteDocument } from '../main/services/document.js';
+import {
+  createDocument,
+  getDocumentById,
+  updateDocument,
+  deleteDocument,
+} from '../main/services/document.js';
 import { logger } from '../utils/logger.js';
 import fs from 'fs';
 import path from 'path';
@@ -111,7 +116,8 @@ const buildGuidePrompt = (state: GuideState): string => {
   }
   const collectedInfo = collectedLines.length > 0 ? collectedLines.join('\n\n') : '（暂无）';
 
-  const askedQuestions = state.history.map((qa, i) => `${i + 1}. ${qa.question}`).join('\n') || '（暂无）';
+  const askedQuestions =
+    state.history.map((qa, i) => `${i + 1}. ${qa.question}`).join('\n') || '（暂无）';
 
   return promptTemplate
     .replace('{{collected_info}}', collectedInfo)
@@ -120,7 +126,7 @@ const buildGuidePrompt = (state: GuideState): string => {
 
 export const processGuideAnswer = async (
   state: GuideState,
-  answer: string
+  answer: string,
 ): Promise<{
   state: GuideState;
   question?: string;
@@ -147,7 +153,8 @@ export const processGuideAnswer = async (
 
     let userContent: string;
     if (isFirstCall) {
-      userContent = '用户想生成一份游戏设计文档，但还没有提供任何描述。请提出第一个问题来了解用户的游戏想法，问题要开放、有引导性，帮助用户描述他们想要做什么样的游戏。';
+      userContent =
+        '用户想生成一份游戏设计文档，但还没有提供任何描述。请提出第一个问题来了解用户的游戏想法，问题要开放、有引导性，帮助用户描述他们想要做什么样的游戏。';
     } else if (state.step === 1) {
       userContent = `用户的初始游戏想法是：${answer}\n\n请基于这个描述提出一个最关键的追问问题。`;
     } else {
@@ -194,7 +201,7 @@ export const generateGDDStream = async (
   templateId: string = 'mini',
   onToken: (token: string) => void,
   onDocumentCreated?: (doc: { id: string; title: string; filePath: string }) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<{
   success: boolean;
   document?: any;
@@ -260,7 +267,7 @@ export const generateGDDStream = async (
       docId = doc.id;
       filePath = doc.file_path || '';
     } else {
-      updateDocument(docId, finalTitle, content, false, 'gdd_generate');
+      updateDocument(docId, finalTitle, content, false, 'gdd_generate', true);
     }
 
     const doc = getDocumentById(docId);
@@ -296,7 +303,7 @@ export const generateGDDStream = async (
 export const generateGDDQuick = async (
   projectId: string,
   userDescription: string,
-  templateId: string = 'mini'
+  templateId: string = 'mini',
 ): Promise<{
   success: boolean;
   document?: any;
@@ -304,15 +311,7 @@ export const generateGDDQuick = async (
   error?: string;
   aborted?: boolean;
 }> => {
-  let finalContent = '';
-  return generateGDDStream(
-    projectId,
-    userDescription,
-    templateId,
-    (token) => {
-      finalContent += token;
-    }
-  );
+  return generateGDDStream(projectId, userDescription, templateId, () => {});
 };
 
 export const generateGDDFromGuide = async (
@@ -320,7 +319,7 @@ export const generateGDDFromGuide = async (
   state: GuideState,
   onToken: (token: string) => void,
   onDocumentCreated?: (doc: { id: string; title: string; filePath: string }) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<{
   success: boolean;
   document?: any;
@@ -348,7 +347,7 @@ export const generateGDDFromGuide = async (
     state.templateId,
     onToken,
     onDocumentCreated,
-    signal
+    signal,
   );
 };
 

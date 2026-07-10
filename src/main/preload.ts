@@ -56,9 +56,12 @@ contextBridge.exposeInMainWorld('api', {
     versions: (id: string) => safeInvoke('document:versions', { id }),
     versionGet: (versionId: string) => safeInvoke('document:version:get', { versionId }),
     versionRollback: (versionId: string) => safeInvoke('document:version:rollback', { versionId }),
-    onStreamingUpdate: (callback: (data: unknown) => void) => safeOn('document:streaming-update', callback),
-    onStreamingStart: (callback: (data: unknown) => void) => safeOn('document:streaming-start', callback),
-    onStreamingError: (callback: (data: unknown) => void) => safeOn('document:streaming-error', callback),
+    onStreamingUpdate: (callback: (data: unknown) => void) =>
+      safeOn('document:streaming-update', callback),
+    onStreamingStart: (callback: (data: unknown) => void) =>
+      safeOn('document:streaming-start', callback),
+    onStreamingError: (callback: (data: unknown) => void) =>
+      safeOn('document:streaming-error', callback),
     onCreated: (callback: (data: unknown) => void) => safeOn('document:created', callback),
     onUpdated: (callback: (data: unknown) => void) => safeOn('document:updated', callback),
     onAiUpdating: (callback: (data: unknown) => void) => safeOn('document:ai-updating', callback),
@@ -66,11 +69,10 @@ contextBridge.exposeInMainWorld('api', {
     onAiDone: (callback: (data: unknown) => void) => safeOn('document:ai-done', callback),
   },
   chat: {
-    send: (message: string, projectId?: string, conversationId?: string, documentId?: string) =>
-      safeInvoke('chat:send', { message, projectId, conversationId, documentId }),
     stream: (message: string, projectId?: string, conversationId?: string, documentId?: string) =>
       safeInvoke('chat:stream', { message, projectId, conversationId, documentId }),
-    cancel: (projectId?: string, conversationId?: string) => safeInvoke('chat:cancel', { projectId, conversationId }),
+    cancel: (projectId?: string, conversationId?: string) =>
+      safeInvoke('chat:cancel', { projectId, conversationId }),
     history: (projectId?: string, conversationId?: string) =>
       safeInvoke('chat:history', { projectId, conversationId }),
     clear: (projectId?: string, conversationId?: string) =>
@@ -88,13 +90,15 @@ contextBridge.exposeInMainWorld('api', {
     onStreamToken: (callback: (data: unknown) => void) => safeOn('chat:stream-token', callback),
     onStreamDone: (callback: (data: unknown) => void) => safeOn('chat:stream-done', callback),
     onStreamError: (callback: (data: unknown) => void) => safeOn('chat:stream-error', callback),
-    onThinkingUpdate: (callback: (data: unknown) => void) => safeOn('chat:thinking-update', callback),
+    onThinkingUpdate: (callback: (data: unknown) => void) =>
+      safeOn('chat:thinking-update', callback),
     onModeChanged: (callback: (data: unknown) => void) => safeOn('chat:mode-changed', callback),
   },
   conversation: {
     list: (projectId?: string | null) => safeInvoke('conversation:list', { projectId }),
     get: (id: string) => safeInvoke('conversation:get', { id }),
-    create: (projectId?: string | null, title?: string) => safeInvoke('conversation:create', { projectId, title }),
+    create: (projectId?: string | null, title?: string) =>
+      safeInvoke('conversation:create', { projectId, title }),
     rename: (id: string, title: string) => safeInvoke('conversation:rename', { id, title }),
     delete: (id: string) => safeInvoke('conversation:delete', { id }),
   },

@@ -3,33 +3,45 @@ import fs from 'fs';
 import path from 'path';
 import yaml from 'js-yaml';
 
-const ConfigSchema = z.object({
-  llm: z.object({
-    provider: z.string().default('deepseek'),
-    api_key: z.string().default(''),
-    base_url: z.string().default('https://api.deepseek.com'),
-    model: z.string().default('deepseek-chat'),
-    temperature: z.number().default(0.7),
-    max_tokens: z.number().default(8000),
-  }).default({}),
-  app: z.object({
-    theme: z.string().default('auto'),
-    last_project_id: z.string().nullable().default(null),
-    window_size: z.object({
-      width: z.number().default(1200),
-      height: z.number().default(800),
-    }).default({ width: 1200, height: 800 }),
-  }).default({}),
-  feishu: z.object({
-    enabled: z.boolean().default(false),
-    app_id: z.string().default(''),
-    app_secret: z.string().default(''),
-  }).default({}),
-  logging: z.object({
-    level: z.string().default('info'),
-    pretty: z.boolean().default(true),
-  }).default({}),
-}).default({});
+const ConfigSchema = z
+  .object({
+    llm: z
+      .object({
+        provider: z.string().default('deepseek'),
+        api_key: z.string().default(''),
+        base_url: z.string().default('https://api.deepseek.com'),
+        model: z.string().default('deepseek-chat'),
+        temperature: z.number().default(0.7),
+        max_tokens: z.number().default(8000),
+      })
+      .default({}),
+    app: z
+      .object({
+        theme: z.string().default('auto'),
+        last_project_id: z.string().nullable().default(null),
+        window_size: z
+          .object({
+            width: z.number().default(1200),
+            height: z.number().default(800),
+          })
+          .default({ width: 1200, height: 800 }),
+      })
+      .default({}),
+    feishu: z
+      .object({
+        enabled: z.boolean().default(false),
+        app_id: z.string().default(''),
+        app_secret: z.string().default(''),
+      })
+      .default({}),
+    logging: z
+      .object({
+        level: z.string().default('info'),
+        pretty: z.boolean().default(true),
+      })
+      .default({}),
+  })
+  .default({});
 
 export type Config = z.infer<typeof ConfigSchema>;
 
@@ -98,7 +110,7 @@ export const loadConfig = (): Config => {
   if (fs.existsSync(configPath)) {
     try {
       const content = fs.readFileSync(configPath, 'utf-8');
-      rawConfig = yaml.load(content) as Record<string, unknown> || {};
+      rawConfig = (yaml.load(content) as Record<string, unknown>) || {};
     } catch {
       // use defaults
     }
@@ -106,15 +118,15 @@ export const loadConfig = (): Config => {
 
   const envApiKey = process.env.LLM_API_KEY;
   if (envApiKey) {
-    rawConfig.llm = { ...(rawConfig.llm as object || {}), api_key: envApiKey };
+    rawConfig.llm = { ...((rawConfig.llm as object) || {}), api_key: envApiKey };
   }
   const envBaseUrl = process.env.LLM_BASE_URL;
   if (envBaseUrl) {
-    rawConfig.llm = { ...(rawConfig.llm as object || {}), base_url: envBaseUrl };
+    rawConfig.llm = { ...((rawConfig.llm as object) || {}), base_url: envBaseUrl };
   }
   const envModel = process.env.LLM_MODEL;
   if (envModel) {
-    rawConfig.llm = { ...(rawConfig.llm as object || {}), model: envModel };
+    rawConfig.llm = { ...((rawConfig.llm as object) || {}), model: envModel };
   }
 
   try {

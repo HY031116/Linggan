@@ -51,26 +51,29 @@ export const registerTemplateIpc = (ipcMain: IpcMain) => {
     }
   });
 
-  ipcMain.handle('template:render', async (_event, { templateId, data }: { templateId: string; data: Record<string, string> }) => {
-    try {
-      const validation = validateRequiredFields(templateId, data);
-      if (!validation.valid) {
-        return {
-          success: false,
-          error: `缺少必填字段: ${validation.missingFields.join(', ')}`,
-          code: 'VALIDATION_ERROR',
-        };
+  ipcMain.handle(
+    'template:render',
+    async (_event, { templateId, data }: { templateId: string; data: Record<string, string> }) => {
+      try {
+        const validation = validateRequiredFields(templateId, data);
+        if (!validation.valid) {
+          return {
+            success: false,
+            error: `缺少必填字段: ${validation.missingFields.join(', ')}`,
+            code: 'VALIDATION_ERROR',
+          };
+        }
+        const content = renderTemplate(templateId, data);
+        if (!content) {
+          return { success: false, error: '渲染模板失败' };
+        }
+        return { success: true, data: { content } };
+      } catch (error) {
+        logger.error({ error, templateId }, '渲染模板失败');
+        return { success: false, error: (error as Error).message };
       }
-      const content = renderTemplate(templateId, data);
-      if (!content) {
-        return { success: false, error: '渲染模板失败' };
-      }
-      return { success: true, data: { content } };
-    } catch (error) {
-      logger.error({ error, templateId }, '渲染模板失败');
-      return { success: false, error: (error as Error).message };
-    }
-  });
+    },
+  );
 };
 
 export default registerTemplateIpc;

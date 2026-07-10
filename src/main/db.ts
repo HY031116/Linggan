@@ -6,7 +6,11 @@ import { getDataPath } from '../config/index.js';
 
 let db: SqlJsDatabase | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSave: Promise<void> | null = null;
+let closingDb: Promise<void> | null = null;
 const SAVE_DEBOUNCE_MS = 500;
+const SAVE_MAX_RETRIES = 5;
+const SAVE_RETRY_DELAY_MS = 500;
 
 const getDbPath = (): string => {
   return path.join(getDataPath(), 'linggan.db');
@@ -19,38 +23,57 @@ export const getDatabase = (): SqlJsDatabase => {
   return db;
 };
 
-const saveDatabase = () => {
+const writeDbAtomic = (dbPath: string, buffer: Buffer): void => {
+  const dbDir = path.dirname(dbPath);
+  if (!fs.existsSync(dbDir)) {
+    fs.mkdirSync(dbDir, { recursive: true });
+  }
+  const tmpPath = dbPath + '.tmp';
+  fs.writeFileSync(tmpPath, buffer);
+  fs.renameSync(tmpPath, dbPath);
+};
+
+const saveDatabaseAsync = async (): Promise<void> => {
   if (!db) return;
   const dbPath = getDbPath();
   const data = db.export();
   const buffer = Buffer.from(data);
 
-  const attempt = (retries: number) => {
+  for (let retries = SAVE_MAX_RETRIES; retries >= 0; retries--) {
     try {
-      const dbDir = path.dirname(dbPath);
-      if (!fs.existsSync(dbDir)) {
-        fs.mkdirSync(dbDir, { recursive: true });
-      }
-      fs.writeFileSync(dbPath, buffer);
+      writeDbAtomic(dbPath, buffer);
+      return;
     } catch (error) {
-      if (retries > 0) {
-        setTimeout(() => attempt(retries - 1), 500);
-      } else {
+      if (retries === 0) {
         logger.error({ error }, '保存数据库失败');
+        return;
       }
+      await new Promise((resolve) => setTimeout(resolve, SAVE_RETRY_DELAY_MS));
     }
-  };
-
-  attempt(5);
+  }
 };
 
-const scheduleSave = () => {
+const saveDatabaseSync = (): void => {
+  if (!db) return;
+  const dbPath = getDbPath();
+  const data = db.export();
+  const buffer = Buffer.from(data);
+  try {
+    writeDbAtomic(dbPath, buffer);
+  } catch (error) {
+    logger.error({ error }, '同步保存数据库失败');
+  }
+};
+
+const scheduleSave = (): void => {
   if (saveTimer) {
     clearTimeout(saveTimer);
   }
   saveTimer = setTimeout(() => {
-    saveDatabase();
     saveTimer = null;
+    pendingSave = saveDatabaseAsync().finally(() => {
+      pendingSave = null;
+    });
   }, SAVE_DEBOUNCE_MS);
 };
 
@@ -172,20 +195,25 @@ const createTables = () => {
 const migrateConversationsFK = () => {
   if (!db) return;
   try {
-    const schemaRows = db.exec("SELECT sql FROM sqlite_master WHERE type='table' AND name='conversations'");
+    const schemaRows = db.exec(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='conversations'",
+    );
     if (schemaRows.length === 0 || schemaRows[0].values.length === 0) return;
     const schema = String(schemaRows[0].values[0][0] || '');
     if (!schema.includes('ON DELETE SET NULL')) return;
 
     logger.info('检测到 conversations 表外键为 SET NULL，开始迁移为 CASCADE...');
 
-    const orphanRows = db.exec("SELECT COUNT(*) as cnt FROM conversations WHERE project_id IS NULL");
-    const orphanCount = orphanRows.length > 0 && orphanRows[0].values.length > 0
-      ? Number(orphanRows[0].values[0][0])
-      : 0;
+    const orphanRows = db.exec(
+      'SELECT COUNT(*) as cnt FROM conversations WHERE project_id IS NULL',
+    );
+    const orphanCount =
+      orphanRows.length > 0 && orphanRows[0].values.length > 0
+        ? Number(orphanRows[0].values[0][0])
+        : 0;
     if (orphanCount > 0) {
       logger.info({ orphanCount }, '清理孤立对话（project_id IS NULL）');
-      db.run("DELETE FROM conversations WHERE project_id IS NULL");
+      db.run('DELETE FROM conversations WHERE project_id IS NULL');
     }
 
     db.run('PRAGMA foreign_keys = OFF');
@@ -227,33 +255,29 @@ const migrateConversationsFK = () => {
   }
 };
 
-const flushSave = () => {
-  if (!db) return;
-  try {
-    const dbPath = getDbPath();
-    const dbDir = path.dirname(dbPath);
-    if (!fs.existsSync(dbDir)) {
-      fs.mkdirSync(dbDir, { recursive: true });
+export const closeDatabase = async (): Promise<void> => {
+  if (closingDb) return closingDb;
+  closingDb = (async () => {
+    if (db) {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      if (pendingSave) {
+        try {
+          await pendingSave;
+        } catch {
+          // ignore errors from pending save, we'll do a final sync flush
+        }
+        pendingSave = null;
+      }
+      saveDatabaseSync();
+      db.close();
+      db = null;
+      logger.info('数据库连接已关闭');
     }
-    const data = db.export();
-    const buffer = Buffer.from(data);
-    fs.writeFileSync(dbPath, buffer);
-  } catch (error) {
-    logger.error({ error }, '同步保存数据库失败');
-  }
-};
-
-export const closeDatabase = () => {
-  if (db) {
-    if (saveTimer) {
-      clearTimeout(saveTimer);
-      saveTimer = null;
-    }
-    flushSave();
-    db.close();
-    db = null;
-    logger.info('数据库连接已关闭');
-  }
+  })();
+  return closingDb;
 };
 
 export const query = <T>(sql: string, params: unknown[] = []): T[] => {

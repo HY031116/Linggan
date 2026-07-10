@@ -26,21 +26,26 @@ const generateId = (prefix: string): string => {
 
 export const listConversations = (projectId: string | null): Conversation[] => {
   if (projectId === null) {
-    return query<Conversation>('SELECT * FROM conversations WHERE project_id IS NULL ORDER BY updated_at DESC');
+    return query<Conversation>(
+      'SELECT * FROM conversations WHERE project_id IS NULL ORDER BY updated_at DESC',
+    );
   }
-  return query<Conversation>('SELECT * FROM conversations WHERE project_id = ? ORDER BY updated_at DESC', [projectId]);
+  return query<Conversation>(
+    'SELECT * FROM conversations WHERE project_id = ? ORDER BY updated_at DESC',
+    [projectId],
+  );
 };
 
 export const getConversationById = (id: string): Conversation | null => {
   return queryOne<Conversation>('SELECT * FROM conversations WHERE id = ?', [id]);
 };
 
-export const createConversation = (projectId: string | null, title: string = '新对话'): Conversation => {
+export const createConversation = (
+  projectId: string | null,
+  title: string = '新对话',
+): Conversation => {
   const id = generateId('conv');
-  run(
-    'INSERT INTO conversations (id, project_id, title) VALUES (?, ?, ?)',
-    [id, projectId, title]
-  );
+  run('INSERT INTO conversations (id, project_id, title) VALUES (?, ?, ?)', [id, projectId, title]);
   const conv = queryOne<Conversation>('SELECT * FROM conversations WHERE id = ?', [id]);
   if (!conv) throw new Error('创建对话失败');
   logger.info({ id, projectId, title }, '对话已创建');
@@ -49,7 +54,10 @@ export const createConversation = (projectId: string | null, title: string = '�
 
 export const renameConversation = (id: string, title: string): boolean => {
   try {
-    run('UPDATE conversations SET title = ?, updated_at = datetime("now") WHERE id = ?', [title, id]);
+    run('UPDATE conversations SET title = ?, updated_at = datetime("now") WHERE id = ?', [
+      title,
+      id,
+    ]);
     return true;
   } catch {
     return false;
@@ -66,17 +74,19 @@ export const deleteConversation = (id: string): boolean => {
   }
 };
 
-export const getOrCreateConversation = (projectId: string | null): { conversation: Conversation; messages: LLMMessage[] } => {
+export const getOrCreateConversation = (
+  projectId: string | null,
+): { conversation: Conversation; messages: LLMMessage[] } => {
   let conversation: Conversation | null = null;
 
   if (projectId) {
     conversation = queryOne<Conversation>(
       'SELECT * FROM conversations WHERE project_id = ? ORDER BY updated_at DESC LIMIT 1',
-      [projectId]
+      [projectId],
     );
   } else {
     conversation = queryOne<Conversation>(
-      'SELECT * FROM conversations WHERE project_id IS NULL ORDER BY updated_at DESC LIMIT 1'
+      'SELECT * FROM conversations WHERE project_id IS NULL ORDER BY updated_at DESC LIMIT 1',
     );
   }
 
@@ -88,7 +98,10 @@ export const getOrCreateConversation = (projectId: string | null): { conversatio
   return { conversation, messages };
 };
 
-export const getOrCreateConversationById = (conversationId: string, projectId: string | null): { conversation: Conversation; messages: LLMMessage[] } => {
+export const getOrCreateConversationById = (
+  conversationId: string,
+  projectId: string | null,
+): { conversation: Conversation; messages: LLMMessage[] } => {
   const conv = getConversationById(conversationId);
   if (!conv) {
     return getOrCreateConversation(projectId);
@@ -100,7 +113,7 @@ export const getOrCreateConversationById = (conversationId: string, projectId: s
 export const getMessagesByConversationId = (conversationId: string): LLMMessage[] => {
   const rows = query<Message>(
     'SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC',
-    [conversationId]
+    [conversationId],
   );
   return rows.map((r) => ({
     role: r.role as LLMMessage['role'],
@@ -112,37 +125,37 @@ export const addMessage = (
   conversationId: string,
   role: string,
   content: string,
-  tokenCount: number = 0
+  tokenCount: number = 0,
 ): void => {
   const id = generateId('msg');
   try {
     run(
       'INSERT INTO messages (id, conversation_id, role, content, token_count) VALUES (?, ?, ?, ?, ?)',
-      [id, conversationId, role, content, tokenCount]
+      [id, conversationId, role, content, tokenCount],
     );
     if (role === 'user') {
       const convs = query<{ id: string; title: string }>(
         'SELECT id, title FROM conversations WHERE id = ?',
-        [conversationId]
+        [conversationId],
       );
       if (convs.length > 0 && (convs[0].title === '新对话' || !convs[0].title)) {
         const msgCount = query<{ cnt: number }>(
           'SELECT COUNT(*) as cnt FROM messages WHERE conversation_id = ? AND role = ?',
-          [conversationId, 'user']
+          [conversationId, 'user'],
         );
         if (msgCount[0].cnt <= 1) {
           let title = content.trim().replace(/\s+/g, ' ');
           if (title.length > 20) title = title.substring(0, 20) + '…';
           if (title) {
-            run('UPDATE conversations SET title = ?, updated_at = datetime("now") WHERE id = ?', [title, conversationId]);
+            run('UPDATE conversations SET title = ?, updated_at = datetime("now") WHERE id = ?', [
+              title,
+              conversationId,
+            ]);
           }
         }
       }
     }
-    run(
-      'UPDATE conversations SET updated_at = datetime("now") WHERE id = ?',
-      [conversationId]
-    );
+    run('UPDATE conversations SET updated_at = datetime("now") WHERE id = ?', [conversationId]);
   } catch (error) {
     logger.error({ error, conversationId }, '添加消息失败');
     throw error;
@@ -154,12 +167,12 @@ export const deleteLastMessage = (conversationId: string, role?: string): boolea
     if (role) {
       run(
         'DELETE FROM messages WHERE id = (SELECT id FROM messages WHERE conversation_id = ? AND role = ? ORDER BY created_at DESC LIMIT 1)',
-        [conversationId, role]
+        [conversationId, role],
       );
     } else {
       run(
         'DELETE FROM messages WHERE id = (SELECT id FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1)',
-        [conversationId]
+        [conversationId],
       );
     }
     return true;
@@ -182,7 +195,10 @@ export const clearConversation = (conversationId: string): boolean => {
 };
 
 export const updateConversationTitle = (conversationId: string, title: string): void => {
-  run('UPDATE conversations SET title = ?, updated_at = datetime("now") WHERE id = ?', [title, conversationId]);
+  run('UPDATE conversations SET title = ?, updated_at = datetime("now") WHERE id = ?', [
+    title,
+    conversationId,
+  ]);
 };
 
 export default {

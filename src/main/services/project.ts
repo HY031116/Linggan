@@ -34,10 +34,7 @@ export const createProject = (name: string, description: string = ''): Project |
   const id = generateId();
 
   try {
-    run(
-      'INSERT INTO projects (id, name, description) VALUES (?, ?, ?)',
-      [id, name, description]
-    );
+    run('INSERT INTO projects (id, name, description) VALUES (?, ?, ?)', [id, name, description]);
     logger.info({ id, name }, '项目已创建');
     return getProjectById(id);
   } catch (error) {

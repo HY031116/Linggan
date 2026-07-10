@@ -54,7 +54,18 @@ export const templates: GDDTemplate[] = [
         label: '游戏类型',
         description: '主要游戏类型',
         type: 'select',
-        options: ['RPG', '卡牌', 'SLG', '休闲', 'Roguelike', '射击', '动作', '解谜', '模拟经营', '其他'],
+        options: [
+          'RPG',
+          '卡牌',
+          'SLG',
+          '休闲',
+          'Roguelike',
+          '射击',
+          '动作',
+          '解谜',
+          '模拟经营',
+          '其他',
+        ],
         required: true,
       },
       {
@@ -185,7 +196,18 @@ export const templates: GDDTemplate[] = [
         label: '游戏类型',
         description: '主要游戏类型',
         type: 'select',
-        options: ['RPG', '卡牌', 'SLG', '休闲', 'Roguelike', '射击', '动作', '解谜', '模拟经营', '其他'],
+        options: [
+          'RPG',
+          '卡牌',
+          'SLG',
+          '休闲',
+          'Roguelike',
+          '射击',
+          '动作',
+          '解谜',
+          '模拟经营',
+          '其他',
+        ],
         required: true,
       },
       {
@@ -369,7 +391,10 @@ export const renderTemplate = (templateId: string, data: Record<string, string>)
   for (const [key, value] of Object.entries(renderData)) {
     const placeholder = `{{${key}}}`;
     const safeValue = value || '（待补充）';
-    content = content.replace(new RegExp(placeholder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), safeValue);
+    content = content.replace(
+      new RegExp(placeholder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'),
+      safeValue,
+    );
   }
 
   return content;
@@ -396,7 +421,7 @@ export const extractTemplateVariables = (templateId: string): string[] => {
 // 检查必填字段是否都有值
 export const validateRequiredFields = (
   templateId: string,
-  data: Record<string, string>
+  data: Record<string, string>,
 ): { valid: boolean; missingFields: string[] } => {
   const template = getTemplateById(templateId);
   if (!template) return { valid: false, missingFields: ['template not found'] };

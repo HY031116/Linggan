@@ -1,5 +1,11 @@
 import { getLLMProvider, LLMMessage, FinishReason } from '../services/llm.js';
-import { toolsToFunctionSchema, executeToolCall, AgentContext, READ_ONLY_TOOLS, WRITE_TOOLS } from './tools.js';
+import {
+  toolsToFunctionSchema,
+  executeToolCall,
+  AgentContext,
+  READ_ONLY_TOOLS,
+  WRITE_TOOLS,
+} from './tools.js';
 import { logger } from '../utils/logger.js';
 
 // DSML 兜底清理正则：工具调用轮次已在 llm.ts 协议层完全静默隔离，此正则仅作为最终文本流的安全网
@@ -43,8 +49,7 @@ export interface AgentStreamResult {
 }
 
 export type AgentStatusCallback = (status: {
-  phase:
-    'thinking' | 'tool_start' | 'tool_call' | 'responding' | 'done' | 'error';
+  phase: 'thinking' | 'tool_start' | 'tool_call' | 'responding' | 'done' | 'error';
   toolName?: string;
   toolId?: string;
   toolResult?: string;
@@ -56,12 +61,22 @@ const emitContentAsStream = (content: string, onToken: (token: string) => void):
   if (!content) return '';
   const clean = stripDSML(content);
   if (!clean) return '';
-  // 分块流式回放，避免整个回复一次性出现
   const chunkSize = 20;
   for (let i = 0; i < clean.length; i += chunkSize) {
     onToken(clean.substring(i, i + chunkSize));
   }
   return clean;
+};
+
+const WRITE_TOOL_NAMES = new Set(['create_document', 'update_document', 'edit_document']);
+
+const extractDocRefFromResult = (content: string): { docId?: string; docTitle?: string } => {
+  const result: { docId?: string; docTitle?: string } = {};
+  const idMatch = content.match(/文档ID[：:]\s*(\S+)/);
+  if (idMatch) result.docId = idMatch[1];
+  const titleMatch = content.match(/文档[已]?[创建更新]+[：:]\s*\*{0,2}([^*\n]+)/);
+  if (titleMatch) result.docTitle = titleMatch[1].trim();
+  return result;
 };
 
 export const runAgentStream = async (
@@ -71,7 +86,13 @@ export const runAgentStream = async (
   options: AgentStreamOptions = {},
   onStatus?: AgentStatusCallback,
 ): Promise<AgentStreamResult> => {
-  const { maxIterations = 5, model, temperature, signal } = options;
+  const {
+    maxIterations = 5,
+    model,
+    temperature,
+    signal,
+    allowedTools: optionsAllowedTools,
+  } = options;
 
   const llm = getLLMProvider();
 
@@ -90,6 +111,13 @@ export const runAgentStream = async (
     }
   };
 
+  const effectiveAllowedTools = (() => {
+    if (!context.projectId) return [];
+    const modeTools = context.permissionMode === 'edit' ? WRITE_TOOLS : READ_ONLY_TOOLS;
+    if (!optionsAllowedTools) return modeTools;
+    return modeTools.filter((t) => optionsAllowedTools.includes(t));
+  })();
+
   onStatus?.({ phase: 'thinking' });
 
   while (iterations < maxIterations) {
@@ -97,10 +125,7 @@ export const runAgentStream = async (
     iterations++;
     logger.debug({ iteration: iterations }, 'Agent 迭代中...');
 
-    const currentAllowedTools = context.projectId
-      ? (context.permissionMode === 'edit' ? WRITE_TOOLS : READ_ONLY_TOOLS)
-      : [];
-    const tools = context.projectId ? toolsToFunctionSchema(currentAllowedTools) : [];
+    const tools = toolsToFunctionSchema(effectiveAllowedTools);
     const hasTools = tools.length > 0;
 
     if (!hasTools && iterations === 1) {
@@ -159,11 +184,10 @@ export const runAgentStream = async (
       if (result.newContent !== undefined) toolData.newContent = result.newContent;
       toolData.success = result.success;
       if (result.error) toolData.error = result.error;
-      if (!result.documentId && (tcName === 'create_document' || tcName === 'update_document' || tcName === 'edit_document')) {
-        const idMatch = result.content.match(/文档ID[：:]\s*(\S+)/);
-        if (idMatch) toolData.documentId = idMatch[1];
-        const titleMatch = result.content.match(/文档[已]?[创建更新]+[：:]\s*\*{0,2}([^**\n]+)/);
-        if (titleMatch) toolData.documentTitle = titleMatch[1].trim();
+      if (!result.documentId && WRITE_TOOL_NAMES.has(tcName)) {
+        const extracted = extractDocRefFromResult(result.content);
+        if (extracted.docId) toolData.documentId = extracted.docId;
+        if (extracted.docTitle) toolData.documentTitle = extracted.docTitle;
       }
 
       onStatus?.({
@@ -176,9 +200,9 @@ export const runAgentStream = async (
 
       let resultDocId: string | undefined =
         result.documentId || (toolData.documentId as string | undefined);
-      if (!resultDocId && (tcName === 'create_document' || tcName === 'update_document' || tcName === 'edit_document')) {
-        const idMatch = result.content.match(/文档ID[：:]\s*(\S+)/);
-        if (idMatch) resultDocId = idMatch[1];
+      if (!resultDocId && WRITE_TOOL_NAMES.has(tcName)) {
+        const extracted = extractDocRefFromResult(result.content);
+        if (extracted.docId) resultDocId = extracted.docId;
       }
 
       const MAX_TOOL_RESULT_CACHE = 4000;
@@ -198,32 +222,28 @@ export const runAgentStream = async (
       };
     };
 
-    const streamResult = await llm.chatStream(
-      agentMessages,
-      () => {},
-      {
-        model,
-        temperature,
-        tools,
-        signal,
-        onToolCallStart: ({ index, id, name }) => {
-          toolDefs.set(index, { id, name });
-          const startData: Record<string, unknown> = { name, arguments: {} };
-          onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
-          totalToolCalls++;
-          usedTools.push(name);
-        },
-        onToolCallReady: ({ index, id, name, arguments: tcArgs }) => {
-          const def = toolDefs.get(index);
-          if (def) def.arguments = tcArgs;
-          if (toolExecutions.has(index)) return;
-          const startData: Record<string, unknown> = { name, arguments: tcArgs };
-          onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
-          const execPromise = executeSingleTool(id, name, tcArgs);
-          toolExecutions.set(index, execPromise);
-        },
+    const streamResult = await llm.chatStream(agentMessages, () => {}, {
+      model,
+      temperature,
+      tools,
+      signal,
+      onToolCallStart: ({ index, id, name }) => {
+        toolDefs.set(index, { id, name });
+        const startData: Record<string, unknown> = { name, arguments: {} };
+        onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
+        totalToolCalls++;
+        usedTools.push(name);
       },
-    );
+      onToolCallReady: ({ index, id, name, arguments: tcArgs }) => {
+        const def = toolDefs.get(index);
+        if (def) def.arguments = tcArgs;
+        if (toolExecutions.has(index)) return;
+        const startData: Record<string, unknown> = { name, arguments: tcArgs };
+        onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
+        const execPromise = executeSingleTool(id, name, tcArgs);
+        toolExecutions.set(index, execPromise);
+      },
+    });
 
     const streamContent = streamResult.content || '';
     const streamFinishReason = streamResult.finishReason;

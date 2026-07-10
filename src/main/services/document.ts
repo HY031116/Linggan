@@ -52,7 +52,7 @@ export const createDocument = (
   content: string,
   templateId: string = '',
   skipIndex: boolean = false,
-  skipSnapshot: boolean = false
+  skipSnapshot: boolean = false,
 ): Document | null => {
   const id = generateId('doc');
   const docsDir = getProjectDocsDir(projectId);
@@ -70,7 +70,7 @@ export const createDocument = (
   try {
     run(
       'INSERT INTO documents (id, project_id, title, template_id, file_path, word_count) VALUES (?, ?, ?, ?, ?, ?)',
-      [id, projectId, title, templateId, filePath, wordCount]
+      [id, projectId, title, templateId, filePath, wordCount],
     );
 
     if (!skipSnapshot) {
@@ -80,8 +80,8 @@ export const createDocument = (
     logger.info({ id, projectId, title }, '文档已创建');
 
     if (!skipIndex) {
-      indexDocument(id, projectId, content).catch(e =>
-        logger.error({ error: e, id }, '异步索引文档失败')
+      indexDocument(id, projectId, content).catch((e) =>
+        logger.error({ error: e, id }, '异步索引文档失败'),
       );
     }
 
@@ -97,10 +97,9 @@ export const getDocumentById = (id: string): Document | null => {
 };
 
 export const getProjectDocuments = (projectId: string): Document[] => {
-  return query<Document>(
-    'SELECT * FROM documents WHERE project_id = ? ORDER BY updated_at DESC',
-    [projectId]
-  );
+  return query<Document>('SELECT * FROM documents WHERE project_id = ? ORDER BY updated_at DESC', [
+    projectId,
+  ]);
 };
 
 export const updateDocument = (
@@ -108,18 +107,19 @@ export const updateDocument = (
   title: string,
   content?: string | null,
   skipIndex: boolean = false,
-  reason: string = 'manual_edit'
+  reason: string = 'manual_edit',
+  skipSnapshot: boolean = false,
 ): string | null => {
   const doc = getDocumentById(id);
   if (!doc) return null;
 
   const oldContent = readDocumentContent(id) || '';
-  const finalContent = (content !== null && content !== undefined) ? content : oldContent;
+  const finalContent = content !== null && content !== undefined ? content : oldContent;
   const titleChanged = title !== doc.title;
   const contentChanged = finalContent !== oldContent;
 
   let versionId: string | null = null;
-  if (contentChanged || titleChanged) {
+  if (!skipSnapshot && (contentChanged || titleChanged)) {
     versionId = createVersionSnapshot(id, oldContent, reason);
   }
 
@@ -145,14 +145,14 @@ export const updateDocument = (
 
   run(
     'UPDATE documents SET title = ?, file_path = ?, word_count = ?, updated_at = datetime("now") WHERE id = ?',
-    [title, newPath, wordCount, id]
+    [title, newPath, wordCount, id],
   );
 
   logger.info({ id, title, reason, titleChanged, contentChanged }, '文档已更新');
 
   if (!skipIndex) {
-    indexDocument(id, doc.project_id, finalContent).catch(e =>
-      logger.error({ error: e, id }, '异步索引文档失败')
+    indexDocument(id, doc.project_id, finalContent).catch((e) =>
+      logger.error({ error: e, id }, '异步索引文档失败'),
     );
   }
 
@@ -162,7 +162,7 @@ export const updateDocument = (
 export const createVersionSnapshot = (
   docId: string,
   content: string,
-  reason: string = 'manual_edit'
+  reason: string = 'manual_edit',
 ): string | null => {
   try {
     const versionId = generateId('ver');
@@ -170,12 +170,12 @@ export const createVersionSnapshot = (
 
     run(
       'INSERT INTO doc_versions (id, doc_id, content, word_count, reason) VALUES (?, ?, ?, ?, ?)',
-      [versionId, docId, content, wordCount, reason]
+      [versionId, docId, content, wordCount, reason],
     );
 
     const existingVersions = query<{ id: string; created_at: string }>(
       'SELECT id, created_at FROM doc_versions WHERE doc_id = ? ORDER BY created_at DESC, rowid DESC',
-      [docId]
+      [docId],
     );
 
     if (existingVersions.length > MAX_VERSIONS_PER_DOC) {
@@ -197,7 +197,7 @@ export const createVersionSnapshot = (
 export const getDocumentVersions = (docId: string): DocVersion[] => {
   return query<DocVersion>(
     'SELECT id, doc_id, content, word_count, reason, created_at FROM doc_versions WHERE doc_id = ? ORDER BY created_at DESC, rowid DESC',
-    [docId]
+    [docId],
   );
 };
 

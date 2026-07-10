@@ -17,10 +17,7 @@ import {
   deleteLastMessage,
   getConversationById,
 } from '../services/conversation.js';
-import {
-  getDocumentById,
-  readDocumentContent,
-} from '../services/document.js';
+import { getDocumentById, readDocumentContent } from '../services/document.js';
 import {
   ConversationState,
   PermissionMode,
@@ -32,11 +29,7 @@ import {
 // Types
 // ============================================================================
 
-export type DoneType =
-  | 'text'
-  | 'gdd_generated'
-  | 'doc_created'
-  | 'doc_updated';
+export type DoneType = 'text' | 'gdd_generated' | 'doc_created' | 'doc_updated';
 
 interface RespondPayload {
   content: string;
@@ -154,7 +147,10 @@ const SYSTEM_PROMPT: LLMMessage = {
 // Unified response outlets
 // ============================================================================
 
-const respond = (sender: WebContents, payload: RespondPayload): { success: true; data: RespondPayload } => {
+const respond = (
+  sender: WebContents,
+  payload: RespondPayload,
+): { success: true; data: RespondPayload } => {
   sender.send('chat:stream-done', {
     toolCalls: 0,
     ...payload,
@@ -164,7 +160,7 @@ const respond = (sender: WebContents, payload: RespondPayload): { success: true;
 
 const respondError = (
   sender: WebContents,
-  error: string
+  error: string,
 ): { success: false; error: string; type: 'error' } => {
   sender.send('chat:stream-error', { error });
   return { success: false, error, type: 'error' };
@@ -177,22 +173,26 @@ const respondError = (
 const buildContextMessages = (
   conv: ConversationState,
   projectId: string | null,
-  documentId: string | undefined
+  documentId: string | undefined,
 ): LLMMessage[] => {
   const msgs = [...conv.messages];
 
-  const sysIdx = msgs.findIndex(m => m.role === 'system');
+  const sysIdx = msgs.findIndex((m) => m.role === 'system');
   if (sysIdx >= 0) {
     const today = new Date().toISOString().split('T')[0];
-    msgs[sysIdx] = { ...msgs[sysIdx], content: (msgs[sysIdx].content ?? '').replace('{{CURRENT_DATE}}', today) };
+    msgs[sysIdx] = {
+      ...msgs[sysIdx],
+      content: (msgs[sysIdx].content ?? '').replace('{{CURRENT_DATE}}', today),
+    };
   }
 
   let contextAdditions = '';
 
   if (projectId) {
-    const modeHint = conv.permissionMode === 'edit'
-      ? '\n\n当前处于**编辑模式**，你可以创建新文档和修改已有文档。用户期望你主动生成和改进内容。'
-      : '\n\n当前处于**只读模式**，你只能搜索、阅读和回答问题，不能创建或修改文档。如果用户要求修改/生成文档，请礼貌告知当前是只读模式并提示用户点击输入框上方右侧的锁图标切换回编辑模式。';
+    const modeHint =
+      conv.permissionMode === 'edit'
+        ? '\n\n当前处于**编辑模式**，你可以创建新文档和修改已有文档。用户期望你主动生成和改进内容。'
+        : '\n\n当前处于**只读模式**，你只能搜索、阅读和回答问题，不能创建或修改文档。如果用户要求修改/生成文档，请礼貌告知当前是只读模式并提示用户点击输入框上方右侧的锁图标切换回编辑模式。';
     contextAdditions += modeHint;
   }
 
@@ -205,7 +205,9 @@ const buildContextMessages = (
       let content = readDocumentContent(docId) || '';
       const MAX_DOC_CONTEXT = 3000;
       if (content.length > MAX_DOC_CONTEXT) {
-        content = content.substring(0, MAX_DOC_CONTEXT) + `\n\n...（文档过长，已截断。完整文档共${content.length}字，如需更多内容请使用get_document工具读取特定章节）`;
+        content =
+          content.substring(0, MAX_DOC_CONTEXT) +
+          `\n\n...（文档过长，已截断。完整文档共${content.length}字，如需更多内容请使用get_document工具读取特定章节）`;
       }
       contextAdditions += `\n\n---【文档：${doc.title}】---\n${content}\n---【文档结束】---`;
     }
@@ -213,11 +215,17 @@ const buildContextMessages = (
 
   if (documentId) {
     const doc = getDocumentById(documentId);
-    if (doc && (!projectId || doc.project_id === projectId) && !conv.attachedDocIds.includes(documentId)) {
+    if (
+      doc &&
+      (!projectId || doc.project_id === projectId) &&
+      !conv.attachedDocIds.includes(documentId)
+    ) {
       let content = readDocumentContent(documentId) || '';
       const MAX_CTX = 2500;
       if (content.length > MAX_CTX) {
-        content = content.substring(0, MAX_CTX) + `\n\n...（当前打开文档内容较长，以上为开头部分。如需更多内容请使用get_document工具读取）`;
+        content =
+          content.substring(0, MAX_CTX) +
+          `\n\n...（当前打开文档内容较长，以上为开头部分。如需更多内容请使用get_document工具读取）`;
       }
       contextAdditions += `\n\n用户当前正在查看文档「${doc.title}」（作为参考）。文档内容：\n---\n${content}\n---`;
     }
@@ -225,12 +233,13 @@ const buildContextMessages = (
 
   if (conv.recentToolResults.length > 0) {
     const updatedDocIds = new Set(conv.lastUpdatedDocIds || []);
-    const stillRelevant = conv.recentToolResults.filter(r => {
+    const stillRelevant = conv.recentToolResults.filter((r) => {
       if (r.docId && updatedDocIds.has(r.docId)) return false;
       return true;
     });
     if (stillRelevant.length > 0) {
-      contextAdditions += '\n\n【上一轮对话中你已经通过工具获取了以下信息，请直接参考使用，不要重复调用相同的工具读取相同内容】：';
+      contextAdditions +=
+        '\n\n【上一轮对话中你已经通过工具获取了以下信息，请直接参考使用，不要重复调用相同的工具读取相同内容】：';
       for (const r of stillRelevant) {
         const label = r.docId ? `（文档ID: ${r.docId}）` : '';
         contextAdditions += `\n\n--- [${r.toolName}结果${label}] ---\n${r.content}\n--- [${r.toolName}结果结束] ---`;
@@ -239,7 +248,7 @@ const buildContextMessages = (
   }
 
   if (contextAdditions) {
-    const sysIdx = msgs.findIndex(m => m.role === 'system');
+    const sysIdx = msgs.findIndex((m) => m.role === 'system');
     if (sysIdx >= 0) {
       const existing = msgs[sysIdx].content ?? '';
       msgs[sysIdx] = { ...msgs[sysIdx], content: existing + contextAdditions };
@@ -273,7 +282,13 @@ const buildContextMessages = (
   }
 
   if (pendingToolCallIds.size > 0) {
-    for (let i = historyMsgs.length - truncated.length - 1; i >= 0; i--) {
+    const MAX_BACKTRACK = 10;
+    let backtracked = 0;
+    for (
+      let i = historyMsgs.length - truncated.length - 1;
+      i >= 0 && backtracked < MAX_BACKTRACK;
+      i--, backtracked++
+    ) {
       const msg = historyMsgs[i];
       truncated = [msg, ...truncated];
       if (msg.role === 'assistant' && msg.tool_calls) {
@@ -286,8 +301,14 @@ const buildContextMessages = (
   }
 
   if (pendingToolCallIds.size > 0) {
-    logger.warn({ orphanIds: Array.from(pendingToolCallIds) }, '滑动窗口截断后仍存在孤立tool消息，已过滤');
-    truncated = truncated.filter(msg => !(msg.role === 'tool' && msg.tool_call_id && pendingToolCallIds.has(msg.tool_call_id)));
+    logger.warn(
+      { orphanIds: Array.from(pendingToolCallIds) },
+      '滑动窗口截断后仍存在孤立tool消息，已过滤',
+    );
+    truncated = truncated.filter(
+      (msg) =>
+        !(msg.role === 'tool' && msg.tool_call_id && pendingToolCallIds.has(msg.tool_call_id)),
+    );
   }
 
   return [systemMsg, ...truncated];
@@ -343,7 +364,7 @@ const streamGDDToDocument = async (
   description: string,
   templateId: string,
   sender: WebContents,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<{ success: boolean; document?: any; error?: string; aborted?: boolean }> => {
   let streamDocId: string | null = null;
   let accumulatedContent = '';
@@ -373,7 +394,7 @@ const streamGDDToDocument = async (
           token: accumulatedContent,
         });
       },
-      signal
+      signal,
     );
     return result;
   } catch (error) {
@@ -429,7 +450,12 @@ const handleGddCommandStream: CommandHandler = async (ctx) => {
     const cancelContent = '已取消 GDD 生成。';
     removeLastUserMessage(conv);
     addMessage(conv, 'assistant', cancelContent);
-    return respond(sender, { content: cancelContent, type: 'text', projectId, conversationId: conv.conversationId });
+    return respond(sender, {
+      content: cancelContent,
+      type: 'text',
+      projectId,
+      conversationId: conv.conversationId,
+    });
   }
 
   if (!result.success || !result.document) {
@@ -510,7 +536,7 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
             title: docInfo.title,
           });
         },
-        signal
+        signal,
       );
 
       conv.guideMode = 'none';
@@ -537,7 +563,12 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
       if (genResult.aborted) {
         const cancelContent = '已取消 GDD 生成。';
         addMessage(conv, 'assistant', cancelContent);
-        return respond(sender, { content: cancelContent, type: 'text', projectId, conversationId: conv.conversationId });
+        return respond(sender, {
+          content: cancelContent,
+          type: 'text',
+          projectId,
+          conversationId: conv.conversationId,
+        });
       }
 
       const errContent = `❌ 错误：${genResult.error || '生成失败'}`;
@@ -549,7 +580,12 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
         conv.guideState = null;
         const cancelContent = '已取消 GDD 生成。';
         addMessage(conv, 'assistant', cancelContent);
-        return respond(sender, { content: cancelContent, type: 'text', projectId, conversationId: conv.conversationId });
+        return respond(sender, {
+          content: cancelContent,
+          type: 'text',
+          projectId,
+          conversationId: conv.conversationId,
+        });
       }
       logger.error({ error }, '引导模式 GDD 生成失败');
       conv.guideMode = 'none';
@@ -701,11 +737,15 @@ const handleAgentStream: CommandHandler = async (ctx) => {
             data: status.toolData,
           });
         }
-      }
+      },
     );
 
     let finalContent = result.content || fullContent;
-    if (result.finishReason === 'length' && finalContent && !finalContent.includes('输出已达到长度上限')) {
+    if (
+      result.finishReason === 'length' &&
+      finalContent &&
+      !finalContent.includes('输出已达到长度上限')
+    ) {
       finalContent += '\n\n⚠️ *输出已达到长度上限被截断，你可以发送「继续」让AI接着说完。*';
     }
     addMessage(conv, 'assistant', finalContent);
@@ -802,13 +842,23 @@ const dispatchMessage = async (ctx: DispatchCtx): Promise<DispatchResult> => {
     ctx.conv.attachedDocIds = [];
     ctx.conv.lastCreatedDocId = null;
     ctx.conv.lastUpdatedDocIds = [];
-    return respond(ctx.sender, { content: '', type: 'text', projectId: ctx.projectId, conversationId: ctx.conv.conversationId });
+    return respond(ctx.sender, {
+      content: '',
+      type: 'text',
+      projectId: ctx.projectId,
+      conversationId: ctx.conv.conversationId,
+    });
   }
   if (msg === '/help') {
     const helpContent = `**灵感 GDD 帮助**\n\n**命令：**\n- \`/gdd [描述]\` — 快速生成GDD（/gdd mini 迷你版，/gdd standard 标准版）\n- \`/new\` — 开始新对话\n- \`/clear\` — 清空当前对话\n- \`/help\` — 显示此帮助\n\n**模式切换：**\n- Edit模式（默认）：可以创建和修改文档\n- Ask模式：只读，可以搜索、阅读、讨论\n- 点击输入框上方右侧的锁图标或按 Ctrl+E 切换\n\n**多对话：**\n- 左侧边栏显示当前项目的所有对话，点击切换\n- 点击「+」按钮创建新对话\n- 右键对话可重命名或删除\n\n**快捷键：**\n- Ctrl+K：搜索文档\n- Ctrl+B：切换侧边栏\n- Ctrl+N：新对话\n- Ctrl+E：切换Ask/Edit模式\n- Esc：关闭弹窗`;
     addMessage(ctx.conv, 'user', msg);
     addMessage(ctx.conv, 'assistant', helpContent);
-    return respond(ctx.sender, { content: helpContent, type: 'text', projectId: ctx.projectId, conversationId: ctx.conv.conversationId });
+    return respond(ctx.sender, {
+      content: helpContent,
+      type: 'text',
+      projectId: ctx.projectId,
+      conversationId: ctx.conv.conversationId,
+    });
   }
 
   for (const entry of commandTable) {
@@ -834,7 +884,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     cid: string | null | undefined,
     message: string,
     documentId: string | undefined,
-    sender: WebContents
+    sender: WebContents,
   ) => {
     const conv = getOrCreateConvState(cid, pid, SYSTEM_PROMPT);
 
@@ -846,10 +896,23 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
 
     try {
       initLLMConfig();
-      return await dispatchMessage({ message, projectId: pid, conversationId: conv.conversationId, documentId, conv, sender, signal });
+      return await dispatchMessage({
+        message,
+        projectId: pid,
+        conversationId: conv.conversationId,
+        documentId,
+        conv,
+        sender,
+        signal,
+      });
     } catch (error) {
       if (isAbortError(error)) {
-        return respond(sender, { content: '已取消', type: 'text', projectId: pid, conversationId: conv.conversationId });
+        return respond(sender, {
+          content: '已取消',
+          type: 'text',
+          projectId: pid,
+          conversationId: conv.conversationId,
+        });
       }
       logger.error({ error }, '聊天处理失败');
       const errMsg = error instanceof Error ? error.message : String(error);
@@ -864,119 +927,202 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     }
   };
 
-  ipcMain.handle('chat:send', async (_event, { message, projectId, conversationId, documentId }: { message: string; projectId?: string; conversationId?: string; documentId?: string }) => {
-    const pid = projectId || getCurrentProjectId();
-    return runDispatch(pid, conversationId || null, message, documentId, _event.sender);
-  });
+  ipcMain.handle(
+    'chat:stream',
+    async (
+      event,
+      {
+        message,
+        projectId,
+        conversationId,
+        documentId,
+      }: { message: string; projectId?: string; conversationId?: string; documentId?: string },
+    ) => {
+      const pid = projectId || getCurrentProjectId();
+      return runDispatch(pid, conversationId || null, message, documentId, event.sender);
+    },
+  );
 
-  ipcMain.handle('chat:stream', async (event, { message, projectId, conversationId, documentId }: { message: string; projectId?: string; conversationId?: string; documentId?: string }) => {
-    const pid = projectId || getCurrentProjectId();
-    return runDispatch(pid, conversationId || null, message, documentId, event.sender);
-  });
-
-  ipcMain.handle('chat:cancel', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
-    const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-    if (conv.abortController) {
-      conv.abortController.abort();
-      conv.abortController = null;
-      logger.info({ projectId: pid, conversationId: conv.conversationId }, '用户取消了生成');
-    }
-    return { success: true };
-  });
-
-  ipcMain.handle('chat:history', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
-    try {
+  ipcMain.handle(
+    'chat:cancel',
+    async (
+      _event,
+      { projectId, conversationId }: { projectId?: string; conversationId?: string },
+    ) => {
       const pid = projectId || getCurrentProjectId();
       const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-      const nonSystemMessages = conv.messages.filter((m) => m.role !== 'system');
+      if (conv.abortController) {
+        conv.abortController.abort();
+        conv.abortController = null;
+        logger.info({ projectId: pid, conversationId: conv.conversationId }, '用户取消了生成');
+      }
+      return { success: true };
+    },
+  );
+
+  ipcMain.handle(
+    'chat:history',
+    async (
+      _event,
+      { projectId, conversationId }: { projectId?: string; conversationId?: string },
+    ) => {
+      try {
+        const pid = projectId || getCurrentProjectId();
+        const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+        const nonSystemMessages = conv.messages.filter((m) => m.role !== 'system');
+        return {
+          success: true,
+          data: {
+            messages: nonSystemMessages,
+            conversationId: conv.conversationId,
+            currentProjectId: pid,
+          },
+        };
+      } catch (error) {
+        logger.error({ error }, '获取历史对话失败');
+        return { success: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+  );
+
+  ipcMain.handle(
+    'chat:clear',
+    async (
+      _event,
+      { projectId, conversationId }: { projectId?: string; conversationId?: string },
+    ) => {
+      const pid = projectId || getCurrentProjectId();
+      const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+      try {
+        if (conv.abortController) {
+          conv.abortController.abort();
+        }
+        clearConv(conv.conversationId);
+        conv.messages = [SYSTEM_PROMPT];
+        conv.guideState = null;
+        conv.guideMode = 'none';
+        conv.attachedDocIds = [];
+        conv.lastCreatedDocId = null;
+        conv.lastUpdatedDocIds = [];
+        conv.recentToolResults = [];
+        return { success: true, data: { cleared: true, conversationId: conv.conversationId } };
+      } catch (error) {
+        logger.error({ error, projectId: pid }, '清空对话失败');
+        return { success: false, error: error instanceof Error ? error.message : '清空对话失败' };
+      }
+    },
+  );
+
+  ipcMain.handle(
+    'chat:set-mode',
+    async (
+      _event,
+      {
+        projectId,
+        conversationId,
+        mode,
+      }: { projectId?: string; conversationId?: string; mode: PermissionMode },
+    ) => {
+      const pid = projectId || getCurrentProjectId();
+      const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+      conv.permissionMode = mode;
+      if (mode === 'ask') {
+        conv.attachedDocIds = [];
+      }
+      _event.sender.send('chat:mode-changed', { mode, conversationId: conv.conversationId });
+      logger.info({ projectId: pid, conversationId: conv.conversationId, mode }, '切换权限模式');
+      return { success: true, data: { mode, conversationId: conv.conversationId } };
+    },
+  );
+
+  ipcMain.handle(
+    'chat:get-mode',
+    async (
+      _event,
+      { projectId, conversationId }: { projectId?: string; conversationId?: string },
+    ) => {
+      const pid = projectId || getCurrentProjectId();
+      const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
       return {
         success: true,
         data: {
-          messages: nonSystemMessages,
+          mode: conv.permissionMode,
+          attachedDocIds: conv.attachedDocIds,
           conversationId: conv.conversationId,
-          currentProjectId: pid,
         },
       };
-    } catch (error) {
-      logger.error({ error }, '获取历史对话失败');
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
-    }
-  });
+    },
+  );
 
-  ipcMain.handle('chat:clear', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
-    const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-    try {
-      if (conv.abortController) {
-        conv.abortController.abort();
+  ipcMain.handle(
+    'chat:attach-doc',
+    async (
+      _event,
+      {
+        projectId,
+        conversationId,
+        docId,
+      }: { projectId?: string; conversationId?: string; docId: string },
+    ) => {
+      const pid = projectId || getCurrentProjectId();
+      const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+      const doc = getDocumentById(docId);
+      if (!doc) {
+        return { success: false, error: '文档不存在' };
       }
-      clearConv(conv.conversationId);
-      conv.messages = [SYSTEM_PROMPT];
-      conv.guideState = null;
-      conv.guideMode = 'none';
+      if (pid && doc.project_id !== pid) {
+        return { success: false, error: '只能附件当前项目的文档' };
+      }
+      if (!conv.attachedDocIds.includes(docId)) {
+        conv.attachedDocIds.push(docId);
+      }
+      if (conv.permissionMode !== 'edit') {
+        conv.permissionMode = 'edit';
+      }
+      logger.info({ projectId: pid, conversationId: conv.conversationId, docId }, '附件文档');
+      return {
+        success: true,
+        data: {
+          attachedDocIds: conv.attachedDocIds,
+          conversationId: conv.conversationId,
+          doc: { id: doc.id, title: doc.title },
+        },
+      };
+    },
+  );
+
+  ipcMain.handle(
+    'chat:detach-doc',
+    async (
+      _event,
+      {
+        projectId,
+        conversationId,
+        docId,
+      }: { projectId?: string; conversationId?: string; docId: string },
+    ) => {
+      const pid = projectId || getCurrentProjectId();
+      const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+      conv.attachedDocIds = conv.attachedDocIds.filter((id) => id !== docId);
+      return {
+        success: true,
+        data: { attachedDocIds: conv.attachedDocIds, conversationId: conv.conversationId },
+      };
+    },
+  );
+
+  ipcMain.handle(
+    'chat:clear-attachments',
+    async (
+      _event,
+      { projectId, conversationId }: { projectId?: string; conversationId?: string },
+    ) => {
+      const pid = projectId || getCurrentProjectId();
+      const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
       conv.attachedDocIds = [];
-      conv.lastCreatedDocId = null;
-      conv.lastUpdatedDocIds = [];
-      conv.recentToolResults = [];
-      return { success: true, data: { cleared: true, conversationId: conv.conversationId } };
-    } catch (error) {
-      logger.error({ error, projectId: pid }, '清空对话失败');
-      return { success: false, error: error instanceof Error ? error.message : '清空对话失败' };
-    }
-  });
-
-  ipcMain.handle('chat:set-mode', async (_event, { projectId, conversationId, mode }: { projectId?: string; conversationId?: string; mode: PermissionMode }) => {
-    const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-    conv.permissionMode = mode;
-    if (mode === 'ask') {
-      conv.attachedDocIds = [];
-    }
-    _event.sender.send('chat:mode-changed', { mode, conversationId: conv.conversationId });
-    logger.info({ projectId: pid, conversationId: conv.conversationId, mode }, '切换权限模式');
-    return { success: true, data: { mode, conversationId: conv.conversationId } };
-  });
-
-  ipcMain.handle('chat:get-mode', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
-    const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-    return { success: true, data: { mode: conv.permissionMode, attachedDocIds: conv.attachedDocIds, conversationId: conv.conversationId } };
-  });
-
-  ipcMain.handle('chat:attach-doc', async (_event, { projectId, conversationId, docId }: { projectId?: string; conversationId?: string; docId: string }) => {
-    const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-    const doc = getDocumentById(docId);
-    if (!doc) {
-      return { success: false, error: '文档不存在' };
-    }
-    if (pid && doc.project_id !== pid) {
-      return { success: false, error: '只能附件当前项目的文档' };
-    }
-    if (!conv.attachedDocIds.includes(docId)) {
-      conv.attachedDocIds.push(docId);
-    }
-    if (conv.permissionMode !== 'edit') {
-      conv.permissionMode = 'edit';
-    }
-    logger.info({ projectId: pid, conversationId: conv.conversationId, docId }, '附件文档');
-    return { success: true, data: { attachedDocIds: conv.attachedDocIds, conversationId: conv.conversationId, doc: { id: doc.id, title: doc.title } } };
-  });
-
-  ipcMain.handle('chat:detach-doc', async (_event, { projectId, conversationId, docId }: { projectId?: string; conversationId?: string; docId: string }) => {
-    const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-    conv.attachedDocIds = conv.attachedDocIds.filter(id => id !== docId);
-    return { success: true, data: { attachedDocIds: conv.attachedDocIds, conversationId: conv.conversationId } };
-  });
-
-  ipcMain.handle('chat:clear-attachments', async (_event, { projectId, conversationId }: { projectId?: string; conversationId?: string }) => {
-    const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-    conv.attachedDocIds = [];
-    return { success: true, data: { conversationId: conv.conversationId } };
-  });
+      return { success: true, data: { conversationId: conv.conversationId } };
+    },
+  );
 };
 
 export default registerChatIpc;

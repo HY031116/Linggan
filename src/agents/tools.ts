@@ -1,7 +1,18 @@
 import type { ToolDefinition, ToolCall } from '../services/llm.js';
+import { type ZodSchema } from 'zod';
 
-export const READ_ONLY_TOOLS = ['search_docs', 'get_document', 'list_documents', 'get_current_project'];
-export const WRITE_TOOLS = [...READ_ONLY_TOOLS, 'create_document', 'edit_document', 'update_document'];
+export const READ_ONLY_TOOLS = [
+  'search_docs',
+  'get_document',
+  'list_documents',
+  'get_current_project',
+];
+export const WRITE_TOOLS = [
+  ...READ_ONLY_TOOLS,
+  'create_document',
+  'edit_document',
+  'update_document',
+];
 
 export interface ToolParameter {
   name: string;
@@ -26,7 +37,7 @@ export interface AgentToolCall {
 
 export type ToolHandler = (
   args: Record<string, unknown>,
-  context: AgentContext
+  context: AgentContext,
 ) => Promise<ToolResult>;
 
 export interface ToolResult {
@@ -46,6 +57,7 @@ export interface ToolResult {
 export interface Tool {
   definition: AgentToolDefinition;
   handler: ToolHandler;
+  paramSchema?: ZodSchema;
 }
 
 export interface AgentContext {
@@ -76,7 +88,7 @@ export const resetTools = (): void => {
 
 export const toolsToFunctionSchema = (allowedTools?: string[]): ToolDefinition[] => {
   return getAllTools()
-    .filter(tool => !allowedTools || allowedTools.includes(tool.definition.name))
+    .filter((tool) => !allowedTools || allowedTools.includes(tool.definition.name))
     .map((tool) => ({
       type: 'function',
       function: {
@@ -154,7 +166,22 @@ export const executeToolCall = async (
   }
 
   try {
-    const result = await tool.handler(toolCall.arguments, context);
+    let validatedArgs = toolCall.arguments;
+    if (tool.paramSchema) {
+      const parsed = tool.paramSchema.safeParse(toolCall.arguments);
+      if (!parsed.success) {
+        const issues = parsed.error.issues
+          .map((i) => `${i.path.join('.')}: ${i.message}`)
+          .join('; ');
+        return {
+          success: false,
+          content: `参数错误: ${issues}`,
+          error: `参数验证失败: ${issues}`,
+        };
+      }
+      validatedArgs = parsed.data;
+    }
+    const result = await tool.handler(validatedArgs, context);
     if (!result.success) {
       return { ...result, content: `错误: ${result.error || result.content}` };
     }
@@ -167,9 +194,7 @@ export const executeToolCall = async (
   }
 };
 
-export const parseToolCalls = (message: {
-  tool_calls?: ToolCall[];
-}): AgentToolCall[] => {
+export const parseToolCalls = (message: { tool_calls?: ToolCall[] }): AgentToolCall[] => {
   if (!message.tool_calls || !Array.isArray(message.tool_calls)) {
     return [];
   }

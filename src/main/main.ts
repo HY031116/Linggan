@@ -1,4 +1,4 @@
-﻿import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { logger } from '../utils/logger.js';
@@ -11,9 +11,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const isDev = /[\\/]node_modules[\\/]electron[\\/]/.test(process.execPath);
-const dataRoot = isDev
-  ? path.join(process.cwd(), 'data')
-  : app.getPath('userData');
+const dataRoot = isDev ? path.join(process.cwd(), 'data') : app.getPath('userData');
 if (isDev) {
   app.setPath('userData', dataRoot);
 }
@@ -138,14 +136,21 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-  closeDatabase();
   if (process.platform !== 'darwin') {
-    app.quit();
+    closeDatabase().finally(() => {
+      app.quit();
+    });
   }
 });
 
-app.on('before-quit', () => {
-  closeDatabase();
+let isQuitting = false;
+app.on('before-quit', (e) => {
+  if (isQuitting) return;
+  e.preventDefault();
+  isQuitting = true;
+  closeDatabase().finally(() => {
+    app.quit();
+  });
 });
 
 ipcMain.handle('app:info', async () => {

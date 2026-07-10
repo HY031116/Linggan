@@ -37,42 +37,56 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
     }
   });
 
-  ipcMain.handle('document:create', async (_event, { projectId, title, content, templateId }: { projectId: string; title: string; content?: string; templateId?: string }) => {
-    try {
-      if (!title || title.trim() === '') {
-        return { success: false, error: '文档标题不能为空', code: 'VALIDATION_ERROR' };
+  ipcMain.handle(
+    'document:create',
+    async (
+      _event,
+      {
+        projectId,
+        title,
+        content,
+        templateId,
+      }: { projectId: string; title: string; content?: string; templateId?: string },
+    ) => {
+      try {
+        if (!title || title.trim() === '') {
+          return { success: false, error: '文档标题不能为空', code: 'VALIDATION_ERROR' };
+        }
+        const doc = createDocumentService(projectId, title.trim(), content || '', templateId);
+        if (!doc) {
+          return { success: false, error: '创建文档失败' };
+        }
+        const docWithContent = { ...doc, content: content || '' };
+        return { success: true, data: docWithContent };
+      } catch (error) {
+        logger.error({ error, projectId, title }, '创建文档失败');
+        return { success: false, error: (error as Error).message };
       }
-      const doc = createDocumentService(projectId, title.trim(), content || '', templateId);
-      if (!doc) {
-        return { success: false, error: '创建文档失败' };
-      }
-      const docWithContent = { ...doc, content: content || '' };
-      return { success: true, data: docWithContent };
-    } catch (error) {
-      logger.error({ error, projectId, title }, '创建文档失败');
-      return { success: false, error: (error as Error).message };
-    }
-  });
+    },
+  );
 
-  ipcMain.handle('document:update', async (_event, { id, title, content }: { id: string; title?: string; content?: string }) => {
-    try {
-      const doc = getDocumentById(id);
-      if (!doc) {
-        return { success: false, error: '文档不存在', code: 'NOT_FOUND' };
+  ipcMain.handle(
+    'document:update',
+    async (_event, { id, title, content }: { id: string; title?: string; content?: string }) => {
+      try {
+        const doc = getDocumentById(id);
+        if (!doc) {
+          return { success: false, error: '文档不存在', code: 'NOT_FOUND' };
+        }
+        const newTitle = title !== undefined ? title : doc.title;
+        const newContent = content !== undefined ? content : readDocumentContent(id) || '';
+        const success = updateDocumentService(id, newTitle, newContent, false, 'manual_edit');
+        if (!success) {
+          return { success: false, error: '更新文档失败' };
+        }
+        const updatedDoc = getDocumentById(id);
+        return { success: true, data: { ...updatedDoc, content: newContent } };
+      } catch (error) {
+        logger.error({ error, id }, '更新文档失败');
+        return { success: false, error: (error as Error).message };
       }
-      const newTitle = title !== undefined ? title : doc.title;
-      const newContent = content !== undefined ? content : readDocumentContent(id) || '';
-      const success = updateDocumentService(id, newTitle, newContent, false, 'manual_edit');
-      if (!success) {
-        return { success: false, error: '更新文档失败' };
-      }
-      const updatedDoc = getDocumentById(id);
-      return { success: true, data: { ...updatedDoc, content: newContent } };
-    } catch (error) {
-      logger.error({ error, id }, '更新文档失败');
-      return { success: false, error: (error as Error).message };
-    }
-  });
+    },
+  );
 
   ipcMain.handle('document:delete', async (_event, { id }: { id: string }) => {
     try {
@@ -103,7 +117,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('document:versions', async (_event, { id }: { id: string }) => {
     try {
       const versions = getDocumentVersions(id);
-      const list = versions.map(v => ({
+      const list = versions.map((v) => ({
         id: v.id,
         doc_id: v.doc_id,
         word_count: v.word_count,
@@ -130,20 +144,23 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
     }
   });
 
-  ipcMain.handle('document:version:rollback', async (_event, { versionId }: { versionId: string }) => {
-    try {
-      const success = rollbackToVersion(versionId);
-      if (!success) {
-        return { success: false, error: '回滚失败' };
+  ipcMain.handle(
+    'document:version:rollback',
+    async (_event, { versionId }: { versionId: string }) => {
+      try {
+        const success = rollbackToVersion(versionId);
+        if (!success) {
+          return { success: false, error: '回滚失败' };
+        }
+        const version = getVersionById(versionId);
+        const doc = version ? getDocumentById(version.doc_id) : null;
+        return { success: true, data: { rolledBack: true, document: doc } };
+      } catch (error) {
+        logger.error({ error, versionId }, '回滚版本失败');
+        return { success: false, error: (error as Error).message };
       }
-      const version = getVersionById(versionId);
-      const doc = version ? getDocumentById(version.doc_id) : null;
-      return { success: true, data: { rolledBack: true, document: doc } };
-    } catch (error) {
-      logger.error({ error, versionId }, '回滚版本失败');
-      return { success: false, error: (error as Error).message };
-    }
-  });
+    },
+  );
 };
 
 export default registerDocumentIpc;

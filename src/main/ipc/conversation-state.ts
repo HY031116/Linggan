@@ -59,7 +59,7 @@ export const removeProjectConversationStates = (projectId: string): void => {
 export const getOrCreateConvState = (
   conversationId: string | null | undefined,
   projectId: string | null,
-  systemPrompt: LLMMessage
+  systemPrompt: LLMMessage,
 ): ConversationState => {
   if (conversationId && conversations.has(conversationId)) {
     return conversations.get(conversationId)!;
@@ -78,9 +78,7 @@ export const getOrCreateConvState = (
   }
 
   const state: ConversationState = {
-    messages: convData.messages.length > 0
-      ? [systemPrompt, ...convData.messages]
-      : [systemPrompt],
+    messages: convData.messages.length > 0 ? [systemPrompt, ...convData.messages] : [systemPrompt],
     guideState: null,
     guideMode: 'none',
     templateId: 'mini',
@@ -97,7 +95,10 @@ export const getOrCreateConvState = (
   return state;
 };
 
-export const createNewConvState = (projectId: string | null, systemPrompt: LLMMessage): ConversationState => {
+export const createNewConvState = (
+  projectId: string | null,
+  systemPrompt: LLMMessage,
+): ConversationState => {
   const conv = createConvService(projectId, '新对话');
   const state: ConversationState = {
     messages: [systemPrompt],

@@ -22,6 +22,33 @@ export interface SearchResult {
 
 const MAX_CHUNK_SIZE = 500;
 const MIN_CHUNK_SIZE = 50;
+const EMBEDDING_CACHE_MAX = 500;
+
+const embeddingCache = new Map<string, number[]>();
+
+const getCachedEmbedding = (chunkId: string, json: string | null): number[] | null => {
+  if (!json) return null;
+  const cached = embeddingCache.get(chunkId);
+  if (cached) return cached;
+  try {
+    const parsed = JSON.parse(json) as number[];
+    if (embeddingCache.size >= EMBEDDING_CACHE_MAX) {
+      const firstKey = embeddingCache.keys().next().value;
+      if (firstKey !== undefined) embeddingCache.delete(firstKey);
+    }
+    embeddingCache.set(chunkId, parsed);
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+const invalidateDocEmbeddingCache = (docId: string): void => {
+  const chunks = query<{ id: string }>('SELECT id FROM doc_chunks WHERE doc_id = ?', [docId]);
+  for (const c of chunks) {
+    embeddingCache.delete(c.id);
+  }
+};
 
 /**
  * 按 Markdown 标题切分文档，保留标题上下文
@@ -64,11 +91,11 @@ export const splitIntoChunks = (content: string): string[] => {
 export const indexDocument = async (
   docId: string,
   projectId: string,
-  content: string
+  content: string,
 ): Promise<void> => {
   const chunks = splitIntoChunks(content);
   if (chunks.length === 0) {
-    // 仍需清除旧 chunks
+    invalidateDocEmbeddingCache(docId);
     run('DELETE FROM doc_chunks WHERE doc_id = ?', [docId]);
     return;
   }
@@ -86,6 +113,7 @@ export const indexDocument = async (
 
   // 原子化写入：先删旧后插新，一次性完成
   const insertId = 'chunk_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+  invalidateDocEmbeddingCache(docId);
   run('DELETE FROM doc_chunks WHERE doc_id = ?', [docId]);
 
   for (let i = 0; i < chunks.length; i++) {
@@ -94,17 +122,21 @@ export const indexDocument = async (
     run(
       `INSERT INTO doc_chunks (id, doc_id, project_id, content, embedding, position)
        VALUES (?, ?, ?, ?, ?, ?)`,
-      [id, docId, projectId, chunks[i], embeddingJson, i]
+      [id, docId, projectId, chunks[i], embeddingJson, i],
     );
   }
 
-  logger.info({ docId, chunkCount: chunks.length, hasEmbedding: embeddings[0] !== null }, '文档已索引');
+  logger.info(
+    { docId, chunkCount: chunks.length, hasEmbedding: embeddings[0] !== null },
+    '文档已索引',
+  );
 };
 
 /**
  * 删除文档的所有 chunks
  */
 export const removeDocumentChunks = (docId: string): void => {
+  invalidateDocEmbeddingCache(docId);
   run('DELETE FROM doc_chunks WHERE doc_id = ?', [docId]);
   logger.debug({ docId }, '文档 chunks 已删除');
 };
@@ -115,12 +147,12 @@ export const removeDocumentChunks = (docId: string): void => {
 export const semanticSearch = async (
   projectId: string,
   queryText: string,
-  topK: number = 5
+  topK: number = 5,
 ): Promise<SearchResult[]> => {
   // 加载项目所有 chunks
   const chunks = query<DocChunk>(
     'SELECT * FROM doc_chunks WHERE project_id = ? ORDER BY doc_id, position',
-    [projectId]
+    [projectId],
   );
 
   if (chunks.length === 0) return [];
@@ -140,10 +172,13 @@ export const semanticSearch = async (
     logger.warn({ error }, '查询 embedding 失败，退化为关键词检索');
   }
 
-  const keywords = queryText.toLowerCase().split(/\s+/).filter(k => k.length > 0);
+  const keywords = queryText
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((k) => k.length > 0);
 
-  const scored: SearchResult[] = chunks.map(chunk => {
-    const embedding = chunk.embedding ? (JSON.parse(chunk.embedding) as number[]) : null;
+  const scored: SearchResult[] = chunks.map((chunk) => {
+    const embedding = getCachedEmbedding(chunk.id, chunk.embedding);
     let score = 0;
 
     // 向量相似度（权重 0.8）
@@ -172,7 +207,7 @@ export const semanticSearch = async (
   scored.sort((a, b) => b.score - a.score);
 
   // 过滤掉 score 为 0 的结果
-  return scored.filter(r => r.score > 0).slice(0, topK);
+  return scored.filter((r) => r.score > 0).slice(0, topK);
 };
 
 /**
@@ -181,7 +216,7 @@ export const semanticSearch = async (
 export const getIndexedDocCount = (projectId: string): number => {
   const result = query<{ count: number }>(
     'SELECT COUNT(DISTINCT doc_id) as count FROM doc_chunks WHERE project_id = ?',
-    [projectId]
+    [projectId],
   );
   return result[0]?.count || 0;
 };

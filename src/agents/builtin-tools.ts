@@ -1,8 +1,15 @@
 import { registerTool } from './tools.js';
-import { getDocumentById, readDocumentContent, getProjectDocuments, createDocument, updateDocument } from '../main/services/document.js';
+import {
+  getDocumentById,
+  readDocumentContent,
+  getProjectDocuments,
+  createDocument,
+  updateDocument,
+} from '../main/services/document.js';
 import { getProjectById } from '../main/services/project.js';
 import { semanticSearch } from '../services/doc-chunks.js';
 import { logger } from '../utils/logger.js';
+import { z } from 'zod';
 
 export const registerBuiltinTools = (): void => {
   registerSearchDocsTool();
@@ -20,7 +27,8 @@ const registerSearchDocsTool = (): void => {
   registerTool({
     definition: {
       name: 'search_docs',
-      description: '在项目的 GDD 文档中语义搜索相关内容，能理解自然语言含义而非仅匹配关键词。用于跨文档检索信息。',
+      description:
+        '在项目的 GDD 文档中语义搜索相关内容，能理解自然语言含义而非仅匹配关键词。用于跨文档检索信息。',
       parameters: [
         {
           name: 'query',
@@ -36,6 +44,10 @@ const registerSearchDocsTool = (): void => {
         },
       ],
     },
+    paramSchema: z.object({
+      query: z.string().min(1, '搜索内容不能为空'),
+      top_k: z.number().int().min(1).max(20).optional().default(5),
+    }),
     handler: async (args, context) => {
       const searchQuery = args.query as string;
       const topK = (args.top_k as number) || 5;
@@ -86,7 +98,8 @@ const registerGetDocumentTool = (): void => {
   registerTool({
     definition: {
       name: 'get_document',
-      description: '获取某篇文档的内容。可以通过doc_id获取完整文档，或通过section参数只读取特定章节。',
+      description:
+        '获取某篇文档的内容。可以通过doc_id获取完整文档，或通过section参数只读取特定章节。',
       parameters: [
         {
           name: 'doc_id',
@@ -108,6 +121,11 @@ const registerGetDocumentTool = (): void => {
         },
       ],
     },
+    paramSchema: z.object({
+      doc_id: z.string().min(1, '文档ID不能为空'),
+      section: z.string().optional(),
+      max_length: z.number().int().min(100).max(20000).optional().default(3000),
+    }),
     handler: async (args, context) => {
       const docId = args.doc_id as string;
       const section = args.section as string | undefined;
@@ -164,7 +182,9 @@ const registerGetDocumentTool = (): void => {
         }
 
         if (content.length > maxLen) {
-          content = content.substring(0, maxLen) + `\n\n...（内容过长，已截断。完整文档共${content.length}字）`;
+          content =
+            content.substring(0, maxLen) +
+            `\n\n...（内容过长，已截断。完整文档共${content.length}字）`;
         }
 
         return {
@@ -190,6 +210,7 @@ const registerListDocumentsTool = (): void => {
       description: '列出当前项目的所有文档',
       parameters: [],
     },
+    paramSchema: z.object({}),
     handler: async (_args, context) => {
       if (!context.projectId) {
         return {
@@ -241,6 +262,7 @@ const registerGetCurrentProjectTool = (): void => {
       description: '获取当前选中的项目信息',
       parameters: [],
     },
+    paramSchema: z.object({}),
     handler: async (_args, context) => {
       if (!context.projectId) {
         return {
@@ -279,7 +301,8 @@ const registerCreateDocumentTool = (): void => {
   registerTool({
     definition: {
       name: 'create_document',
-      description: '创建一篇新的游戏设计文档。文档将保存为Markdown文件。在Ask模式下不可用（仅Edit模式可创建文档）。',
+      description:
+        '创建一篇新的游戏设计文档。文档将保存为Markdown文件。在Ask模式下不可用（仅Edit模式可创建文档）。',
       parameters: [
         {
           name: 'title',
@@ -295,6 +318,10 @@ const registerCreateDocumentTool = (): void => {
         },
       ],
     },
+    paramSchema: z.object({
+      title: z.string().min(1, '文档标题不能为空').max(200, '标题过长'),
+      content: z.string().min(1, '文档内容不能为空'),
+    }),
     handler: async (args, context) => {
       const title = args.title as string;
       const content = args.content as string;
@@ -346,7 +373,12 @@ const findAllOccurrences = (text: string, search: string): number[] => {
   return positions;
 };
 
-const getContextAround = (text: string, pos: number, length: number, contextLen: number = 30): string => {
+const getContextAround = (
+  text: string,
+  pos: number,
+  length: number,
+  contextLen: number = 30,
+): string => {
   const start = Math.max(0, pos - contextLen);
   const end = Math.min(text.length, pos + length + contextLen);
   let snippet = text.substring(start, end);
@@ -359,7 +391,8 @@ const registerEditDocumentTool = (): void => {
   registerTool({
     definition: {
       name: 'edit_document',
-      description: '精准修改文档：查找并替换文档中的文本片段。这是修改文档内容的首选工具，比update_document更高效更安全，不需要输出完整文档。使用前必须先用get_document读取包含待修改区域的内容，确保old_text精确匹配原文。',
+      description:
+        '精准修改文档：查找并替换文档中的文本片段。这是修改文档内容的首选工具，比update_document更高效更安全，不需要输出完整文档。使用前必须先用get_document读取包含待修改区域的内容，确保old_text精确匹配原文。',
       parameters: [
         {
           name: 'doc_id',
@@ -370,7 +403,8 @@ const registerEditDocumentTool = (): void => {
         {
           name: 'old_text',
           type: 'string',
-          description: '文档中要被替换的原始文本片段，必须与文档中的内容完全一致（包括空格、换行、标点符号）。用于精确定位要修改的位置。在Ask模式下不可用（仅Edit模式可修改文档）。',
+          description:
+            '文档中要被替换的原始文本片段，必须与文档中的内容完全一致（包括空格、换行、标点符号）。用于精确定位要修改的位置。在Ask模式下不可用（仅Edit模式可修改文档）。',
           required: true,
         },
         {
@@ -388,11 +422,19 @@ const registerEditDocumentTool = (): void => {
         {
           name: 'replace_all',
           type: 'boolean',
-          description: '是否替换所有匹配项。默认false，表示old_text必须在文档中唯一匹配（只出现一次），否则会报错并列出所有匹配位置让你确认。如果确实需要替换所有相同文本，设为true。',
+          description:
+            '是否替换所有匹配项。默认false，表示old_text必须在文档中唯一匹配（只出现一次），否则会报错并列出所有匹配位置让你确认。如果确实需要替换所有相同文本，设为true。',
           required: false,
         },
       ],
     },
+    paramSchema: z.object({
+      doc_id: z.string().min(1, '文档ID不能为空'),
+      old_text: z.string().min(1, 'old_text不能为空'),
+      new_text: z.string(),
+      edit_summary: z.string().max(200).optional().default('ai_edit'),
+      replace_all: z.boolean().optional(),
+    }),
     handler: async (args, context) => {
       const docId = args.doc_id as string;
       const oldText = args.old_text as string;
@@ -443,7 +485,7 @@ const registerEditDocumentTool = (): void => {
           const lines = currentContent.split('\n');
           let suggestions = '';
           if (oldTextStart.length >= 2) {
-            const searchKey = oldTextStart.replace(/^[#>\-\*\s\d\.]+/, '').substring(0, 8);
+            const searchKey = oldTextStart.replace(/^[#>*\s\d.-]+/, '').substring(0, 8);
             if (searchKey.length >= 2) {
               for (let i = 0; i < lines.length; i++) {
                 if (lines[i].includes(searchKey)) {
@@ -496,7 +538,10 @@ const registerEditDocumentTool = (): void => {
           newContent = currentContent.split(oldText).join(newText);
         } else {
           const pos = positions[0];
-          newContent = currentContent.substring(0, pos) + newText + currentContent.substring(pos + oldText.length);
+          newContent =
+            currentContent.substring(0, pos) +
+            newText +
+            currentContent.substring(pos + oldText.length);
         }
 
         const title = existingDoc.title;
@@ -543,7 +588,8 @@ const registerUpdateDocumentTool = (): void => {
   registerTool({
     definition: {
       name: 'update_document',
-      description: '修改一篇已有的文档。【已不推荐用于内容修改】：请优先使用edit_document进行文本替换，更高效更安全。此工具仅适合以下场景：1) 只重命名标题（只传title不传content）；2) 整篇文档重写（极少数情况）。会自动创建版本快照。在Ask模式下不可用（仅Edit模式可修改文档）。注意：修改内容时必须传入完整的新Markdown内容（而非增量diff）。',
+      description:
+        '修改一篇已有的文档。【已不推荐用于内容修改】：请优先使用edit_document进行文本替换，更高效更安全。此工具仅适合以下场景：1) 只重命名标题（只传title不传content）；2) 整篇文档重写（极少数情况）。会自动创建版本快照。在Ask模式下不可用（仅Edit模式可修改文档）。注意：修改内容时必须传入完整的新Markdown内容（而非增量diff）。',
       parameters: [
         {
           name: 'doc_id',
@@ -571,6 +617,12 @@ const registerUpdateDocumentTool = (): void => {
         },
       ],
     },
+    paramSchema: z.object({
+      doc_id: z.string().min(1, '文档ID不能为空'),
+      title: z.string().min(1, '文档标题不能为空').max(200, '标题过长'),
+      content: z.string().optional(),
+      edit_summary: z.string().max(200).optional().default('ai_edit'),
+    }),
     handler: async (args, context) => {
       const docId = args.doc_id as string;
       const title = args.title as string;
