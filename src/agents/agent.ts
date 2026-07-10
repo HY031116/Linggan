@@ -2,12 +2,20 @@ import { getLLMProvider, LLMMessage, FinishReason } from '../services/llm.js';
 import { toolsToFunctionSchema, executeToolCall, AgentContext, READ_ONLY_TOOLS, WRITE_TOOLS } from './tools.js';
 import { logger } from '../utils/logger.js';
 
-const DSML_MARKER = '<|DSML|>';
+// DSML 工具调用标记前缀正则，覆盖：
+// - 半角单竖线 <|DSML|>（原始假设）
+// - 全角双竖线 <｜｜DSML｜｜>（DeepSeek 实际输出，U+FF5C）
+// - 其他可能的字符宽度/数量变体
+// 竖线字符类：| (U+007C 半角) 和 ｜ (U+FF5C 全角)
+const DSML_PATTERN = /<[|｜]+DSML[|｜]+/;
+// 流式缓冲保留长度：足够容纳可能的最长 DSML 前缀，防止跨 token 截断
+// 已知最长前缀 <｜｜DSML｜｜ = 9 字符，保守保留 10
+const DSML_PREFIX_MAX_LEN = 10;
 
 const stripDSML = (text: string): string => {
-  const idx = text.indexOf(DSML_MARKER);
-  if (idx === -1) return text;
-  return text.substring(0, idx);
+  const match = DSML_PATTERN.exec(text);
+  if (!match) return text;
+  return text.substring(0, match.index);
 };
 
 const createSanitizedStream = (
@@ -24,10 +32,10 @@ const createSanitizedStream = (
     if (dsmlDetected) return;
     pendingBuffer += token;
 
-    const markerIdx = pendingBuffer.indexOf(DSML_MARKER);
-    if (markerIdx !== -1) {
+    const match = DSML_PATTERN.exec(pendingBuffer);
+    if (match) {
       dsmlDetected = true;
-      const cleanPart = pendingBuffer.substring(0, markerIdx);
+      const cleanPart = pendingBuffer.substring(0, match.index);
       if (cleanPart) {
         cleanContent += cleanPart;
         onToken(cleanPart);
@@ -37,7 +45,7 @@ const createSanitizedStream = (
       return;
     }
 
-    const safeFlushLen = Math.max(0, pendingBuffer.length - DSML_MARKER.length);
+    const safeFlushLen = Math.max(0, pendingBuffer.length - DSML_PREFIX_MAX_LEN);
     if (safeFlushLen > 0) {
       const safe = pendingBuffer.substring(0, safeFlushLen);
       cleanContent += safe;
