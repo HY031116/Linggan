@@ -1,4 +1,4 @@
-import { getLLMProvider, LLMMessage } from '../services/llm.js';
+import { getLLMProvider, LLMMessage, isAbortError } from '../services/llm.js';
 import { getTemplateById, getTemplateContent } from '../services/template.js';
 import { createDocument, getDocumentById, updateDocument } from '../main/services/document.js';
 import { logger } from '../utils/logger.js';
@@ -200,6 +200,7 @@ export const generateGDDStream = async (
   document?: any;
   content?: string;
   error?: string;
+  aborted?: boolean;
 }> => {
   logger.info({ projectId, templateId }, '开始流式生成 GDD');
 
@@ -271,6 +272,14 @@ export const generateGDDStream = async (
       content,
     };
   } catch (error) {
+    if (isAbortError(error)) {
+      logger.info({ projectId }, 'GDD 流式生成被用户取消');
+      return {
+        success: false,
+        aborted: true,
+        error: '用户取消生成',
+      };
+    }
     logger.error({ error, projectId }, 'GDD 流式生成失败');
     return {
       success: false,
@@ -288,6 +297,7 @@ export const generateGDDQuick = async (
   document?: any;
   content?: string;
   error?: string;
+  aborted?: boolean;
 }> => {
   let finalContent = '';
   return generateGDDStream(
@@ -311,6 +321,7 @@ export const generateGDDFromGuide = async (
   document?: any;
   content?: string;
   error?: string;
+  aborted?: boolean;
 }> => {
   const descriptionParts: string[] = [];
 

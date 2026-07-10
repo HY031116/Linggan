@@ -528,7 +528,7 @@ const handleGuideModeStream: CommandHandler = async (ctx) => {
         });
       }
 
-      if ((genResult as any).aborted) {
+      if (genResult.aborted) {
         const cancelContent = '已取消 GDD 生成。';
         addMessage(conv, 'assistant', cancelContent);
         return respond(sender, { content: cancelContent, type: 'text', projectId, conversationId: conv.conversationId });
@@ -806,7 +806,7 @@ const dispatchMessage = async (ctx: DispatchCtx): Promise<DispatchResult> => {
     return respond(ctx.sender, { content: '', type: 'text', projectId: ctx.projectId, conversationId: ctx.conv.conversationId });
   }
   if (msg === '/help') {
-    const helpContent = `**灵感 GDD 帮助**\n\n**命令：**\n- \`/gdd [描述]\` — 快速生成GDD（/gdd mini 迷你版，/gdd standard 标准版）\n- \`/new\` — 开始新对话\n- \`/clear\` — 清空当前对话\n- \`/help\` — 显示此帮助\n\n**模式切换：**\n- Ask模式（默认）：只读，可以搜索、阅读、讨论\n- Edit模式：可以创建和修改文档\n- 点击输入框旁的模式按钮或按 Ctrl+E 切换\n\n**多对话：**\n- 左侧边栏显示当前项目的所有对话，点击切换\n- 点击「+」按钮创建新对话\n- 右键对话可重命名或删除\n\n**快捷键：**\n- Ctrl+K：搜索文档\n- Ctrl+B：切换侧边栏\n- Ctrl+N：新对话\n- Ctrl+E：切换Ask/Edit模式\n- Esc：关闭弹窗`;
+    const helpContent = `**灵感 GDD 帮助**\n\n**命令：**\n- \`/gdd [描述]\` — 快速生成GDD（/gdd mini 迷你版，/gdd standard 标准版）\n- \`/new\` — 开始新对话\n- \`/clear\` — 清空当前对话\n- \`/help\` — 显示此帮助\n\n**模式切换：**\n- Edit模式（默认）：可以创建和修改文档\n- Ask模式：只读，可以搜索、阅读、讨论\n- 点击输入框上方右侧的锁图标或按 Ctrl+E 切换\n\n**多对话：**\n- 左侧边栏显示当前项目的所有对话，点击切换\n- 点击「+」按钮创建新对话\n- 右键对话可重命名或删除\n\n**快捷键：**\n- Ctrl+K：搜索文档\n- Ctrl+B：切换侧边栏\n- Ctrl+N：新对话\n- Ctrl+E：切换Ask/Edit模式\n- Esc：关闭弹窗`;
     addMessage(ctx.conv, 'user', msg);
     addMessage(ctx.conv, 'assistant', helpContent);
     return respond(ctx.sender, { content: helpContent, type: 'text', projectId: ctx.projectId, conversationId: ctx.conv.conversationId });
