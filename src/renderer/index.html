@@ -166,7 +166,7 @@ input, textarea { font-family: inherit; }
     <header class="titlebar">
       <div class="titlebar-drag"></div>
       <div class="titlebar-left">
-        <button class="icon-btn" id="sidebarToggle" onclick="toggleSidebar()" title="切换侧边栏">
+        <button class="icon-btn" id="sidebarToggle" onclick="toggleSidebar()" title="切换侧边栏" aria-label="切换侧边栏" aria-expanded="true">
           <i data-lucide="panel-left" style="width:18px;height:18px;"></i>
         </button>
         <div class="logo">
@@ -200,17 +200,17 @@ input, textarea { font-family: inherit; }
         </div>
       </div>
       <div class="titlebar-right">
-        <button class="icon-btn" onclick="openSettingsModal()" title="设置">
+        <button class="icon-btn" onclick="openSettingsModal()" title="设置" aria-label="设置">
           <i data-lucide="settings" style="width:18px;height:18px;"></i>
         </button>
         <div class="window-controls">
-          <button class="win-btn" onclick="minimizeWindow()" title="最小化">
+          <button class="win-btn" onclick="minimizeWindow()" title="最小化" aria-label="最小化">
             <i data-lucide="minus" style="width:14px;height:14px;"></i>
           </button>
-          <button class="win-btn" onclick="maximizeWindow()" title="最大化" id="maximizeBtn">
+          <button class="win-btn" onclick="maximizeWindow()" title="最大化" aria-label="最大化" id="maximizeBtn">
             <i data-lucide="square" style="width:12px;height:12px;" id="maximizeIcon"></i>
           </button>
-          <button class="win-btn win-btn-close" onclick="closeWindow()" title="关闭">
+          <button class="win-btn win-btn-close" onclick="closeWindow()" title="关闭" aria-label="关闭">
             <i data-lucide="x" style="width:14px;height:14px;"></i>
           </button>
         </div>
@@ -223,7 +223,7 @@ input, textarea { font-family: inherit; }
           <div class="sidebar-header">
             <span class="sidebar-title">对话</span>
             <div style="display:flex;gap:var(--space-1);align-items:center;">
-              <button class="btn-icon" onclick="newConversation()" title="新对话">
+              <button class="btn-icon" onclick="newConversation()" title="新对话" aria-label="新对话">
                 <i data-lucide="plus" style="width:16px;height:16px;"></i>
               </button>
             </div>
@@ -240,12 +240,12 @@ input, textarea { font-family: inherit; }
             <div style="display:flex;gap:var(--space-1);align-items:center;">
               <div class="doc-search-wrapper">
                 <i data-lucide="search" style="width:13px;height:13px;color:var(--color-text-tertiary);"></i>
-                <input type="text" id="docSearchInput" class="doc-search-input" placeholder="搜索..." oninput="handleSearch(this.value)">
-                <button class="doc-search-clear" id="docSearchClear" onclick="clearSearch()" style="display:none;">
+                <input type="text" id="docSearchInput" class="doc-search-input" placeholder="搜索..." aria-label="搜索文档" oninput="handleSearch(this.value)">
+                <button class="doc-search-clear" id="docSearchClear" onclick="clearSearch()" style="display:none;" aria-label="清除搜索">
                   <i data-lucide="x" style="width:11px;height:11px;"></i>
                 </button>
               </div>
-              <button class="btn-icon" onclick="createNewDocument()" title="新建文档">
+              <button class="btn-icon" onclick="createNewDocument()" title="新建文档" aria-label="新建文档">
                 <i data-lucide="plus" style="width:16px;height:16px;"></i>
               </button>
             </div>
