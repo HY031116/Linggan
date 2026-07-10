@@ -2,20 +2,12 @@ import { getLLMProvider, LLMMessage, FinishReason } from '../services/llm.js';
 import { toolsToFunctionSchema, executeToolCall, AgentContext, READ_ONLY_TOOLS, WRITE_TOOLS } from './tools.js';
 import { logger } from '../utils/logger.js';
 
-// DSML 工具调用标记前缀正则，覆盖：
-// - 半角单竖线 <|DSML|>（原始假设）
-// - 全角双竖线 <｜｜DSML｜｜>（DeepSeek 实际输出，U+FF5C）
-// - 其他可能的字符宽度/数量变体
-// 竖线字符类：| (U+007C 半角) 和 ｜ (U+FF5C 全角)
-const DSML_PATTERN = /<[|｜]+DSML[|｜]+/;
-// 流式缓冲保留长度：足够容纳可能的最长 DSML 前缀，防止跨 token 截断
-// 已知最长前缀 <｜｜DSML｜｜ = 9 字符，保守保留 10
-const DSML_PREFIX_MAX_LEN = 10;
+// DSML 兜底清理正则：工具调用轮次已在 llm.ts 协议层完全静默隔离，此正则仅作为最终文本流的安全网
+// 匹配任何变体（半角|全角｜任意空格）的 DSML 开标签到字符串结尾
+const DSML_BLOCK_PATTERN = /<\s*[|｜][\s|｜]*DSML[\s\S]*$/i;
 
 const stripDSML = (text: string): string => {
-  const match = DSML_PATTERN.exec(text);
-  if (!match) return text;
-  return text.substring(0, match.index);
+  return text.replace(DSML_BLOCK_PATTERN, '').trimEnd();
 };
 
 const createSanitizedStream = (
@@ -24,67 +16,13 @@ const createSanitizedStream = (
   onToken: (token: string) => void,
   options: { model?: string; temperature?: number; max_tokens?: number; signal?: AbortSignal },
 ) => {
-  let dsmlDetected = false;
-  let pendingBuffer = '';
-  let cleanContent = '';
-
-  const safeOnToken = (token: string) => {
-    if (dsmlDetected) return;
-    pendingBuffer += token;
-
-    const match = DSML_PATTERN.exec(pendingBuffer);
-    if (match) {
-      dsmlDetected = true;
-      const cleanPart = pendingBuffer.substring(0, match.index);
-      if (cleanPart) {
-        cleanContent += cleanPart;
-        onToken(cleanPart);
-      }
-      pendingBuffer = '';
-      logger.warn('检测到DSML工具调用标记泄露到流式输出，已截断');
-      return;
+  return llm.chatStream(messages, onToken, options).then((result) => {
+    const stripped = stripDSML(result.content || '');
+    if (stripped.length < (result.content || '').length) {
+      logger.warn('最终文本流中检测到DSML标记，已兜底清理');
     }
-
-    const safeFlushLen = Math.max(0, pendingBuffer.length - DSML_PREFIX_MAX_LEN);
-    if (safeFlushLen > 0) {
-      const safe = pendingBuffer.substring(0, safeFlushLen);
-      cleanContent += safe;
-      onToken(safe);
-      pendingBuffer = pendingBuffer.substring(safeFlushLen);
-    }
-  };
-
-  const finish = () => {
-    if (dsmlDetected || !pendingBuffer) return;
-    const originalLen = pendingBuffer.length;
-    const clean = stripDSML(pendingBuffer);
-    pendingBuffer = '';
-    if (clean) {
-      cleanContent += clean;
-      onToken(clean);
-    }
-    if (clean.length < originalLen) {
-      dsmlDetected = true;
-      logger.warn('finish中检测到DSML标记，已截断');
-    }
-  };
-
-  const streamPromise = llm.chatStream(messages, safeOnToken, options).then((result) => {
-    finish();
-    if (dsmlDetected) {
-      return { content: cleanContent, finishReason: result.finishReason };
-    }
-    const stripped = stripDSML(result.content);
-    if (stripped.length < result.content.length) {
-      logger.warn('流式返回内容包含DSML标记，已截断');
-    }
-    return {
-      content: stripped.length < result.content.length ? stripped : cleanContent || stripped,
-      finishReason: result.finishReason,
-    };
+    return { content: stripped, finishReason: result.finishReason };
   });
-
-  return streamPromise;
 };
 
 export interface AgentStreamOptions {
@@ -106,8 +44,7 @@ export interface AgentStreamResult {
 
 export type AgentStatusCallback = (status: {
   phase:
-    'thinking' | 'thinking_text' | 'tool_start' | 'tool_call' | 'responding' | 'done' | 'error';
-  thinkingText?: string;
+    'thinking' | 'tool_start' | 'tool_call' | 'responding' | 'done' | 'error';
   toolName?: string;
   toolId?: string;
   toolResult?: string;
@@ -118,8 +55,11 @@ export type AgentStatusCallback = (status: {
 const emitContentAsStream = (content: string, onToken: (token: string) => void): string => {
   if (!content) return '';
   const clean = stripDSML(content);
-  if (clean) {
-    onToken(clean);
+  if (!clean) return '';
+  // 分块流式回放，避免整个回复一次性出现
+  const chunkSize = 20;
+  for (let i = 0; i < clean.length; i += chunkSize) {
+    onToken(clean.substring(i, i + chunkSize));
   }
   return clean;
 };
@@ -183,8 +123,6 @@ export const runAgentStream = async (
       };
     }
 
-    let contentBuffer = '';
-    let seenToolCall = false;
     const toolDefs = new Map<
       number,
       { id: string; name: string; arguments?: Record<string, unknown> }
@@ -199,17 +137,6 @@ export const runAgentStream = async (
         toolData: Record<string, unknown>;
       }>
     >();
-    let lastSentThinking = '';
-
-    const flushThinking = () => {
-      const clean = stripDSML(contentBuffer).trim();
-      if (clean !== lastSentThinking) {
-        lastSentThinking = clean;
-        if (clean) {
-          onStatus?.({ phase: 'thinking_text', thinkingText: clean });
-        }
-      }
-    };
 
     const executeSingleTool = async (
       tcId: string,
@@ -273,22 +200,13 @@ export const runAgentStream = async (
 
     const streamResult = await llm.chatStream(
       agentMessages,
-      (token) => {
-        contentBuffer += token;
-        if (seenToolCall) {
-          flushThinking();
-        }
-      },
+      () => {},
       {
         model,
         temperature,
         tools,
         signal,
         onToolCallStart: ({ index, id, name }) => {
-          if (!seenToolCall) {
-            seenToolCall = true;
-            flushThinking();
-          }
           toolDefs.set(index, { id, name });
           const startData: Record<string, unknown> = { name, arguments: {} };
           onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
@@ -307,12 +225,8 @@ export const runAgentStream = async (
       },
     );
 
-    const streamContent = stripDSML(streamResult.content || '');
+    const streamContent = streamResult.content || '';
     const streamFinishReason = streamResult.finishReason;
-
-    if (seenToolCall) {
-      flushThinking();
-    }
 
     const orderedIndices = Array.from(toolDefs.keys()).sort((a, b) => a - b);
     const hasAnyTool = orderedIndices.length > 0;

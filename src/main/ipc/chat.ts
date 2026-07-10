@@ -601,12 +601,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       },
       { temperature: 0.7, signal, allowedTools },
       (status) => {
-        if (status.phase === 'thinking_text' && status.thinkingText) {
-          sender.send('chat:thinking-update', {
-            phase: 'thinking_text',
-            text: status.thinkingText,
-          });
-        } else if ((status.phase === 'tool_start' || status.phase === 'tool_call') && status.toolName) {
+        if ((status.phase === 'tool_start' || status.phase === 'tool_call') && status.toolName) {
           if (status.phase === 'tool_start') {
             const args = (status.toolData?.arguments || {}) as Record<string, unknown>;
             if (status.toolName === 'update_document') {

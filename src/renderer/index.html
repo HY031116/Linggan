@@ -1127,16 +1127,6 @@ input, textarea { font-family: inherit; }
   gap: var(--space-1);
   animation: msgFadeIn 0.15s ease-out;
 }
-.thinking-narration {
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-  font-style: italic;
-  padding: var(--space-1) 0;
-  border-left: 2px solid var(--color-accent);
-  padding-left: var(--space-3);
-  margin-bottom: var(--space-2);
-  line-height: 1.5;
-}
 .tool-steps {
   display: flex;
   flex-direction: column;
@@ -1422,6 +1412,52 @@ input, textarea { font-family: inherit; }
 .doc-edit-card__meta {
   font-size: var(--text-xs);
   color: var(--color-text-tertiary);
+}
+.doc-edit-card__summary {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-2);
+  line-height: 1.5;
+}
+.doc-edit-diff {
+  margin: var(--space-2) 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  font-family: 'SF Mono', 'Consolas', 'Menlo', monospace;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.doc-edit-diff__row {
+  display: flex;
+  gap: 6px;
+  padding: 4px 8px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.doc-edit-diff__row--del {
+  background: var(--color-error-bg);
+  color: var(--color-error);
+}
+.doc-edit-diff__row--add {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+.doc-edit-diff__label {
+  flex-shrink: 0;
+  font-weight: 700;
+  width: 10px;
+  text-align: center;
+  user-select: none;
+}
+.doc-edit-diff__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 .doc-edit-card__delta {
   font-size: var(--text-xs);
@@ -3521,15 +3557,25 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       }
     });
 
+    const RENDERER_DSML_PATTERN = /<\s*[|｜][\s|｜]*DSML[\s\S]*$/i;
+    // 流式前缀检测：匹配 DSML 标记的开头部分（即使跨 token 截断也能检测到）
+    const RENDERER_DSML_PREFIX = /<\s*[|｜][\s|｜]*(?:D(?:S(?:M(?:L)?)?)?)?$/i;
+
+    const sanitizeDsml = (text) => {
+      if (!text) return '';
+      return text.replace(RENDERER_DSML_PATTERN, '').trimEnd();
+    };
+
     const renderMarkdown = (text) => {
       if (!text) return '';
       try {
-        let html = marked.parse(text);
+        const cleanText = sanitizeDsml(text);
+        let html = marked.parse(cleanText);
         html = html.replace(/<table>/g, '<div class="table-wrapper"><table>');
         html = html.replace(/<\/table>/g, '</table></div>');
         return html;
       } catch (e) {
-        return '<p>' + escapeHtml(text) + '</p>';
+        return '<p>' + escapeHtml(sanitizeDsml(text)) + '</p>';
       }
     };
 
@@ -4195,16 +4241,14 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       const thinking = streamingMsg.querySelector('.message-thinking');
 
       const stepsHtml = buildToolStepsHtml();
-      const hasThinking = thinkingText && thinkingText.trim();
       const hasSteps = toolSteps.length > 0;
       const hasContent = fullResponse && fullResponse.length > 0;
 
       let thinkingHtml = '';
-      if (!isStreamingDone && (hasSteps || hasThinking || !hasContent)) {
-        const narrationHtml = hasThinking ? `<div class="thinking-narration">${escapeHtml(thinkingText)}</div>` : '';
+      if (!isStreamingDone && (hasSteps || !hasContent)) {
         const stepsHtmlRendered = hasSteps ? stepsHtml : '';
-        const waitingHtml = (!hasSteps && !hasThinking) ? `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>` : '';
-        thinkingHtml = `<div class="message-thinking" style="display:flex;">${narrationHtml}${stepsHtmlRendered}${waitingHtml}</div>`;
+        const waitingHtml = !hasSteps ? `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>` : '';
+        thinkingHtml = `<div class="message-thinking" style="display:flex;">${stepsHtmlRendered}${waitingHtml}</div>`;
       } else {
         thinkingHtml = '<div class="message-thinking" style="display:none;"></div>';
       }
@@ -4303,7 +4347,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     let gddDocumentId = null;
     let hasError = false;
     let toolSteps = [];
-    let thinkingText = '';
     let docEdits = [];
 
     function finishStreamingMessage() {
@@ -4764,20 +4807,39 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       gddDocumentId = null;
       hasError = false;
       toolSteps = [];
-      thinkingText = '';
       docEdits = [];
       addTypingIndicator();
       scheduleRender();
 
-      const offToken = window.api.chat.onStreamToken((data) => { if (data.content && !hasError) { fullResponse += data.content; scheduleRender(); } });
+      let frontendDsmlHit = false;
+      let dsmlPendingPrefix = '';
+      const offToken = window.api.chat.onStreamToken((data) => {
+        if (data.content && !hasError && !frontendDsmlHit) {
+          const testContent = fullResponse + dsmlPendingPrefix + data.content;
+          dsmlPendingPrefix = '';
+          // 检查完整 DSML 标记
+          const dsmlMatch = RENDERER_DSML_PATTERN.exec(testContent);
+          if (dsmlMatch) {
+            frontendDsmlHit = true;
+            fullResponse = testContent.substring(0, dsmlMatch.index);
+            console.warn('[DSML] 前端检测到DSML标记，已截断');
+            scheduleRender();
+            return;
+          }
+          // 检查尾部是否匹配 DSML 前缀（跨 token 保护）
+          const prefixMatch = RENDERER_DSML_PREFIX.exec(testContent);
+          if (prefixMatch) {
+            fullResponse = testContent.substring(0, prefixMatch.index);
+            dsmlPendingPrefix = testContent.substring(prefixMatch.index);
+            scheduleRender();
+            return;
+          }
+          fullResponse = testContent;
+          scheduleRender();
+        }
+      });
       const offThinking = window.api.chat.onThinkingUpdate((data) => {
         if (hasError) return;
-
-        if (data.phase === 'thinking_text' && data.text) {
-          thinkingText = data.text;
-          scheduleRender();
-          return;
-        }
 
         const stepId = data.toolId || data.tool;
         if (data.phase === 'tool_start' && data.tool) {
@@ -4796,16 +4858,30 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           } else {
             toolSteps.push({ id: stepId, tool: data.tool, args: data.data?.arguments, done: true, durationMs: 0 });
           }
-          if ((data.tool === 'update_document' || data.tool === 'edit_document') && data.data?.documentId) {
+          if ((data.tool === 'update_document' || data.tool === 'edit_document') && data.data?.documentId && data.data.success !== false) {
+            const args = data.data.arguments || {};
+            const editSummary = args.edit_summary || (data.tool === 'edit_document' ? '文本替换' : (data.data.isOnlyRename ? '重命名' : '内容更新'));
+            let oldTextPreview = '';
+            let newTextPreview = '';
+            if (data.tool === 'edit_document') {
+              const oldT = args.old_text || '';
+              const newT = args.new_text || '';
+              const maxPreview = 120;
+              oldTextPreview = oldT.length > maxPreview ? oldT.substring(0, maxPreview) + '…' : oldT;
+              newTextPreview = newT.length > maxPreview ? newT.substring(0, maxPreview) + '…' : newT;
+            }
             docEdits.push({
               docId: data.data.documentId,
-              title: data.data.documentTitle || data.data.arguments?.title || '文档',
+              title: data.data.documentTitle || args.title || '文档',
               versionId: data.data.versionId,
               oldWordCount: data.data.oldWordCount,
               newWordCount: data.data.newWordCount,
               wordDelta: data.data.wordDelta,
               isOnlyRename: data.data.isOnlyRename,
               tool: data.tool,
+              editSummary,
+              oldTextPreview,
+              newTextPreview,
             });
           }
         }
@@ -5042,7 +5118,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       if (existing) existing.remove();
       if (!edits || edits.length === 0) return;
 
-      const cardsHtml = edits.map(edit => {
+      const cardsHtml = edits.map((edit) => {
         const isRename = edit.isOnlyRename;
         const delta = edit.wordDelta || 0;
         let deltaClass = 'doc-edit-card__delta--add';
@@ -5059,8 +5135,22 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
           deltaText = '内容调整';
         }
         const wordInfo = isRename ? '' : `${edit.oldWordCount} → ${edit.newWordCount}`;
+        const canUndo = edit.versionId && edit.versionId !== 'null' && edit.versionId !== null;
+        const canShowDiff = edit.oldTextPreview !== undefined && edit.newTextPreview !== undefined && (edit.oldTextPreview || edit.newTextPreview);
+        const summaryText = edit.editSummary || (isRename ? '重命名文档' : '修改文档');
+        const diffSection = canShowDiff ? `
+          <div class="doc-edit-diff">
+            <div class="doc-edit-diff__row doc-edit-diff__row--del">
+              <span class="doc-edit-diff__label">-</span>
+              <span class="doc-edit-diff__text">${escapeHtml(edit.oldTextPreview || '(空)')}</span>
+            </div>
+            <div class="doc-edit-diff__row doc-edit-diff__row--add">
+              <span class="doc-edit-diff__label">+</span>
+              <span class="doc-edit-diff__text">${escapeHtml(edit.newTextPreview || '(空)')}</span>
+            </div>
+          </div>` : '';
         return `
-          <div class="doc-edit-card" data-version-id="${edit.versionId}" data-doc-id="${edit.docId}">
+          <div class="doc-edit-card" data-version-id="${edit.versionId || ''}" data-doc-id="${edit.docId}">
             <div class="doc-edit-card__header">
               <div class="doc-edit-card__title">
                 <i data-lucide="file-pen-line" style="width:14px;height:14px;color:var(--color-accent);"></i>
@@ -5068,14 +5158,16 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
               </div>
               <span class="doc-edit-card__delta ${deltaClass}">${deltaText}</span>
             </div>
+            <div class="doc-edit-card__summary">${escapeHtml(summaryText)}</div>
             ${wordInfo ? `<div class="doc-edit-card__meta">字数：${wordInfo}</div>` : ''}
+            ${diffSection}
             <div class="doc-edit-card__actions">
               <button class="doc-edit-card__btn" onclick="selectDocument('${edit.docId}')">
                 <i data-lucide="eye" style="width:12px;height:12px;"></i>查看文档
               </button>
-              <button class="doc-edit-card__btn doc-edit-card__btn--danger" onclick="undoDocEdit('${edit.versionId}', '${edit.docId}', this)">
+              ${canUndo ? `<button class="doc-edit-card__btn doc-edit-card__btn--danger" onclick="undoDocEdit('${edit.versionId}', '${edit.docId}', this)">
                 <i data-lucide="undo-2" style="width:12px;height:12px;"></i>撤销修改
-              </button>
+              </button>` : ''}
             </div>
           </div>
         `;

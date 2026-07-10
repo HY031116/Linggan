@@ -153,8 +153,10 @@ export class LLMProvider {
         const choice = data.choices?.[0];
         const message = choice?.message || {};
 
-        const content: string | null = message.content || null;
+        const rawContent: string | null = message.content || null;
         const tool_calls: ToolCall[] | undefined = message.tool_calls;
+        // 协议层隔离：有 tool_calls 时 content 置空（模型在工具调用轮次的文本是内部协议标记，不面向用户）
+        const content = tool_calls?.length ? null : rawContent;
         const finishReason: FinishReason = choice?.finish_reason || null;
 
         logger.debug(
@@ -260,6 +262,7 @@ export class LLMProvider {
         let sseBuffer = '';
         let fullContent = '';
         let finishReason: FinishReason = null;
+        let enteredToolCallMode = false;
         const toolCallDeltas: Map<
           number,
           { id?: string; name?: string; arguments: string; started: boolean; ready: boolean }
@@ -308,11 +311,15 @@ export class LLMProvider {
             const parsed = JSON.parse(dataStr);
             const choice = parsed.choices?.[0];
             if (!choice) return;
-            if (choice.delta?.content) {
+            if (choice.delta?.content && !enteredToolCallMode) {
               fullContent += choice.delta.content;
               onToken(choice.delta.content);
             }
             if (choice.delta?.tool_calls && Array.isArray(choice.delta.tool_calls)) {
+              if (!enteredToolCallMode) {
+                enteredToolCallMode = true;
+                fullContent = '';
+              }
               for (const tcDelta of choice.delta.tool_calls) {
                 const idx = tcDelta.index ?? 0;
                 let existing = toolCallDeltas.get(idx);
@@ -411,23 +418,24 @@ export class LLMProvider {
         }
 
         const hasToolCalls = tool_calls.length > 0;
-        if (!fullContent && finishReason !== 'length' && !hasToolCalls) {
+        const finalContent = hasToolCalls ? '' : fullContent;
+        if (!finalContent && finishReason !== 'length' && !hasToolCalls) {
           throw new Error('流式响应为空');
         }
 
         if (finishReason === 'length') {
           logger.warn(
-            { contentLength: fullContent.length, max_tokens },
+            { contentLength: finalContent.length, max_tokens },
             '流式输出因达到 max_tokens 被截断',
           );
         } else {
           logger.debug(
-            { contentLength: fullContent.length, toolCallCount: tool_calls.length, finishReason },
+            { contentLength: finalContent.length, toolCallCount: tool_calls.length, finishReason },
             '大模型流式 API 调用成功',
           );
         }
 
-        const result: StreamResult = { content: fullContent, finishReason };
+        const result: StreamResult = { content: finalContent, finishReason };
         if (tool_calls.length > 0) result.tool_calls = tool_calls;
         return result;
       } catch (error) {
