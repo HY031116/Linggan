@@ -531,6 +531,69 @@ input, textarea { font-family: inherit; }
   <div class="toast-container" id="toastContainer"></div>
 
   <style>
+/* Utility classes */
+.icon-10 { width: 10px; height: 10px; }
+.icon-11 { width: 11px; height: 11px; }
+.icon-12 { width: 12px; height: 12px; }
+.icon-13 { width: 13px; height: 13px; }
+.icon-14 { width: 14px; height: 14px; }
+.icon-16 { width: 16px; height: 16px; }
+.icon-18 { width: 18px; height: 18px; }
+.icon-32 { width: 32px; height: 32px; }
+.icon-48 { width: 48px; height: 48px; }
+.icon-tertiary { color: var(--color-text-tertiary); }
+.icon-accent { color: var(--color-accent); }
+.icon-inverse { color: var(--color-text-inverse); }
+.icon-primary { color: var(--color-text-primary); }
+.icon-warning { color: var(--color-warning); }
+.icon-success { color: var(--color-success); }
+.flex-row-gap-1 { display: flex; gap: var(--space-1); align-items: center; }
+.flex-row-gap-2 { display: flex; gap: var(--space-2); align-items: center; }
+.flex-row-gap-3 { display: flex; gap: var(--space-3); align-items: center; }
+.text-xs { font-size: var(--text-xs); }
+.text-secondary { color: var(--color-text-secondary); }
+.text-tertiary { color: var(--color-text-tertiary); }
+.text-link { color: var(--color-text-link); }
+.text-center { text-align: center; }
+.mt-3 { margin-top: var(--space-3); }
+.mt-4 { margin-top: var(--space-4); }
+.mt-5 { margin-top: var(--space-5); }
+.mb-2 { margin-bottom: var(--space-2); }
+.mb-3 { margin-bottom: var(--space-3); }
+.mb-4 { margin-bottom: var(--space-4); }
+.mb-5 { margin-bottom: var(--space-5); }
+.p-3-0 { padding: var(--space-3) 0; }
+.p-4-0 { padding: var(--space-4) 0; }
+.no-wrap { white-space: nowrap; }
+.w-full { width: 100%; }
+.justify-center { justify-content: center; }
+
+/* Markdown body defaults */
+.markdown-body { line-height: var(--leading-relaxed); }
+.markdown-body h1 { font-size: var(--text-2xl); font-weight: var(--font-bold); color: var(--color-text-primary); margin-bottom: var(--space-5); }
+.markdown-body h2 { font-size: var(--text-lg); font-weight: var(--font-semibold); color: var(--color-text-primary); margin-top: var(--space-6); margin-bottom: var(--space-4); }
+.markdown-body h3 { font-size: var(--text-base); font-weight: var(--font-semibold); color: var(--color-text-secondary); margin-top: var(--space-5); margin-bottom: var(--space-3); }
+.markdown-body p { font-size: var(--text-sm); color: var(--color-text-secondary); line-height: var(--leading-relaxed); margin-bottom: var(--space-4); }
+.markdown-body ul { font-size: var(--text-sm); color: var(--color-text-secondary); line-height: var(--leading-relaxed); margin: var(--space-4) 0; padding-left: var(--space-5); list-style: disc; }
+.markdown-body ol { font-size: var(--text-sm); color: var(--color-text-secondary); line-height: var(--leading-relaxed); margin: var(--space-4) 0; padding-left: var(--space-5); }
+.markdown-body li { margin-bottom: var(--space-2); }
+.markdown-body strong { color: var(--color-text-primary); font-weight: var(--font-semibold); }
+.markdown-body em { font-style: italic; color: var(--color-text-secondary); }
+.markdown-body a { color: var(--color-text-link); text-decoration: none; border-bottom: 1px dashed var(--color-text-link); }
+.markdown-body a:hover { color: var(--color-accent); border-bottom-color: var(--color-accent); }
+.markdown-body code { background: var(--color-bg-tertiary); padding: 2px 6px; border-radius: var(--radius-sm); font-size: var(--text-xs); font-family: var(--font-mono); }
+.markdown-body pre { margin: var(--space-4) 0; padding: var(--space-4); background: var(--color-code-bg); border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow-x: auto; font-size: var(--text-xs); line-height: var(--leading-normal); }
+.markdown-body pre code { background: none; padding: 0; border-radius: 0; font-size: inherit; font-family: var(--font-mono); color: var(--color-code-text); }
+.markdown-body blockquote { margin: var(--space-4) 0; padding: var(--space-3) var(--space-4); border-left: 3px solid var(--color-accent-secondary); background: var(--color-accent-secondary-bg); border-radius: 0 var(--radius-md) var(--radius-md) 0; color: var(--color-text-secondary); font-size: var(--text-sm); }
+.markdown-body blockquote p { margin-bottom: 0; color: inherit; }
+.markdown-body hr { border: none; height: 1px; background: var(--color-border); margin: var(--space-6) 0; }
+.markdown-body img { max-width: 100%; border-radius: var(--radius-md); }
+.markdown-body table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); margin: var(--space-4) 0; border: 1px solid var(--color-border); border-radius: var(--radius-sm); overflow: hidden; }
+.markdown-body th, .markdown-body td { padding: var(--space-2) var(--space-3); text-align: left; border-bottom: 1px solid var(--color-border-subtle); }
+.markdown-body th { color: var(--color-text-tertiary); font-weight: var(--font-medium); background: var(--color-overlay); }
+.markdown-body td { color: var(--color-text-primary); }
+.markdown-body--sm { font-size: 13px; }
+
 .titlebar {
   position: fixed;
   top: 0;
@@ -1285,85 +1348,40 @@ input, textarea { font-family: inherit; }
 .chat-message.user .message-bubble {
   background: var(--color-accent-dim);
 }
-.message-bubble p {
-  font-size: var(--text-sm);
+.chat-message.user .message-bubble.markdown-body p {
   color: var(--color-text-primary);
-  line-height: var(--leading-relaxed);
-  margin: 0;
+  margin-bottom: 0;
 }
-.message-bubble p + p { margin-top: var(--space-3); }
-.message-bubble ul {
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-  line-height: var(--leading-relaxed);
-  margin: var(--space-3) 0;
-  padding-left: var(--space-5);
-  list-style: disc;
+.chat-message.assistant .message-bubble.markdown-body p {
+  color: var(--color-text-primary);
+  margin-bottom: 0;
 }
-.message-bubble ol {
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-  line-height: var(--leading-relaxed);
-  margin: var(--space-3) 0;
-  padding-left: var(--space-5);
-}
-.message-bubble li { margin-bottom: var(--space-2); }
-.message-bubble strong { color: var(--color-accent); font-weight: var(--font-semibold); }
-.message-bubble em { font-style: italic; color: var(--color-text-secondary); }
-.message-bubble code {
+.chat-message.assistant .message-bubble.markdown-body p + p { margin-top: var(--space-3); }
+.chat-message.assistant .message-bubble.markdown-body ul,
+.chat-message.assistant .message-bubble.markdown-body ol { margin: var(--space-3) 0; }
+.chat-message.assistant .message-bubble.markdown-body strong { color: var(--color-accent); }
+.chat-message.assistant .message-bubble.markdown-body code {
   background: var(--color-overlay);
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
   font-size: 12px;
-  font-family: var(--font-mono);
   color: var(--color-text-primary);
 }
-.message-bubble pre {
+.chat-message.assistant .message-bubble.markdown-body pre {
   margin: var(--space-3) 0;
   padding: var(--space-3) var(--space-4);
-  background: var(--color-code-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  overflow-x: auto;
   font-size: 12px;
-  line-height: var(--leading-normal);
 }
-.message-bubble pre code {
-  background: none;
-  padding: 0;
-  border-radius: 0;
-  font-size: inherit;
-  color: var(--color-code-text);
-}
-.message-bubble blockquote {
+.chat-message.assistant .message-bubble.markdown-body pre code { color: var(--color-code-text); }
+.chat-message.assistant .message-bubble.markdown-body blockquote {
   margin: var(--space-3) 0;
   padding: var(--space-2) var(--space-3);
-  border-left: 3px solid var(--color-accent-secondary);
-  background: var(--color-accent-secondary-bg);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  color: var(--color-text-secondary);
   font-size: var(--text-sm);
 }
-.message-bubble blockquote p { margin-bottom: 0; color: inherit; }
-.message-bubble a { color: var(--color-text-link); text-decoration: none; border-bottom: 1px dashed var(--color-text-link); }
-.message-bubble a:hover { color: var(--color-accent); border-bottom-color: var(--color-accent); }
-.message-bubble hr { border: none; height: 1px; background: var(--color-border); margin: var(--space-4) 0; }
-.message-bubble table {
-  width: 100%;
-  border-collapse: collapse;
+.chat-message.assistant .message-bubble.markdown-body hr { margin: var(--space-4) 0; }
+.chat-message.assistant .message-bubble.markdown-body table {
   font-size: var(--text-xs);
   margin: var(--space-3) 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
 }
-.message-bubble th, .message-bubble td {
-  padding: var(--space-2) var(--space-3);
-  text-align: left;
-  border-bottom: 1px solid var(--color-border-subtle);
-}
-.message-bubble th { color: var(--color-text-tertiary); font-weight: var(--font-medium); background: var(--color-overlay); }
-.message-bubble td { color: var(--color-text-primary); }
 
 .message-source-refs {
   display: flex;
@@ -1869,6 +1887,7 @@ input, textarea { font-family: inherit; }
   min-height: 100%;
   display: flex;
   flex-direction: column;
+  position: relative;
 }
 .doc-preview-header {
   display: flex;
@@ -1923,59 +1942,34 @@ input, textarea { font-family: inherit; }
   flex: 1;
   overflow-y: auto;
 }
-.doc-preview-content h1 {
-  font-size: var(--text-2xl);
-  font-weight: var(--font-bold);
-  color: var(--color-text-primary);
-  margin-bottom: var(--space-5);
+.doc-preview-content.markdown-body h1 {
   padding-bottom: var(--space-3);
   border-bottom: 2px solid transparent;
   border-image: var(--gradient-accent) 1;
 }
-.doc-preview-content h2 {
-  font-size: var(--text-lg);
-  font-weight: var(--font-semibold);
-  color: var(--color-text-primary);
+.doc-preview-content.markdown-body h2 {
   margin-top: var(--space-6);
   margin-bottom: var(--space-4);
   padding-left: var(--space-3);
   border-left: 3px solid var(--color-accent);
 }
-.doc-preview-content h3 {
-  font-size: var(--text-base);
-  font-weight: var(--font-semibold);
-  color: var(--color-text-secondary);
-  margin-top: var(--space-5);
-  margin-bottom: var(--space-3);
-}
-.doc-preview-content p {
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-  line-height: var(--leading-relaxed);
-  margin-bottom: var(--space-4);
-}
-.doc-preview-content ul {
+.doc-preview-content.markdown-body ul {
   list-style: none;
   padding: 0;
-  margin: 0 0 var(--space-4) 0;
   padding-left: var(--space-2);
 }
-.doc-preview-content ol {
+.doc-preview-content.markdown-body ol {
   padding-left: 0;
-  margin: 0 0 var(--space-4) 0;
   counter-reset: ol-counter;
   list-style: none;
 }
-.doc-preview-content ul li {
+.doc-preview-content.markdown-body ul li {
   position: relative;
   padding-left: var(--space-5);
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-  line-height: var(--leading-relaxed);
   padding-top: var(--space-1);
   padding-bottom: var(--space-1);
 }
-.doc-preview-content ul li::before {
+.doc-preview-content.markdown-body ul li::before {
   content: '';
   position: absolute;
   left: 6px;
@@ -1986,40 +1980,36 @@ input, textarea { font-family: inherit; }
   background: var(--gradient-accent);
   flex-shrink: 0;
 }
-.doc-preview-content ol li {
+.doc-preview-content.markdown-body ol li {
   position: relative;
   padding-left: var(--space-6);
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-  line-height: var(--leading-relaxed);
   padding-top: var(--space-1);
   padding-bottom: var(--space-1);
   counter-increment: ol-counter;
 }
-.doc-preview-content ol li::before {
+.doc-preview-content.markdown-body ol li::before {
   content: counter(ol-counter) '.';
   position: absolute;
   left: 0;
   top: var(--space-1);
   width: var(--space-5);
   text-align: right;
-  font-size: var(--text-sm);
   font-weight: var(--font-medium);
   color: var(--color-accent);
 }
-.doc-preview-content li > ul,
-.doc-preview-content li > ol {
+.doc-preview-content.markdown-body li > ul,
+.doc-preview-content.markdown-body li > ol {
   margin-top: var(--space-1);
   margin-bottom: 0;
   padding-left: var(--space-3);
 }
-.doc-preview-content ul li:has(input[type="checkbox"]) {
+.doc-preview-content.markdown-body ul li:has(input[type="checkbox"]) {
   padding-left: var(--space-6);
 }
-.doc-preview-content ul li:has(input[type="checkbox"])::before {
+.doc-preview-content.markdown-body ul li:has(input[type="checkbox"])::before {
   display: none;
 }
-.doc-preview-content li input[type="checkbox"] {
+.doc-preview-content.markdown-body li input[type="checkbox"] {
   position: absolute;
   left: 4px;
   top: calc(0.5em + 1px);
@@ -2028,85 +2018,33 @@ input, textarea { font-family: inherit; }
   accent-color: var(--color-accent);
   cursor: default;
 }
-.doc-preview-content li input[type="checkbox"]:checked + * {
+.doc-preview-content.markdown-body li input[type="checkbox"]:checked + * {
   text-decoration: line-through;
   color: var(--color-text-tertiary);
 }
-.doc-preview-content strong { color: var(--color-text-primary); font-weight: var(--font-semibold); }
-.doc-preview-content em { color: var(--color-text-secondary); font-style: italic; }
-.doc-preview-content a { color: var(--color-text-link); text-decoration: none; border-bottom: 1px dashed var(--color-text-link); }
-.doc-preview-content a:hover { color: var(--color-accent); border-bottom-color: var(--color-accent); }
-.doc-preview-content blockquote {
-  margin: var(--space-4) 0;
-  padding: var(--space-3) var(--space-4);
-  border-left: 3px solid var(--color-accent-secondary);
-  background: var(--color-accent-secondary-bg);
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  color: var(--color-text-secondary);
-  font-size: var(--text-sm);
-  line-height: var(--leading-relaxed);
-}
-.doc-preview-content blockquote p { margin-bottom: 0; color: inherit; }
-.doc-preview-content pre {
-  margin: var(--space-4) 0;
-  padding: var(--space-4);
-  background: var(--color-code-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  overflow-x: auto;
-  font-size: var(--text-xs);
-  line-height: var(--leading-normal);
-}
-.doc-preview-content pre code {
-  background: none;
-  padding: 0;
-  border-radius: 0;
-  font-size: inherit;
-  font-family: var(--font-mono);
-  color: var(--color-code-text);
-}
-.doc-preview-content code {
-  background: var(--color-bg-tertiary);
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  font-family: var(--font-mono);
-}
-.doc-preview-content hr {
-  border: none;
-  height: 1px;
-  background: var(--color-border);
-  margin: var(--space-6) 0;
-}
-.doc-preview-content img { max-width: 100%; border-radius: var(--radius-md); }
-.doc-preview-content .table-wrapper {
+.doc-preview-content.markdown-body .table-wrapper {
   overflow-x: auto;
   margin: var(--space-4) 0 var(--space-6) 0;
   border-radius: var(--radius-md);
   border: 1px solid var(--color-border);
 }
-.doc-preview-content table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
+.doc-preview-content.markdown-body table {
   margin: 0;
   border: none;
   border-radius: 0;
   overflow: visible;
   min-width: max-content;
 }
-.doc-preview-content th, .doc-preview-content td {
+.doc-preview-content.markdown-body th, .doc-preview-content.markdown-body td {
   padding: var(--space-2) var(--space-4);
-  text-align: left;
-  border-bottom: 1px solid var(--color-border-subtle);
   border-right: 1px solid var(--color-border-subtle);
   white-space: normal;
   word-break: break-word;
 }
-.doc-preview-content th:last-child,
-.doc-preview-content td:last-child { border-right: none; }
-.doc-preview-content tr:last-child td { border-bottom: none; }
-.doc-preview-content th {
+.doc-preview-content.markdown-body th:last-child,
+.doc-preview-content.markdown-body td:last-child { border-right: none; }
+.doc-preview-content.markdown-body tr:last-child td { border-bottom: none; }
+.doc-preview-content.markdown-body th {
   color: var(--color-text-primary);
   font-weight: var(--font-semibold);
   background: var(--color-bg-elevated);
@@ -2114,9 +2052,9 @@ input, textarea { font-family: inherit; }
   text-transform: uppercase;
   letter-spacing: 0.3px;
 }
-.doc-preview-content td { color: var(--color-text-secondary); }
-.doc-preview-content tr:nth-child(even) td { background: var(--color-white-subtle); }
-.doc-preview-content tr:hover td { background: var(--color-accent-bg-subtle); }
+.doc-preview-content.markdown-body td { color: var(--color-text-secondary); }
+.doc-preview-content.markdown-body tr:nth-child(even) td { background: var(--color-white-subtle); }
+.doc-preview-content.markdown-body tr:hover td { background: var(--color-accent-bg-subtle); }
 
 .doc-preview-empty {
   display: flex;
@@ -2959,6 +2897,92 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
   .chat-messages { padding: var(--space-4); }
   .chat-input-area { padding: var(--space-3) var(--space-4); }
 }
+
+  /* 选区编辑浮动气泡 */
+  .selection-edit-bubble {
+    position: absolute;
+    z-index: 100;
+    background: var(--color-bg-secondary);
+    border: 1px solid var(--color-accent-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+    padding: var(--space-1) var(--space-2);
+  }
+  .selection-edit-bubble-btn {
+    background: var(--color-accent);
+    color: var(--color-bg-primary);
+    border: none;
+    border-radius: var(--radius-sm);
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--font-size-sm);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    white-space: nowrap;
+  }
+  .selection-edit-bubble-btn:hover { opacity: 0.9; }
+
+  /* 选区编辑面板 */
+  .selection-edit-panel {
+    margin-top: var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-secondary);
+    overflow: hidden;
+  }
+  .selection-edit-panel-header {
+    padding: var(--space-2) var(--space-3);
+    background: var(--color-bg-tertiary);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+  }
+  .selection-edit-diff {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--color-border);
+  }
+  .selection-edit-diff-side {
+    padding: var(--space-3);
+    background: var(--color-bg-primary);
+    font-size: var(--font-size-sm);
+    line-height: 1.6;
+    max-height: 300px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .selection-edit-diff-old { border-left: 3px solid var(--color-error); }
+  .selection-edit-diff-new { border-left: 3px solid var(--color-success); }
+  .selection-edit-instruction {
+    padding: var(--space-3);
+    display: flex;
+    gap: var(--space-2);
+  }
+  .selection-edit-instruction input {
+    flex: 1;
+    background: var(--color-bg-primary);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    padding: var(--space-2) var(--space-3);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-sm);
+  }
+  .selection-edit-instruction input:focus {
+    border-color: var(--color-accent);
+    outline: none;
+  }
+  .selection-edit-actions {
+    padding: var(--space-2) var(--space-3);
+    display: flex;
+    gap: var(--space-2);
+    justify-content: flex-end;
+    border-top: 1px solid var(--color-border);
+  }
   </style>
 
   <script>
@@ -2990,7 +3014,16 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       confirmCallback: null,
       sidebarOpen: true,
       isMaximized: false,
-      searchQuery: ''
+      searchQuery: '',
+      selectionEdit: {
+        active: false,
+        docId: null,
+        selectedText: '',
+        instruction: '',
+        streamingText: '',
+        streaming: false,
+        done: false,
+      }
     };
 
     const SLASH_COMMANDS = [
@@ -3012,6 +3045,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
       setupDocumentStreaming();
       setupDocumentEvents();
       setupGlobalKeyboard();
+      setupSelectionEdit();
       setupModalBackdropClose();
       document.addEventListener('click', (e) => {
         const wrapper = $('chatInputWrapper');
@@ -3101,6 +3135,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         }
         if (e.key === 'Escape') {
           if (state.commandSuggestionsVisible) { hideCommandSuggestions(); return; }
+          if (state.selectionEdit.active) { closeSelectionEdit(); return; }
           if (state.editingDocId) { cancelEditDoc(); return; }
           if (state.searchQuery) { clearSearch(); return; }
           closeTopModal();
@@ -3978,6 +4013,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         }
       }
       lucide.createIcons();
+      if (state.selectionEdit.active && !isEditing) {
+        renderSelectionEditPanel();
+      }
     }
 
     function jumpToAiDoc() {
@@ -4659,6 +4697,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     }
 
     async function doSelectDocument(docId) {
+      if (state.selectionEdit.active) closeSelectionEdit();
       state.currentDocumentId = docId;
       renderDocTree();
       renderAttachmentChips();
@@ -5561,6 +5600,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
     function startEditDoc() {
       if (!state.currentDocumentId) return;
       if (state.isLoading) { toast('请等待AI生成完成', 'error'); return; }
+      if (state.selectionEdit.active) closeSelectionEdit();
       const doc = state.documents.find(d => d.id === state.currentDocumentId);
       state.editingDocId = state.currentDocumentId;
       state.editOriginalContent = doc ? doc.content : '';
@@ -5621,6 +5661,275 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent); 
         }
         else toast('保存失败：' + result.error, 'error');
       } catch (e) { toast('保存失败：' + e.message, 'error'); }
+    }
+
+    // ==========================================================================
+    // 选区级 AI 编辑
+    // ==========================================================================
+
+    function setupSelectionEdit() {
+      window.api.chat.onEditSelectionToken((data) => {
+        if (!data || !state.selectionEdit.streaming) return;
+        state.selectionEdit.streamingText += data.token || '';
+        updateSelectionEditPanel();
+      });
+
+      window.api.chat.onEditSelectionDone((data) => {
+        state.selectionEdit.streaming = false;
+        state.selectionEdit.done = true;
+        state.selectionEdit.streamingText = data.newText || state.selectionEdit.streamingText;
+        updateSelectionEditPanel();
+      });
+
+      window.api.chat.onEditSelectionError((data) => {
+        const err = data.error || '未知错误';
+        state.selectionEdit.streaming = false;
+        if (err === '已取消') {
+          closeSelectionEdit();
+        } else {
+          updateSelectionEditPanel();
+          toast(`选区编辑失败：${err}`, 'error');
+        }
+      });
+
+      document.addEventListener('mouseup', (e) => {
+        if (state.editingDocId || state.selectionEdit.active) return;
+        if (state.streamingDocId || state.aiPreviewDocId || state.aiUpdatingDocId) return;
+        const contentEl = e.target.closest('.doc-preview-content');
+        if (!contentEl) { hideSelectionBubble(); return; }
+        setTimeout(() => {
+          const sel = window.getSelection();
+          const text = sel ? sel.toString().trim() : '';
+          if (text.length < 2) { hideSelectionBubble(); return; }
+          if (!sel || !sel.rangeCount) return;
+          const range = sel.getRangeAt(0);
+          if (!contentEl.contains(range.commonAncestorContainer)) { hideSelectionBubble(); return; }
+          showSelectionBubble(contentEl, range, text);
+        }, 10);
+      });
+    }
+
+    function showSelectionBubble(contentEl, range, text) {
+      hideSelectionBubble();
+      state.selectionEdit.selectedText = text;
+      const card = contentEl.closest('.doc-preview-card');
+      if (!card) return;
+      const bubble = document.createElement('div');
+      bubble.id = 'selectionEditBubble';
+      bubble.className = 'selection-edit-bubble';
+      bubble.innerHTML = `
+        <button class="selection-edit-bubble-btn" onclick="startSelectionEdit()">
+          <i data-lucide="wand-2" style="width:14px;height:14px;"></i>
+          AI 改写
+        </button>
+      `;
+      const rect = range.getBoundingClientRect();
+      const cardRect = card.getBoundingClientRect();
+      bubble.style.left = `${Math.max(8, rect.left - cardRect.left)}px`;
+      bubble.style.top = `${rect.bottom - cardRect.top + 4}px`;
+      card.appendChild(bubble);
+      lucide.createIcons();
+    }
+
+    function hideSelectionBubble() {
+      const bubble = $('selectionEditBubble');
+      if (bubble) bubble.remove();
+    }
+
+    function startSelectionEdit() {
+      hideSelectionBubble();
+      if (!state.currentDocumentId || !state.selectionEdit.selectedText) return;
+      window.getSelection()?.removeAllRanges();
+      state.selectionEdit.active = true;
+      state.selectionEdit.docId = state.currentDocumentId;
+      state.selectionEdit.instruction = '';
+      state.selectionEdit.streamingText = '';
+      state.selectionEdit.streaming = false;
+      state.selectionEdit.done = false;
+      renderSelectionEditPanel();
+    }
+
+    function renderSelectionEditPanel() {
+      const existing = $('selectionEditPanel');
+      if (existing) existing.remove();
+      if (!state.selectionEdit.active) return;
+
+      const card = document.querySelector('.doc-preview-card');
+      if (!card) return;
+
+      const se = state.selectionEdit;
+      const selectedWordCount = countWords(se.selectedText);
+      let panelHTML = '';
+
+      if (!se.streaming && !se.done) {
+        panelHTML = `
+          <div class="selection-edit-panel" id="selectionEditPanel">
+            <div class="selection-edit-panel-header">
+              <i data-lucide="wand-2" style="width:14px;height:14px;color:var(--color-accent);"></i>
+              <span>AI 选区编辑</span>
+              <span style="margin-left:auto;color:var(--color-text-tertiary);font-size:var(--font-size-sm);">${selectedWordCount} 字选中</span>
+              <button class="btn-secondary-sm" onclick="closeSelectionEdit()" style="padding:2px 6px;">
+                <i data-lucide="x" style="width:14px;height:14px;"></i>
+              </button>
+            </div>
+            <div class="selection-edit-instruction">
+              <input type="text" id="selectionEditInput" placeholder="描述修改意图，如：改成更正式的语气 / 补充数值平衡说明 / 精简表述..."
+                onkeydown="if(event.key==='Enter'){event.preventDefault();submitSelectionEdit();}if(event.key==='Escape'){event.preventDefault();closeSelectionEdit();}" />
+              <button class="btn-primary-sm" onclick="submitSelectionEdit()">
+                <i data-lucide="arrow-right" style="width:14px;height:14px;"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      } else {
+        const isAskMode = state.permissionMode === 'ask';
+        const closeBtn = `<button class="btn-secondary-sm" onclick="closeSelectionEdit()" style="padding:2px 6px;"><i data-lucide="x" style="width:14px;height:14px;"></i></button>`;
+        const streamingBadge = se.streaming ? '<span class="badge badge--streaming"><span class="badge--streaming-dot"></span>生成中</span>' : '';
+        const streamingActions = se.streaming ? `
+          <div class="selection-edit-actions">
+            <button class="btn-secondary-sm" onclick="cancelSelectionEditStream()">
+              <i data-lucide="square" style="width:14px;height:14px;"></i>
+              取消生成
+            </button>
+          </div>
+        ` : '';
+        const doneActions = se.done ? `
+          <div class="selection-edit-actions">
+            <button class="btn-secondary-sm" onclick="rejectSelectionEdit()">放弃</button>
+            <button class="btn-primary-sm" id="selectionEditAcceptBtn" onclick="acceptSelectionEdit()">
+              <i data-lucide="check" style="width:14px;height:14px;"></i>
+              替换${isAskMode ? '' : ' (Enter)'}
+            </button>
+          </div>
+        ` : '';
+
+        panelHTML = `
+          <div class="selection-edit-panel" id="selectionEditPanel">
+            <div class="selection-edit-panel-header">
+              <i data-lucide="wand-2" style="width:14px;height:14px;color:var(--color-accent);"></i>
+              <span>${se.streaming ? 'AI 正在改写...' : '改写结果'}</span>
+              ${streamingBadge}
+              <div style="margin-left:auto;">${closeBtn}</div>
+            </div>
+            <div class="selection-edit-diff">
+              <div class="selection-edit-diff-side selection-edit-diff-old">
+                <div style="color:var(--color-text-tertiary);font-size:var(--font-size-sm);margin-bottom:var(--space-1);">原文 (${selectedWordCount} 字)</div>
+                ${escapeHtml(se.selectedText)}
+              </div>
+              <div class="selection-edit-diff-side selection-edit-diff-new" id="selectionEditNewSide">
+                <div style="color:var(--color-text-tertiary);font-size:var(--font-size-sm);margin-bottom:var(--space-1);">新文本${se.done ? ` (${countWords(se.streamingText)} 字)` : ''}</div>
+                <span id="selectionEditNewText">${escapeHtml(se.streamingText)}</span>${se.streaming ? '<span class="ai-cursor"></span>' : ''}
+              </div>
+            </div>
+            ${streamingActions}
+            ${doneActions}
+          </div>
+        `;
+      }
+
+      const wasFirstRender = !$('selectionEditPanel');
+      card.insertAdjacentHTML('beforeend', panelHTML);
+      lucide.createIcons();
+
+      if (!se.streaming && !se.done) {
+        const input = $('selectionEditInput');
+        if (input) input.focus();
+      } else if (se.done) {
+        const btn = $('selectionEditAcceptBtn');
+        if (btn) {
+          btn.focus();
+          btn.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); acceptSelectionEdit(); }
+            if (e.key === 'Escape') { e.preventDefault(); closeSelectionEdit(); }
+          });
+        }
+      }
+
+      const panel = $('selectionEditPanel');
+      if (panel && (wasFirstRender || se.done)) {
+        panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+
+    function updateSelectionEditPanel() {
+      if (!state.selectionEdit.active) return;
+      const newTextEl = $('selectionEditNewText');
+      if (newTextEl && state.selectionEdit.streaming) {
+        newTextEl.textContent = state.selectionEdit.streamingText;
+        return;
+      }
+      renderSelectionEditPanel();
+    }
+
+    function submitSelectionEdit() {
+      const input = $('selectionEditInput');
+      if (!input) return;
+      const instruction = input.value.trim();
+      if (!instruction) {
+        toast('请输入修改意图', 'error');
+        input.focus();
+        return;
+      }
+      state.selectionEdit.instruction = instruction;
+      state.selectionEdit.streaming = true;
+      state.selectionEdit.streamingText = '';
+      state.selectionEdit.done = false;
+      renderSelectionEditPanel();
+      window.api.chat.editSelection(
+        state.selectionEdit.docId,
+        state.selectionEdit.selectedText,
+        instruction,
+      );
+    }
+
+    async function acceptSelectionEdit() {
+      const se = state.selectionEdit;
+      if (!se.done || !se.streamingText) return;
+      const result = await window.api.chat.applySelectionEdit(
+        se.docId,
+        se.selectedText,
+        se.streamingText,
+      );
+      if (result.success) {
+        toast('已替换', 'success');
+        closeSelectionEdit();
+        try {
+          const refreshed = await window.api.document.get(se.docId);
+          if (refreshed.success && refreshed.data) {
+            const idx = state.documents.findIndex(d => d.id === se.docId);
+            if (idx >= 0) state.documents[idx] = refreshed.data;
+          }
+        } catch (e) {}
+        renderDocPreview();
+        renderDocTree();
+      } else {
+        toast(result.error || '替换失败', 'error');
+      }
+    }
+
+    function rejectSelectionEdit() {
+      closeSelectionEdit();
+    }
+
+    function cancelSelectionEditStream() {
+      window.api.chat.cancelEditSelection();
+      closeSelectionEdit();
+      toast('已取消生成', 'info');
+    }
+
+    function closeSelectionEdit() {
+      if (state.selectionEdit.streaming) {
+        window.api.chat.cancelEditSelection();
+      }
+      state.selectionEdit.active = false;
+      state.selectionEdit.docId = null;
+      state.selectionEdit.selectedText = '';
+      state.selectionEdit.instruction = '';
+      state.selectionEdit.streamingText = '';
+      state.selectionEdit.streaming = false;
+      state.selectionEdit.done = false;
+      const panel = $('selectionEditPanel');
+      if (panel) panel.remove();
     }
 
     let selectedVersionId = null;

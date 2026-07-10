@@ -87,12 +87,23 @@ contextBridge.exposeInMainWorld('api', {
       safeInvoke('chat:detach-doc', { docId, projectId, conversationId }),
     clearAttachments: (projectId?: string, conversationId?: string) =>
       safeInvoke('chat:clear-attachments', { projectId, conversationId }),
+    editSelection: (docId: string, selectedText: string, instruction: string) =>
+      safeInvoke('chat:edit-selection', { docId, selectedText, instruction }),
+    cancelEditSelection: () => safeInvoke('chat:edit-selection:cancel'),
+    applySelectionEdit: (docId: string, oldText: string, newText: string) =>
+      safeInvoke('chat:apply-selection-edit', { docId, oldText, newText }),
     onStreamToken: (callback: (data: unknown) => void) => safeOn('chat:stream-token', callback),
     onStreamDone: (callback: (data: unknown) => void) => safeOn('chat:stream-done', callback),
     onStreamError: (callback: (data: unknown) => void) => safeOn('chat:stream-error', callback),
     onThinkingUpdate: (callback: (data: unknown) => void) =>
       safeOn('chat:thinking-update', callback),
     onModeChanged: (callback: (data: unknown) => void) => safeOn('chat:mode-changed', callback),
+    onEditSelectionToken: (callback: (data: unknown) => void) =>
+      safeOn('chat:edit-selection:token', callback),
+    onEditSelectionDone: (callback: (data: unknown) => void) =>
+      safeOn('chat:edit-selection:done', callback),
+    onEditSelectionError: (callback: (data: unknown) => void) =>
+      safeOn('chat:edit-selection:error', callback),
   },
   conversation: {
     list: (projectId?: string | null) => safeInvoke('conversation:list', { projectId }),

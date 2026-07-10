@@ -17,7 +17,7 @@ import {
   deleteLastMessage,
   getConversationById,
 } from '../services/conversation.js';
-import { getDocumentById, readDocumentContent } from '../services/document.js';
+import { getDocumentById, readDocumentContent, updateDocument } from '../services/document.js';
 import {
   ConversationState,
   PermissionMode,
@@ -1121,6 +1121,160 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
       const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
       conv.attachedDocIds = [];
       return { success: true, data: { conversationId: conv.conversationId } };
+    },
+  );
+
+  // ==========================================================================
+  // 选区级 AI 编辑（单轮 LLM 调用，不走 ReAct）
+  // ==========================================================================
+
+  let selectionEditAbortController: AbortController | null = null;
+
+  const SELECTION_EDIT_PROMPT = `你是游戏设计文档的编辑助手。用户选中了文档中的一段文本，并给出了修改意图。请根据意图改写选中的文本，只返回改写后的结果。
+
+规则：
+1. 只返回改写后的文本，不要包含任何解释、前后缀、markdown 代码块标记
+2. 保持原文的 markdown 格式（标题层级、列表、粗体等）
+3. 严格遵循用户的修改意图，不要自行扩展范围
+4. 如果用户的意图不清晰，按最合理的理解执行
+5. 输出语言与原文一致`;
+
+  ipcMain.handle(
+    'chat:edit-selection',
+    async (
+      event,
+      {
+        docId,
+        selectedText,
+        instruction,
+      }: { docId: string; selectedText: string; instruction: string },
+    ) => {
+      try {
+        const doc = getDocumentById(docId);
+        if (!doc) {
+          return { success: false, error: '文档不存在' };
+        }
+
+        // abort 上一个选区编辑请求
+        if (selectionEditAbortController) {
+          selectionEditAbortController.abort();
+        }
+        selectionEditAbortController = new AbortController();
+
+        const llm = getLLMProvider();
+        const userPrompt = `文档标题：${doc.title}
+
+选中的原文：
+---
+${selectedText}
+---
+
+修改意图：${instruction}
+
+请返回改写后的文本（只返回改写结果，不要任何解释）：`;
+
+        const result = await llm.chatStream(
+          [
+            { role: 'system', content: SELECTION_EDIT_PROMPT },
+            { role: 'user', content: userPrompt },
+          ],
+          (token) => {
+            event.sender.send('chat:edit-selection:token', { token });
+          },
+          {
+            temperature: 0.5,
+            signal: selectionEditAbortController.signal,
+          },
+        );
+
+        selectionEditAbortController = null;
+
+        const newText = result.content.trim();
+        event.sender.send('chat:edit-selection:done', { newText });
+        return { success: true };
+      } catch (error) {
+        selectionEditAbortController = null;
+        if (isAbortError(error)) {
+          event.sender.send('chat:edit-selection:error', { error: '已取消' });
+          return { success: false, error: '已取消', code: 'ABORTED' };
+        }
+        const errMsg = error instanceof Error ? error.message : String(error);
+        logger.error({ error }, '选区编辑生成失败');
+        event.sender.send('chat:edit-selection:error', { error: errMsg });
+        return { success: false, error: errMsg };
+      }
+    },
+  );
+
+  ipcMain.handle('chat:edit-selection:cancel', async () => {
+    if (selectionEditAbortController) {
+      selectionEditAbortController.abort();
+      selectionEditAbortController = null;
+      logger.info('用户取消了选区编辑');
+    }
+    return { success: true };
+  });
+
+  ipcMain.handle(
+    'chat:apply-selection-edit',
+    async (
+      _event,
+      { docId, oldText, newText }: { docId: string; oldText: string; newText: string },
+    ) => {
+      try {
+        const doc = getDocumentById(docId);
+        if (!doc) {
+          return { success: false, error: '文档不存在' };
+        }
+
+        const content = readDocumentContent(docId) || '';
+
+        // 查找 oldText 在文档中的匹配位置
+        const occurrences: number[] = [];
+        let searchIdx = 0;
+        while (occurrences.length < 2) {
+          const found = content.indexOf(oldText, searchIdx);
+          if (found === -1) break;
+          occurrences.push(found);
+          searchIdx = found + oldText.length;
+        }
+
+        if (occurrences.length === 0) {
+          return {
+            success: false,
+            error: '选中文本在文档中未找到匹配，可能格式有差异。请尝试在编辑模式下手动修改。',
+            code: 'NOT_FOUND',
+          };
+        }
+        if (occurrences.length > 1) {
+          return {
+            success: false,
+            error: '选中文本在文档中有多处匹配，请缩小选区范围或在编辑模式下修改。',
+            code: 'MULTIPLE_MATCHES',
+          };
+        }
+
+        const idx = occurrences[0];
+        const newContent =
+          content.slice(0, idx) + newText + content.slice(idx + oldText.length);
+
+        const versionId = updateDocument(docId, doc.title, newContent, false, 'ai_edit');
+
+        logger.info({ docId, versionId }, '选区编辑已落盘');
+
+        return {
+          success: true,
+          data: {
+            versionId,
+            documentId: docId,
+            documentTitle: doc.title,
+          },
+        };
+      } catch (error) {
+        const errMsg = error instanceof Error ? error.message : String(error);
+        logger.error({ error }, '选区编辑落盘失败');
+        return { success: false, error: errMsg };
+      }
     },
   );
 };
