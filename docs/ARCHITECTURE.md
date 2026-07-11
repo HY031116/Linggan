@@ -569,12 +569,14 @@ Agent ReAct循环启动（流式思考可见）
 - `/cancel`：在引导模式下退出
 
 **快捷键**：
-- `Ctrl/Cmd+K`: 聚焦搜索框
+- `Ctrl/Cmd+K`: 文档预览区有选区时启动 AI 选区编辑；无选区时聚焦文档搜索
+- `Ctrl/Cmd+Shift+E`: 启动 AI 选区编辑（Ctrl+K 的备选快捷键）
 - `Ctrl/Cmd+B`: 切换侧边栏
 - `Ctrl/Cmd+N`: 新建对话
 - `Ctrl/Cmd+E`: 切换Ask/Edit权限模式
 - `Esc`: 关闭模态框/取消编辑/清除搜索
 - 编辑器快捷键 `Ctrl+B/I/E/K/S/Enter` 必须调用 `e.stopPropagation()` 防止冲突
+- 选区编辑结果面板中，`Enter` 接受替换（Edit 模式），`Escape` 关闭面板
 
 **文档编辑器**：
 - 支持 Markdown 源码编辑
@@ -591,7 +593,7 @@ Agent ReAct循环启动（流式思考可见）
 **主题**：暗色主题（深色背景 `#0B0E14`），当前仅支持暗色模式。
 
 **设计 Token 系统**（CSS 变量）：
-- **颜色**：`--color-bg-primary` / `--color-bg-secondary` / `--color-bg-tertiary`（三级灰阶背景）；`--color-accent`（靛蓝主色 `#6366f1`）；`--color-text-primary` / `--color-text-secondary` / `--color-text-tertiary`（三级文字）；`--color-border`（统一边框色）；`--color-success` / `--color-danger` / `--color-warning`（语义色）
+- **颜色**：`--color-bg-primary` / `--color-bg-secondary` / `--color-bg-tertiary`（三级灰阶背景）；`--color-accent`（青绿主色 `#00D4AA`，象征灵感与创意）；`--color-text-primary` / `--color-text-secondary` / `--color-text-tertiary`（三级文字）；`--color-border`（统一边框色）；`--color-success` / `--color-danger` / `--color-warning`（语义色）
 - **圆角**：`--radius-sm`(4px) / `--radius-md`(8px) / `--radius-lg`(12px)，基于 4px 倍数
 - **间距**：使用 CSS `gap` 属性（如 `var(--space-2)`）而非 inline margin
 - **字号**：`--font-size-xs`(11px) ~ `--font-size-xl`(18px)
@@ -617,6 +619,19 @@ Agent ReAct循环启动（流式思考可见）
 **动画**：
 - 微交互优先：hover 状态、淡入效果、模态框过渡使用纯 CSS
 - 消息/步骤动画：RAF 批量渲染、流式光标效果、工具步骤活动流
+
+### 6.3 设计优化方向（2026-07-11）
+
+基于 frontend-skill 的 App 设计原则审视，当前界面在"功能正确"的基础上存在"装饰 chrome 偏多"的问题。优化决策已沉淀至 [UI-UX-DESIGN.md](UI-UX-DESIGN.md)。
+
+**核心方向**：
+1. **减法优先**：移除 `.doc-preview-card` 外壳，用背景色差异替代三栏边框
+2. **卡片只在必要时存在**：欢迎页卡片网格改为单一焦点界面
+3. **图标服务扫描**：文档树/对话列表优先纯文字，减少图标+文字并置
+4. **简化输入区**：将 GDD 入口从输入区外移，附件以 chips 形式展示
+5. **响应式抽屉化**：小屏幕不隐藏预览区，改为可切换覆盖层
+
+**反直觉结论**：界面高级感不来自更多装饰，而来自更少的 chrome、更清晰的层级和更大的内容视野。
 
 ---
 
