@@ -28,9 +28,39 @@ const toast = (message, type = 'info', duration = 3000) => {
   }, duration);
 };
 
+const renderer = new marked.Renderer();
+
+renderer.code = function(code, lang) {
+  const language = lang && hljs.getLanguage(lang) ? lang : 'text';
+  let highlighted;
+  try {
+    highlighted = window.hljs ? hljs.highlight(code, { language }).value : escapeHtml(code);
+  } catch(_) {
+    highlighted = window.hljs ? hljs.highlightAuto(code).value : escapeHtml(code);
+  }
+  const langLabel = language === 'text' ? '' : `<span class="code-lang-label">${escapeHtml(language)}</span>`;
+  return `<div class="code-block-wrapper">
+    <div class="code-block-header">${langLabel}<button class="code-copy-btn" onclick="copyCodeBlock(this)" title="复制代码"><i data-lucide="copy" class="icon-12"></i></button></div>
+    <pre><code class="hljs language-${escapeHtml(language)}">${highlighted}</code></pre>
+  </div>`;
+};
+
+renderer.table = function(header, body) {
+  return `<div class="table-wrapper"><table><thead>${header}</thead><tbody>${body}</tbody></table></div>`;
+};
+
+renderer.blockquote = function(quote) {
+  return `<blockquote class="doc-blockquote">${quote}</blockquote>`;
+};
+
+renderer.hr = function() {
+  return `<hr class="doc-divider">`;
+};
+
 marked.setOptions({
   breaks: true,
   gfm: true,
+  renderer: renderer,
   highlight: function(code, lang) {
     if (window.hljs && lang && hljs.getLanguage(lang)) {
       try { return hljs.highlight(code, { language: lang }).value; } catch(_) {}
@@ -57,14 +87,31 @@ const renderMarkdown = (text) => {
   try {
     const cleanText = sanitizeDsml(text);
     let html = marked.parse(cleanText);
-    html = html.replace(/<table>/g, '<div class="table-wrapper"><table>');
-    html = html.replace(/<\/table>/g, '</table></div>');
     html = addHeadingAnchors(html);
     return html;
   } catch (e) {
     return '<p>' + escapeHtml(sanitizeDsml(text)) + '</p>';
   }
 };
+
+function copyCodeBlock(btn) {
+  const wrapper = btn.closest('.code-block-wrapper');
+  if (!wrapper) return;
+  const code = wrapper.querySelector('code');
+  if (!code) return;
+  const text = code.textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    const original = btn.innerHTML;
+    btn.innerHTML = '<i data-lucide="check" class="icon-12"></i>';
+    btn.style.color = 'var(--color-success)';
+    if (window.lucide) lucide.createIcons({ nodes: [btn] });
+    setTimeout(() => {
+      btn.innerHTML = original;
+      btn.style.color = '';
+      if (window.lucide) lucide.createIcons({ nodes: [btn] });
+    }, 1500);
+  }).catch(() => {});
+}
 
 
 const addHeadingAnchors = (html) => {

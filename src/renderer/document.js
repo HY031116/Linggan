@@ -183,6 +183,30 @@ function updateEditorStatus() {
 }
 
 
+function getEditorLineInfo(editor, pos) {
+  const lineStart = editor.value.lastIndexOf('\n', pos - 1) + 1;
+  const lineEnd = editor.value.indexOf('\n', pos);
+  const actualEnd = lineEnd === -1 ? editor.value.length : lineEnd;
+  const lineContent = editor.value.substring(lineStart, actualEnd);
+  const cursorInLine = pos - lineStart;
+  return { lineStart, lineEnd: actualEnd, lineContent, cursorInLine };
+}
+
+function getListPrefix(lineContent) {
+  const unorderedMatch = lineContent.match(/^(\s*[-*+])\s/);
+  if (unorderedMatch) return unorderedMatch[1] + ' ';
+  const orderedMatch = lineContent.match(/^(\s*\d+)\.\s/);
+  if (orderedMatch) {
+    const num = parseInt(orderedMatch[1].trim(), 10);
+    return orderedMatch[1].replace(/\d+$/, num + 1) + '. ';
+  }
+  const taskMatch = lineContent.match(/^(\s*[-*+]\s\[[ xX]\])\s/);
+  if (taskMatch) return taskMatch[1].replace(/\[[xX]\]/, '[ ]') + ' ';
+  const quoteMatch = lineContent.match(/^(\s*>\s?)/);
+  if (quoteMatch && quoteMatch[1].trim().length > 0) return quoteMatch[1];
+  return null;
+}
+
 function setupEditorShortcuts(editor) {
   if (editor._shortcutsBound) return;
   editor._shortcutsBound = true;
@@ -214,6 +238,104 @@ function setupEditorShortcuts(editor) {
       }
       updateEditorStatus();
       return;
+    }
+
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
+      const start = editor.selectionStart;
+      const end = editor.selectionEnd;
+      if (start === end) {
+        const { lineStart, lineEnd, lineContent } = getEditorLineInfo(editor, start);
+        const prefix = getListPrefix(lineContent);
+        const isEmptyListItem = prefix && lineContent.trim() === prefix.trim();
+        if (isEmptyListItem) {
+          e.preventDefault();
+          editor.value = editor.value.substring(0, lineStart) + editor.value.substring(lineEnd);
+          const newPos = lineStart;
+          editor.selectionStart = editor.selectionEnd = newPos;
+          updateEditorStatus();
+          return;
+        }
+        if (prefix) {
+          e.preventDefault();
+          editor.value = editor.value.substring(0, start) + '\n' + prefix + editor.value.substring(end);
+          const newPos = start + 1 + prefix.length;
+          editor.selectionStart = editor.selectionEnd = newPos;
+          updateEditorStatus();
+          return;
+        }
+      }
+    }
+
+    if (e.key === 'Backspace' && !e.isComposing) {
+      const start = editor.selectionStart;
+      const end = editor.selectionEnd;
+      if (start === end) {
+        const { lineStart, lineContent, cursorInLine } = getEditorLineInfo(editor, start);
+        const listPrefixRegex = /^(\s*)(?:[-*+](?:\s\[[ xX]\])?|\d+\.|>)\s$/;
+        if (cursorInLine > 0 && listPrefixRegex.test(lineContent)) {
+          const prefixLen = lineContent.length;
+          if (cursorInLine === prefixLen) {
+            e.preventDefault();
+            editor.value = editor.value.substring(0, lineStart) + editor.value.substring(lineStart + prefixLen);
+            editor.selectionStart = editor.selectionEnd = lineStart;
+            updateEditorStatus();
+            return;
+          }
+        }
+      }
+    }
+
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && editor.selectionStart === editor.selectionEnd) {
+      const pairs = {
+        '`': { pair: '`', skip: true },
+        '[': { pair: ']()', placeholder: '链接文字' },
+        '(': { pair: ')' },
+        '{': { pair: '}' },
+        '<': { pair: '>' },
+        '"': { pair: '"', onlyAtStart: true },
+        "'": { pair: "'", onlyAtStart: true },
+      };
+      const char = e.key;
+      if (pairs[char]) {
+        const pair = pairs[char];
+        const pos = editor.selectionStart;
+        const before = editor.value.substring(0, pos);
+        const after = editor.value.substring(pos);
+        const prevChar = pos > 0 ? before[pos - 1] : '';
+        const nextChar = after.length > 0 ? after[0] : '';
+        const isAlphaNum = (c) => /[a-zA-Z0-9\u4e00-\u9fa5]/.test(c);
+        const isWordBoundary = (c) => !c || /[\s,.;:!?"'()\[\]{}<>]/.test(c);
+        if (pair.skip && nextChar === char && isWordBoundary(prevChar)) {
+          e.preventDefault();
+          editor.selectionStart = editor.selectionEnd = pos + 1;
+          return;
+        }
+        if (char === '[' && nextChar === ']') {
+          e.preventDefault();
+          editor.selectionStart = editor.selectionEnd = pos + 1;
+          return;
+        }
+        const shouldPair = !pair.onlyAtStart || isWordBoundary(prevChar) || pos === 0;
+        if (shouldPair && !(pair.onlyAtStart && isAlphaNum(prevChar))) {
+          if (char === '[' ) {
+            e.preventDefault();
+            const placeholder = pair.placeholder || '';
+            const insertText = char + placeholder + pair.pair;
+            editor.value = before + insertText + after;
+            const selStart = pos + 1;
+            const selEnd = pos + 1 + placeholder.length;
+            editor.selectionStart = selStart;
+            editor.selectionEnd = selEnd;
+            updateEditorStatus();
+            return;
+          }
+          e.preventDefault();
+          editor.value = before + char + pair.pair + after;
+          editor.selectionStart = editor.selectionEnd = pos + 1;
+          updateEditorStatus();
+          return;
+        }
+      }
     }
 
     const mod = e.ctrlKey || e.metaKey;
@@ -414,15 +536,19 @@ function renderDocPreview(onComplete) {
     </div>` : '';
 
   const contentArea = isEditing ? `
-    <textarea id="docEditor" class="doc-editor-textarea" name="docEditor" spellcheck="false" autocomplete="off">${escapeHtml(doc.content || '')}</textarea>
-    <div class="doc-editor-statusbar">
-      <div class="doc-editor-statusbar-left">
-        <span id="editorDirty" class="doc-editor-dirty" style="display:none;">未保存</span>
-        <span id="editorWordCount">${countWords(doc.content || '')} 字</span>
-        <span id="editorCharCount">${(doc.content || '').length} 字符</span>
-      </div>
-      <div class="doc-editor-statusbar-right">
-        <span class="doc-editor-shortcut-hint">Ctrl+S 保存 · Tab 缩进 · Ctrl+B/I/E/K 格式化</span>
+    <div class="doc-editor-wrapper">
+      <textarea id="docEditor" class="doc-editor-textarea" name="docEditor" spellcheck="false" autocomplete="off">${escapeHtml(doc.content || '')}</textarea>
+      <div class="doc-editor-statusbar">
+        <div class="doc-editor-statusbar-left">
+          <span id="editorDirty" class="doc-editor-dirty" style="display:none;">未保存</span>
+          <span id="editorWordCount">${countWords(doc.content || '')} 字</span>
+          <span id="editorCharCount">${(doc.content || '').length} 字符</span>
+          <span style="opacity:0.4;">·</span>
+          <span>Markdown</span>
+        </div>
+        <div class="doc-editor-statusbar-right">
+          <span class="doc-editor-shortcut-hint">Ctrl+S 保存 · Tab 缩进 · Ctrl+B/I 粗斜体</span>
+        </div>
       </div>
     </div>
   ` : `
@@ -444,8 +570,9 @@ function renderDocPreview(onComplete) {
     ${aiBanner}
     <div class="doc-preview-header">
       <div class="doc-preview-title">
-        <i aria-hidden="true" data-lucide="file-text" class="icon-16 icon-accent"></i>
+        <i aria-hidden="true" data-lucide="${isEditing ? 'edit-3' : 'file-text'}" class="icon-16 icon-accent"></i>
         <span>${escapeHtml(docTitle)}.md</span>
+        ${isEditing ? '<span class="badge badge--editing">编辑中</span>' : ''}
         ${statusBadges}
       </div>
       <div class="doc-preview-actions">${actionButtons}</div>
@@ -453,6 +580,7 @@ function renderDocPreview(onComplete) {
     ${editorToolbar}
     ${contentArea}`;
   previewPanel.classList.remove('ai-editing');
+  previewPanel.classList.toggle('editing-mode', isEditing);
   const prog = previewPanel.querySelector('.doc-edit-progress');
   if (prog) prog.remove();
 
