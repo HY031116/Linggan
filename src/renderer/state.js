@@ -39,6 +39,9 @@ const state = {
     streamingText: '',
     streaming: false,
     done: false,
+    _range: null,
+    _contentEl: null,
+    _markEl: null,
   }
 };
 
