@@ -204,7 +204,7 @@
 | 模块 | 路径 | 核心职责 |
 |------|------|----------|
 | **统一工作台** | [index.html](file:///d:/My%20Project/SOLO/Linggan/src/renderer/index.html) | HTML 骨架 + CSS/JS 资源引入 |
-| **样式** | [styles.css](file:///d:/My%20Project/SOLO/Linggan/src/renderer/styles.css) | 所有 CSS：变量系统、布局、组件样式（~2600行） |
+| **样式** | [styles.css](file:///d:/My%20Project/SOLO/Linggan/src/renderer/styles.css) | 所有 CSS：变量系统、布局、组件样式（~3100行，含便签纸选区编辑样式） |
 | **状态管理** | [state.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/state.js) | 全局状态对象（项目、文档、对话、选区编辑状态等） |
 | **入口** | [main.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/main.js) | 初始化：IPC 事件监听、全局快捷键、模块 setup 调用 |
 | **通用 UI** | [ui.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/ui.js) | 消息渲染、模态框、toast、命令面板等通用 UI 组件 |
@@ -491,6 +491,52 @@ Agent ReAct循环启动（流式思考可见）
 聊天区显示回答（可引用相关文档段落）
 ```
 
+### 4.9 选区级 AI 编辑流程（Draft Desk 便签纸交互）
+
+选区级编辑是**迭代阶段的一等交互**，对标 Cursor Inline Edit，走"单轮 LLM 调用"轻量路径（不走 ReAct 循环）。
+
+```
+用户在文档预览区选中文本（≥2字）
+    ↓
+300ms 延迟检测 → 显示浮层气泡 [🪄 AI 改写]
+或快捷键 Ctrl+K / Ctrl+Shift+E 直接触发
+    ↓
+打开便签纸编辑面板（fixed 定位，选区高亮保留）
+    ↓
+用户输入修改意图（textarea 自动撑高，Enter 提交，Esc 关闭）
+    ↓
+调用 chat:edit-selection IPC → 单轮 LLM 流式调用
+    ├─ 上下文：文档标题 + 选区前50字 + 选区文本 + 选区后50字 + 用户意图
+    ├─ Ask 模式：system prompt 指示仅生成建议不修改
+    └─ Edit 模式：同上，但按钮直接替换
+    ↓
+流式返回 → chat:edit-selection:token 逐 token 推送
+    ├─ 显示思考动画（三点依次淡入 250ms stagger）
+    └─ 新文本实时追加 + AI 闪烁光标（blink 动画）
+    ↓
+生成完成 → chat:edit-selection:done → 双栏 Diff 视图
+    ├─ 左栏原文（砖红边线）/ 右栏新文（墨绿边线）
+    ├─ Ask 模式：[放弃] [插入到文档]，需点击确认
+    └─ Edit 模式：[放弃] [替换]（默认焦点，Enter 直接替换）
+    ↓
+[替换/插入] → chat:apply-selection-edit
+    ├─ 精确文本匹配替换（prefix+suffix 定位，防止误替换）
+    ├─ 创建版本快照 reason='ai_edit'
+    └─ 返回 versionId 用于撤销
+    ↓
+替换成功 → 关闭便签面板，新文本位置触发 replaceHighlight 动画（500ms 黄铜色高亮）
+    ↓
+显示 3 秒撤销 toast → 点击撤销 → versionRollback(versionId) 精确回滚
+```
+
+**视觉系统（Draft Desk 草稿台美学）**：
+- 便签纸面板：米黄色背景 `#F2E8D5`、深棕色墨迹文字、顶部黄铜色胶带装饰（-3° 旋转，不居中）
+- 多层阴影模拟真实纸张堆叠，打破暗色主题的唯一亮色
+- 动效 token 化：`--dur-instant(100)/fast(150)/normal(200)/slow(250)` + `--ease-standard/entrance/exit`
+- 展开动画 `noteUnfold`(scale+translateY)，收起 `noteFold`
+- 移动端 ≤768px 转为底部抽屉（noteSlideUp/noteSlideDown）
+- 尊重 `prefers-reduced-motion: reduce`，降级为无动画
+
 ---
 
 ## 5. IPC 接口设计
@@ -525,6 +571,9 @@ Agent ReAct循环启动（流式思考可见）
 | `document:created` | 新文档已创建 | `{ id, title, project_id }` |
 | `document:updated` | 文档已更新 | `{ id, title, word_count }` |
 | `window:maximized-changed` | 窗口最大化状态变化 | `{ isMaximized: boolean }` |
+| `chat:edit-selection:token` | 选区编辑逐 token 输出 | `{ content: string }` |
+| `chat:edit-selection:done` | 选区编辑完成 | `{ content: string }` |
+| `chat:edit-selection:error` | 选区编辑出错 | `{ error: string }` |
 
 ---
 
@@ -597,6 +646,8 @@ Agent ReAct循环启动（流式思考可见）
 
 **设计 Token 系统**（CSS 变量）：
 - **颜色**：`--color-bg-primary` / `--color-bg-secondary` / `--color-bg-tertiary`（三级灰阶背景）；`--color-accent`（青绿主色 `#00D4AA`，象征灵感与创意）；`--color-text-primary` / `--color-text-secondary` / `--color-text-tertiary`（三级文字）；`--color-border`（统一边框色）；`--color-success` / `--color-danger` / `--color-warning`（语义色）
+- **便签纸系统**（选区编辑 Draft Desk 美学）：`--color-note-bg`(#F2E8D5 米黄) / `--color-note-text`(#2C2520 深棕墨迹) / `--color-note-tape`(半透明黄铜色胶带) / `--color-note-shadow` / `--color-note-old-bg` / `--color-note-new-bg` / `--color-note-old-border`(砖红删除线) / `--color-note-new-border`(墨绿新增线)
+- **动效变量**：`--dur-instant(100ms)` / `--dur-fast(150ms)` / `--dur-normal(200ms)` / `--dur-slow(250ms)`；`--ease-standard`(cubic-bezier(0.16,1,0.3,1)) / `--ease-entrance`(0,0,0,1) / `--ease-exit`(0.16,1,0,1)
 - **圆角**：`--radius-sm`(4px) / `--radius-md`(8px) / `--radius-lg`(12px)，基于 4px 倍数
 - **间距**：使用 CSS `gap` 属性（如 `var(--space-2)`）而非 inline margin
 - **字号**：`--font-size-xs`(11px) ~ `--font-size-xl`(18px)
@@ -729,28 +780,14 @@ Agent 如需要完整内容，再调用 get_document 读取特定章节
    - **设计依据**：Ask 模式的核心语义是"只读"，选区编辑的"建议+用户确认替换"保持了这一语义——AI 不主动改文档，但用户可以便捷地采纳建议。这比"Ask 模式下完全禁用选区编辑"更实用，也比"Ask 模式下选区编辑直接落盘"更安全
    - **快捷替换交互**：diff 预览面板提供"替换"主按钮 + "放弃"次按钮；Ask 模式下"替换"按钮为强调色但需点击确认，Edit 模式下"替换"按钮为默认焦点可直接回车确认
 
-3. **前端拆分时机**（待实施时评估）
-   - 选区 + diff 交互复杂度较高，需评估当前 index.html 单文件能否承载
-   - 倾向：若选区编辑需要 >300 行新增 JS，则触发前端模块化拆分（ES module 原生支持，仍可零构建）
+3. **前端拆分时机**（✅ 已实施 2026-07-12）
+   - 选区编辑实现需要约 420 行新增 JS（selection-edit.js），触发了前端模块化拆分
+   - 从单文件 index.html 拆分为多文件：state.js / utils.js / ui.js / chat.js / document.js / selection-edit.js / main.js
+   - 零构建，通过 `<script>` 标签按依赖顺序引入，保留修改即生效的开发体验
 
-**选区编辑流程（基于上述决策）**：
-```
-用户在文档区选中文本
-    ↓
-浮动气泡：[✨ AI 改写]（或快捷键 Ctrl+I 触发）
-    ↓
-输入修改意图（简短描述，如"改成更正式的语气"/"补充数值平衡说明"）
-    ↓
-单轮 LLM 调用（选区文本 + 意图 + 文档标题作为上下文）
-    ↓
-流式返回改写结果 → diff 预览面板（红删绿增）
-    ↓
-[Ask 模式] 显示"替换"/"放弃"按钮，用户点击"替换"才落盘
-[Edit 模式] 显示"替换"/"放弃"按钮，"替换"为默认焦点可回车确认
-    ↓
-点击替换 → 调用 edit_document 工具落盘（创建版本快照 reason='ai_edit'）
-点击放弃 → 关闭预览，不修改文档
-```
+**选区编辑流程**（✅ 已实现 2026-07-12）：
+- 完整实现：浮层气泡、便签纸面板（Draft Desk 美学）、双栏 Diff、流式输出、思考动画、撤销机制
+- 详见 §4.9 和 [UI-UX-DESIGN.md §6.8](UI-UX-DESIGN.md)
 
 ### 9.3 决策记录：飞书集成的阶段定位
 
