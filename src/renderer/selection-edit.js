@@ -77,8 +77,8 @@ function showSelectionBubble(contentEl, range, text, prefix, suffix) {
   state.selectionEdit.selectedText = text;
   state.selectionEdit.prefix = prefix || '';
   state.selectionEdit.suffix = suffix || '';
-  const card = contentEl.closest('.doc-preview-card');
-  if (!card) return;
+  const previewPanel = contentEl.closest('.workspace-preview');
+  if (!previewPanel) return;
   const bubble = document.createElement('div');
   bubble.id = 'selectionEditBubble';
   bubble.className = 'selection-edit-bubble';
@@ -89,10 +89,10 @@ function showSelectionBubble(contentEl, range, text, prefix, suffix) {
     </button>
   `;
   const rect = range.getBoundingClientRect();
-  const cardRect = card.getBoundingClientRect();
-  bubble.style.left = `${Math.max(8, rect.left - cardRect.left)}px`;
-  bubble.style.top = `${rect.bottom - cardRect.top + 4}px`;
-  card.appendChild(bubble);
+  const panelRect = previewPanel.getBoundingClientRect();
+  bubble.style.left = `${Math.max(8, rect.left - panelRect.left)}px`;
+  bubble.style.top = `${rect.bottom - panelRect.top + 4}px`;
+  previewPanel.appendChild(bubble);
   lucide.createIcons();
 }
 
@@ -140,8 +140,8 @@ function renderSelectionEditPanel() {
   if (existing) existing.remove();
   if (!state.selectionEdit.active) return;
 
-  const card = document.querySelector('.doc-preview-card');
-  if (!card) return;
+  const previewPanel = $('docPreviewCard');
+  if (!previewPanel) return;
 
   const se = state.selectionEdit;
   const selectedWordCount = countWords(se.selectedText);
@@ -215,7 +215,7 @@ function renderSelectionEditPanel() {
   }
 
   const wasFirstRender = !$('selectionEditPanel');
-  card.insertAdjacentHTML('beforeend', panelHTML);
+  previewPanel.insertAdjacentHTML('beforeend', panelHTML);
   lucide.createIcons();
 
   if (!se.streaming && !se.done) {

@@ -242,7 +242,7 @@ function setupEditorShortcuts(editor) {
 
 
 function renderDocPreview(onComplete) {
-  const card = $('docPreviewCard');
+  const previewPanel = $('docPreviewCard');
   if (!state.currentDocumentId) {
     const hasDocs = state.documents.some(d => d.project_id === state.currentProjectId);
     const ctaHtml = hasDocs
@@ -274,7 +274,7 @@ function renderDocPreview(onComplete) {
         </span>
       </button>` : '';
 
-    card.innerHTML = aiBanner + `
+    previewPanel.innerHTML = aiBanner + `
       <div class="doc-preview-empty">
         <i aria-hidden="true" data-lucide="file-text" class="icon-48 icon-tertiary"></i>
         <h3>文档预览</h3>
@@ -440,7 +440,7 @@ function renderDocPreview(onComplete) {
       </div>
     </div>`;
 
-  card.innerHTML = `
+  previewPanel.innerHTML = `
     ${aiBanner}
     <div class="doc-preview-header">
       <div class="doc-preview-title">
@@ -452,8 +452,8 @@ function renderDocPreview(onComplete) {
     </div>
     ${editorToolbar}
     ${contentArea}`;
-  card.classList.remove('ai-editing');
-  const prog = card.querySelector('.doc-edit-progress');
+  previewPanel.classList.remove('ai-editing');
+  const prog = previewPanel.querySelector('.doc-edit-progress');
   if (prog) prog.remove();
 
   if (isEditing) {
