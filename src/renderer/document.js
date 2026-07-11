@@ -1,0 +1,665 @@
+﻿function setupDocumentStreaming() {
+  window.api.document.onStreamingStart((data) => {
+    const { documentId, title } = data;
+    state.streamingDocId = documentId;
+    state.streamingDocContent = '';
+    const existingIdx = state.documents.findIndex(d => d.id === documentId);
+    const tempDoc = {
+      id: documentId, project_id: state.currentProjectId,
+      title: title || '正在生成...', content: '', word_count: 0,
+      template_id: '', file_path: '',
+      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    };
+    if (existingIdx >= 0) state.documents[existingIdx] = { ...state.documents[existingIdx], ...tempDoc };
+    else state.documents.unshift(tempDoc);
+    state.currentDocumentId = documentId;
+    state.editingDocId = null;
+    renderDocTree(); renderDocPreview();
+  });
+
+  window.api.document.onStreamingUpdate((data) => {
+    const { documentId, token } = data;
+    if (!documentId || state.streamingDocId !== documentId) return;
+    state.streamingDocContent += token;
+    const docIdx = state.documents.findIndex(d => d.id === documentId);
+    if (docIdx >= 0) state.documents[docIdx].content = state.streamingDocContent;
+    if (state.currentDocumentId === documentId) {
+      renderDocPreview();
+      const contentEl = document.querySelector('.doc-preview-content');
+      if (contentEl && shouldAutoScroll(contentEl)) contentEl.scrollTop = contentEl.scrollHeight;
+    }
+  });
+
+  window.api.document.onStreamingError(async (data) => {
+    const { documentId, error } = data;
+    if (documentId) {
+      try {
+        const result = await window.api.document.get(documentId);
+        if (result.success && result.data) {
+          const docIdx = state.documents.findIndex(d => d.id === documentId);
+          if (docIdx >= 0) state.documents[docIdx] = result.data;
+        }
+      } catch (e) { console.error('恢复文档失败:', e); }
+      if (state.streamingDocId === documentId) { state.streamingDocId = null; state.streamingDocContent = ''; }
+    }
+    toast(`文档生成失败：${error || '未知错误'}`, 'error');
+    if (state.currentDocumentId === documentId) { renderDocPreview(); renderDocTree(); }
+  });
+
+  window.api.document.onAiUpdating((data) => {
+    const { documentId, title, editSummary, isOnlyRename, creatingTitle, isCreating } = data;
+    if (isCreating) {
+      state.aiUpdatingDocId = null;
+      state.aiUpdatingTitle = creatingTitle || '新文档';
+      state.aiUpdatingMeta = { isCreating: true };
+    } else if (documentId) {
+      state.aiUpdatingDocId = documentId;
+      state.aiUpdatingTitle = title || '当前文档';
+      state.aiUpdatingMeta = { isOnlyRename, editSummary };
+    }
+    renderDocPreview();
+    if (documentId && !state.currentDocumentId) {
+      renderDocTree();
+    }
+  });
+
+  window.api.document.onAiPreview((data) => {
+    const { documentId, content, title } = data;
+    if (!documentId) return;
+    state.aiPreviewDocId = documentId;
+    state.aiPreviewContent = content || '';
+    if (title) state.aiPreviewTitle = title;
+    let docIdx = state.documents.findIndex(d => d.id === documentId);
+    if (docIdx < 0) {
+      state.documents.unshift({
+        id: documentId, project_id: state.currentProjectId,
+        title: title || '正在修改...', content: content || '', word_count: countWords(content || ''),
+        template_id: '', file_path: '',
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      });
+      docIdx = 0;
+    }
+    if (state.currentDocumentId === documentId) {
+      renderDocPreview();
+      const contentEl = document.querySelector('.doc-preview-content');
+      if (contentEl && shouldAutoScroll(contentEl)) contentEl.scrollTop = contentEl.scrollHeight;
+    } else {
+      renderDocPreview();
+      renderDocTree();
+    }
+  });
+
+  window.api.document.onAiDone(async (data) => {
+    const { documentId } = data;
+    state.aiPreviewDocId = null;
+    state.aiPreviewContent = '';
+    state.aiPreviewTitle = null;
+    state.aiUpdatingDocId = null;
+    state.aiUpdatingTitle = null;
+    state.aiUpdatingMeta = null;
+    if (documentId) {
+      try {
+        const result = await window.api.document.get(documentId);
+        if (result.success && result.data) {
+          const idx = state.documents.findIndex(d => d.id === documentId);
+          if (idx >= 0) state.documents[idx] = result.data;
+          else state.documents.push(result.data);
+        }
+      } catch (e) { console.error('刷新AI修改后的文档失败:', e); }
+    }
+    renderDocPreview();
+    renderDocTree();
+  });
+}
+
+
+function setupDocumentEvents() {
+  if (window.api.document.onCreated) {
+    window.api.document.onCreated(async (data) => {
+      const { documentId } = data;
+      await refreshDocs();
+      if (documentId) {
+        const doc = state.documents.find(d => d.id === documentId);
+        if (doc) {
+          state.currentDocumentId = documentId;
+          renderDocTree();
+          await selectDocument(documentId);
+        }
+      }
+    });
+  }
+  if (window.api.document.onUpdated) {
+    window.api.document.onUpdated(async (data) => {
+      const { documentId } = data;
+      if (state.currentDocumentId === documentId) {
+        await refreshDoc(documentId);
+      } else {
+        await refreshDocs();
+      }
+    });
+  }
+}
+
+
+async function refreshDocs() {
+  if (!state.currentProjectId) return;
+  try {
+    const result = await window.api.document.list(state.currentProjectId);
+    if (result.success) {
+      const currentDocs = state.documents.filter(d => d.project_id !== state.currentProjectId);
+      state.documents = [...currentDocs, ...result.data];
+      renderDocTree();
+    }
+  } catch (e) { console.error('刷新文档列表失败:', e); }
+}
+
+
+async function refreshDoc(docId) {
+  try {
+    const result = await window.api.document.get(docId);
+    if (result.success && result.data) {
+      const idx = state.documents.findIndex(d => d.id === docId);
+      if (idx >= 0) state.documents[idx] = result.data;
+      else state.documents.push(result.data);
+      renderDocPreview();
+      renderDocTree();
+    }
+  } catch (e) { console.error('刷新文档失败:', e); }
+}
+
+
+function updateEditorStatus() {
+  const editor = $('docEditor');
+  if (!editor) return;
+  const dirtyEl = $('editorDirty');
+  const wordsEl = $('editorWordCount');
+  const charsEl = $('editorCharCount');
+  if (dirtyEl) {
+    const isDirty = state.editOriginalContent !== null && editor.value !== state.editOriginalContent;
+    dirtyEl.style.display = isDirty ? 'inline-flex' : 'none';
+  }
+  if (wordsEl) wordsEl.textContent = countWords(editor.value) + ' 字';
+  if (charsEl) charsEl.textContent = editor.value.length + ' 字符';
+}
+
+
+function setupEditorShortcuts(editor) {
+  if (editor._shortcutsBound) return;
+  editor._shortcutsBound = true;
+
+  editor.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const start = editor.selectionStart;
+      const end = editor.selectionEnd;
+      const indent = '  ';
+      if (e.shiftKey) {
+        const lineStart = editor.value.lastIndexOf('\n', start - 1) + 1;
+        const before = editor.value.substring(0, lineStart);
+        const after = editor.value.substring(lineStart);
+        if (after.startsWith(indent)) {
+          editor.value = before + after.substring(indent.length);
+          const newPos = Math.max(lineStart, start - indent.length);
+          editor.selectionStart = editor.selectionEnd = start === end ? newPos : newPos + (end - start);
+        }
+      } else if (start === end) {
+        editor.value = editor.value.substring(0, start) + indent + editor.value.substring(end);
+        editor.selectionStart = editor.selectionEnd = start + indent.length;
+      } else {
+        const selectedText = editor.value.substring(start, end);
+        const indented = selectedText.split('\n').map(line => indent + line).join('\n');
+        editor.value = editor.value.substring(0, start) + indented + editor.value.substring(end);
+        editor.selectionStart = start;
+        editor.selectionEnd = start + indented.length;
+      }
+      updateEditorStatus();
+      return;
+    }
+
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.shiftKey && !e.altKey) {
+      switch (e.key.toLowerCase()) {
+        case 's': e.preventDefault(); e.stopPropagation(); saveDocEdit(); return;
+        case 'b': e.preventDefault(); e.stopPropagation(); wrapEditorSelection(editor, '**', '**', '粗体文字'); return;
+        case 'i': e.preventDefault(); e.stopPropagation(); wrapEditorSelection(editor, '*', '*', '斜体文字'); return;
+        case 'e': e.preventDefault(); e.stopPropagation(); wrapEditorSelection(editor, '`', '`', '代码'); return;
+        case 'k': e.preventDefault(); e.stopPropagation(); wrapEditorSelection(editor, '[', '](https://)', '链接文字'); return;
+        case 'enter': e.preventDefault(); e.stopPropagation(); saveDocEdit(); return;
+      }
+    }
+    if (mod && e.shiftKey && !e.altKey) {
+      switch (e.key) {
+        case '1': e.preventDefault(); insertEditorLinePrefix(editor, '# '); return;
+        case '2': e.preventDefault(); insertEditorLinePrefix(editor, '## '); return;
+        case '3': e.preventDefault(); insertEditorLinePrefix(editor, '### '); return;
+        case '`': e.preventDefault(); wrapEditorSelection(editor, '```\n', '\n```', '代码块'); return;
+      }
+    }
+  });
+
+  editor.addEventListener('input', updateEditorStatus);
+}
+
+
+function renderDocPreview() {
+  const card = $('docPreviewCard');
+  if (!state.currentDocumentId) {
+    const hasDocs = state.documents.some(d => d.project_id === state.currentProjectId);
+    const ctaHtml = hasDocs
+      ? `<p>从左侧选择文档查看和编辑</p>`
+      : (state.currentProjectId && state.hasLLMConfig
+        ? `<p>开始对话生成你的第一个游戏设计文档</p>
+           <button class="btn-primary" onclick="useQuickPrompt('帮我生成一份完整的游戏设计文档')" style="margin-top:var(--space-4);">
+             <i data-lucide="sparkles" class="icon-16"></i>
+             <span>生成 GDD</span>
+           </button>`
+        : (!state.currentProjectId
+          ? `<p>选择或创建项目后，即可生成和查看文档</p>`
+          : `<p>请先配置 AI 模型才能生成文档</p>
+             <button class="btn-secondary" onclick="openSettingsModal()" style="margin-top:var(--space-4);">
+               <i data-lucide="settings" class="icon-16"></i>
+               <span>去配置</span>
+             </button>`));
+
+    const aiBanner = state.aiUpdatingDocId ? `
+      <div class="doc-ai-banner" onclick="jumpToAiDoc()">
+        <span class="doc-ai-banner-dot"></span>
+        <span class="doc-ai-banner-text">
+          ${state.aiUpdatingMeta?.isCreating ? 'AI 正在创建新文档' : 'AI 正在修改另一篇文档'}
+          ${state.aiUpdatingTitle ? '：' + escapeHtml(state.aiUpdatingTitle) : ''}
+        </span>
+        <button class="doc-ai-banner-jump">
+          <i data-lucide="arrow-right" class="icon-12" style="vertical-align:-2px;"></i>
+          查看
+        </button>
+      </div>` : '';
+
+    card.innerHTML = aiBanner + `
+      <div class="doc-preview-empty">
+        <i data-lucide="file-text" class="icon-48 icon-tertiary"></i>
+        <h3>文档预览</h3>
+        ${ctaHtml}
+      </div>`;
+    lucide.createIcons();
+    return;
+  }
+
+  const doc = state.documents.find(d => d.id === state.currentDocumentId);
+  if (!doc) return;
+
+  const isStreaming = state.streamingDocId === doc.id;
+  const isEditing = state.editingDocId === doc.id;
+  const isAiPreview = state.aiPreviewDocId === doc.id && !isEditing;
+  const isAiUpdating = state.aiUpdatingDocId === doc.id && !isEditing;
+  const displayDoc = isAiPreview
+    ? { ...doc, content: state.aiPreviewContent, title: state.aiPreviewTitle || doc.title }
+    : doc;
+  const docTitle = isStreaming ? doc.title.replace(/^正在生成：/, '') : (displayDoc.title || '未命名文档');
+
+  let statusBadges = '';
+  if (isStreaming) {
+    statusBadges += `<span class="badge badge--streaming"><span class="badge--streaming-dot"></span>生成中</span>`;
+  }
+  if (isAiUpdating && !isStreaming) {
+    const summary = state.aiUpdatingMeta?.isOnlyRename ? '重命名中' : (state.aiUpdatingMeta?.editSummary || '修改中');
+    statusBadges += `<span class="badge badge--streaming"><span class="badge--streaming-dot"></span>AI ${escapeHtml(summary)}</span>`;
+  }
+  if (isAiPreview) {
+    statusBadges += `<span class="badge badge--streaming" style="background:var(--color-accent-bg-strong);color:var(--color-accent);border-color:var(--color-accent-border);"><span class="badge--streaming-dot"></span>预览</span>`;
+  }
+
+  let actionButtons;
+  const disableActions = isStreaming || isAiUpdating;
+  if (isEditing) {
+    actionButtons = `
+      <button class="btn-secondary-sm" onclick="cancelEditDoc()">取消</button>
+      <button class="btn-primary-sm" onclick="saveDocEdit()">
+        <i data-lucide="save" class="icon-14"></i>保存 (Ctrl+S)
+      </button>`;
+  } else {
+    actionButtons = `
+      <button class="btn-secondary-sm" onclick="startEditDoc()" ${disableActions ? 'disabled' : ''}>
+        <i data-lucide="pencil" class="icon-14"></i>编辑
+      </button>
+      <button class="btn-primary-sm" onclick="startAiEditFromDoc()" ${disableActions ? 'disabled' : ''}>
+        <i data-lucide="wand-2" class="icon-14"></i>AI编辑
+      </button>
+      <button class="btn-secondary-sm" onclick="openVersionHistory()" ${disableActions ? 'disabled' : ''}>
+        <i data-lucide="history" class="icon-14"></i>历史
+      </button>
+      <button class="btn-secondary-sm" onclick="exportCurrentDoc()" ${disableActions ? 'disabled' : ''}>
+        <i data-lucide="download" class="icon-14"></i>导出
+      </button>
+      <button class="btn-secondary-sm btn-danger-sm" onclick="deleteCurrentDoc()" ${disableActions ? 'disabled' : ''}>
+        <i data-lucide="trash-2" class="icon-14"></i>
+      </button>`;
+  }
+
+  const aiBanner = (!isEditing && !isStreaming && state.aiUpdatingDocId && state.aiUpdatingDocId !== doc.id) ? `
+    <div class="doc-ai-banner" onclick="jumpToAiDoc()">
+      <span class="doc-ai-banner-dot"></span>
+      <span class="doc-ai-banner-text">
+        AI 正在修改：${escapeHtml(state.aiUpdatingTitle || '另一篇文档')}
+      </span>
+      <button class="doc-ai-banner-jump">
+        <i data-lucide="arrow-right" class="icon-12" style="vertical-align:-2px;"></i>
+        跳转查看
+      </button>
+    </div>` : '';
+
+  const editorToolbar = isEditing ? `
+    <div class="doc-editor-toolbar">
+      <div class="doc-editor-toolbar-group">
+        <button class="doc-toolbar-btn doc-toolbar-btn--bold" onclick="wrapEditorSelection($('docEditor'),'**','**','粗体')" title="粗体 (Ctrl+B)">B</button>
+        <button class="doc-toolbar-btn doc-toolbar-btn--italic" onclick="wrapEditorSelection($('docEditor'),'*','*','斜体')" title="斜体 (Ctrl+I)">I</button>
+        <button class="doc-toolbar-btn" onclick="wrapEditorSelection($('docEditor'),'\`','\`','代码')" title="行内代码 (Ctrl+E)">
+          <i data-lucide="code" class="icon-13"></i>
+        </button>
+        <button class="doc-toolbar-btn" onclick="wrapEditorSelection($('docEditor'),'~~','~~','删除线')" title="删除线">
+          <i data-lucide="strikethrough" class="icon-13"></i>
+        </button>
+      </div>
+      <div class="doc-editor-toolbar-group">
+        <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'# ')" title="一级标题 (Ctrl+Shift+1)">H1</button>
+        <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'## ')" title="二级标题 (Ctrl+Shift+2)">H2</button>
+        <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'### ')" title="三级标题 (Ctrl+Shift+3)">H3</button>
+      </div>
+      <div class="doc-editor-toolbar-group">
+        <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'- ')" title="无序列表">
+          <i data-lucide="list" class="icon-13"></i>
+        </button>
+        <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'1. ')" title="有序列表">
+          <i data-lucide="list-ordered" class="icon-13"></i>
+        </button>
+        <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'> ')" title="引用">
+          <i data-lucide="quote" class="icon-13"></i>
+        </button>
+      </div>
+      <div class="doc-editor-toolbar-group">
+        <button class="doc-toolbar-btn" onclick="wrapEditorSelection($('docEditor'),'[','](https://)','链接文字')" title="链接 (Ctrl+K)">
+          <i data-lucide="link" class="icon-13"></i>
+        </button>
+        <button class="doc-toolbar-btn" onclick="wrapEditorSelection($('docEditor'),'\`\`\`\n','\n\`\`\`','代码块')" title="代码块 (Ctrl+Shift+\`)">
+          <i data-lucide="file-code" class="icon-13"></i>
+        </button>
+        <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'- [ ] ')" title="任务列表">
+          <i data-lucide="square" class="icon-13"></i>
+        </button>
+      </div>
+    </div>` : '';
+
+  const renderContent = (content, withCursor) => {
+    const html = renderMarkdown(content || (isStreaming ? '*正在生成文档内容...*' : '暂无内容'));
+    if (withCursor) return html + '<span class="ai-cursor"></span>';
+    return html;
+  };
+
+  const contentArea = isEditing ? `
+    <textarea id="docEditor" class="doc-editor-textarea" spellcheck="false">${escapeHtml(doc.content || '')}</textarea>
+    <div class="doc-editor-statusbar">
+      <div class="doc-editor-statusbar-left">
+        <span id="editorDirty" class="doc-editor-dirty" style="display:none;">未保存</span>
+        <span id="editorWordCount">${countWords(doc.content || '')} 字</span>
+        <span id="editorCharCount">${(doc.content || '').length} 字符</span>
+      </div>
+      <div class="doc-editor-statusbar-right">
+        <span class="doc-editor-shortcut-hint">Ctrl+S 保存 · Tab 缩进 · Ctrl+B/I/E/K 格式化</span>
+      </div>
+    </div>
+  ` : `
+    <div class="doc-preview-content${isStreaming ? ' ai-streaming' : ''}${isAiPreview ? ' ai-preview' : ''}">
+      ${renderContent(displayDoc.content || '', isStreaming || isAiPreview)}
+    </div>`;
+
+  card.innerHTML = `
+    ${aiBanner}
+    <div class="doc-preview-header">
+      <div class="doc-preview-title">
+        <i data-lucide="file-text" class="icon-16 icon-accent"></i>
+        <span>${escapeHtml(docTitle)}.md</span>
+        ${statusBadges}
+      </div>
+      <div class="doc-preview-actions">${actionButtons}</div>
+    </div>
+    ${editorToolbar}
+    ${contentArea}`;
+  card.classList.remove('ai-editing');
+  const prog = card.querySelector('.doc-edit-progress');
+  if (prog) prog.remove();
+
+  if (isEditing) {
+    const editor = $('docEditor');
+    if (editor) {
+      setupEditorShortcuts(editor);
+      updateEditorStatus();
+    }
+  }
+  lucide.createIcons();
+  if (state.selectionEdit.active && !isEditing) {
+    renderSelectionEditPanel();
+  }
+}
+
+
+function jumpToAiDoc() {
+  if (state.aiUpdatingDocId) {
+    selectDocument(state.aiUpdatingDocId);
+  }
+}
+
+
+async function selectDocument(docId) {
+  if (state.editingDocId && state.editingDocId !== docId) {
+    const editor = $('docEditor');
+    if (editor && state.editOriginalContent !== null && editor.value !== state.editOriginalContent) {
+      showConfirm('放弃修改', '当前文档有未保存的修改，切换文档将丢失修改。确定要继续吗？', async () => {
+        cancelEditDoc(true);
+        await doSelectDocument(docId);
+      }, { danger: false });
+      return;
+    }
+    cancelEditDoc(true);
+  }
+  await doSelectDocument(docId);
+}
+
+
+async function doSelectDocument(docId) {
+  if (state.selectionEdit.active) closeSelectionEdit();
+  state.currentDocumentId = docId;
+  renderDocTree();
+  renderAttachmentChips();
+  try {
+    const result = await window.api.document.get(docId);
+    if (result.success && result.data) {
+      const docIndex = state.documents.findIndex(d => d.id === docId);
+      if (docIndex >= 0) state.documents[docIndex] = result.data;
+      else state.documents.push(result.data);
+      renderDocPreview();
+    } else { toast('加载文档失败', 'error'); state.currentDocumentId = null; renderDocTree(); renderDocPreview(); renderAttachmentChips(); }
+  } catch (e) { console.error('加载文档失败:', e); toast('加载文档失败', 'error'); state.currentDocumentId = null; renderDocTree(); renderDocPreview(); renderAttachmentChips(); }
+}
+
+
+async function createNewDocument() {
+  if (!state.currentProjectId) {
+    openNewProjectModal();
+    return;
+  }
+  useQuickPrompt('帮我生成一份完整的游戏设计文档');
+}
+
+
+async function deleteCurrentDoc() {
+  if (!state.currentDocumentId) return;
+  const doc = state.documents.find(d => d.id === state.currentDocumentId);
+  if (!doc) return;
+  showConfirm('删除文档', `确定要删除文档「${doc.title || '未命名文档'}」吗？此操作不可恢复。`, async () => {
+    try {
+      const result = await window.api.document.delete(state.currentDocumentId);
+      if (result.success) {
+        toast('文档已删除', 'success');
+        state.documents = state.documents.filter(d => d.id !== state.currentDocumentId);
+        state.attachedDocs = state.attachedDocs.filter(id => id !== state.currentDocumentId);
+        state.currentDocumentId = null; state.editingDocId = null; state.editOriginalContent = null;
+        renderAttachmentChips();
+        renderDocTree(); renderDocPreview(); updateEmptyState();
+        const projectDocs = state.documents.filter(d => d.project_id === state.currentProjectId);
+        if (projectDocs.length > 0) await selectDocument(projectDocs[0].id);
+      } else toast('删除失败：' + result.error, 'error');
+    } catch (e) { toast('删除失败：' + e.message, 'error'); }
+  });
+}
+
+
+function startEditDoc() {
+  if (!state.currentDocumentId) return;
+  if (state.isLoading) { toast('请等待AI生成完成', 'error'); return; }
+  if (state.selectionEdit.active) closeSelectionEdit();
+  const doc = state.documents.find(d => d.id === state.currentDocumentId);
+  state.editingDocId = state.currentDocumentId;
+  state.editOriginalContent = doc ? doc.content : '';
+  renderDocPreview();
+  setTimeout(() => {
+    const editor = $('docEditor');
+    if (editor) editor.focus();
+  }, 50);
+}
+
+function cancelEditDoc(force) {
+  const editor = $('docEditor');
+  if (!force && editor && state.editOriginalContent !== null && editor.value !== state.editOriginalContent) {
+    showConfirm('放弃修改', '你有未保存的修改，确定要放弃吗？', () => {
+      state.editingDocId = null;
+      state.editOriginalContent = null;
+      renderDocPreview();
+    }, { danger: false });
+    return;
+  }
+  state.editingDocId = null;
+  state.editOriginalContent = null;
+  renderDocPreview();
+}
+
+
+async function saveDocEdit() {
+  if (!state.currentDocumentId) return;
+  const editor = $('docEditor');
+  if (!editor) return;
+  const newContent = editor.value;
+  const doc = state.documents.find(d => d.id === state.currentDocumentId);
+  if (!doc) return;
+  if (newContent === doc.content) {
+    state.editingDocId = null;
+    state.editOriginalContent = null;
+    renderDocPreview();
+    toast('内容未修改', 'info');
+    return;
+  }
+  try {
+    const result = await window.api.document.update(state.currentDocumentId, doc.title, newContent);
+    if (result.success) {
+      doc.content = newContent;
+      state.editingDocId = null;
+      state.editOriginalContent = null;
+      try {
+        const refreshed = await window.api.document.get(state.currentDocumentId);
+        if (refreshed.success && refreshed.data) {
+          const idx = state.documents.findIndex(d => d.id === state.currentDocumentId);
+          if (idx >= 0) state.documents[idx] = refreshed.data;
+        }
+      } catch(e) {}
+      renderDocPreview();
+      renderDocTree();
+      if (typeof renderVersionList === 'function' && $('versionHistoryModal')?.classList.contains('show')) {
+        try { const vResult = await window.api.document.versions(state.currentDocumentId); if (vResult.success) renderVersionList(vResult.data); } catch(e) {}
+      }
+      toast('文档已保存', 'success');
+    }
+    else toast('保存失败：' + result.error, 'error');
+  } catch (e) { toast('保存失败：' + e.message, 'error'); }
+}
+
+// ==========================================================================
+// 选区级 AI 编辑
+// ==========================================================================
+
+
+let selectedVersionId = null;
+
+
+async function openVersionHistory() {
+  if (!state.currentDocumentId) { toast('请先选择文档', 'error'); return; }
+  selectedVersionId = null;
+  $('rollbackVersionBtn').style.display = 'none';
+  $('versionPreview').innerHTML = '<p class="version-preview-empty">选择一个版本查看内容</p>';
+  openModal('versionHistoryModal');
+  lucide.createIcons();
+  try {
+    const result = await window.api.document.versions(state.currentDocumentId);
+    if (result.success) renderVersionList(result.data);
+    else $('versionList').innerHTML = `<p class="version-error">加载失败：${escapeHtml(result.error || '未知错误')}</p>`;
+  } catch (e) { $('versionList').innerHTML = `<p class="version-error">加载失败：${escapeHtml(e.message || String(e))}</p>`; }
+}
+
+
+function closeVersionHistory() { closeModal('versionHistoryModal'); selectedVersionId = null; }
+
+
+function renderVersionList(versions) {
+  const list = $('versionList');
+  if (!versions || versions.length === 0) { list.innerHTML = '<p class="version-error" style="color:var(--color-text-tertiary);">暂无历史版本</p>'; return; }
+  const reasonLabels = { 'create': { label: '创建', class: 'version-reason--create' }, 'manual_edit': { label: '手动编辑', class: 'version-reason--manual' }, 'ai_edit': { label: 'AI修改', class: 'version-reason--ai' }, 'gdd_generate': { label: 'GDD生成', class: 'version-reason--gdd' }, 'rollback': { label: '版本回滚', class: 'version-reason--rollback' } };
+  list.innerHTML = versions.map(v => {
+    const reason = reasonLabels[v.reason] || { label: v.reason, class: 'version-reason--manual' };
+    const date = new Date(v.created_at + 'Z');
+    const timeStr = date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return `<div class="version-item" data-vid="${v.id}" onclick="selectVersion('${v.id}')"><div class="version-item-header"><span class="version-reason ${reason.class}">${reason.label}</span><span class="version-time">${timeStr}</span></div><div class="version-wordcount">${v.word_count} 字</div></div>`;
+  }).join('');
+}
+
+
+async function selectVersion(versionId) {
+  selectedVersionId = versionId;
+  $('rollbackVersionBtn').style.display = 'inline-flex';
+  const list = $('versionList');
+  list.querySelectorAll('.version-item').forEach(el => el.classList.remove('selected'));
+  const selectedEl = list.querySelector(`[data-vid="${versionId}"]`);
+  if (selectedEl) selectedEl.classList.add('selected');
+  try {
+    const result = await window.api.document.versionGet(versionId);
+    if (result.success) {
+      const v = result.data;
+      $('versionPreview').innerHTML = `<div class="version-preview-header">${new Date(v.created_at + 'Z').toLocaleString('zh-CN')} · ${v.word_count} 字</div><div class="doc-preview-content" style="font-size:13px;">${renderMarkdown(v.content || '')}</div>`;
+      lucide.createIcons();
+    } else {
+      $('versionPreview').innerHTML = `<p class="version-error">加载失败：${escapeHtml(result.error || '未知错误')}</p>`;
+    }
+  } catch (e) {
+    $('versionPreview').innerHTML = `<p class="version-error">加载失败：${escapeHtml(e.message || String(e))}</p>`;
+  }
+}
+
+
+async function rollbackToSelectedVersion() {
+  if (!selectedVersionId || !state.currentDocumentId) return;
+  const doc = state.documents.find(d => d.id === state.currentDocumentId);
+  const docName = doc ? (doc.title || '文档') : '当前文档';
+  showConfirm('版本回滚', `确定要将「${docName}」回滚到所选版本吗？当前内容将作为新版本自动保存，不会丢失历史。`, async () => {
+    try {
+      const result = await window.api.document.versionRollback(selectedVersionId);
+      if (result.success) {
+        toast('已回滚到所选版本', 'success');
+        closeVersionHistory();
+        await selectDocument(state.currentDocumentId);
+        renderDocTree();
+      } else {
+        toast('回滚失败：' + result.error, 'error');
+      }
+    } catch (e) { toast('回滚失败：' + e.message, 'error'); }
+  }, { danger: false });
+}
+
+window.addEventListener('error', (e) => console.error('全局错误:', e.error));
+window.addEventListener('unhandledrejection', (e) => console.error('未处理的 Promise 拒绝:', e.reason));
+

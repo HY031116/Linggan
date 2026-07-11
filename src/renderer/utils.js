@@ -1,0 +1,144 @@
+﻿const formatTime = (timestamp) => {
+  if (!timestamp) return '';
+  const d = new Date(timestamp);
+  const now = new Date();
+  const diff = now - d;
+  if (diff < 3600000) return Math.floor(diff / 60000) + ' 分钟前';
+  if (diff < 86400000) return Math.floor(diff / 3600000) + ' 小时前';
+  return d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' });
+};
+
+
+const escapeHtml = (text) => {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+};
+
+
+const toast = (message, type = 'info', duration = 3000) => {
+  const container = $('toastContainer');
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.style.animation = 'toastOut 0.3s ease forwards';
+    setTimeout(() => el.remove(), 300);
+  }, duration);
+};
+
+marked.setOptions({
+  breaks: true,
+  gfm: true,
+  highlight: function(code, lang) {
+    if (window.hljs && lang && hljs.getLanguage(lang)) {
+      try { return hljs.highlight(code, { language: lang }).value; } catch(_) {}
+    }
+    if (window.hljs) {
+      try { return hljs.highlightAuto(code).value; } catch(_) {}
+    }
+    return escapeHtml(code);
+  }
+});
+
+
+const RENDERER_DSML_PATTERN = /<\s*[|｜][\s|｜]*DSML[\s\S]*$/i;
+const RENDERER_DSML_PREFIX = /<\s*[|｜][\s|｜]*(?:D(?:S(?:M(?:L)?)?)?)?$/i;
+
+const sanitizeDsml = (text) => {
+  if (!text) return '';
+  return text.replace(RENDERER_DSML_PATTERN, '').trimEnd();
+};
+
+
+const renderMarkdown = (text) => {
+  if (!text) return '';
+  try {
+    const cleanText = sanitizeDsml(text);
+    let html = marked.parse(cleanText);
+    html = html.replace(/<table>/g, '<div class="table-wrapper"><table>');
+    html = html.replace(/<\/table>/g, '</table></div>');
+    return html;
+  } catch (e) {
+    return '<p>' + escapeHtml(sanitizeDsml(text)) + '</p>';
+  }
+};
+
+
+function countWords(text) {
+  if (!text) return 0;
+  const chinese = (text.match(/[\u4e00-\u9fa5]/g) || []).length;
+  const english = (text.match(/[a-zA-Z0-9]+/g) || []).length;
+  return chinese + english;
+}
+
+
+function wrapEditorSelection(editor, before, after, placeholder) {
+  const start = editor.selectionStart;
+  const end = editor.selectionEnd;
+  const selected = editor.value.substring(start, end);
+  const hasSelection = selected.length > 0;
+  const text = hasSelection ? selected : (placeholder || '');
+  const newText = before + text + after;
+  editor.value = editor.value.substring(0, start) + newText + editor.value.substring(end);
+  if (hasSelection) {
+    editor.selectionStart = start + before.length;
+    editor.selectionEnd = start + before.length + text.length;
+  } else {
+    editor.selectionStart = start + before.length;
+    editor.selectionEnd = start + before.length + text.length;
+  }
+  editor.focus();
+  updateEditorStatus();
+}
+
+
+function insertEditorLinePrefix(editor, prefix) {
+  const start = editor.selectionStart;
+  const lineStart = editor.value.lastIndexOf('\n', start - 1) + 1;
+  editor.value = editor.value.substring(0, lineStart) + prefix + editor.value.substring(lineStart);
+  editor.selectionStart = editor.selectionEnd = start + prefix.length;
+  editor.focus();
+  updateEditorStatus();
+}
+
+
+function humanizeError(err) {
+  // 匹配顺序敏感：认证(401) → 余额(402) → 限流(429) → 网络 → 模型 → 上下文 → 取消 → 兜底
+  // 顺序遵循"具体错误码优先于通用错误词"原则，避免如含 "model" 的 401 错误被误归类
+  const msg = String(err || '').toLowerCase();
+  if (!msg || msg === 'unknown error' || msg === 'error') {
+    return '抱歉，出了点小问题，请检查网络连接后重试。';
+  }
+  if (msg.includes('api key') || msg.includes('apikey') || msg.includes('401') || msg.includes('unauthorized') || msg.includes('invalid key') || msg.includes('authentication')) {
+    return '❌ **API Key 无效或未配置**\n\n请检查你的 API Key 是否正确填写。如果还没有 Key，请先去 DeepSeek 平台获取。\n\n点击右上角「设置」按钮重新配置。';
+  }
+  if (msg.includes('402') || msg.includes('insufficient') || msg.includes('balance') || msg.includes('quota') || msg.includes('billing') || msg.includes('充值') || msg.includes('余额')) {
+    return '❌ **账户余额不足**\n\n你的 DeepSeek 账户余额已用完，请充值后再试。首充 10 元即可使用很长时间。';
+  }
+  if (msg.includes('429') || msg.includes('rate limit') || msg.includes('too many requests')) {
+    return '⏳ **请求太频繁了**\n\n服务器有点忙，请稍等几秒钟再试。';
+  }
+  if (msg.includes('timeout') || msg.includes('econnaborted') || msg.includes('network') || msg.includes('fetch failed') || msg.includes('enotfound') || msg.includes('econnrefused') || msg.includes('socket')) {
+    return '🌐 **网络连接失败**\n\n无法连接到 AI 服务器，请检查你的网络连接后重试。如果使用的是自定义模型地址，请确认地址是否正确。';
+  }
+  if (msg.includes('model') && (msg.includes('not found') || msg.includes('does not exist') || msg.includes('invalid'))) {
+    return '❌ **模型名称错误**\n\n你填写的模型名称不存在，请在设置中检查模型名称是否正确（DeepSeek 用户填写 `deepseek-chat`）。';
+  }
+  if (msg.includes('context length') || msg.includes('maximum context') || msg.includes('token limit') || msg.includes('too long')) {
+    return '📝 **对话太长了**\n\n当前对话内容已超出模型处理上限，建议新建一个对话重新开始，或者发送「/clear」清空当前对话。';
+  }
+  if (msg.includes('abort') || msg.includes('canceled') || msg.includes('cancelled')) {
+    return '已取消生成。';
+  }
+  return '抱歉，遇到了一个问题：' + escapeHtml(String(err).replace(/^Error:\s*/i, '')) + '\n\n你可以重试，或者检查设置中的 API 配置。';
+}
+
+
+function truncateText(text, maxLen) {
+  if (!text) return '';
+  const str = String(text);
+  return str.length > maxLen ? str.substring(0, maxLen) + '...' : str;
+}
+

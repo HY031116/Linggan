@@ -1,0 +1,982 @@
+﻿function setupCommandSuggestions() {
+  const listEl = $('commandList');
+  if (listEl) {
+    listEl.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const item = e.target.closest('.command-item');
+      if (item) { const index = parseInt(item.dataset.index || '0', 10); selectCommandByIndex(index); }
+    });
+    listEl.addEventListener('mousemove', (e) => {
+      const item = e.target.closest('.command-item');
+      if (item) {
+        const index = parseInt(item.dataset.index || '0', 10);
+        if (index !== state.selectedCommandIndex) { state.selectedCommandIndex = index; updateCommandSelection(); }
+      }
+    });
+  }
+}
+
+
+function showCommandSuggestions(filter = '') {
+  const suggestionsEl = $('commandSuggestions');
+  const listEl = $('commandList');
+  if (!suggestionsEl || !listEl) return;
+  const searchTerm = filter.toLowerCase();
+  state.filteredCommands = SLASH_COMMANDS.filter(cmd => {
+    if (!filter || filter === '/') return true;
+    return cmd.command.toLowerCase().startsWith(searchTerm);
+  });
+  if (state.filteredCommands.length === 0) { hideCommandSuggestions(); return; }
+  state.selectedCommandIndex = 0;
+  state.commandSuggestionsVisible = true;
+  listEl.innerHTML = state.filteredCommands.map((cmd, i) => `
+    <div class="command-item ${i === 0 ? 'selected' : ''}" data-index="${i}" data-command="${escapeHtml(cmd.command)}">
+      <div class="command-icon"><i data-lucide="${escapeHtml(cmd.icon)}" class="icon-16"></i></div>
+      <div class="command-info">
+        <div class="command-name">${escapeHtml(cmd.title)}</div>
+        <div class="command-desc">${escapeHtml(cmd.description)}</div>
+      </div>
+    </div>
+  `).join('');
+  suggestionsEl.classList.add('show');
+  lucide.createIcons({ root: listEl });
+}
+
+
+function hideCommandSuggestions() {
+  const suggestionsEl = $('commandSuggestions');
+  const listEl = $('commandList');
+  if (suggestionsEl) suggestionsEl.classList.remove('show');
+  if (listEl) listEl.innerHTML = '';
+  state.commandSuggestionsVisible = false;
+  state.selectedCommandIndex = 0;
+}
+
+
+function updateCommandSelection() {
+  const listEl = $('commandList');
+  if (!listEl) return;
+  const items = listEl.querySelectorAll('.command-item');
+  items.forEach((item, i) => {
+    item.classList.toggle('selected', i === state.selectedCommandIndex);
+    if (i === state.selectedCommandIndex) item.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+
+function selectCommandByIndex(index) {
+  if (index < 0 || index >= state.filteredCommands.length) return;
+  const cmd = state.filteredCommands[index];
+  const input = $('chatInput');
+  if (input) { input.value = cmd.command + ' '; input.focus(); autoResizeTextarea(input); }
+  hideCommandSuggestions();
+}
+
+
+function handleCommandKeydown(e) {
+  if (!state.commandSuggestionsVisible) return false;
+  if (e.key === 'ArrowDown') { e.preventDefault(); state.selectedCommandIndex = Math.min(state.selectedCommandIndex + 1, state.filteredCommands.length - 1); updateCommandSelection(); return true; }
+  if (e.key === 'ArrowUp') { e.preventDefault(); state.selectedCommandIndex = Math.max(state.selectedCommandIndex - 1, 0); updateCommandSelection(); return true; }
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); selectCommandByIndex(state.selectedCommandIndex); return true; }
+  if (e.key === 'Escape') { e.preventDefault(); hideCommandSuggestions(); return true; }
+  if (e.key === 'Tab') { e.preventDefault(); selectCommandByIndex(state.selectedCommandIndex); return true; }
+  return false;
+}
+
+
+function handleChatInput(e) {
+  autoResizeTextarea(e.target);
+  const value = e.target.value;
+  if (value.startsWith('/') && !value.includes(' ')) showCommandSuggestions(value);
+  else hideCommandSuggestions();
+}
+
+
+let _rafPending = false;
+
+let _rafDirty = false;
+
+let isStreamingDone = false;
+
+let fullResponse = '';
+
+let gddDocumentId = null;
+
+let hasError = false;
+
+let toolSteps = [];
+
+let docEdits = [];
+
+
+async function loadProjects() {
+  try {
+    const result = await window.api.project.list();
+    if (result.success) {
+      state.projects = result.data;
+      await loadAllDocuments();
+      renderProjectLists();
+      renderDocTree();
+      updateConfigWarning();
+      updateEmptyState();
+      if (state.projects.length > 0 && !state.currentProjectId) await selectProject(state.projects[0].id);
+    }
+  } catch (e) { console.error('加载项目失败:', e); }
+}
+
+
+async function loadAllDocuments() {
+  state.documents = [];
+  for (const p of state.projects) {
+    try {
+      const result = await window.api.document.list(p.id);
+      if (result.success) state.documents.push(...result.data);
+      else toast('加载文档列表失败', 'error');
+    } catch (e) { console.error('加载文档失败:', e); toast('加载文档失败', 'error'); }
+  }
+}
+
+
+async function loadConversations() {
+  if (!state.currentProjectId) { state.conversations = []; state.currentConversationId = null; renderConvList(); return; }
+  try {
+    const result = await window.api.conversation.list(state.currentProjectId);
+    if (result.success && result.data) {
+      state.conversations = result.data;
+    } else {
+      state.conversations = [];
+    }
+  } catch (e) { console.error('加载对话列表失败:', e); state.conversations = []; }
+  renderConvList();
+}
+
+
+async function loadChatHistory(conversationId) {
+  const cid = conversationId || state.currentConversationId;
+  if (!cid) {
+    const messages = $('chatMessages');
+    messages.innerHTML = '';
+    updateEmptyState();
+    return;
+  }
+  try {
+    const result = await window.api.chat.history(state.currentProjectId, cid);
+    const messages = $('chatMessages');
+    messages.innerHTML = '';
+    state.currentConversationId = cid;
+    if (result.success && result.data?.messages?.length > 0) {
+      result.data.messages.forEach(msg => addChatMessage(msg.role, msg.content));
+    } else {
+      const projectDocs = state.documents.filter(d => d.project_id === state.currentProjectId);
+      if (projectDocs.length === 0) updateEmptyState();
+      else {
+        messages.innerHTML = `<div class="chat-empty-state" id="chatEmpty"><div class="empty-state-content" id="emptyStateContent"></div></div>`;
+        updateEmptyState();
+      }
+    }
+    renderConvList();
+    updateChatHeader();
+    lucide.createIcons();
+  } catch (e) { console.error('加载历史对话失败:', e); toast('加载历史对话失败', 'error'); }
+}
+
+
+async function selectConversation(conversationId) {
+  if (!conversationId || state.isLoading) return;
+  if (conversationId === state.currentConversationId) return;
+  state.currentConversationId = conversationId;
+  state.attachedDocs = [];
+  const conv = state.conversations.find(c => c.id === conversationId);
+  state.currentConversationTitle = conv?.title || '新对话';
+  await loadChatHistory(conversationId);
+  try {
+    const modeResult = await window.api.chat.getMode(state.currentProjectId, conversationId);
+    if (modeResult?.success && modeResult.data) {
+      state.permissionMode = modeResult.data.mode || 'edit';
+      state.attachedDocs = modeResult.data.attachedDocIds || [];
+      setPermissionMode(state.permissionMode, true);
+    }
+  } catch (_) {}
+  renderAttachmentChips();
+  renderConvList();
+  updateChatHeader();
+}
+
+
+async function newConversation() {
+  if (!state.currentProjectId) { toast('请先选择项目', 'error'); return; }
+  if (state.isLoading) { toast('请等待当前对话完成', 'error'); return; }
+  try {
+    const result = await window.api.conversation.create(state.currentProjectId, '新对话');
+    if (result.success && result.data) {
+      state.currentConversationId = result.data.id;
+      state.currentConversationTitle = result.data.title || '新对话';
+      state.attachedDocs = [];
+      await loadConversations();
+      await loadChatHistory(result.data.id);
+      try { await window.api.chat.setMode('edit', state.currentProjectId, state.currentConversationId); } catch (_) {}
+      state.permissionMode = 'edit';
+      setPermissionMode('edit', true);
+      renderAttachmentChips();
+      renderConvList();
+      updateChatHeader();
+    } else {
+      toast('创建新对话失败: ' + (result.error || ''), 'error');
+    }
+  } catch (e) { console.error('创建新对话失败:', e); toast('创建新对话失败', 'error'); }
+}
+
+
+async function renameConversation(id, title) {
+  if (!title || !title.trim()) return;
+  try {
+    const result = await window.api.conversation.rename(id, title.trim());
+    if (result.success) {
+      const conv = state.conversations.find(c => c.id === id);
+      if (conv) conv.title = title.trim();
+      if (id === state.currentConversationId) state.currentConversationTitle = title.trim();
+      renderConvList();
+      updateChatHeader();
+    }
+  } catch (e) { console.error('重命名对话失败:', e); }
+}
+
+
+let renamingConvId = null;
+
+
+function showRenameConvInput(id, currentTitle) {
+  if (renamingConvId) return;
+  renamingConvId = id;
+  const item = document.querySelector(`.conv-item[data-id="${id}"]`);
+  if (!item) { renamingConvId = null; return; }
+  const titleSpan = item.querySelector('.conv-item__title');
+  if (!titleSpan) { renamingConvId = null; return; }
+  const currentText = titleSpan.textContent || currentTitle || '';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.value = currentText;
+  input.style.cssText = 'flex:1;min-width:0;background:var(--color-bg-tertiary);border:1px solid var(--color-accent);color:var(--color-text-primary);font-size:var(--text-sm);padding:2px 6px;border-radius:var(--radius-sm);outline:none;font-family:inherit;';
+  titleSpan.replaceWith(input);
+  input.focus();
+  input.select();
+  const actionsEl = item.querySelector('.conv-item__actions');
+  if (actionsEl) actionsEl.style.display = 'none';
+  const finish = async (save) => {
+    if (!renamingConvId) return;
+    const newTitle = save ? input.value.trim() : '';
+    renamingConvId = null;
+    if (actionsEl) actionsEl.style.display = '';
+    if (save && newTitle && newTitle !== currentText) {
+      await renameConversation(id, newTitle);
+    } else {
+      renderConvList();
+    }
+  };
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('click', (e) => e.stopPropagation());
+}
+
+
+async function deleteConversation(id) {
+  showConfirm('删除对话', '确定要删除这个对话吗？对话中的所有消息将被永久删除，此操作不可撤销。', async () => {
+    try {
+      const result = await window.api.conversation.delete(id);
+      if (result.success) {
+        toast('对话已删除', 'success');
+        await loadConversations();
+        if (id === state.currentConversationId) {
+          if (state.conversations.length > 0) {
+            await selectConversation(state.conversations[0].id);
+          } else {
+            state.currentConversationId = null;
+            state.currentConversationTitle = '新对话';
+            const messages = $('chatMessages');
+            messages.innerHTML = '';
+            updateEmptyState();
+            renderConvList();
+            updateChatHeader();
+          }
+        }
+      }
+    } catch (e) { console.error('删除对话失败:', e); toast('删除对话失败', 'error'); }
+  }, { danger: true });
+}
+
+
+async function selectProject(projectId) {
+  if (state.editingDocId) cancelEditDoc(true);
+  state.currentProjectId = projectId;
+  state.currentDocumentId = null;
+  state.currentConversationId = null;
+  state.currentConversationTitle = '新对话';
+  state.attachedDocs = [];
+  renderProjectLists();
+  renderDocTree();
+  renderAttachmentChips();
+  renderConvList();
+  updateChatHeader();
+  try {
+    await window.api.project.switch(projectId);
+    const projectDocs = state.documents.filter(d => d.project_id === projectId);
+    if (projectDocs.length > 0) {
+      state.currentDocumentId = projectDocs[0].id;
+      renderDocTree();
+      await selectDocument(projectDocs[0].id);
+    } else renderDocPreview();
+    await loadConversations();
+    if (state.conversations.length > 0) {
+      await selectConversation(state.conversations[0].id);
+    } else {
+      await newConversation();
+    }
+  } catch (e) { console.error('切换项目失败:', e); toast('切换项目失败', 'error'); }
+  updateConfigWarning();
+  updateEmptyState();
+}
+
+
+function useQuickPrompt(prompt) {
+  if (!state.currentProjectId) { toast('请先选择一个项目', 'error'); return; }
+  if (!state.hasLLMConfig) { toast('请先配置 API Key', 'error'); return; }
+  const input = $('chatInput');
+  input.value = prompt;
+  sendMessage();
+}
+
+
+async function doNewChat() {
+  if (!state.currentProjectId) { toast('请先选择项目', 'error'); return; }
+  const input = $('chatInput');
+  if (input) { input.value = ''; input.style.height = 'auto'; }
+  await newConversation();
+  toast('已创建新对话', 'success');
+}
+
+
+async function doClearChat() {
+  const input = $('chatInput');
+  if (!state.currentProjectId) { toast('请先选择项目', 'error'); return; }
+  if (!state.currentConversationId) return;
+  input.value = '';
+  input.style.height = 'auto';
+  showConfirm('清空对话', '确定要清空当前对话的所有消息吗？此操作不可恢复。', async () => {
+    try {
+      const result = await window.api.chat.clear(state.currentProjectId, state.currentConversationId);
+      if (result.success) {
+        const messages = $('chatMessages');
+        messages.innerHTML = '';
+        updateEmptyState();
+        toast('对话已清空', 'success');
+      } else {
+        toast('清空失败：' + result.error, 'error');
+      }
+    } catch (e) { toast('清空失败：' + e.message, 'error'); }
+  });
+}
+
+
+function showHelpMessage() {
+  const helpContent = `
+### 📖 可用命令
+
+| 命令 | 说明 |
+|------|------|
+| **/gdd [描述]** | 快速生成迷你版 GDD |
+| **/gdd mini [描述]** | 生成迷你版 GDD |
+| **/gdd standard [描述]** | 生成标准版完整 GDD |
+| **/clear** | 清空当前对话历史 |
+| **/new** | 开始新对话 |
+| **/help** | 显示此帮助信息 |
+
+**模式说明**：
+- **Ask 模式**：提问和讨论游戏设计，不会修改文档
+- **Edit 模式**：AI 可以创建和修改文档，支持添加上下文文档
+
+**快捷键**：
+- \`Enter\` 发送消息，\`Shift+Enter\` 换行
+- \`Ctrl+E\` 切换 Ask/Edit 模式
+- \`Ctrl+K\` 聚焦文档搜索
+- \`Ctrl+B\` 切换侧边栏
+- \`Ctrl+N\` 新对话
+- \`Esc\` 关闭模态框/取消编辑
+`;
+  addChatMessage('assistant', helpContent);
+}
+
+
+function handleSendClick() {
+  if (state.isLoading) {
+    cancelGeneration();
+  } else {
+    sendMessage();
+  }
+}
+
+
+async function cancelGeneration() {
+  if (!state.isLoading) return;
+  try {
+    await window.api.chat.cancel(state.currentProjectId, state.currentConversationId);
+  } catch (e) {
+    console.warn('取消生成失败:', e);
+  }
+}
+
+
+async function sendMessage(presetText) {
+  const input = $('chatInput');
+  const text = (presetText || input.value).trim();
+  if (!text || state.isLoading) return;
+  if (!state.currentProjectId) { toast('请先选择一个项目', 'error'); return; }
+  if (!state.hasLLMConfig) { toast('请先配置 API Key', 'error'); return; }
+
+  const sendText = text;
+  const localCmd = text.trim().toLowerCase();
+
+  if (localCmd === '/help' || localCmd === '/help ') {
+    addChatMessage('user', text);
+    input.value = '';
+    input.style.height = 'auto';
+    showHelpMessage();
+    return;
+  }
+  if (localCmd === '/clear' || localCmd === '/clear ') {
+    doClearChat();
+    return;
+  }
+  if (localCmd === '/new' || localCmd === '/new ') {
+    doNewChat();
+    return;
+  }
+
+  state.isLoading = true;
+  const sendBtn = $('sendBtn');
+  const sendBtnIcon = $('sendBtnIcon');
+  sendBtn.classList.add('stop-btn');
+  sendBtn.disabled = false;
+  sendBtnIcon.setAttribute('data-lucide', 'square');
+  lucide.createIcons();
+  addChatMessage('user', text);
+  if (!presetText) {
+    input.value = '';
+    input.style.height = 'auto';
+  }
+
+  isStreamingDone = false;
+  fullResponse = '';
+  gddDocumentId = null;
+  hasError = false;
+  toolSteps = [];
+  docEdits = [];
+  addTypingIndicator();
+  scheduleRender();
+
+  let frontendDsmlHit = false;
+  let dsmlPendingPrefix = '';
+  const offToken = window.api.chat.onStreamToken((data) => {
+    if (data.content && !hasError && !frontendDsmlHit) {
+      const testContent = fullResponse + dsmlPendingPrefix + data.content;
+      dsmlPendingPrefix = '';
+      // 检查完整 DSML 标记
+      const dsmlMatch = RENDERER_DSML_PATTERN.exec(testContent);
+      if (dsmlMatch) {
+        frontendDsmlHit = true;
+        fullResponse = testContent.substring(0, dsmlMatch.index);
+        console.warn('[DSML] 前端检测到DSML标记，已截断');
+        scheduleRender();
+        return;
+      }
+      // 检查尾部是否匹配 DSML 前缀（跨 token 保护）
+      const prefixMatch = RENDERER_DSML_PREFIX.exec(testContent);
+      if (prefixMatch) {
+        fullResponse = testContent.substring(0, prefixMatch.index);
+        dsmlPendingPrefix = testContent.substring(prefixMatch.index);
+        scheduleRender();
+        return;
+      }
+      fullResponse = testContent;
+      scheduleRender();
+    }
+  });
+  const offThinking = window.api.chat.onThinkingUpdate((data) => {
+    if (hasError) return;
+
+    const stepId = data.toolId || data.tool;
+    if (data.phase === 'tool_start' && data.tool) {
+      const existingIdx = toolSteps.findIndex(s => s.id === stepId);
+      if (existingIdx < 0) {
+        toolSteps.push({ id: stepId, tool: data.tool, args: data.data?.arguments, done: false, startTime: performance.now() });
+      } else {
+        toolSteps[existingIdx].args = data.data?.arguments;
+      }
+    } else if (data.phase === 'tool_call' && data.tool) {
+      const existingIdx = toolSteps.findIndex(s => s.id === stepId);
+      if (existingIdx >= 0) {
+        toolSteps[existingIdx].done = true;
+        toolSteps[existingIdx].args = data.data?.arguments;
+        toolSteps[existingIdx].durationMs = performance.now() - (toolSteps[existingIdx].startTime || performance.now());
+      } else {
+        toolSteps.push({ id: stepId, tool: data.tool, args: data.data?.arguments, done: true, durationMs: 0 });
+      }
+      if ((data.tool === 'update_document' || data.tool === 'edit_document') && data.data?.documentId && data.data.success !== false) {
+        const args = data.data.arguments || {};
+        const editSummary = args.edit_summary || (data.tool === 'edit_document' ? '文本替换' : (data.data.isOnlyRename ? '重命名' : '内容更新'));
+        let oldTextPreview = '';
+        let newTextPreview = '';
+        if (data.tool === 'edit_document') {
+          const oldT = args.old_text || '';
+          const newT = args.new_text || '';
+          const maxPreview = 120;
+          oldTextPreview = oldT.length > maxPreview ? oldT.substring(0, maxPreview) + '…' : oldT;
+          newTextPreview = newT.length > maxPreview ? newT.substring(0, maxPreview) + '…' : newT;
+        }
+        docEdits.push({
+          docId: data.data.documentId,
+          title: data.data.documentTitle || args.title || '文档',
+          versionId: data.data.versionId,
+          oldWordCount: data.data.oldWordCount,
+          newWordCount: data.data.newWordCount,
+          wordDelta: data.data.wordDelta,
+          isOnlyRename: data.data.isOnlyRename,
+          tool: data.tool,
+          editSummary,
+          oldTextPreview,
+          newTextPreview,
+        });
+      }
+    }
+    scheduleRender();
+  });
+
+  const offDone = window.api.chat.onStreamDone(async (data) => {
+    state.aiPreviewDocId = null;
+    state.aiPreviewContent = '';
+    state.aiPreviewTitle = null;
+    state.aiUpdatingDocId = null;
+    state.aiUpdatingTitle = null;
+    state.aiUpdatingMeta = null;
+    if (data.type === 'gdd_generated') {
+      gddDocumentId = data.documentId;
+    }
+    if (data.type === 'doc_created' && data.createdDocIds) {
+      for (const docId of data.createdDocIds) {
+        await refreshDoc(docId);
+        if (!state.attachedDocs.includes(docId)) {
+          state.attachedDocs.push(docId);
+        }
+        const doc = state.documents.find(d => d.id === docId);
+        if (doc && !gddDocumentId) toast(`✅ 已创建文档：${doc.title}`, 'success');
+      }
+      if (!state.currentDocumentId && data.createdDocIds.length > 0) {
+        state.currentDocumentId = data.createdDocIds[0];
+      }
+      renderAttachmentChips();
+      renderDocTree();
+    } else if (data.type === 'doc_updated' && data.updatedDocIds) {
+      for (const docId of data.updatedDocIds) {
+        await refreshDoc(docId);
+        const doc = state.documents.find(d => d.id === docId);
+        if (doc) toast(`✅ 已更新文档：${doc.title}`, 'success');
+      }
+      renderDocTree();
+      renderDocPreview();
+    }
+    if (data.content && !hasError) {
+      let finalContent = data.content;
+      if (data.truncated && !finalContent.includes('输出已达到长度上限')) {
+        finalContent += '\n\n⚠️ *输出已达到长度上限被截断，你可以发送「继续」让AI接着说完。*';
+      }
+      if (finalContent !== fullResponse) {
+        fullResponse = finalContent;
+      }
+    }
+    isStreamingDone = true;
+    toolSteps = toolSteps.map(s => ({ ...s, done: true }));
+    scheduleRender();
+  });
+
+  const offError = window.api.chat.onStreamError((data) => {
+    if (hasError) return;
+    hasError = true;
+    isStreamingDone = true;
+    state.aiPreviewDocId = null;
+    state.aiPreviewContent = '';
+    state.aiPreviewTitle = null;
+    state.aiUpdatingDocId = null;
+    state.aiUpdatingTitle = null;
+    state.aiUpdatingMeta = null;
+    const streaming = $('streamingMessage');
+    if (streaming) streaming.remove();
+    const errMsg = humanizeError(data.error);
+    addChatMessage('assistant', errMsg, null, true, sendText);
+  });
+
+  try {
+    const result = await window.api.chat.stream(sendText, state.currentProjectId, state.currentConversationId, state.currentDocumentId);
+    offToken(); offThinking(); offDone(); offError();
+    if (hasError) return;
+
+    if (result.success) {
+      await loadConversations();
+      if (state.currentConversationId) {
+        const conv = state.conversations.find(c => c.id === state.currentConversationId);
+        if (conv) state.currentConversationTitle = conv.title || '新对话';
+        updateChatHeader();
+      }
+      if (gddDocumentId) {
+        state.streamingDocId = null; state.streamingDocContent = '';
+        state.currentDocumentId = gddDocumentId;
+        setPermissionMode('edit');
+        if (!state.attachedDocs.includes(gddDocumentId)) {
+          state.attachedDocs.push(gddDocumentId);
+          if (window.api.chat.attachDoc) {
+            try { window.api.chat.attachDoc(gddDocumentId, state.currentProjectId, state.currentConversationId); } catch (_) {}
+          }
+        }
+        try {
+          const docResult = await window.api.document.get(gddDocumentId);
+          if (docResult.success && docResult.data) {
+            const existingIdx = state.documents.findIndex(d => d.id === gddDocumentId);
+            if (existingIdx >= 0) state.documents[existingIdx] = docResult.data;
+            else state.documents.unshift(docResult.data);
+          }
+        } catch (e) { console.error('加载新文档失败:', e); await loadAllDocuments(); }
+        renderAttachmentChips();
+        renderDocTree(); renderDocPreview();
+        toast('GDD 文档已生成！', 'success');
+      }
+      const reply = result.data?.content || fullResponse;
+      if (reply) {
+        const streaming = $('streamingMessage');
+        if (streaming) {
+          streaming.removeAttribute('id');
+          const bubble = streaming.querySelector('.message-bubble');
+          if (bubble) {
+            bubble.innerHTML = renderMarkdown(reply);
+            const cursor = bubble.querySelector('.streaming-cursor');
+            if (cursor) cursor.remove();
+          }
+          streaming.setAttribute('data-raw', reply);
+          const refs = gddDocumentId ? ['GDD 文档'] : [];
+          if (refs.length > 0) {
+            const existingRefs = streaming.querySelector('.message-source-refs');
+            if (existingRefs) existingRefs.remove();
+            bubble.insertAdjacentHTML('afterend', `<div class="message-source-refs">${refs.map(ref => `<span class="source-ref"><i data-lucide="file-text" class="icon-12"></i>${escapeHtml(ref)}</span>`).join('')}</div>`);
+          }
+          if (docEdits.length > 0) {
+            renderDocEditCards(streaming, docEdits);
+          }
+          const wasTruncated = (result.data?.truncated) || (reply && (reply.includes('输出已达到长度上限') || reply.includes('_（已停止）_')));
+          if (wasTruncated && !streaming.querySelector('.continue-btn')) {
+            const contentDiv = streaming.querySelector('.message-content');
+            if (contentDiv) {
+              const btn = document.createElement('button');
+              btn.className = 'continue-btn';
+              btn.innerHTML = '<i data-lucide="refresh-cw" class="icon-12"></i><span>继续生成</span>';
+              btn.addEventListener('click', () => {
+                btn.remove();
+                sendMessage('请继续');
+              });
+              contentDiv.appendChild(btn);
+            }
+          }
+          if (!streaming.querySelector('.message-meta')) {
+            const contentDiv = streaming.querySelector('.message-content');
+            if (contentDiv) {
+              contentDiv.insertAdjacentHTML('beforeend', `<div class="message-meta">
+                <span class="message-time">灵感 GDD · 刚刚</span>
+                <div class="message-actions">
+                  <button class="message-action-btn copy-btn">
+                    <i data-lucide="copy" class="icon-12"></i>
+                    <span>复制</span>
+                  </button>
+                </div>
+              </div>`);
+              const copyBtn = contentDiv.querySelector('.copy-btn');
+              if (copyBtn) {
+                copyBtn.setAttribute('data-raw', reply);
+                copyBtn.addEventListener('click', () => copyMessage(copyBtn));
+              }
+            }
+          }
+          finishStreamingMessage();
+          lucide.createIcons();
+        } else {
+          const refs = gddDocumentId ? ['GDD 文档'] : [];
+          addChatMessage('assistant', reply, refs);
+        }
+      }
+    } else {
+      if (!hasError) { const streaming = $('streamingMessage'); if (streaming) streaming.remove(); const errMsg = humanizeError(result.error); addChatMessage('assistant', errMsg, null, true, sendText); }
+    }
+  } catch (e) {
+    if (!hasError) { const streaming = $('streamingMessage'); if (streaming) streaming.remove(); const errMsg = humanizeError(e.message); addChatMessage('assistant', errMsg, null, true, sendText); }
+  } finally {
+    state.isLoading = false;
+    sendBtn.classList.remove('stop-btn');
+    sendBtnIcon.setAttribute('data-lucide', 'send');
+    sendBtn.disabled = !state.hasLLMConfig || !state.currentProjectId;
+    lucide.createIcons();
+    input.focus();
+  }
+}
+
+
+function handleChatKeydown(e) {
+  if (handleCommandKeydown(e)) return;
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+}
+
+
+function autoResizeTextarea(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 120) + 'px'; }
+
+
+function setPermissionMode(mode, skipNotify) {
+  if (mode !== 'ask' && mode !== 'edit') return;
+  state.permissionMode = mode;
+  const lockBtn = $('modeLockBtn');
+  const lockIcon = $('modeLockIcon');
+  const workspace = $('workspace');
+  const input = $('chatInput');
+  const quickBtn = $('gddQuickBtn');
+
+  const isReadOnly = mode === 'ask';
+  if (lockBtn) lockBtn.classList.toggle('locked', isReadOnly);
+  if (lockIcon) lockIcon.setAttribute('data-lucide', isReadOnly ? 'lock' : 'lock-open');
+  if (workspace) {
+    workspace.classList.toggle('edit-mode', !isReadOnly);
+    workspace.classList.toggle('readonly-mode', isReadOnly);
+  }
+  if (quickBtn) quickBtn.disabled = isReadOnly;
+
+  if (isReadOnly) {
+    state.attachedDocs = [];
+    if (window.api.chat.clearAttachments) {
+      try { window.api.chat.clearAttachments(state.currentProjectId, state.currentConversationId); } catch (_) {}
+    }
+    if (input) input.placeholder = '只读模式：我只能回答你的问题，不会修改文档... (点击锁图标切换回编辑模式)';
+  } else {
+    if (input) input.placeholder = '描述你的游戏想法，例如：做一个赛博朋克题材的Roguelike卡牌游戏... (Enter发送)';
+  }
+  renderAttachmentChips();
+
+  if (!skipNotify && window.api.chat.setMode) {
+    try { window.api.chat.setMode(mode, state.currentProjectId, state.currentConversationId); } catch (_) {}
+  }
+  lucide.createIcons();
+}
+
+
+function toggleReadOnlyMode() {
+  const newMode = state.permissionMode === 'edit' ? 'ask' : 'edit';
+  if (newMode === 'ask') {
+    toast('已切换到只读模式 · AI 只会回答问题，不会修改你的文档', 'info');
+  } else {
+    toast('已切换到编辑模式 · AI 可以创建和修改文档', 'success');
+  }
+  setPermissionMode(newMode);
+}
+
+
+async function undoDocEdit(versionId, docId, btnEl) {
+  try {
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<span style="opacity:0.6">撤销中...</span>';
+    const result = await window.api.document.versionRollback(versionId);
+    if (result.success) {
+      toast('已撤销修改', 'success');
+      const card = btnEl.closest('.doc-edit-card');
+      if (card) {
+        card.style.opacity = '0.5';
+        card.style.pointerEvents = 'none';
+        btnEl.innerHTML = '<i data-lucide="check" class="icon-12"></i>已撤销';
+      }
+      await refreshDoc(docId);
+      renderDocTree();
+      renderDocPreview();
+      renderAttachmentChips();
+      lucide.createIcons();
+    } else {
+      toast('撤销失败：' + (result.error || '未知错误'), 'error');
+      btnEl.disabled = false;
+      btnEl.innerHTML = '<i data-lucide="undo-2" class="icon-12"></i>撤销修改';
+      lucide.createIcons();
+    }
+  } catch (e) {
+    toast('撤销失败：' + e.message, 'error');
+    btnEl.disabled = false;
+    btnEl.innerHTML = '<i data-lucide="undo-2" class="icon-12"></i>撤销修改';
+    lucide.createIcons();
+  }
+}
+
+
+function renderAttachmentChips() {
+  const chipsContainer = $('attachmentChips');
+  const attachBtn = $('attachCurrentDocBtn');
+  const attachmentsBar = $('attachmentsBar');
+  const attachmentsLabel = attachmentsBar?.querySelector('.attachments-label');
+  if (!chipsContainer) return;
+  let html = '';
+
+  const isCurrentAttached = state.currentDocumentId && state.attachedDocs.includes(state.currentDocumentId);
+  const isEditMode = state.permissionMode === 'edit';
+  const hasImplicit = !!(state.currentDocumentId && !isCurrentAttached);
+  const hasManual = state.attachedDocs.length > 0;
+  const hasAny = hasImplicit || hasManual;
+
+  if (state.currentDocumentId && !isCurrentAttached) {
+    const doc = state.documents.find(d => d.id === state.currentDocumentId);
+    const title = doc ? (doc.title || '未命名文档') : '当前文档';
+    html += `
+      <div class="attachment-chip attachment-chip--implicit" onclick="selectDocument('${state.currentDocumentId}')" title="当前打开文档（自动在上下文中）">
+        <i data-lucide="eye" class="icon-12"></i>
+        <span>${escapeHtml(title)}</span>
+        <span style="font-size:10px;color:var(--color-text-tertiary);margin-left:2px;">当前</span>
+      </div>
+    `;
+  }
+
+  for (const docId of state.attachedDocs) {
+    const doc = state.documents.find(d => d.id === docId);
+    const title = doc ? (doc.title || '未命名文档') : '文档';
+    const isCurrent = docId === state.currentDocumentId;
+    html += `
+      <div class="attachment-chip${isCurrent ? ' attachment-chip--current' : ''}" onclick="selectDocument('${docId}')">
+        <i data-lucide="file-text" class="icon-12"></i>
+        <span>${escapeHtml(title)}</span>
+        ${isCurrent ? '<span style="font-size:10px;color:var(--color-accent);margin-left:2px;">当前</span>' : ''}
+        <button class="chip-remove" onclick="event.stopPropagation(); detachDoc('${docId}')" title="移除">
+          <i data-lucide="x" class="icon-10"></i>
+        </button>
+      </div>
+    `;
+  }
+
+  chipsContainer.innerHTML = html;
+  lucide.createIcons({ root: chipsContainer });
+
+  if (attachmentsBar) {
+    attachmentsBar.style.display = hasAny ? 'flex' : 'none';
+  }
+  if (attachmentsLabel) {
+    attachmentsLabel.style.display = hasManual ? '' : 'none';
+  }
+  if (attachBtn) {
+    if (!isEditMode || !state.currentDocumentId || isCurrentAttached) {
+      attachBtn.style.display = 'none';
+    } else {
+      attachBtn.style.display = '';
+    }
+  }
+}
+
+
+async function attachCurrentDoc() {
+  const docId = state.currentDocumentId;
+  if (!docId) {
+    toast('请先打开一个文档', 'error');
+    return;
+  }
+  if (state.attachedDocs.includes(docId)) {
+    toast('文档已在上下文中', 'info');
+    return;
+  }
+  try {
+    if (window.api.chat.attachDoc) {
+      await window.api.chat.attachDoc(docId, state.currentProjectId, state.currentConversationId);
+    }
+    state.attachedDocs.push(docId);
+    renderAttachmentChips();
+    renderDocTree();
+    setPermissionMode('edit');
+    const input = $('chatInput');
+    if (input) input.focus();
+    toast('文档已添加到上下文', 'success');
+  } catch (e) {
+    toast('添加文档失败：' + e.message, 'error');
+  }
+}
+
+
+async function detachDoc(docId) {
+  try {
+    if (window.api.chat.detachDoc) {
+      await window.api.chat.detachDoc(docId, state.currentProjectId, state.currentConversationId);
+    }
+    state.attachedDocs = state.attachedDocs.filter(id => id !== docId);
+    renderAttachmentChips();
+    renderDocTree();
+  } catch (e) {
+    toast('移除文档失败：' + e.message, 'error');
+  }
+}
+
+
+async function attachDocToContext(docId) {
+  if (state.attachedDocs.includes(docId)) return;
+  try {
+    if (window.api.chat.attachDoc) {
+      await window.api.chat.attachDoc(docId, state.currentProjectId, state.currentConversationId);
+    }
+    state.attachedDocs.push(docId);
+    renderAttachmentChips();
+    renderDocTree();
+    const doc = state.documents.find(d => d.id === docId);
+    if (doc) toast(`已添加「${doc.title}」到上下文`, 'success');
+  } catch (e) {
+    toast('添加文档失败：' + e.message, 'error');
+  }
+}
+
+
+async function detachDocFromContext(docId) {
+  try {
+    if (window.api.chat.detachDoc) {
+      await window.api.chat.detachDoc(docId, state.currentProjectId, state.currentConversationId);
+    }
+    state.attachedDocs = state.attachedDocs.filter(id => id !== docId);
+    renderAttachmentChips();
+    renderDocTree();
+    const doc = state.documents.find(d => d.id === docId);
+    if (doc) toast(`已从上下文移除「${doc.title}」`, 'info');
+  } catch (e) {
+    toast('移除文档失败：' + e.message, 'error');
+  }
+}
+
+
+function quickStartGDD() {
+  const input = $('chatInput');
+  if (!input) return;
+  input.value = '/gdd ';
+  input.focus();
+  autoResizeTextarea(input);
+  showCommandSuggestions('/gdd');
+}
+
+
+function startAiEditFromDoc() {
+  if (!state.currentDocumentId) {
+    toast('请先打开一个文档', 'error');
+    return;
+  }
+  if (state.isLoading) return;
+  setPermissionMode('edit');
+  if (!state.attachedDocs.includes(state.currentDocumentId)) {
+    state.attachedDocs.push(state.currentDocumentId);
+    if (window.api.chat.attachDoc) {
+      try { window.api.chat.attachDoc(state.currentDocumentId, state.currentProjectId, state.currentConversationId); } catch (_) {}
+    }
+    renderAttachmentChips();
+  }
+  const input = $('chatInput');
+  if (input) input.focus();
+}
+

@@ -1,0 +1,51 @@
+﻿document.addEventListener('DOMContentLoaded', async () => {
+  lucide.createIcons();
+  checkLLMConfig();
+  loadProjects();
+  setupCommandSuggestions();
+  setupDocumentStreaming();
+  setupDocumentEvents();
+  setupGlobalKeyboard();
+  setupSelectionEdit();
+  setupModalBackdropClose();
+  document.addEventListener('click', (e) => {
+    const wrapper = $('chatInputWrapper');
+    if (wrapper && !wrapper.contains(e.target)) hideCommandSuggestions();
+    const switcher = $('projectSwitcher');
+    const dropdown = $('projectDropdown');
+    if (switcher && dropdown && !switcher.contains(e.target)) dropdown.classList.remove('show');
+  });
+  try {
+    const result = await window.api.window.isMaximized();
+    if (result && result.success && result.data) state.isMaximized = !!result.data.isMaximized;
+    updateMaximizeIcon();
+  } catch (_) {}
+  if (window.api.window.onMaximizedChange) {
+    window.api.window.onMaximizedChange((maxed) => {
+      state.isMaximized = maxed;
+      updateMaximizeIcon();
+    });
+  }
+  try {
+    if (window.api.chat.getMode) {
+      const modeResult = await window.api.chat.getMode();
+      if (modeResult && modeResult.success && modeResult.data) {
+        state.permissionMode = modeResult.data.mode || 'edit';
+        state.attachedDocs = modeResult.data.attachedDocIds || [];
+      }
+    }
+  } catch (_) {}
+  setPermissionMode(state.permissionMode, true);
+  if (window.api.chat.onModeChanged) {
+    window.api.chat.onModeChanged((data) => {
+      const newMode = data?.mode || data;
+      if (newMode !== state.permissionMode) {
+        state.attachedDocs = data?.attachedDocIds || state.attachedDocs;
+        setPermissionMode(newMode, true);
+        renderAttachmentChips();
+      }
+    });
+  }
+  syncSidebarLayout(true);
+  window.addEventListener('resize', () => syncSidebarLayout(false));
+});

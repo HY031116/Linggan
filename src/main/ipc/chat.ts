@@ -1255,8 +1255,7 @@ ${selectedText}
         }
 
         const idx = occurrences[0];
-        const newContent =
-          content.slice(0, idx) + newText + content.slice(idx + oldText.length);
+        const newContent = content.slice(0, idx) + newText + content.slice(idx + oldText.length);
 
         const versionId = updateDocument(docId, doc.title, newContent, false, 'ai_edit');
 
