@@ -27,6 +27,8 @@ const state = {
   sidebarOpen: true,
   isMaximized: false,
   searchQuery: '',
+  tocVisible: false,
+  docActionsMenuOpen: false,
   selectionEdit: {
     active: false,
     docId: null,

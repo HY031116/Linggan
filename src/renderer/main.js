@@ -1,4 +1,4 @@
-﻿document.addEventListener('DOMContentLoaded', async () => {
+document.addEventListener('DOMContentLoaded', async () => {
   lucide.createIcons();
   checkLLMConfig();
   loadProjects();
@@ -6,6 +6,7 @@
   setupDocumentStreaming();
   setupDocumentEvents();
   setupGlobalKeyboard();
+  setupGlobalClick();
   setupSelectionEdit();
   setupModalBackdropClose();
   document.addEventListener('click', (e) => {

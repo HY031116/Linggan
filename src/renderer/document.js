@@ -308,6 +308,12 @@ function renderDocPreview() {
     statusBadges += `<span class="badge badge--streaming" style="background:var(--color-accent-bg-strong);color:var(--color-accent);border-color:var(--color-accent-border);"><span class="badge--streaming-dot"></span>预览</span>`;
   }
 
+  const renderedHtml = renderContent(displayDoc.content || '', isStreaming || isAiPreview);
+  const showToc = !isEditing && !isStreaming && !isAiPreview;
+  const tocItems = showToc ? extractDocToc(renderedHtml) : [];
+  const hasToc = tocItems.length >= 3;
+  const tocHtml = hasToc ? renderDocToc(tocItems) : '';
+
   let actionButtons;
   const disableActions = isStreaming || isAiUpdating;
   if (isEditing) {
@@ -318,21 +324,34 @@ function renderDocPreview() {
       </button>`;
   } else {
     actionButtons = `
+      ${hasToc ? `<button class="btn-secondary-sm ${state.tocVisible ? 'active' : ''}" onclick="toggleToc()" title="目录" aria-label="目录" ${disableActions ? 'disabled' : ''}>
+        <i data-lucide="list" class="icon-14"></i>
+      </button>` : ''}
       <button class="btn-secondary-sm" onclick="startEditDoc()" ${disableActions ? 'disabled' : ''}>
         <i data-lucide="pencil" class="icon-14"></i>编辑
       </button>
       <button class="btn-primary-sm" onclick="startAiEditFromDoc()" ${disableActions ? 'disabled' : ''}>
         <i data-lucide="wand-2" class="icon-14"></i>AI编辑
       </button>
-      <button class="btn-secondary-sm" onclick="openVersionHistory()" ${disableActions ? 'disabled' : ''}>
-        <i data-lucide="history" class="icon-14"></i>历史
-      </button>
-      <button class="btn-secondary-sm" onclick="exportCurrentDoc()" ${disableActions ? 'disabled' : ''}>
-        <i data-lucide="download" class="icon-14"></i>导出
-      </button>
-      <button class="btn-secondary-sm btn-danger-sm" onclick="deleteCurrentDoc()" ${disableActions ? 'disabled' : ''}>
-        <i data-lucide="trash-2" class="icon-14"></i>
-      </button>`;
+      <div class="doc-actions-menu-wrapper">
+        <button class="btn-secondary-sm" onclick="toggleDocActionsMenu(event)" title="更多" aria-label="更多">
+          <i data-lucide="more-horizontal" class="icon-14"></i>
+        </button>
+        ${state.docActionsMenuOpen ? `
+          <div class="doc-actions-dropdown">
+            <button class="doc-actions-item" onclick="closeDocActionsMenu(); openVersionHistory();" ${disableActions ? 'disabled' : ''}>
+              <i data-lucide="history" class="icon-14"></i>历史
+            </button>
+            <button class="doc-actions-item" onclick="closeDocActionsMenu(); exportCurrentDoc();" ${disableActions ? 'disabled' : ''}>
+              <i data-lucide="download" class="icon-14"></i>导出
+            </button>
+            <div class="doc-actions-divider"></div>
+            <button class="doc-actions-item doc-actions-item--danger" onclick="closeDocActionsMenu(); deleteCurrentDoc();" ${disableActions ? 'disabled' : ''}>
+              <i data-lucide="trash-2" class="icon-14"></i>删除
+            </button>
+          </div>
+        ` : ''}
+      </div>`;
   }
 
   const aiBanner = (!isEditing && !isStreaming && state.aiUpdatingDocId && state.aiUpdatingDocId !== doc.id) ? `
@@ -394,10 +413,6 @@ function renderDocPreview() {
     return html;
   };
 
-  const renderedHtml = renderContent(displayDoc.content || '', isStreaming || isAiPreview);
-  const showToc = !isEditing && !isStreaming && !isAiPreview;
-  const tocHtml = showToc ? renderDocToc(extractDocToc(renderedHtml)) : '';
-
   const contentArea = isEditing ? `
     <textarea id="docEditor" class="doc-editor-textarea" spellcheck="false">${escapeHtml(doc.content || '')}</textarea>
     <div class="doc-editor-statusbar">
@@ -412,9 +427,14 @@ function renderDocPreview() {
     </div>
   ` : `
     <div class="doc-preview-body">
-      <div class="doc-preview-toc" id="docPreviewToc">
-        ${tocHtml}
-      </div>
+      ${hasToc ? `
+        <div class="doc-preview-toc-backdrop${state.tocVisible ? ' visible' : ''}" onclick="toggleToc()"></div>
+        <div class="doc-preview-toc${state.tocVisible ? ' visible' : ''}" id="docPreviewToc">
+          <div class="doc-preview-toc-inner">
+            ${tocHtml}
+          </div>
+        </div>
+      ` : ''}
       <div class="doc-preview-content${isStreaming ? ' ai-streaming' : ''}${isAiPreview ? ' ai-preview' : ''}">
         ${renderedHtml}
       </div>
@@ -451,6 +471,26 @@ function renderDocPreview() {
   if (state.selectionEdit.active && !isEditing) {
     renderSelectionEditPanel();
   }
+}
+
+
+function toggleToc() {
+  state.tocVisible = !state.tocVisible;
+  renderDocPreview();
+}
+
+
+function toggleDocActionsMenu(event) {
+  if (event) event.stopPropagation();
+  state.docActionsMenuOpen = !state.docActionsMenuOpen;
+  renderDocPreview();
+}
+
+
+function closeDocActionsMenu() {
+  if (!state.docActionsMenuOpen) return;
+  state.docActionsMenuOpen = false;
+  renderDocPreview();
 }
 
 
