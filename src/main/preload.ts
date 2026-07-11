@@ -87,11 +87,21 @@ contextBridge.exposeInMainWorld('api', {
       safeInvoke('chat:detach-doc', { docId, projectId, conversationId }),
     clearAttachments: (projectId?: string, conversationId?: string) =>
       safeInvoke('chat:clear-attachments', { projectId, conversationId }),
-    editSelection: (docId: string, selectedText: string, instruction: string) =>
-      safeInvoke('chat:edit-selection', { docId, selectedText, instruction }),
+    editSelection: (
+      docId: string,
+      selectedText: string,
+      prefix: string,
+      suffix: string,
+      instruction: string,
+    ) => safeInvoke('chat:edit-selection', { docId, selectedText, prefix, suffix, instruction }),
     cancelEditSelection: () => safeInvoke('chat:edit-selection:cancel'),
-    applySelectionEdit: (docId: string, oldText: string, newText: string) =>
-      safeInvoke('chat:apply-selection-edit', { docId, oldText, newText }),
+    applySelectionEdit: (
+      docId: string,
+      oldText: string,
+      prefix: string,
+      suffix: string,
+      newText: string,
+    ) => safeInvoke('chat:apply-selection-edit', { docId, oldText, prefix, suffix, newText }),
     onStreamToken: (callback: (data: unknown) => void) => safeOn('chat:stream-token', callback),
     onStreamDone: (callback: (data: unknown) => void) => safeOn('chat:stream-done', callback),
     onStreamError: (callback: (data: unknown) => void) => safeOn('chat:stream-error', callback),

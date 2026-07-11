@@ -33,6 +33,8 @@ const state = {
     active: false,
     docId: null,
     selectedText: '',
+    prefix: '',
+    suffix: '',
     instruction: '',
     streamingText: '',
     streaming: false,

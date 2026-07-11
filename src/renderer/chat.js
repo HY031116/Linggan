@@ -1,4 +1,4 @@
-﻿function setupCommandSuggestions() {
+function setupCommandSuggestions() {
   const listEl = $('commandList');
   if (listEl) {
     listEl.addEventListener('mousedown', (e) => {
@@ -401,7 +401,8 @@ function showHelpMessage() {
 **快捷键**：
 - \`Enter\` 发送消息，\`Shift+Enter\` 换行
 - \`Ctrl+E\` 切换 Ask/Edit 模式
-- \`Ctrl+K\` 聚焦文档搜索
+- \`Ctrl+K\` 聚焦文档搜索（选中文字时启动 AI 选区编辑）
+- \`Ctrl+Shift+E\` AI 选区编辑
 - \`Ctrl+B\` 切换侧边栏
 - \`Ctrl+N\` 新对话
 - \`Esc\` 关闭模态框/取消编辑

@@ -1,4 +1,39 @@
-﻿function setupSelectionEdit() {
+function getSelectionContext(contentEl, range) {
+  const selectedText = range.toString();
+  const CONTEXT_LEN = 50;
+
+  const fullText = contentEl.textContent || '';
+
+  const preRange = document.createRange();
+  preRange.selectNodeContents(contentEl);
+  preRange.setEnd(range.startContainer, range.startOffset);
+  const beforeText = preRange.toString();
+
+  const postRange = document.createRange();
+  postRange.selectNodeContents(contentEl);
+  postRange.setStart(range.endContainer, range.endOffset);
+  const afterText = postRange.toString();
+
+  const prefix = beforeText.slice(-CONTEXT_LEN);
+  const suffix = afterText.slice(0, CONTEXT_LEN);
+
+  return { selectedText, prefix, suffix };
+}
+
+function captureSelectionFromDOM() {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return null;
+  const range = sel.getRangeAt(0);
+  const contentEl = range.commonAncestorContainer.nodeType === 3
+    ? range.commonAncestorContainer.parentElement?.closest('.doc-preview-content')
+    : range.commonAncestorContainer.closest?.('.doc-preview-content');
+  if (!contentEl || !contentEl.contains(range.commonAncestorContainer)) return null;
+  const text = sel.toString().trim();
+  if (text.length < 2) return null;
+  return { contentEl, range, ...getSelectionContext(contentEl, range) };
+}
+
+function setupSelectionEdit() {
   window.api.chat.onEditSelectionToken((data) => {
     if (!data || !state.selectionEdit.streaming) return;
     state.selectionEdit.streamingText += data.token || '';
@@ -29,21 +64,19 @@
     const contentEl = e.target.closest('.doc-preview-content');
     if (!contentEl) { hideSelectionBubble(); return; }
     setTimeout(() => {
-      const sel = window.getSelection();
-      const text = sel ? sel.toString().trim() : '';
-      if (text.length < 2) { hideSelectionBubble(); return; }
-      if (!sel || !sel.rangeCount) return;
-      const range = sel.getRangeAt(0);
-      if (!contentEl.contains(range.commonAncestorContainer)) { hideSelectionBubble(); return; }
-      showSelectionBubble(contentEl, range, text);
+      const ctx = captureSelectionFromDOM();
+      if (!ctx) { hideSelectionBubble(); return; }
+      showSelectionBubble(ctx.contentEl, ctx.range, ctx.selectedText, ctx.prefix, ctx.suffix);
     }, 10);
   });
 }
 
 
-function showSelectionBubble(contentEl, range, text) {
+function showSelectionBubble(contentEl, range, text, prefix, suffix) {
   hideSelectionBubble();
   state.selectionEdit.selectedText = text;
+  state.selectionEdit.prefix = prefix || '';
+  state.selectionEdit.suffix = suffix || '';
   const card = contentEl.closest('.doc-preview-card');
   if (!card) return;
   const bubble = document.createElement('div');
@@ -84,6 +117,24 @@ function startSelectionEdit() {
 }
 
 
+function triggerSelectionEditFromShortcut() {
+  const ctx = captureSelectionFromDOM();
+  if (!ctx) { toast('请先在文档区域选中文本', 'info'); return; }
+  hideSelectionBubble();
+  window.getSelection()?.removeAllRanges();
+  state.selectionEdit.selectedText = ctx.selectedText;
+  state.selectionEdit.prefix = ctx.prefix;
+  state.selectionEdit.suffix = ctx.suffix;
+  state.selectionEdit.active = true;
+  state.selectionEdit.docId = state.currentDocumentId;
+  state.selectionEdit.instruction = '';
+  state.selectionEdit.streamingText = '';
+  state.selectionEdit.streaming = false;
+  state.selectionEdit.done = false;
+  renderSelectionEditPanel();
+}
+
+
 function renderSelectionEditPanel() {
   const existing = $('selectionEditPanel');
   if (existing) existing.remove();
@@ -94,6 +145,7 @@ function renderSelectionEditPanel() {
 
   const se = state.selectionEdit;
   const selectedWordCount = countWords(se.selectedText);
+  const isAskMode = state.permissionMode === 'ask';
   let panelHTML = '';
 
   if (!se.streaming && !se.done) {
@@ -118,7 +170,6 @@ function renderSelectionEditPanel() {
       </div>
     `;
   } else {
-    const isAskMode = state.permissionMode === 'ask';
     const closeBtn = `<button class="btn-secondary-sm" onclick="closeSelectionEdit()" style="padding:2px 6px;" aria-label="关闭" tabindex="-1"><i aria-hidden="true" data-lucide="x" class="icon-14"></i></button>`;
     const streamingBadge = se.streaming ? '<span class="badge badge--streaming"><span class="badge--streaming-dot"></span>生成中</span>' : '';
     const streamingActions = se.streaming ? `
@@ -218,6 +269,8 @@ function submitSelectionEdit() {
   window.api.chat.editSelection(
     state.selectionEdit.docId,
     state.selectionEdit.selectedText,
+    state.selectionEdit.prefix,
+    state.selectionEdit.suffix,
     instruction,
   );
 }
@@ -229,6 +282,8 @@ async function acceptSelectionEdit() {
   const result = await window.api.chat.applySelectionEdit(
     se.docId,
     se.selectedText,
+    se.prefix,
+    se.suffix,
     se.streamingText,
   );
   if (result.success) {
@@ -268,6 +323,8 @@ function closeSelectionEdit() {
   state.selectionEdit.active = false;
   state.selectionEdit.docId = null;
   state.selectionEdit.selectedText = '';
+  state.selectionEdit.prefix = '';
+  state.selectionEdit.suffix = '';
   state.selectionEdit.instruction = '';
   state.selectionEdit.streamingText = '';
   state.selectionEdit.streaming = false;
@@ -275,4 +332,3 @@ function closeSelectionEdit() {
   const panel = $('selectionEditPanel');
   if (panel) { releaseFocusWithin(panel); panel.remove(); }
 }
-

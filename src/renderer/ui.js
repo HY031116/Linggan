@@ -183,6 +183,19 @@ function setupGlobalKeyboard() {
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
       e.preventDefault();
+      const sel = window.getSelection();
+      const selText = sel ? sel.toString().trim() : '';
+      const hasDocSelection = selText.length >= 2 && sel.rangeCount > 0 && (() => {
+        const r = sel.getRangeAt(0);
+        const el = r.commonAncestorContainer.nodeType === 3
+          ? r.commonAncestorContainer.parentElement?.closest('.doc-preview-content')
+          : r.commonAncestorContainer.closest?.('.doc-preview-content');
+        return !!el && !state.editingDocId && !state.selectionEdit.active;
+      })();
+      if (hasDocSelection) {
+        triggerSelectionEditFromShortcut();
+        return;
+      }
       const searchInput = $('docSearchInput') || $('mobileSearchInput');
       if (searchInput) { searchInput.focus(); searchInput.select(); }
       return;
@@ -213,16 +226,7 @@ function setupGlobalKeyboard() {
     }
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'E') {
       e.preventDefault();
-      const sel = window.getSelection();
-      const text = sel ? sel.toString().trim() : '';
-      if (text.length < 2) { toast('请先选中文本', 'info'); return; }
-      const range = sel.rangeCount ? sel.getRangeAt(0) : null;
-      const contentEl = range ? (range.commonAncestorContainer.nodeType === 3
-        ? range.commonAncestorContainer.parentElement?.closest('.doc-preview-content')
-        : range.commonAncestorContainer.closest?.('.doc-preview-content')) : null;
-      if (!contentEl) { toast('请在文档预览区域选中文本', 'info'); return; }
-      state.selectionEdit.selectedText = text;
-      startSelectionEdit();
+      triggerSelectionEditFromShortcut();
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key === 's') {
