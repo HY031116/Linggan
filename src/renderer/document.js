@@ -1,4 +1,4 @@
-﻿function setupDocumentStreaming() {
+function setupDocumentStreaming() {
   window.api.document.onStreamingStart((data) => {
     const { documentId, title } = data;
     state.streamingDocId = documentId;
@@ -394,6 +394,9 @@ function renderDocPreview() {
     return html;
   };
 
+  const renderedHtml = renderContent(displayDoc.content || '', isStreaming || isAiPreview);
+  const tocHtml = isEditing ? '' : renderDocToc(extractDocToc(renderedHtml));
+
   const contentArea = isEditing ? `
     <textarea id="docEditor" class="doc-editor-textarea" spellcheck="false">${escapeHtml(doc.content || '')}</textarea>
     <div class="doc-editor-statusbar">
@@ -407,8 +410,13 @@ function renderDocPreview() {
       </div>
     </div>
   ` : `
-    <div class="doc-preview-content${isStreaming ? ' ai-streaming' : ''}${isAiPreview ? ' ai-preview' : ''}">
-      ${renderContent(displayDoc.content || '', isStreaming || isAiPreview)}
+    <div class="doc-preview-body">
+      <div class="doc-preview-toc" id="docPreviewToc">
+        ${tocHtml}
+      </div>
+      <div class="doc-preview-content${isStreaming ? ' ai-streaming' : ''}${isAiPreview ? ' ai-preview' : ''}">
+        ${renderedHtml}
+      </div>
     </div>`;
 
   card.innerHTML = `
@@ -433,6 +441,9 @@ function renderDocPreview() {
       setupEditorShortcuts(editor);
       updateEditorStatus();
     }
+  } else {
+    setupTocObserver();
+    setupTocClickHandlers();
   }
   lucide.createIcons();
   if (state.selectionEdit.active && !isEditing) {
@@ -444,6 +455,104 @@ function renderDocPreview() {
 function jumpToAiDoc() {
   if (state.aiUpdatingDocId) {
     selectDocument(state.aiUpdatingDocId);
+  }
+}
+
+
+function extractDocToc(html) {
+  if (!html) return [];
+  const items = [];
+  const re = /<(h[1-6])([^>]*) id="([^"]+)"[^>]*>(.*?)<\/\1>/gi;
+  let match;
+  while ((match = re.exec(html)) !== null) {
+    const level = parseInt(match[1].substring(1), 10);
+    const id = match[3];
+    const text = match[4].replace(/<[^>]+>/g, '').replace(/#\s*$/, '').trim();
+    if (text) items.push({ level, id, text });
+  }
+  return items;
+}
+
+
+function renderDocToc(items) {
+  if (!items || items.length < 3) return '';
+  const minLevel = Math.min(...items.map(i => i.level));
+  return `
+    <div class="doc-toc-header">
+      <i data-lucide="list" class="icon-12"></i>
+      <span>目录</span>
+    </div>
+    <nav class="doc-toc-nav" aria-label="文档目录">
+      ${items.map(item => {
+        const indent = item.level - minLevel;
+        return `<a href="#${item.id}" class="doc-toc-link doc-toc-link--${item.level}" data-target="${item.id}" style="padding-left: calc(var(--space-2) + ${indent} * var(--space-3));">${escapeHtml(item.text)}</a>`;
+      }).join('')}
+    </nav>
+  `;
+}
+
+
+let tocObserver = null;
+let tocScrollHandler = null;
+
+function setupTocObserver() {
+  const tocEl = $('docPreviewToc');
+  const contentEl = document.querySelector('.doc-preview-content');
+  if (!tocEl || !contentEl) return;
+
+  if (tocObserver) { tocObserver.disconnect(); tocObserver = null; }
+  if (tocScrollHandler) { contentEl.removeEventListener('scroll', tocScrollHandler); tocScrollHandler = null; }
+
+  const headings = contentEl.querySelectorAll('.doc-heading[id]');
+  if (headings.length === 0) return;
+
+  const updateActive = () => {
+    const tocRect = tocEl.getBoundingClientRect();
+    const offset = tocRect.top + 24;
+    let activeId = '';
+    for (const h of headings) {
+      const rect = h.getBoundingClientRect();
+      if (rect.top <= offset + 40) {
+        activeId = h.id;
+      } else {
+        break;
+      }
+    }
+    tocEl.querySelectorAll('.doc-toc-link').forEach(link => {
+      const isActive = link.getAttribute('data-target') === activeId;
+      link.classList.toggle('active', isActive);
+      if (isActive) {
+        link.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+    });
+  };
+
+  tocScrollHandler = () => updateActive();
+  contentEl.addEventListener('scroll', tocScrollHandler, { passive: true });
+  setTimeout(updateActive, 50);
+}
+
+
+function setupTocClickHandlers() {
+  const tocEl = $('docPreviewToc');
+  const contentEl = document.querySelector('.doc-preview-content');
+  if (!tocEl || !tocEl.dataset._tocClickBound) {
+    if (tocEl) tocEl.dataset._tocClickBound = '1';
+  }
+  if (tocEl && !tocEl._tocClickHandler) {
+    tocEl._tocClickHandler = (e) => {
+      const link = e.target.closest('.doc-toc-link');
+      if (!link) return;
+      e.preventDefault();
+      const targetId = link.getAttribute('data-target');
+      const target = contentEl?.querySelector(`#${CSS.escape(targetId)}`);
+      if (target && contentEl) {
+        const headerOffset = 80;
+        const top = target.offsetTop - headerOffset;
+        contentEl.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      }
+    };
+    tocEl.addEventListener('click', tocEl._tocClickHandler);
   }
 }
 

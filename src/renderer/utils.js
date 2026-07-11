@@ -59,10 +59,33 @@ const renderMarkdown = (text) => {
     let html = marked.parse(cleanText);
     html = html.replace(/<table>/g, '<div class="table-wrapper"><table>');
     html = html.replace(/<\/table>/g, '</table></div>');
+    html = addHeadingAnchors(html);
     return html;
   } catch (e) {
     return '<p>' + escapeHtml(sanitizeDsml(text)) + '</p>';
   }
+};
+
+
+const addHeadingAnchors = (html) => {
+  if (!html) return html;
+  const seen = new Set();
+  return html.replace(/<(h[1-6])([^>]*)>(.*?)<\/\1>/gi, (match, tag, attrs, content) => {
+    const text = content.replace(/<[^>]+>/g, '').trim();
+    if (!text) return match;
+    let baseId = text.toLowerCase()
+      .replace(/[^\u4e00-\u9fa5a-zA-Z0-9\s-]/g, '')
+      .replace(/\s+/g, '-')
+      .substring(0, 60) || 'heading';
+    let id = baseId;
+    let counter = 1;
+    while (seen.has(id)) {
+      id = `${baseId}-${counter++}`;
+    }
+    seen.add(id);
+    const cleanAttrs = attrs.replace(/\bid=["'][^"']*["']/gi, '').trim();
+    return `<${tag}${cleanAttrs ? ' ' + cleanAttrs : ''} id="${id}" class="doc-heading">${content}<a href="#${id}" class="doc-heading-anchor" aria-label="锚点">#</a></${tag}>`;
+  });
 };
 
 
