@@ -241,7 +241,7 @@ function setupEditorShortcuts(editor) {
 }
 
 
-function renderDocPreview() {
+function renderDocPreview(onComplete) {
   const card = $('docPreviewCard');
   if (!state.currentDocumentId) {
     const hasDocs = state.documents.some(d => d.project_id === state.currentProjectId);
@@ -250,33 +250,33 @@ function renderDocPreview() {
       : (state.currentProjectId && state.hasLLMConfig
         ? `<p>开始对话生成你的第一个游戏设计文档</p>
            <button class="btn-primary" onclick="useQuickPrompt('帮我生成一份完整的游戏设计文档')" style="margin-top:var(--space-4);">
-             <i data-lucide="sparkles" class="icon-16"></i>
+             <i aria-hidden="true" data-lucide="sparkles" class="icon-16"></i>
              <span>生成 GDD</span>
            </button>`
         : (!state.currentProjectId
           ? `<p>选择或创建项目后，即可生成和查看文档</p>`
           : `<p>请先配置 AI 模型才能生成文档</p>
              <button class="btn-secondary" onclick="openSettingsModal()" style="margin-top:var(--space-4);">
-               <i data-lucide="settings" class="icon-16"></i>
+               <i aria-hidden="true" data-lucide="settings" class="icon-16"></i>
                <span>去配置</span>
              </button>`));
 
     const aiBanner = state.aiUpdatingDocId ? `
-      <div class="doc-ai-banner" onclick="jumpToAiDoc()">
+      <button class="doc-ai-banner" onclick="jumpToAiDoc()">
         <span class="doc-ai-banner-dot"></span>
         <span class="doc-ai-banner-text">
           ${state.aiUpdatingMeta?.isCreating ? 'AI 正在创建新文档' : 'AI 正在修改另一篇文档'}
           ${state.aiUpdatingTitle ? '：' + escapeHtml(state.aiUpdatingTitle) : ''}
         </span>
-        <button class="doc-ai-banner-jump">
-          <i data-lucide="arrow-right" class="icon-12" style="vertical-align:-2px;"></i>
+        <span class="doc-ai-banner-jump">
+          <i aria-hidden="true" data-lucide="arrow-right" class="icon-12" style="vertical-align:-2px;"></i>
           查看
-        </button>
-      </div>` : '';
+        </span>
+      </button>` : '';
 
     card.innerHTML = aiBanner + `
       <div class="doc-preview-empty">
-        <i data-lucide="file-text" class="icon-48 icon-tertiary"></i>
+        <i aria-hidden="true" data-lucide="file-text" class="icon-48 icon-tertiary"></i>
         <h3>文档预览</h3>
         ${ctaHtml}
       </div>`;
@@ -320,34 +320,34 @@ function renderDocPreview() {
     actionButtons = `
       <button class="btn-secondary-sm" onclick="cancelEditDoc()">取消</button>
       <button class="btn-primary-sm" onclick="saveDocEdit()">
-        <i data-lucide="save" class="icon-14"></i>保存 (Ctrl+S)
+        <i aria-hidden="true" data-lucide="save" class="icon-14"></i>保存 (Ctrl+S)
       </button>`;
   } else {
     actionButtons = `
       ${hasToc ? `<button class="btn-secondary-sm ${state.tocVisible ? 'active' : ''}" onclick="toggleToc()" title="目录" aria-label="目录" ${disableActions ? 'disabled' : ''}>
-        <i data-lucide="list" class="icon-14"></i>
+        <i aria-hidden="true" data-lucide="list" class="icon-14"></i>
       </button>` : ''}
       <button class="btn-secondary-sm" onclick="startEditDoc()" ${disableActions ? 'disabled' : ''}>
-        <i data-lucide="pencil" class="icon-14"></i>编辑
+        <i aria-hidden="true" data-lucide="pencil" class="icon-14"></i>编辑
       </button>
       <button class="btn-primary-sm" onclick="startAiEditFromDoc()" ${disableActions ? 'disabled' : ''}>
-        <i data-lucide="wand-2" class="icon-14"></i>AI编辑
+        <i aria-hidden="true" data-lucide="wand-2" class="icon-14"></i>AI编辑
       </button>
       <div class="doc-actions-menu-wrapper">
         <button class="btn-secondary-sm" onclick="toggleDocActionsMenu(event)" title="更多" aria-label="更多">
-          <i data-lucide="more-horizontal" class="icon-14"></i>
+          <i aria-hidden="true" data-lucide="more-horizontal" class="icon-14"></i>
         </button>
         ${state.docActionsMenuOpen ? `
           <div class="doc-actions-dropdown">
             <button class="doc-actions-item" onclick="closeDocActionsMenu(); openVersionHistory();" ${disableActions ? 'disabled' : ''}>
-              <i data-lucide="history" class="icon-14"></i>历史
+              <i aria-hidden="true" data-lucide="history" class="icon-14"></i>历史
             </button>
             <button class="doc-actions-item" onclick="closeDocActionsMenu(); exportCurrentDoc();" ${disableActions ? 'disabled' : ''}>
-              <i data-lucide="download" class="icon-14"></i>导出
+              <i aria-hidden="true" data-lucide="download" class="icon-14"></i>导出
             </button>
             <div class="doc-actions-divider"></div>
             <button class="doc-actions-item doc-actions-item--danger" onclick="closeDocActionsMenu(); deleteCurrentDoc();" ${disableActions ? 'disabled' : ''}>
-              <i data-lucide="trash-2" class="icon-14"></i>删除
+              <i aria-hidden="true" data-lucide="trash-2" class="icon-14"></i>删除
             </button>
           </div>
         ` : ''}
@@ -355,16 +355,16 @@ function renderDocPreview() {
   }
 
   const aiBanner = (!isEditing && !isStreaming && state.aiUpdatingDocId && state.aiUpdatingDocId !== doc.id) ? `
-    <div class="doc-ai-banner" onclick="jumpToAiDoc()">
+    <button class="doc-ai-banner" onclick="jumpToAiDoc()">
       <span class="doc-ai-banner-dot"></span>
       <span class="doc-ai-banner-text">
         AI 正在修改：${escapeHtml(state.aiUpdatingTitle || '另一篇文档')}
       </span>
-      <button class="doc-ai-banner-jump">
-        <i data-lucide="arrow-right" class="icon-12" style="vertical-align:-2px;"></i>
+      <span class="doc-ai-banner-jump">
+        <i aria-hidden="true" data-lucide="arrow-right" class="icon-12" style="vertical-align:-2px;"></i>
         跳转查看
-      </button>
-    </div>` : '';
+      </span>
+    </button>` : '';
 
   const editorToolbar = isEditing ? `
     <div class="doc-editor-toolbar">
@@ -372,10 +372,10 @@ function renderDocPreview() {
         <button class="doc-toolbar-btn doc-toolbar-btn--bold" onclick="wrapEditorSelection($('docEditor'),'**','**','粗体')" title="粗体 (Ctrl+B)">B</button>
         <button class="doc-toolbar-btn doc-toolbar-btn--italic" onclick="wrapEditorSelection($('docEditor'),'*','*','斜体')" title="斜体 (Ctrl+I)">I</button>
         <button class="doc-toolbar-btn" onclick="wrapEditorSelection($('docEditor'),'\`','\`','代码')" title="行内代码 (Ctrl+E)">
-          <i data-lucide="code" class="icon-13"></i>
+          <i aria-hidden="true" data-lucide="code" class="icon-13"></i>
         </button>
         <button class="doc-toolbar-btn" onclick="wrapEditorSelection($('docEditor'),'~~','~~','删除线')" title="删除线">
-          <i data-lucide="strikethrough" class="icon-13"></i>
+          <i aria-hidden="true" data-lucide="strikethrough" class="icon-13"></i>
         </button>
       </div>
       <div class="doc-editor-toolbar-group">
@@ -385,24 +385,24 @@ function renderDocPreview() {
       </div>
       <div class="doc-editor-toolbar-group">
         <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'- ')" title="无序列表">
-          <i data-lucide="list" class="icon-13"></i>
+          <i aria-hidden="true" data-lucide="list" class="icon-13"></i>
         </button>
         <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'1. ')" title="有序列表">
-          <i data-lucide="list-ordered" class="icon-13"></i>
+          <i aria-hidden="true" data-lucide="list-ordered" class="icon-13"></i>
         </button>
         <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'> ')" title="引用">
-          <i data-lucide="quote" class="icon-13"></i>
+          <i aria-hidden="true" data-lucide="quote" class="icon-13"></i>
         </button>
       </div>
       <div class="doc-editor-toolbar-group">
         <button class="doc-toolbar-btn" onclick="wrapEditorSelection($('docEditor'),'[','](https://)','链接文字')" title="链接 (Ctrl+K)">
-          <i data-lucide="link" class="icon-13"></i>
+          <i aria-hidden="true" data-lucide="link" class="icon-13"></i>
         </button>
         <button class="doc-toolbar-btn" onclick="wrapEditorSelection($('docEditor'),'\`\`\`\n','\n\`\`\`','代码块')" title="代码块 (Ctrl+Shift+\`)">
-          <i data-lucide="file-code" class="icon-13"></i>
+          <i aria-hidden="true" data-lucide="file-code" class="icon-13"></i>
         </button>
         <button class="doc-toolbar-btn" onclick="insertEditorLinePrefix($('docEditor'),'- [ ] ')" title="任务列表">
-          <i data-lucide="square" class="icon-13"></i>
+          <i aria-hidden="true" data-lucide="square" class="icon-13"></i>
         </button>
       </div>
     </div>` : '';
@@ -414,7 +414,7 @@ function renderDocPreview() {
   };
 
   const contentArea = isEditing ? `
-    <textarea id="docEditor" class="doc-editor-textarea" spellcheck="false">${escapeHtml(doc.content || '')}</textarea>
+    <textarea id="docEditor" class="doc-editor-textarea" name="docEditor" spellcheck="false" autocomplete="off">${escapeHtml(doc.content || '')}</textarea>
     <div class="doc-editor-statusbar">
       <div class="doc-editor-statusbar-left">
         <span id="editorDirty" class="doc-editor-dirty" style="display:none;">未保存</span>
@@ -444,7 +444,7 @@ function renderDocPreview() {
     ${aiBanner}
     <div class="doc-preview-header">
       <div class="doc-preview-title">
-        <i data-lucide="file-text" class="icon-16 icon-accent"></i>
+        <i aria-hidden="true" data-lucide="file-text" class="icon-16 icon-accent"></i>
         <span>${escapeHtml(docTitle)}.md</span>
         ${statusBadges}
       </div>
@@ -471,6 +471,9 @@ function renderDocPreview() {
   if (state.selectionEdit.active && !isEditing) {
     renderSelectionEditPanel();
   }
+  if (typeof onComplete === 'function') {
+    onComplete();
+  }
 }
 
 
@@ -490,7 +493,10 @@ function toggleDocActionsMenu(event) {
 function closeDocActionsMenu() {
   if (!state.docActionsMenuOpen) return;
   state.docActionsMenuOpen = false;
-  renderDocPreview();
+  renderDocPreview(() => {
+    const trigger = document.querySelector('.doc-actions-menu-wrapper > button');
+    if (trigger) trigger.focus();
+  });
 }
 
 
@@ -521,7 +527,7 @@ function renderDocToc(items) {
   const minLevel = Math.min(...items.map(i => i.level));
   return `
     <div class="doc-toc-header">
-      <i data-lucide="list" class="icon-12"></i>
+      <i aria-hidden="true" data-lucide="list" class="icon-12"></i>
       <span>目录</span>
     </div>
     <nav class="doc-toc-nav" aria-label="文档目录">

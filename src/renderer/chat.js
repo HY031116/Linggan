@@ -31,7 +31,7 @@ function showCommandSuggestions(filter = '') {
   state.commandSuggestionsVisible = true;
   listEl.innerHTML = state.filteredCommands.map((cmd, i) => `
     <div class="command-item ${i === 0 ? 'selected' : ''}" data-index="${i}" data-command="${escapeHtml(cmd.command)}">
-      <div class="command-icon"><i data-lucide="${escapeHtml(cmd.icon)}" class="icon-16"></i></div>
+      <div class="command-icon"><i aria-hidden="true" data-lucide="${escapeHtml(cmd.icon)}" class="icon-16"></i></div>
       <div class="command-info">
         <div class="command-name">${escapeHtml(cmd.title)}</div>
         <div class="command-desc">${escapeHtml(cmd.description)}</div>
@@ -667,7 +667,7 @@ async function sendMessage(presetText) {
           if (refs.length > 0) {
             const existingRefs = streaming.querySelector('.message-source-refs');
             if (existingRefs) existingRefs.remove();
-            bubble.insertAdjacentHTML('afterend', `<div class="message-source-refs">${refs.map(ref => `<span class="source-ref"><i data-lucide="file-text" class="icon-12"></i>${escapeHtml(ref)}</span>`).join('')}</div>`);
+            bubble.insertAdjacentHTML('afterend', `<div class="message-source-refs">${refs.map(ref => `<span class="source-ref"><i aria-hidden="true" data-lucide="file-text" class="icon-12"></i>${escapeHtml(ref)}</span>`).join('')}</div>`);
           }
           if (docEdits.length > 0) {
             renderDocEditCards(streaming, docEdits);
@@ -678,7 +678,7 @@ async function sendMessage(presetText) {
             if (contentDiv) {
               const btn = document.createElement('button');
               btn.className = 'continue-btn';
-              btn.innerHTML = '<i data-lucide="refresh-cw" class="icon-12"></i><span>继续生成</span>';
+              btn.innerHTML = '<i aria-hidden="true" data-lucide="refresh-cw" class="icon-12"></i><span>继续生成</span>';
               btn.addEventListener('click', () => {
                 btn.remove();
                 sendMessage('请继续');
@@ -693,7 +693,7 @@ async function sendMessage(presetText) {
                 <span class="message-time">灵感 GDD · 刚刚</span>
                 <div class="message-actions">
                   <button class="message-action-btn copy-btn">
-                    <i data-lucide="copy" class="icon-12"></i>
+                    <i aria-hidden="true" data-lucide="copy" class="icon-12"></i>
                     <span>复制</span>
                   </button>
                 </div>
@@ -795,7 +795,7 @@ async function undoDocEdit(versionId, docId, btnEl) {
       if (card) {
         card.style.opacity = '0.5';
         card.style.pointerEvents = 'none';
-        btnEl.innerHTML = '<i data-lucide="check" class="icon-12"></i>已撤销';
+        btnEl.innerHTML = '<i aria-hidden="true" data-lucide="check" class="icon-12"></i>已撤销';
       }
       await refreshDoc(docId);
       renderDocTree();
@@ -805,13 +805,13 @@ async function undoDocEdit(versionId, docId, btnEl) {
     } else {
       toast('撤销失败：' + (result.error || '未知错误'), 'error');
       btnEl.disabled = false;
-      btnEl.innerHTML = '<i data-lucide="undo-2" class="icon-12"></i>撤销修改';
+      btnEl.innerHTML = '<i aria-hidden="true" data-lucide="undo-2" class="icon-12"></i>撤销修改';
       lucide.createIcons();
     }
   } catch (e) {
     toast('撤销失败：' + e.message, 'error');
     btnEl.disabled = false;
-    btnEl.innerHTML = '<i data-lucide="undo-2" class="icon-12"></i>撤销修改';
+    btnEl.innerHTML = '<i aria-hidden="true" data-lucide="undo-2" class="icon-12"></i>撤销修改';
     lucide.createIcons();
   }
 }
@@ -836,7 +836,7 @@ function renderAttachmentChips() {
     const title = doc ? (doc.title || '未命名文档') : '当前文档';
     html += `
       <div class="attachment-chip attachment-chip--implicit" onclick="selectDocument('${state.currentDocumentId}')" title="当前打开文档（自动在上下文中）">
-        <i data-lucide="eye" class="icon-12"></i>
+        <i aria-hidden="true" data-lucide="eye" class="icon-12"></i>
         <span>${escapeHtml(title)}</span>
         <span style="font-size:10px;color:var(--color-text-tertiary);margin-left:2px;">当前</span>
       </div>
@@ -849,11 +849,11 @@ function renderAttachmentChips() {
     const isCurrent = docId === state.currentDocumentId;
     html += `
       <div class="attachment-chip${isCurrent ? ' attachment-chip--current' : ''}" onclick="selectDocument('${docId}')">
-        <i data-lucide="file-text" class="icon-12"></i>
+        <i aria-hidden="true" data-lucide="file-text" class="icon-12"></i>
         <span>${escapeHtml(title)}</span>
         ${isCurrent ? '<span style="font-size:10px;color:var(--color-accent);margin-left:2px;">当前</span>' : ''}
         <button class="chip-remove" onclick="event.stopPropagation(); detachDoc('${docId}')" title="移除">
-          <i data-lucide="x" class="icon-10"></i>
+          <i aria-hidden="true" data-lucide="x" class="icon-10"></i>
         </button>
       </div>
     `;

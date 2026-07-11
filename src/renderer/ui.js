@@ -192,6 +192,7 @@ function setupGlobalKeyboard() {
       if (state.selectionEdit.active) { closeSelectionEdit(); return; }
       if (state.editingDocId) { cancelEditDoc(); return; }
       if (state.searchQuery) { clearSearch(); return; }
+      if (state.tocVisible) { toggleToc(); return; }
       closeTopModal();
       return;
     }
@@ -289,20 +290,20 @@ function updateEmptyState() {
       <p>AI 驱动的游戏设计文档助手，描述你的想法，自动生成 GDD</p>
       <div class="quick-prompts">
         <button class="prompt-btn" disabled>
-          <i data-lucide="sparkles" class="icon-16"></i>
+          <i aria-hidden="true" data-lucide="sparkles" class="icon-16"></i>
           生成完整 GDD
         </button>
         <button class="prompt-btn" disabled>
-          <i data-lucide="gamepad-2" class="icon-16"></i>
+          <i aria-hidden="true" data-lucide="gamepad-2" class="icon-16"></i>
           核心玩法设计
         </button>
         <button class="prompt-btn" disabled>
-          <i data-lucide="users" class="icon-16"></i>
+          <i aria-hidden="true" data-lucide="users" class="icon-16"></i>
           角色系统设计
         </button>
       </div>
       <button class="btn-primary welcome-cta" onclick="openNewProjectModal()" style="margin-top:var(--space-4);">
-        <i data-lucide="plus" class="icon-16"></i>
+        <i aria-hidden="true" data-lucide="plus" class="icon-16"></i>
         <span>创建第一个项目</span>
       </button>
       <div class="welcome-footer-note">数据完全存储在本地，仅在调用 AI 时联网</div>
@@ -310,7 +311,7 @@ function updateEmptyState() {
   } else if (!state.hasLLMConfig) {
     emptyContent.innerHTML = `
       <div class="config-setup-card">
-        <div class="config-setup-icon"><i data-lucide="key"></i></div>
+        <div class="config-setup-icon"><i aria-hidden="true" data-lucide="key"></i></div>
         <h2 class="config-setup-title">配置 AI 密钥以开始</h2>
         <p class="config-setup-desc">灵感使用 DeepSeek AI 来生成游戏设计文档。你需要先配置一个 API Key 才能开始使用。Key 只保存在你的电脑本地。</p>
         <div class="config-setup-steps">
@@ -328,7 +329,7 @@ function updateEmptyState() {
           </div>
         </div>
         <button class="btn-primary" onclick="openSettingsModal()" style="width:100%;justify-content:center;">
-          <i data-lucide="settings" class="icon-16"></i>
+          <i aria-hidden="true" data-lucide="settings" class="icon-16"></i>
           <span>去配置 API Key</span>
         </button>
       </div>
@@ -342,21 +343,21 @@ function updateEmptyState() {
         <h3>你好，游戏制作人 👋</h3>
         <p style="margin-bottom:var(--space-5);">我是灵感，你的 AI 游戏设计助手。描述你的游戏想法，我来帮你生成完整的 GDD 文档。</p>
         <button class="btn-primary welcome-cta" onclick="quickStartGDD()" style="margin-bottom:var(--space-5);">
-          <i data-lucide="sparkles" class="icon-16"></i>
+          <i aria-hidden="true" data-lucide="sparkles" class="icon-16"></i>
           <span>一键生成 GDD 文档</span>
         </button>
         <div class="quick-prompts">
           <div style="font-size:var(--text-xs);color:var(--color-text-tertiary);margin-bottom:var(--space-2);text-align:center;">或者直接描述你的想法开始：</div>
           <button class="prompt-btn" onclick="useQuickPrompt('我想做一个赛博朋克风格的Roguelike卡牌游戏')">
-            <i data-lucide="gamepad-2" class="icon-16"></i>
+            <i aria-hidden="true" data-lucide="gamepad-2" class="icon-16"></i>
             赛博朋克 Roguelike
           </button>
           <button class="prompt-btn" onclick="useQuickPrompt('帮我设计一款治愈系田园模拟经营游戏')">
-            <i data-lucide="sprout" class="icon-16"></i>
+            <i aria-hidden="true" data-lucide="sprout" class="icon-16"></i>
             治愈系模拟经营
           </button>
           <button class="prompt-btn" onclick="useQuickPrompt('设计一款2D平台跳跃游戏，核心机制是时间倒流')">
-            <i data-lucide="clock" class="icon-16"></i>
+            <i aria-hidden="true" data-lucide="clock" class="icon-16"></i>
             时间倒流平台跳跃
           </button>
         </div>
@@ -407,10 +408,10 @@ function renderDocTree() {
   if (!state.currentProjectId) {
     tree.innerHTML = `
       <div class="sidebar-empty">
-        <i data-lucide="folder-open" class="icon-32 icon-tertiary"></i>
+        <i aria-hidden="true" data-lucide="folder-open" class="icon-32 icon-tertiary"></i>
         <p>选择或创建项目以开始</p>
         <button class="btn-primary btn-sm" onclick="openNewProjectModal()" style="margin-top:var(--space-4);">
-          <i data-lucide="plus" class="icon-14"></i>
+          <i aria-hidden="true" data-lucide="plus" class="icon-14"></i>
           <span>创建项目</span>
         </button>
       </div>`;
@@ -432,12 +433,12 @@ function renderDocTree() {
     const emptyIcon = state.searchQuery ? 'search-x' : 'sparkles';
     const ctaHtml = state.searchQuery ? '' : `
         <button class="btn-primary btn-sm" onclick="useQuickPrompt('帮我生成一份完整的游戏设计文档')" style="margin-top:var(--space-4);">
-          <i data-lucide="sparkles" class="icon-14"></i>
+          <i aria-hidden="true" data-lucide="sparkles" class="icon-14"></i>
           <span>生成 GDD</span>
         </button>`;
     tree.innerHTML = `
       <div class="sidebar-empty">
-        <i data-lucide="${emptyIcon}" class="icon-32 icon-tertiary"></i>
+        <i aria-hidden="true" data-lucide="${emptyIcon}" class="icon-32 icon-tertiary"></i>
         <p>${emptyText}</p>
         ${ctaHtml}
       </div>`;
@@ -456,7 +457,7 @@ function renderDocTree() {
     const attachIcon = isAttached ? 'paperclip' : 'plus';
     const attachTitle = isAttached ? '从上下文移除' : '添加到上下文';
     const attachAction = isAttached ? `detachDocFromContext('${d.id}')` : `attachDocToContext('${d.id}')`;
-    const attachedBadge = isAttached ? `<i data-lucide="paperclip" class="icon-11 icon-accent" style="flex-shrink:0;"></i>` : '';
+    const attachedBadge = isAttached ? `<i aria-hidden="true" data-lucide="paperclip" class="icon-11 icon-accent" style="flex-shrink:0;"></i>` : '';
     const streamingBadge = isStreaming ? `<span class="badge badge--streaming" style="margin-left:auto;font-size:9px;padding:1px 5px;"><span class="badge--streaming-dot"></span></span>` : '';
     return `
       <div class="doc-tree-item ${isActive ? 'active' : ''}" onclick="selectDocument('${d.id}')">
@@ -465,7 +466,7 @@ function renderDocTree() {
         ${attachedBadge}
         ${streamingBadge}
         <button class="doc-tree-attach-btn" onclick="event.stopPropagation();${attachAction}" title="${attachTitle}">
-          <i data-lucide="${attachIcon}" class="icon-13"></i>
+          <i aria-hidden="true" data-lucide="${attachIcon}" class="icon-13"></i>
         </button>
       </div>`;
   }).join('');
@@ -492,11 +493,11 @@ function renderProjectManager() {
         </div>
         <div class="project-manager-item-actions">
           <button class="btn-secondary-sm" onclick="openEditProjectModal('${p.id}')">
-            <i data-lucide="pencil" class="icon-14"></i>
+            <i aria-hidden="true" data-lucide="pencil" class="icon-14"></i>
           </button>
           <button class="btn-primary-sm" onclick="selectProject('${p.id}'); closeProjectManager();">打开</button>
           <button class="btn-secondary-sm btn-danger-sm" onclick="deleteProjectFromManager('${p.id}')">
-            <i data-lucide="trash-2" class="icon-14"></i>
+            <i aria-hidden="true" data-lucide="trash-2" class="icon-14"></i>
           </button>
         </div>
       </div>`;
@@ -585,8 +586,8 @@ function addChatMessage(role, content, sourceRefs = [], isError = false, retryTe
   div.className = `chat-message ${role}`;
   if (role === 'assistant') {
     const actionsHtml = isError
-      ? `<button class="message-action-btn retry-btn"><i data-lucide="refresh-cw" class="icon-12"></i><span>重试</span></button><button class="message-action-btn copy-btn"><i data-lucide="copy" class="icon-12"></i><span>复制</span></button>`
-      : `<button class="message-action-btn copy-btn"><i data-lucide="copy" class="icon-12"></i><span>复制</span></button>`;
+      ? `<button class="message-action-btn retry-btn"><i aria-hidden="true" data-lucide="refresh-cw" class="icon-12"></i><span>重试</span></button><button class="message-action-btn copy-btn"><i aria-hidden="true" data-lucide="copy" class="icon-12"></i><span>复制</span></button>`
+      : `<button class="message-action-btn copy-btn"><i aria-hidden="true" data-lucide="copy" class="icon-12"></i><span>复制</span></button>`;
     div.innerHTML = `
       <div class="message-avatar ai"><img src="assets/ai-avatar.png" alt="AI"></div>
       <div class="message-content">
@@ -594,7 +595,7 @@ function addChatMessage(role, content, sourceRefs = [], isError = false, retryTe
           ${renderMarkdown(content)}
           ${sourceRefs.length > 0 ? `
             <div class="message-source-refs">
-              ${sourceRefs.map(ref => `<span class="source-ref"><i data-lucide="file-text" class="icon-12"></i>${escapeHtml(ref)}</span>`).join('')}
+              ${sourceRefs.map(ref => `<span class="source-ref"><i aria-hidden="true" data-lucide="file-text" class="icon-12"></i>${escapeHtml(ref)}</span>`).join('')}
             </div>` : ''}
         </div>
         <div class="message-meta">
@@ -817,7 +818,7 @@ function finishStreamingMessage() {
       const actions = document.createElement('div');
       actions.className = 'message-actions';
       const raw = streamingMsg.getAttribute('data-raw') || streamingMsg.querySelector('.message-bubble')?.innerText || '';
-      actions.innerHTML = `<button class="message-action-btn copy-btn"><i data-lucide="copy" class="icon-12"></i><span>复制</span></button>`;
+      actions.innerHTML = `<button class="message-action-btn copy-btn"><i aria-hidden="true" data-lucide="copy" class="icon-12"></i><span>复制</span></button>`;
       meta.appendChild(actions);
       const copyBtn = actions.querySelector('.copy-btn');
       if (copyBtn) {
@@ -867,14 +868,14 @@ function renderConvList() {
     const title = escapeHtml(c.title || '新对话');
     return `
       <div class="conv-item${isActive ? ' active' : ''}" data-id="${c.id}" onclick="selectConversation('${c.id}')" title="${title}">
-        <i data-lucide="message-square" class="icon-14" style="flex-shrink:0;"></i>
+        <i aria-hidden="true" data-lucide="message-square" class="icon-14" style="flex-shrink:0;"></i>
         <span class="conv-item__title">${title}</span>
         <div class="conv-item__actions">
           <button class="conv-item__action-btn" onclick="event.stopPropagation(); showRenameConvInput('${c.id}', '${(c.title||'').replace(/'/g, "\\'")}')" title="重命名">
-            <i data-lucide="pencil" class="icon-12"></i>
+            <i aria-hidden="true" data-lucide="pencil" class="icon-12"></i>
           </button>
           <button class="conv-item__action-btn conv-item__action-btn--danger" onclick="event.stopPropagation(); deleteConversation('${c.id}')" title="删除">
-            <i data-lucide="trash-2" class="icon-12"></i>
+            <i aria-hidden="true" data-lucide="trash-2" class="icon-12"></i>
           </button>
         </div>
       </div>
@@ -924,7 +925,7 @@ function renderDocEditCards(container, edits) {
       <div class="doc-edit-card" data-version-id="${edit.versionId || ''}" data-doc-id="${edit.docId}">
         <div class="doc-edit-card__header">
           <div class="doc-edit-card__title">
-            <i data-lucide="file-pen-line" class="icon-14 icon-accent"></i>
+            <i aria-hidden="true" data-lucide="file-pen-line" class="icon-14 icon-accent"></i>
             <span>${escapeHtml(edit.title)}</span>
           </div>
           <span class="doc-edit-card__delta ${deltaClass}">${deltaText}</span>
@@ -934,10 +935,10 @@ function renderDocEditCards(container, edits) {
         ${diffSection}
         <div class="doc-edit-card__actions">
           <button class="doc-edit-card__btn" onclick="selectDocument('${edit.docId}')">
-            <i data-lucide="eye" class="icon-12"></i>查看文档
+            <i aria-hidden="true" data-lucide="eye" class="icon-12"></i>查看文档
           </button>
           ${canUndo ? `<button class="doc-edit-card__btn doc-edit-card__btn--danger" onclick="undoDocEdit('${edit.versionId}', '${edit.docId}', this)">
-            <i data-lucide="undo-2" class="icon-12"></i>撤销修改
+            <i aria-hidden="true" data-lucide="undo-2" class="icon-12"></i>撤销修改
           </button>` : ''}
         </div>
       </div>
@@ -1015,19 +1016,19 @@ async function testLLMConnection() {
     resultEl.style.display = 'block';
     if (result.success) {
       resultEl.style.color = 'var(--color-success)';
-      resultEl.innerHTML = `<i data-lucide="check-circle" class="icon-14" style="vertical-align:-2px;margin-right:4px;"></i>连接成功！可以开始使用了`;
+      resultEl.innerHTML = `<i aria-hidden="true" data-lucide="check-circle" class="icon-14" style="vertical-align:-2px;margin-right:4px;"></i>连接成功！可以开始使用了`;
       lucide.createIcons();
     } else {
       resultEl.style.color = 'var(--color-error)';
       const friendlyMsg = humanizeError(result.error).split('\n')[0].replace(/^[^\u4e00-\u9fa5a-zA-Z]+/, '').replace(/\*\*/g, '');
-      resultEl.innerHTML = `<i data-lucide="x-circle" class="icon-14" style="vertical-align:-2px;margin-right:4px;"></i>${escapeHtml(friendlyMsg)}`;
+      resultEl.innerHTML = `<i aria-hidden="true" data-lucide="x-circle" class="icon-14" style="vertical-align:-2px;margin-right:4px;"></i>${escapeHtml(friendlyMsg)}`;
       lucide.createIcons();
     }
   } catch (e) {
     resultEl.style.display = 'block';
     resultEl.style.color = 'var(--color-error)';
     const friendlyMsg = humanizeError(e.message).split('\n')[0].replace(/^[^\u4e00-\u9fa5a-zA-Z]+/, '').replace(/\*\*/g, '');
-    resultEl.innerHTML = `<i data-lucide="x-circle" class="icon-14" style="vertical-align:-2px;margin-right:4px;"></i>${escapeHtml(friendlyMsg)}`;
+    resultEl.innerHTML = `<i aria-hidden="true" data-lucide="x-circle" class="icon-14" style="vertical-align:-2px;margin-right:4px;"></i>${escapeHtml(friendlyMsg)}`;
     lucide.createIcons();
   } finally {
     btn.disabled = false;

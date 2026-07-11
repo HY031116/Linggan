@@ -51,7 +51,7 @@ function showSelectionBubble(contentEl, range, text) {
   bubble.className = 'selection-edit-bubble';
   bubble.innerHTML = `
     <button class="selection-edit-bubble-btn" onclick="startSelectionEdit()">
-      <i data-lucide="wand-2" class="icon-14"></i>
+      <i aria-hidden="true" data-lucide="wand-2" class="icon-14"></i>
       AI 改写
     </button>
   `;
@@ -100,11 +100,11 @@ function renderSelectionEditPanel() {
     panelHTML = `
       <div class="selection-edit-panel" id="selectionEditPanel">
         <div class="selection-edit-panel-header">
-          <i data-lucide="wand-2" class="icon-14 icon-accent"></i>
+          <i aria-hidden="true" data-lucide="wand-2" class="icon-14 icon-accent"></i>
           <span>AI 选区编辑</span>
           <span style="margin-left:auto;color:var(--color-text-tertiary);font-size:var(--font-size-sm);">${selectedWordCount} 字选中</span>
           <button class="btn-secondary-sm" onclick="closeSelectionEdit()" style="padding:2px 6px;" aria-label="关闭" tabindex="-1">
-            <i data-lucide="x" class="icon-14"></i>
+            <i aria-hidden="true" data-lucide="x" class="icon-14"></i>
           </button>
         </div>
         <div class="selection-edit-instruction">
@@ -112,19 +112,19 @@ function renderSelectionEditPanel() {
             aria-label="修改意图"
             onkeydown="if(event.key==='Enter'){event.preventDefault();submitSelectionEdit();}if(event.key==='Escape'){event.preventDefault();closeSelectionEdit();}" />
           <button class="btn-primary-sm" onclick="submitSelectionEdit()" aria-label="提交">
-            <i data-lucide="arrow-right" class="icon-14"></i>
+            <i aria-hidden="true" data-lucide="arrow-right" class="icon-14"></i>
           </button>
         </div>
       </div>
     `;
   } else {
     const isAskMode = state.permissionMode === 'ask';
-    const closeBtn = `<button class="btn-secondary-sm" onclick="closeSelectionEdit()" style="padding:2px 6px;" aria-label="关闭" tabindex="-1"><i data-lucide="x" class="icon-14"></i></button>`;
+    const closeBtn = `<button class="btn-secondary-sm" onclick="closeSelectionEdit()" style="padding:2px 6px;" aria-label="关闭" tabindex="-1"><i aria-hidden="true" data-lucide="x" class="icon-14"></i></button>`;
     const streamingBadge = se.streaming ? '<span class="badge badge--streaming"><span class="badge--streaming-dot"></span>生成中</span>' : '';
     const streamingActions = se.streaming ? `
       <div class="selection-edit-actions">
         <button class="btn-secondary-sm" onclick="cancelSelectionEditStream()" aria-label="取消生成">
-          <i data-lucide="square" class="icon-14"></i>
+          <i aria-hidden="true" data-lucide="square" class="icon-14"></i>
           取消生成
         </button>
       </div>
@@ -133,7 +133,7 @@ function renderSelectionEditPanel() {
       <div class="selection-edit-actions">
         <button class="btn-secondary-sm" onclick="rejectSelectionEdit()" aria-label="放弃修改">放弃</button>
         <button class="btn-primary-sm" id="selectionEditAcceptBtn" onclick="acceptSelectionEdit()" aria-label="替换选中内容">
-          <i data-lucide="check" class="icon-14"></i>
+          <i aria-hidden="true" data-lucide="check" class="icon-14"></i>
           替换${isAskMode ? '' : ' (Enter)'}
         </button>
       </div>
@@ -142,7 +142,7 @@ function renderSelectionEditPanel() {
     panelHTML = `
       <div class="selection-edit-panel" id="selectionEditPanel">
         <div class="selection-edit-panel-header">
-          <i data-lucide="wand-2" class="icon-14 icon-accent"></i>
+          <i aria-hidden="true" data-lucide="wand-2" class="icon-14 icon-accent"></i>
           <span>${se.streaming ? 'AI 正在改写...' : '改写结果'}</span>
           ${streamingBadge}
           <div style="margin-left:auto;">${closeBtn}</div>
