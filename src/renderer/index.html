@@ -3,8 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#0B0E14">
-  <title>灵感 Linggan - GDD Agent</title>
+  <meta name="theme-color" content="#0A0A0F">
+  <title>LINGGAN // 灵感控制台</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
@@ -23,8 +26,8 @@
           <i aria-hidden="true" data-lucide="panel-left" class="icon-18"></i>
         </button>
         <div class="logo">
-          <span class="logo-text">灵感</span>
-          <span class="logo-badge">GDD</span>
+          <span class="logo-text">LINGGAN</span>
+          <span class="logo-badge">v0.1</span>
         </div>
         <div class="project-switcher" id="projectSwitcher" onclick="toggleProjectDropdown()">
           <span class="project-dot"></span>
@@ -138,12 +141,16 @@
         <div class="chat-messages" id="chatMessages">
           <div class="chat-empty-state" id="chatEmpty">
             <div class="empty-state-content" id="emptyStateContent">
-              <h3>欢迎使用灵感</h3>
-              <p>AI 驱动的游戏设计文档助手。描述你的游戏想法，即可生成结构化 GDD。</p>
-              <button class="btn-primary welcome-cta" onclick="openNewProjectModal()">
-                创建第一个项目
+              <div class="terminal-welcome">
+                <div class="terminal-line">[SYSTEM] LINGGAN CONSOLE v0.1.0</div>
+                <div class="terminal-line">[SYSTEM] 本地AI游戏设计构思台已就绪</div>
+                <div class="terminal-line terminal-line--blink">>_</div>
+                <div class="terminal-prompt">INITIALIZE PROJECT TO BEGIN</div>
+              </div>
+              <button class="btn-primary welcome-cta terminal-btn" onclick="openNewProjectModal()">
+                <span>> INIT</span> 初始化第一个项目
               </button>
-              <div class="welcome-footer-note">数据完全存储在本地，仅在调用 AI 时联网</div>
+              <div class="welcome-footer-note terminal-note">// 所有数据本地存储 · 仅LLM调用时联网</div>
             </div>
           </div>
         </div>
@@ -169,7 +176,7 @@
             <div class="input-row">
               <textarea 
                 id="chatInput" 
-                placeholder="描述你的游戏想法，例如：做一个赛博朋克题材的Roguelike卡牌游戏... (Enter发送)"
+                placeholder="输入指令：描述游戏想法，或 /gdd 快速生成... (Enter发送)"
                 rows="1"
                 onkeydown="handleChatKeydown(event)"
                 oninput="handleChatInput(event)"
@@ -185,9 +192,11 @@
 
       <aside class="workspace-preview" id="docPreviewCard">
         <div class="doc-preview-empty">
-          <i aria-hidden="true" data-lucide="file-text" class="icon-48" style="color:var(--color-text-tertiary);"></i>
-          <h3>文档预览</h3>
-          <p>开始对话生成文档，或从左侧选择文档查看</p>
+          <div class="terminal-preview-empty">
+            <div class="terminal-line">[DOCUMENT VIEWER]</div>
+            <div class="terminal-line">NO_DOCUMENT_LOADED</div>
+            <div class="terminal-line terminal-line--dim">> 生成或选择文档以显示</div>
+          </div>
         </div>
       </aside>
     </div>

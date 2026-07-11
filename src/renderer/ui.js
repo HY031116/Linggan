@@ -289,58 +289,59 @@ function updateEmptyState() {
 
   if (state.projects.length === 0) {
     emptyContent.innerHTML = `
-      <h3>欢迎使用灵感</h3>
-      <p>AI 驱动的游戏设计文档助手。描述你的游戏想法，即可生成结构化 GDD。</p>
-      <button class="btn-primary welcome-cta" onclick="openNewProjectModal()">
-        创建第一个项目
+      <div class="terminal-welcome">
+        <div class="terminal-line">[SYSTEM] LINGGAN CONSOLE v0.1.0</div>
+        <div class="terminal-line">[SYSTEM] 本地AI游戏设计构思台已就绪</div>
+        <div class="terminal-line terminal-line--blink">>_</div>
+        <div class="terminal-prompt">INITIALIZE PROJECT TO BEGIN</div>
+      </div>
+      <button class="btn-primary welcome-cta terminal-btn" onclick="openNewProjectModal()">
+        <span>> INIT</span> 初始化第一个项目
       </button>
-      <div class="welcome-footer-note">数据完全存储在本地，仅在调用 AI 时联网</div>
+      <div class="welcome-footer-note terminal-note">// 所有数据本地存储 · 仅LLM调用时联网</div>
     `;
   } else if (!state.hasLLMConfig) {
     emptyContent.innerHTML = `
-      <div class="config-setup-card">
-        <div class="config-setup-icon"><i aria-hidden="true" data-lucide="key"></i></div>
-        <h2 class="config-setup-title">配置 AI 密钥以开始</h2>
-        <p class="config-setup-desc">灵感使用 DeepSeek AI 来生成游戏设计文档。你需要先配置一个 API Key 才能开始使用。Key 只保存在你的电脑本地。</p>
-        <div class="config-setup-steps">
-          <div class="config-setup-step">
-            <div class="config-setup-step-num">1</div>
-            <div>前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal('https://platform.deepseek.com/api_keys')" style="color:var(--color-text-link);">DeepSeek 开放平台</a> 注册账号并充值（首充10元可用数月）</div>
-          </div>
-          <div class="config-setup-step">
-            <div class="config-setup-step-num">2</div>
-            <div>在 API Keys 页面创建一个新的 Secret Key 并复制</div>
-          </div>
-          <div class="config-setup-step">
-            <div class="config-setup-step-num">3</div>
-            <div>点击下方按钮，将 Key 粘贴到设置中保存</div>
-          </div>
-        </div>
-        <button class="btn-primary" onclick="openSettingsModal()" style="width:100%;justify-content:center;">
-          <i aria-hidden="true" data-lucide="settings" class="icon-16"></i>
-          <span>去配置 API Key</span>
-        </button>
+      <div class="terminal-welcome">
+        <div class="terminal-line terminal-line--error">[ERROR] API_KEY_NOT_CONFIGURED</div>
+        <div class="terminal-line">[SYSTEM] 需要配置LLM访问凭证以启用AI功能</div>
+        <div class="terminal-line terminal-line--dim">// Key仅存储在本地，不会上传至任何服务器</div>
       </div>
+      <div class="config-setup-steps terminal-steps">
+        <div class="config-setup-step terminal-step">
+          <div class="config-setup-step-num terminal-step-num">[1]</div>
+          <div>前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal('https://platform.deepseek.com/api_keys')" style="color:var(--color-accent);">DeepSeek 开放平台</a> 注册账号并获取API Key</div>
+        </div>
+        <div class="config-setup-step terminal-step">
+          <div class="config-setup-step-num terminal-step-num">[2]</div>
+          <div>点击下方按钮打开设置，粘贴Key并保存</div>
+        </div>
+      </div>
+      <button class="btn-primary welcome-cta terminal-btn" onclick="openSettingsModal()">
+        <span>> CONFIG</span> 配置 API Key
+      </button>
     `;
   } else {
-    const project = state.projects.find(p => p.id === state.currentProjectId);
     const projectDocs = state.documents.filter(d => d.project_id === state.currentProjectId);
     if (projectDocs.length === 0) {
       emptyContent.innerHTML = `
-        <h3>描述你的游戏想法</h3>
-        <p>输入一句话描述，或点击下方按钮一键生成完整 GDD 文档。</p>
-        <button class="btn-primary welcome-cta" onclick="quickStartGDD()">
-          一键生成 GDD
+        <div class="terminal-welcome">
+          <div class="terminal-line">[PROJECT] ${escapeHtml(state.projects.find(p => p.id === state.currentProjectId)?.name || 'UNKNOWN')}</div>
+          <div class="terminal-line">[READY] 等待输入指令</div>
+          <div class="terminal-line terminal-line--blink">>_</div>
+        </div>
+        <button class="btn-primary welcome-cta terminal-btn" onclick="quickStartGDD()">
+          <span>> GDD</span> 一键生成完整GDD
         </button>
-        <div class="quick-prompts">
-          <button class="prompt-btn" onclick="useQuickPrompt('我想做一个赛博朋克风格的Roguelike卡牌游戏')">
-            赛博朋克 Roguelike
+        <div class="quick-prompts terminal-prompts">
+          <button class="prompt-btn terminal-prompt-btn" onclick="useQuickPrompt('我想做一个赛博朋克风格的Roguelike卡牌游戏')">
+            > 赛博朋克 Roguelike
           </button>
-          <button class="prompt-btn" onclick="useQuickPrompt('帮我设计一款治愈系田园模拟经营游戏')">
-            治愈系模拟经营
+          <button class="prompt-btn terminal-prompt-btn" onclick="useQuickPrompt('帮我设计一款治愈系田园模拟经营游戏')">
+            > 治愈系模拟经营
           </button>
-          <button class="prompt-btn" onclick="useQuickPrompt('设计一款2D平台跳跃游戏，核心机制是时间倒流')">
-            时间倒流平台跳跃
+          <button class="prompt-btn terminal-prompt-btn" onclick="useQuickPrompt('设计一款2D平台跳跃游戏，核心机制是时间倒流')">
+            > 时间倒流平台跳跃
           </button>
         </div>
       `;
@@ -364,8 +365,8 @@ function renderProjectLists() {
 
   if (state.projects.length === 0) {
     dropdownList.innerHTML = '';
-    switcherName.textContent = '选择项目';
-    if (chatProjectName) chatProjectName.textContent = '未选择项目';
+    switcherName.textContent = 'NO_PROJECT';
+    if (chatProjectName) chatProjectName.textContent = '[ 未初始化项目 ]';
     return;
   }
 
@@ -390,11 +391,10 @@ function renderDocTree() {
   if (!state.currentProjectId) {
     tree.innerHTML = `
       <div class="sidebar-empty">
-        <i aria-hidden="true" data-lucide="folder-open" class="icon-32 icon-tertiary"></i>
-        <p>选择或创建项目以开始</p>
+        <div style="font-family:var(--font-mono);font-size:10px;color:var(--color-text-tertiary);letter-spacing:0.1em;opacity:0.5;margin-bottom:var(--space-3);">[NO_PROJECT]</div>
+        <p style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--color-text-tertiary);">初始化项目以开始</p>
         <button class="btn-primary btn-sm" onclick="openNewProjectModal()" style="margin-top:var(--space-4);">
-          <i aria-hidden="true" data-lucide="plus" class="icon-14"></i>
-          <span>创建项目</span>
+          <span>> INIT</span>
         </button>
       </div>`;
     lucide.createIcons();
@@ -411,17 +411,16 @@ function renderDocTree() {
   }
 
   if (projectDocs.length === 0) {
-    const emptyText = state.searchQuery ? '没有找到匹配的文档' : '开始对话生成第一个文档';
-    const emptyIcon = state.searchQuery ? 'search-x' : 'sparkles';
+    const emptyText = state.searchQuery ? 'NO_MATCH_FOUND' : 'NO_DOCUMENTS';
+    const emptyDesc = state.searchQuery ? '无匹配文档' : '> 生成第一个GDD文档';
     const ctaHtml = state.searchQuery ? '' : `
         <button class="btn-primary btn-sm" onclick="useQuickPrompt('帮我生成一份完整的游戏设计文档')" style="margin-top:var(--space-4);">
-          <i aria-hidden="true" data-lucide="sparkles" class="icon-14"></i>
-          <span>生成 GDD</span>
+          <span>> GDD</span>
         </button>`;
     tree.innerHTML = `
       <div class="sidebar-empty">
-        <i aria-hidden="true" data-lucide="${emptyIcon}" class="icon-32 icon-tertiary"></i>
-        <p>${emptyText}</p>
+        <div style="font-family:var(--font-mono);font-size:10px;color:var(--color-accent);letter-spacing:0.1em;opacity:0.6;margin-bottom:var(--space-2);text-shadow:var(--glow-accent-soft);">${emptyText}</div>
+        <p style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--color-text-tertiary);">${emptyDesc}</p>
         ${ctaHtml}
       </div>`;
     lucide.createIcons();
@@ -544,12 +543,16 @@ function showChatWelcome() {
       <div class="message-avatar ai"><img src="assets/ai-avatar.png" alt="AI"></div>
       <div class="message-content">
         <div class="message-bubble">
-          <p>你好！我是灵感 GDD 助手，专注于游戏设计文档的生成与管理。</p>
-          <p>你可以告诉我：</p>
-          <ul><li>游戏的核心玩法是什么？</li><li>这是什么类型的游戏？</li><li>目标玩家群体是谁？</li></ul>
-          <p>或者直接描述你的游戏想法，我会帮你整理成完整的 GDD 文档。</p>
+          <p><span style="color:var(--color-accent);font-family:var(--font-mono);">[SYSTEM]</span> LINGGAN AI CORE v0.1 ONLINE</p>
+          <p>GDD 构思引擎已就绪。你可以输入：</p>
+          <ul>
+            <li><code style="color:var(--color-cyan);">/gdd</code> 一键生成完整游戏设计文档</li>
+            <li>直接描述你的游戏核心玩法与概念</li>
+            <li>选中已有文档内容进行选区迭代编辑</li>
+          </ul>
+          <p><span style="color:var(--color-text-tertiary);font-size:12px;">// 所有数据本地存储 · Enter发送 · Ctrl+E切换读写模式</span></p>
         </div>
-        <span class="message-time">灵感 GDD · 刚刚</span>
+        <span class="message-time">LINGGAN · 刚刚</span>
       </div>
     </div>`;
   lucide.createIcons();
@@ -834,11 +837,11 @@ function renderConvList() {
   const list = $('convList');
   if (!list) return;
   if (!state.currentProjectId) {
-    list.innerHTML = `<div class="sidebar-empty" style="padding:var(--space-4) 0;"><p style="font-size:var(--text-xs);">选择项目后开始对话</p></div>`;
+    list.innerHTML = `<div class="sidebar-empty" style="padding:var(--space-4) 0;"><p style="font-size:var(--text-xs);font-family:var(--font-mono);color:var(--color-text-tertiary);">[等待项目初始化]</p></div>`;
     return;
   }
   if (state.conversations.length === 0) {
-    list.innerHTML = `<div class="sidebar-empty" style="padding:var(--space-3) 0;"><p style="font-size:var(--text-xs);color:var(--color-text-tertiary);">暂无对话，点击+开始</p></div>`;
+    list.innerHTML = `<div class="sidebar-empty" style="padding:var(--space-3) 0;"><p style="font-size:var(--text-xs);font-family:var(--font-mono);color:var(--color-text-tertiary);">> 点击 + 新建会话</p></div>`;
     return;
   }
   list.innerHTML = state.conversations.map(c => {
