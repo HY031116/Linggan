@@ -308,6 +308,12 @@ function renderDocPreview(onComplete) {
     statusBadges += `<span class="badge badge--streaming" style="background:var(--color-accent-bg-strong);color:var(--color-accent);border-color:var(--color-accent-border);"><span class="badge--streaming-dot"></span>预览</span>`;
   }
 
+  const renderContent = (content, withCursor) => {
+    const html = renderMarkdown(content || (isStreaming ? '*正在生成文档内容...*' : '暂无内容'));
+    if (withCursor) return html + '<span class="ai-cursor"></span>';
+    return html;
+  };
+
   const renderedHtml = renderContent(displayDoc.content || '', isStreaming || isAiPreview);
   const showToc = !isEditing && !isStreaming && !isAiPreview;
   const tocItems = showToc ? extractDocToc(renderedHtml) : [];
@@ -406,12 +412,6 @@ function renderDocPreview(onComplete) {
         </button>
       </div>
     </div>` : '';
-
-  const renderContent = (content, withCursor) => {
-    const html = renderMarkdown(content || (isStreaming ? '*正在生成文档内容...*' : '暂无内容'));
-    if (withCursor) return html + '<span class="ai-cursor"></span>';
-    return html;
-  };
 
   const contentArea = isEditing ? `
     <textarea id="docEditor" class="doc-editor-textarea" name="docEditor" spellcheck="false" autocomplete="off">${escapeHtml(doc.content || '')}</textarea>
