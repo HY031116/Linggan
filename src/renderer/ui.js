@@ -289,26 +289,10 @@ function updateEmptyState() {
 
   if (state.projects.length === 0) {
     emptyContent.innerHTML = `
-      <div class="ai-avatar-large"><img src="assets/ai-avatar.png" alt="AI"></div>
-      <h3>欢迎使用 灵感 Linggan</h3>
-      <p>AI 驱动的游戏设计文档助手，描述你的想法，自动生成 GDD</p>
-      <div class="quick-prompts">
-        <button class="prompt-btn" disabled>
-          <i aria-hidden="true" data-lucide="sparkles" class="icon-16"></i>
-          生成完整 GDD
-        </button>
-        <button class="prompt-btn" disabled>
-          <i aria-hidden="true" data-lucide="gamepad-2" class="icon-16"></i>
-          核心玩法设计
-        </button>
-        <button class="prompt-btn" disabled>
-          <i aria-hidden="true" data-lucide="users" class="icon-16"></i>
-          角色系统设计
-        </button>
-      </div>
-      <button class="btn-primary welcome-cta" onclick="openNewProjectModal()" style="margin-top:var(--space-4);">
-        <i aria-hidden="true" data-lucide="plus" class="icon-16"></i>
-        <span>创建第一个项目</span>
+      <h3>欢迎使用灵感</h3>
+      <p>AI 驱动的游戏设计文档助手。描述你的游戏想法，即可生成结构化 GDD。</p>
+      <button class="btn-primary welcome-cta" onclick="openNewProjectModal()">
+        创建第一个项目
       </button>
       <div class="welcome-footer-note">数据完全存储在本地，仅在调用 AI 时联网</div>
     `;
@@ -343,25 +327,19 @@ function updateEmptyState() {
     const projectDocs = state.documents.filter(d => d.project_id === state.currentProjectId);
     if (projectDocs.length === 0) {
       emptyContent.innerHTML = `
-        <div class="ai-avatar-large"><img src="assets/ai-avatar.png" alt="AI"></div>
-        <h3>你好，游戏制作人 👋</h3>
-        <p style="margin-bottom:var(--space-5);">我是灵感，你的 AI 游戏设计助手。描述你的游戏想法，我来帮你生成完整的 GDD 文档。</p>
-        <button class="btn-primary welcome-cta" onclick="quickStartGDD()" style="margin-bottom:var(--space-5);">
-          <i aria-hidden="true" data-lucide="sparkles" class="icon-16"></i>
-          <span>一键生成 GDD 文档</span>
+        <h3>描述你的游戏想法</h3>
+        <p>输入一句话描述，或点击下方按钮一键生成完整 GDD 文档。</p>
+        <button class="btn-primary welcome-cta" onclick="quickStartGDD()">
+          一键生成 GDD
         </button>
         <div class="quick-prompts">
-          <div style="font-size:var(--text-xs);color:var(--color-text-tertiary);margin-bottom:var(--space-2);text-align:center;">或者直接描述你的想法开始：</div>
           <button class="prompt-btn" onclick="useQuickPrompt('我想做一个赛博朋克风格的Roguelike卡牌游戏')">
-            <i aria-hidden="true" data-lucide="gamepad-2" class="icon-16"></i>
             赛博朋克 Roguelike
           </button>
           <button class="prompt-btn" onclick="useQuickPrompt('帮我设计一款治愈系田园模拟经营游戏')">
-            <i aria-hidden="true" data-lucide="sprout" class="icon-16"></i>
             治愈系模拟经营
           </button>
           <button class="prompt-btn" onclick="useQuickPrompt('设计一款2D平台跳跃游戏，核心机制是时间倒流')">
-            <i aria-hidden="true" data-lucide="clock" class="icon-16"></i>
             时间倒流平台跳跃
           </button>
         </div>
@@ -450,25 +428,21 @@ function renderDocTree() {
     return;
   }
 
-  tree.innerHTML = projectDocs.map((d, i) => {
+  tree.innerHTML = projectDocs.map((d) => {
     const isActive = d.id === state.currentDocumentId;
-    const isCompleted = d.content && d.content.length > 100;
     const isStreaming = state.streamingDocId === d.id;
     const isAttached = state.attachedDocs.includes(d.id);
-    const dotClass = isStreaming ? '' : (isCompleted ? 'doc-status-dot--success' : 'doc-status-dot--warning');
     const name = d.title || '文档';
-    const displayName = state.searchQuery ? escapeHtml(name) : String(i + 1).padStart(2, '0') + '-' + escapeHtml(name);
+    const displayName = escapeHtml(name);
     const attachIcon = isAttached ? 'paperclip' : 'plus';
     const attachTitle = isAttached ? '从上下文移除' : '添加到上下文';
     const attachAction = isAttached ? `detachDocFromContext('${d.id}')` : `attachDocToContext('${d.id}')`;
-    const attachedBadge = isAttached ? `<i aria-hidden="true" data-lucide="paperclip" class="icon-11 icon-accent" style="flex-shrink:0;"></i>` : '';
-    const streamingBadge = isStreaming ? `<span class="badge badge--streaming" style="margin-left:auto;font-size:9px;padding:1px 5px;"><span class="badge--streaming-dot"></span></span>` : '';
+    const attachedBadge = isAttached ? `<i aria-hidden="true" data-lucide="paperclip" class="icon-11" style="color:var(--color-text-tertiary);flex-shrink:0;"></i>` : '';
     return `
       <div class="doc-tree-item ${isActive ? 'active' : ''}" onclick="selectDocument('${d.id}')">
-        ${isStreaming ? '<span class="badge--streaming-dot icon-6" style="background:var(--color-accent);animation:pulse 1.5s infinite;border-radius:50%;flex-shrink:0;"></span>' : `<span class="doc-status-dot ${dotClass}"></span>`}
+        ${isStreaming ? '<span class="badge--streaming-dot icon-5" style="background:var(--color-accent);animation:pulse 1.5s infinite;border-radius:50%;flex-shrink:0;"></span>' : ''}
         <span class="doc-name">${displayName}</span>
         ${attachedBadge}
-        ${streamingBadge}
         <button class="doc-tree-attach-btn" onclick="event.stopPropagation();${attachAction}" title="${attachTitle}">
           <i aria-hidden="true" data-lucide="${attachIcon}" class="icon-13"></i>
         </button>
@@ -872,7 +846,6 @@ function renderConvList() {
     const title = escapeHtml(c.title || '新对话');
     return `
       <div class="conv-item${isActive ? ' active' : ''}" data-id="${c.id}" onclick="selectConversation('${c.id}')" title="${title}">
-        <i aria-hidden="true" data-lucide="message-square" class="icon-14" style="flex-shrink:0;"></i>
         <span class="conv-item__title">${title}</span>
         <div class="conv-item__actions">
           <button class="conv-item__action-btn" onclick="event.stopPropagation(); showRenameConvInput('${c.id}', '${(c.title||'').replace(/'/g, "\\'")}')" title="重命名">

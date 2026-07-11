@@ -126,6 +126,9 @@
             <span id="chatConvTitle" style="color:var(--color-text-secondary);display:none;">新对话</span>
           </div>
           <div class="chat-actions">
+            <button class="btn-secondary-sm" id="gddQuickBtn" onclick="quickStartGDD()" title="一键生成GDD" aria-label="一键生成GDD">
+              <i aria-hidden="true" data-lucide="sparkles" class="icon-14"></i>
+            </button>
             <button class="btn-secondary-sm" onclick="clearCurrentConversation()" title="清空当前对话" aria-label="清空当前对话">
               <i aria-hidden="true" data-lucide="trash-2" class="icon-14"></i>
             </button>
@@ -135,29 +138,12 @@
         <div class="chat-messages" id="chatMessages">
           <div class="chat-empty-state" id="chatEmpty">
             <div class="empty-state-content" id="emptyStateContent">
-              <div class="ai-avatar-large">
-                <img src="assets/ai-avatar.png" alt="AI">
-              </div>
-              <h3>开始对话</h3>
-              <p>创建项目后，描述你的游戏想法，AI 将帮你生成 GDD</p>
-              <div class="quick-prompts" id="welcomeQuickPrompts">
-                <button class="prompt-btn" onclick="useQuickPrompt('帮我生成一份完整的游戏设计文档')" disabled>
-                  <i aria-hidden="true" data-lucide="sparkles" class="icon-16"></i>
-                  生成完整 GDD
-                </button>
-                <button class="prompt-btn" onclick="useQuickPrompt('描述这个游戏的核心玩法机制')" disabled>
-                  <i aria-hidden="true" data-lucide="gamepad-2" class="icon-16"></i>
-                  核心玩法设计
-                </button>
-                <button class="prompt-btn" onclick="useQuickPrompt('帮我设计游戏的角色系统')" disabled>
-                  <i aria-hidden="true" data-lucide="users" class="icon-16"></i>
-                  角色系统设计
-                </button>
-              </div>
-              <button class="btn-primary" style="margin-top:var(--space-4);" onclick="openNewProjectModal()">
-                <i aria-hidden="true" data-lucide="plus" class="icon-16"></i>
-                <span>创建第一个项目</span>
+              <h3>欢迎使用灵感</h3>
+              <p>AI 驱动的游戏设计文档助手。描述你的游戏想法，即可生成结构化 GDD。</p>
+              <button class="btn-primary welcome-cta" onclick="openNewProjectModal()">
+                创建第一个项目
               </button>
+              <div class="welcome-footer-note">数据完全存储在本地，仅在调用 AI 时联网</div>
             </div>
           </div>
         </div>
@@ -172,10 +158,6 @@
           </div>
           <div class="chat-input-wrapper" id="chatInputWrapper">
             <div class="chat-input-toolbar">
-              <button class="gdd-quick-btn" id="gddQuickBtn" onclick="quickStartGDD()" title="一键生成GDD" aria-label="一键生成GDD">
-                <i aria-hidden="true" data-lucide="sparkles" class="icon-14"></i>
-                <span>生成 GDD</span>
-              </button>
               <button class="mode-lock-btn" id="modeLockBtn" onclick="toggleReadOnlyMode()" title="只读模式：AI只能回答问题，不能修改文档" aria-label="切换只读模式">
                 <i id="modeLockIcon" data-lucide="lock-open" class="icon-14"></i>
               </button>
