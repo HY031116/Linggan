@@ -38,7 +38,7 @@
 |----|------|----------|
 | 桌面框架 | Electron 43 | 100% 复用现有 Node.js 代码，开发速度最快 |
 | 主进程 | Node.js v20+ + TypeScript 5.5 (strict) | ESM 模块，现代特性支持 |
-| 渲染进程 | 原生 HTML/CSS/JS | 单文件架构，零构建，修改即生效 |
+| 渲染进程 | 原生 HTML/CSS/JS | 多文件模块化架构，零构建，修改即生效（2026-07-12 从单文件拆分） |
 | 数据库 | SQL.js (SQLite WASM) | 纯文件数据库，零编译依赖，500ms debounce 写入 |
 | LLM 接入 | OpenAI 兼容协议 | 通用于 DeepSeek/OpenAI/本地 Ollama 等，流式输出 |
 | Embedding | @xenova/transformers | 本地运行向量模型，异步索引，不阻塞主流程 |
@@ -199,16 +199,19 @@
 
 #### 渲染进程模块
 
-渲染进程采用**单文件架构**：所有 HTML/CSS/JS 集中在一个文件中，零构建步骤。
+渲染进程采用**多文件模块化架构**（2026-07-12 从单文件 index.html 拆分，触发条件：选区编辑新增 JS >300 行），零构建步骤，通过 `<script>` 标签按依赖顺序引入：
 
 | 模块 | 路径 | 核心职责 |
 |------|------|----------|
-| **统一工作台** | [index.html](file:///d:/My%20Project/SOLO/Linggan/src/renderer/index.html) | 三栏布局主界面（单文件包含所有UI逻辑） |
-| ├ 自定义标题栏 | index.html 内 | 窗口控制（最小化/最大化/关闭）、项目切换、全局搜索入口 |
-| ├ 左栏（对话导航） | index.html 内 | 项目下对话列表、搜索过滤（Ctrl+K）、折叠/展开（Ctrl+B）、新建对话（Ctrl+N） |
-| ├ 中栏（对话区） | index.html 内 | 聊天消息渲染、流式输出+思考动画、工具步骤流、输入处理、斜杠命令、Ask/Edit模式切换、附件管理、继续生成/停止按钮 |
-| ├ 右栏（文档区） | index.html 内 | Markdown 渲染预览、手动编辑、AI编辑实时预览、版本历史、回滚 |
-| └ 模态框层 | index.html 内 | 新建项目、设置、版本历史、确认框（支持danger类型） |
+| **统一工作台** | [index.html](file:///d:/My%20Project/SOLO/Linggan/src/renderer/index.html) | HTML 骨架 + CSS/JS 资源引入 |
+| **样式** | [styles.css](file:///d:/My%20Project/SOLO/Linggan/src/renderer/styles.css) | 所有 CSS：变量系统、布局、组件样式（~2600行） |
+| **状态管理** | [state.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/state.js) | 全局状态对象（项目、文档、对话、选区编辑状态等） |
+| **入口** | [main.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/main.js) | 初始化：IPC 事件监听、全局快捷键、模块 setup 调用 |
+| **通用 UI** | [ui.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/ui.js) | 消息渲染、模态框、toast、命令面板等通用 UI 组件 |
+| **聊天模块** | [chat.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/chat.js) | 中栏聊天区：消息流、流式输出、斜杠命令、输入处理 |
+| **文档模块** | [document.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/document.js) | 右栏文档区：Markdown 预览、手动编辑、版本历史、工具栏 |
+| **选区编辑** | [selection-edit.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/selection-edit.js) | 选区级 AI 编辑：浮层工具栏、编辑面板（便签纸样式）、diff 预览、替换逻辑 |
+| **工具函数** | [utils.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/utils.js) | `$()`、escapeHtml、countWords、Markdown 渲染、编辑器工具函数 |
 | **资源** | [assets/](file:///d:/My%20Project/SOLO/Linggan/src/renderer/assets/) | 图片等静态资源（如 AI 头像） |
 
 ---
@@ -665,8 +668,8 @@ Agent 如需要完整内容，再调用 get_document 读取特定章节
 | 决策 | 收益 | 代价 | 适用场景 |
 |------|------|------|----------|
 | **Electron 而非 Tauri** | 100% 复用 Node 代码，开发快 3-5 倍 | 安装包大（~100MB） | 快速验证产品阶段 |
-| **单文件 HTML 而非多模块打包** | 零构建步骤，修改即生效，调试简单 | 文件较长，无组件化 | 界面复杂度中等、快速迭代阶段 |
-| **原生 JS 而非框架** | 零构建，开发快，无依赖地狱 | 复杂交互时代码组织需要自律 | 界面复杂度中等的应用 |
+| **原生 JS 多模块而非框架** | 零构建，开发快，无依赖地狱；模块按职责拆分（chat/document/selection-edit 等）保持可维护性 | 无组件化/virtual DOM，复杂交互时代码组织需要自律；全局状态共享需注意命名空间 | 界面复杂度中等的应用；选区编辑功能触发了从单文件到多模块的拆分（>300行新增） |
+| **单文件→多文件拆分（2026-07-12）** | 保留零构建优势，同时解决单文件 3000+ 行的可维护性问题；按职责域拆分（ui/chat/document/selection-edit/state/utils） | 需要手动管理 script 加载顺序（依赖 state → utils → ui → chat/document → main）；无 ES module import（仍用全局变量共享状态） | 当新增功能使单文件超过 2500 行，或单个功能域 JS >300 行时触发拆分 |
 | **SQL.js 而非 better-sqlite3** | 无编译依赖，Windows 直接跑 | 性能稍低（但足够）；需手动防抖写入 | 中小规模数据，跨平台兼容 |
 | **三栏统一工作台** | 文档+对话同屏，无页面切换，工作流不中断 | 小屏（<1024px）需要折叠预览区 | 文档是核心工作对象的深度工作场景 |
 | **无边框自定义标题栏** | UI 完全可控，视觉一致性高 | 失去部分原生窗口行为（Aero Snap等） | 追求产品感和统一视觉体验 |
