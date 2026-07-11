@@ -1,14 +1,26 @@
 # 灵感 Linggan UI/UX 设计决策文档
 
-> 文档状态：Phase 1 选区编辑交互设计（2026-07-12）
+> 文档状态：Phase 1 选区编辑视觉落地（2026-07-12）
 > 适用范围：Electron 桌面端三栏统一工作台
 >
 > **设计方向**：Draft Desk · 深夜手稿台
 > ——以深夜游戏工作室书桌为隐喻，暖深色桌面 + 黄铜台灯 + 手稿纸质感，
 > 让游戏设计师像在深夜写稿一样安静地构思 GDD。
 >
-> **设计方法论**：frontend-skill（构图优先、克制、图像主导层级、有意图的动效）
-> ——拒绝 generic SaaS 卡片网格，追求 deliberate, premium, current 的界面质感。
+> **设计方法论**：frontend-design skill（刻意美学、材质优先、物理动效、拒绝 AI 俗套）
+> ——拒绝 generic SaaS 卡片网格和 Inter/紫色渐变等 AI 生成俗套，追求 deliberate, premium, memorable 的界面质感。
+>
+> **前端架构状态（2026-07-12 更新）**：
+> 渲染进程已从单文件 `index.html` 拆分为模块化结构，位于 `src/renderer/`：
+> - `index.html`：HTML 骨架 + 资源引入
+> - `styles.css`：所有样式（CSS 变量 + 组件样式）
+> - `state.js`：全局状态管理
+> - `main.js`：初始化入口
+> - `ui.js`：通用 UI 渲染（消息、模态框等）
+> - `chat.js`：聊天区逻辑
+> - `document.js`：文档预览/编辑区逻辑
+> - `selection-edit.js`：选区编辑核心逻辑（**当前待视觉落地**）
+> - `utils.js`：工具函数
 
 ---
 
@@ -138,27 +150,264 @@
 - 文档标题：20px~28px（Fraunces Italic），像章节标题
 - 欢迎标题：22px~24px（Fraunces）
 
-### 2.4 Motion Thesis（动效命题·Draft Desk 版）
+**动效变量系统（Motion Tokens）**：
 
-动效的作用是模拟**物理材质的反馈**，而非装饰。所有动效必须回答"这在模拟什么物理行为？"，否则删除。书桌的动效语言是"克制的触碰"和"安静的过渡"，不是屏幕像素的闪烁。
+时长变量（Duration）：
+```css
+--dur-instant:  100ms;   /* 即时反馈：按钮 active、光标闪烁 */
+--dur-fast:     150ms;   /* 微交互：hover、focus、边框变化 */
+--dur-normal:   200ms;   /* 小元素入场：浮层、toast、chip */
+--dur-slow:     250ms;   /* 面板过渡：模态框、侧边栏、编辑面板 */
+--dur-entrance: 350ms;   /* 大区域入场：欢迎页序列、页面切换 */
+```
 
-**核心动效系统**：
+缓动变量（Easing）——替代旧的 `--transition-fast/normal/slow`，将时长与缓动分离：
+```css
+--ease-standard: cubic-bezier(0.16, 1, 0.3, 1);    /* 标准：物体在纸上滑动 */
+--ease-entrance: cubic-bezier(0.0, 0, 0, 1);       /* 入场：重力加速落下 */
+--ease-exit:     cubic-bezier(0.16, 1, 0, 1);      /* 出场：快速抽走 */
+--ease-linear:   linear;                            /* 匀速：程序性动画 */
+```
 
-1. **台灯常亮（Desk Lamp Glow）**：输入区和文档区的暖光晕是静态的（CSS radial-gradient），不脉动、不闪烁——台灯是一直亮着的，不会呼吸
-2. **按键反馈（Key Press）**：按钮 active 时向下位移 1px（`translateY(1px)`），像按下物理按键；主按钮 hover 时背景色微亮（黄铜色变亮），像金属面反光
-3. **消息入场（Page Turn）**：新消息以 200ms ease-out 从 0.95 透明度渐入，像一张纸轻轻放到桌上——无位移、无弹性、无缩放
-4. **侧边栏滑入/滑出（Drawer Slide）**：侧边栏切换时 translate 200ms ease，像拉开抽屉——物理直觉
-5. **AI 思考（Thinking Pause）**：AI 思考时显示三个小点依次出现（opacity 0→1，每个间隔 300ms），像人在思考时的停顿——不闪烁、不脉动
-6. **选区出现（Highlight Fade）**：选区编辑面板以 150ms ease 淡入，像在纸上放了一张便签
+**迁移说明**：旧的 `--transition-fast/normal/slow` 将时长和缓动绑定在一起，不符合"时长由重量决定、缓动由运动类型决定"的物理原则。新系统中，所有 `transition` 属性使用 `var(--dur-*) var(--ease-*)` 组合，如：
+```css
+transition: opacity var(--dur-fast) var(--ease-standard),
+            transform var(--dur-normal) var(--ease-entrance);
+```
 
-**动效铁律（书桌版）**：
-- **响应式动效**（hover/active/聚焦）：100ms~200ms，即时反馈，像触碰实物
-- **状态动效**（AI思考/加载）：慢速（300ms+），低存在感，不抢注意力
-- **永久动效**：无。界面没有永远在动的东西——台灯不闪烁，木头不呼吸
-- 禁止辉光/发光动画——物理世界中没有辉光
-- 禁止弹性/弹跳动画（ease-out-back, spring）——书桌上的东西有重量，不弹
-- 禁止扫描线/网格滚动——这是物理桌面，不是屏幕
-- 所有动效必须可被中断
+### 2.4 Motion System（动效系统·Draft Desk 版）
+
+#### 2.4.1 Interaction Thesis（动效三原则）
+
+> **Visual Thesis**：深夜的书桌旁，所有运动都有物理原型——纸被放下、抽屉滑开、笔尖轻点、金属按键回弹。动效安静、有重量、可预期，像触碰实物而非点亮像素。
+>
+> **Content Plan**：
+> - 入场：欢迎页序列、消息入场、面板/模态框出现
+> - 响应：按钮/输入框/列表项的 hover/active 反馈
+> - 状态：AI 思考、生成中、模式切换、文档切换
+> - 空间：侧边栏抽屉、下拉菜单、选区浮层、toast 通知
+>
+> **三个核心动效理念**：
+> 1. **物理性**：每个动效必须回答"这在模拟什么物理行为？"，否则删除
+> 2. **入场即静**：元素出现时有动效，出现后保持绝对静止——台灯常亮不呼吸，木头静置不脉动
+> 3. **时序层级**：不同类型的动效有严格的时长区间，微交互永远快于空间移动
+
+#### 2.4.2 Duration Scale（时长系统）
+
+动效时长不是随意选择的，它决定了"重量感"：
+
+| 时长 | 用途 | 物理隐喻 | CSS 变量 |
+|-----|------|---------|---------|
+| **0ms** | 直接状态切换（窗口控制按钮、复选框选中） | 电灯开关——瞬间切换 | — |
+| **100ms** | 即时反馈（按钮 active、光标闪烁） | 指尖触碰的瞬间 | `--dur-instant` |
+| **150ms** | 微交互（hover 状态变化、输入框 focus 边框） | 手指按下到回弹的时间 | `--dur-fast` |
+| **200ms** | 小元素入场（tooltip、浮层工具栏、toast） | 一张便签落到桌上 | `--dur-normal` |
+| **250ms** | 面板/区域过渡（编辑面板展开、模态框出现、侧边栏切换） | 拉开抽屉 | `--dur-slow` |
+| **300ms+** | 大区域移动/复杂编排（页面切换、欢迎页入场序列） | 翻开一本书的封面 | `--dur-entrance` |
+
+**铁律**：响应式动效（hover/active）绝不超过 200ms；任何超过 400ms 的动效必须证明"为什么慢是必要的"。
+
+#### 2.4.3 Easing Curves（缓动曲线系统）
+
+缓动曲线模拟物理世界的加速度：
+
+| 曲线 | CSS | 物理隐喻 | 用途 |
+|-----|-----|---------|------|
+| **Standard** | `cubic-bezier(0.16, 1, 0.3, 1)` | 物体在纸上滑动——开始有轻微加速度，结束柔和减速 | 绝大多数入场、出场、状态过渡 |
+| **Entrance** | `cubic-bezier(0.0, 0, 0, 1)` | 物体从上方落下——重力加速，轻柔落地 | 元素从上方/外入场 |
+| **Exit** | `cubic-bezier(0.16, 1, 0, 1)` | 物体被抽走——快速离开，不拖沓 | 元素消失、面板关闭 |
+| **Linear** | `linear` | 匀速运动（仅用于程序性动画） | 打字光标闪烁、思考点依次出现 |
+
+**禁止使用**：
+- `ease-out-back` / `cubic-bezier(0.34, 1.56, 0.64, 1)`（弹性效果——物体不会穿过终点再弹回）
+- `ease-in-out-back`（带回弹的双向弹性）
+- `spring` 物理弹簧（书桌上的东西有阻尼，不会来回弹）
+
+#### 2.4.4 Stagger & Choreography（编排规则）
+
+当多个元素需要同时动效时，遵循"主从时序"：
+
+1. **父元素先动**：容器先出现（opacity/scale），子元素再 stagger 入场
+2. **Stagger 间隔**：列表项/菜单条目依次出现，间隔 20ms~30ms（不超过 50ms）
+3. **最大总时长**：一个序列中所有元素的总入场时间不超过 400ms（避免用户等待）
+4. **链式触发**：A 动效结束后再触发 B（如面板展开→内容淡入，间隔 80ms），不要同时开始
+5. **出场反向**：元素消失时不需要 stagger，同时消失更快（比入场快 30%~50%）
+
+**反面教材**：侧边栏展开时，里面的 20 个对话条目同时从左滑入——像一排士兵齐步走，不像自然的物理过程。正确做法：侧边栏容器先滑入（200ms），然后对话列表项从上方 stagger 落下（每项 150ms，间隔 20ms，总计不超过 300ms）。
+
+#### 2.4.5 Component Motion Catalog（全组件动效清单）
+
+以下是界面每个元素的动效规范，未列出的元素默认无动效。
+
+##### A. 全局与基础
+
+| 元素 | 触发 | 动效 | 时长 | 缓动 |
+|-----|------|------|------|------|
+| CSS 变量切换 | 主题/模式切换 | 无（颜色瞬间切换） | 0ms | — |
+| 窗口控制按钮（最小化/最大化/关闭） | hover | background-color 变化 | 100ms | linear |
+| 窗口控制按钮 | active | 无（即时响应） | 0ms | — |
+| 滚动 | 用户滚动 | 原生惯性滚动，无自定义动效 | — | — |
+
+##### B. 按钮与控件
+
+| 元素 | 触发 | 动效 | 时长 | 缓动 |
+|-----|------|------|------|------|
+| 所有按钮 | hover | background-color 微变，图标颜色变化 | 150ms | standard |
+| 所有按钮 | active | `translateY(1px)`（按下 1px） | 100ms | standard |
+| `.btn-primary` | hover | 黄铜色变亮（`--color-accent-hover`），金属反光感 | 150ms | standard |
+| `.btn-primary` | active | translateY(1px) + 背景色略暗 | 100ms | standard |
+| `.btn-secondary` / `.btn-ghost` | hover | 背景色从透明变为 `--color-bg-hover` | 150ms | standard |
+| `.btn-danger` | hover | 红色变亮 | 150ms | standard |
+| 图标按钮（`.icon-btn`/`.btn-icon`） | hover | 背景色圆角填充 + 图标颜色变亮 | 150ms | standard |
+| 复选框/单选框 | 选中 | 颜色填充 + 勾选标记 scale(0)→scale(1) | 150ms | standard |
+| 开关（toggle） | 切换 | 圆点 translateX + 背景色渐变 | 200ms | standard |
+
+##### C. 输入区与表单
+
+| 元素 | 触发 | 动效 | 时长 | 缓动 |
+|-----|------|------|------|------|
+| 输入框/文本域 | focus | 边框色从 `--color-border-subtle` 变为 `--color-border-focus`，无外发光 | 150ms | standard |
+| 输入框/文本域 | focus | 背景色微亮（`--color-bg-tertiary` → 亮半级） | 150ms | standard |
+| 发送按钮 | 从 disabled→enabled | opacity 0.5→1，可点击 | 200ms | standard |
+| 命令建议面板 | 出现 | opacity 0→1 + translateY(-4px)→translateY(0) | 150ms | entrance |
+| 命令建议面板 | 消失 | opacity 1→0 + translateY(0)→translateY(-4px) | 100ms | exit |
+| 附件 chip | 添加 | opacity 0→1 + scale(0.9)→scale(1) | 150ms | entrance |
+| 附件 chip | 移除 | opacity 1→0 + scale(1)→scale(0.9) + width→0 | 200ms | exit |
+| 附件 chip | hover | 背景色微亮 | 100ms | standard |
+| 模式锁按钮（Ask/Edit 切换） | 点击 | 图标旋转 0→15deg→0（开锁/关锁的物理暗示）+ 颜色变化 | 300ms | standard |
+
+##### D. 侧边栏与导航
+
+| 元素 | 触发 | 动效 | 时长 | 缓动 |
+|-----|------|------|------|------|
+| 侧边栏容器 | 展开/收起 | width 0→240px / 240px→0（不使用 translateX，避免 flex 布局问题） | 250ms | standard |
+| 侧边栏遮罩（移动端） | 出现 | opacity 0→1 | 200ms | standard |
+| 侧边栏遮罩（移动端） | 消失 | opacity 1→0 | 150ms | exit |
+| 对话列表项 | hover | 背景色淡入 | 120ms | standard |
+| 对话列表项 | 选中 | 左侧 2px 黄铜色边框 width 0→2px（或 opacity 0→1） | 150ms | standard |
+| 文档树条目 | hover | 背景色淡入 | 120ms | standard |
+| 文档树条目 | 选中 | 左侧黄铜色竖线 + 文字颜色变为 `--color-text-primary` | 150ms | standard |
+| 项目下拉菜单 | 出现 | opacity 0→1 + translateY(-4px)→translateY(0) + scale(0.98)→scale(1) | 150ms | entrance |
+| 项目下拉菜单 | 消失 | opacity 1→0 + translateY(-2px)→translateY(-4px) + scale(1)→scale(0.98) | 100ms | exit |
+| 下拉菜单项 | hover | 背景色淡入 | 100ms | linear |
+| 搜索框清除按钮 | 出现/隐藏 | opacity 0→1 / 1→0 + scale(0.8)→scale(1) | 150ms | standard |
+| 配置警告徽章 | 出现 | 有内容时 opacity 0→1 | 200ms | standard |
+
+##### E. 聊天区
+
+| 元素 | 触发 | 动效 | 时长 | 缓动 |
+|-----|------|------|------|------|
+| 用户消息 | 发送后 | opacity 0.9→1 + translateY(4px)→translateY(0) | 200ms | entrance |
+| AI 消息容器 | 开始生成 | opacity 0→1 + translateY(8px)→translateY(0) | 250ms | entrance |
+| AI 消息内容 | 流式输出 | 逐 token 追加，无额外动效（打字机效果本身就是动效） | — | — |
+| AI 思考指示器 | 显示 | 三个圆点依次 opacity 0→1，间隔 250ms；循环但不"脉动" | 每点 250ms | linear |
+| AI 思考指示器 | 完成→内容 | 指示器 opacity 1→0（100ms），然后内容淡入 | 100ms + 150ms | exit → standard |
+| 工具调用状态 | 开始 | spinner 旋转（匀速）+ 文字淡入 | 文字 150ms | linear / standard |
+| 工具调用状态 | 完成 | 文字变为完成状态（对勾淡入），不消失（保留执行历史） | 对勾 200ms | standard |
+| 代码块 | 渲染完成 | 无动效（即时渲染，避免阅读中断） | 0ms | — |
+| 引用块/列表 | 渲染完成 | 无动效 | 0ms | — |
+| GDD 快速按钮（✨） | hover | 图标微微旋转（-5deg→0→5deg→0），模拟闪光感 | 600ms | standard（仅 hover 时播放一次） |
+| 清空按钮 | hover | 图标颜色变为 error 色 | 150ms | standard |
+| 聊天面包屑 | 项目/对话切换 | 文字内容 crossfade（旧文字 opacity 1→0，新文字 0→1） | 200ms | standard |
+
+##### F. 文档预览区
+
+| 元素 | 触发 | 动效 | 时长 | 缓动 |
+|-----|------|------|------|------|
+| 文档切换 | 点击不同文档 | 内容区 crossfade（旧内容 opacity 1→0.8，新内容 0.8→1）+ 微 translateY(2px) | 200ms | standard |
+| 文档加载中 | 首次打开 | 骨架屏或内容 opacity 0→1 | 200ms | standard |
+| Markdown 正文 | 渲染 | 无入场动效（内容优先，不要让用户等文字出现） | 0ms | — |
+| AI 修改预览卡片 | 出现 | opacity 0→1 + translateY(-4px)→translateY(0)，像一张新纸覆盖 | 200ms | entrance |
+| AI 修改预览卡片 | 接受/拒绝 | 向上滑出 translateY(0)→translateY(-8px) + opacity 1→0 | 200ms | exit |
+| 文档选区高亮 | 选中 | 背景色从透明变为黄铜色半透明 | 100ms | linear |
+| 选区浮层工具栏 | 出现 | opacity 0→1 + translateY(4px)→translateY(0) | 150ms | entrance |
+| 选区浮层工具栏 | 消失 | opacity 1→0 + translateY(0)→translateY(-2px) | 100ms | exit |
+| 选区编辑面板 | 展开 | 从浮层尺寸展开到面板尺寸（width/height 过渡），内容区延迟 80ms 淡入 | 200ms + 80ms delay | standard |
+| 选区编辑面板 | 关闭 | opacity 1→0 + scale(1)→0.98 | 150ms | exit |
+| 选区编辑光标 | 生成中 | 黄铜色 `\|` 光标，1Hz 闪烁（opacity 1→0.3→1） | 1000ms 周期 | linear |
+| 替换完成效果 | 接受替换 | 面板向上滑出（200ms exit），同时原文位置背景色 0→黄铜高亮→0（500ms） | 200ms + 500ms | exit → standard |
+| 滚动同步 | 聊天↔文档 | 无动效（即时滚动） | 0ms | — |
+
+##### G. 模态框与浮层
+
+| 元素 | 触发 | 动效 | 时长 | 缓动 |
+|-----|------|------|------|------|
+| 模态框遮罩 | 出现 | opacity 0→1（`--color-overlay`） | 200ms | standard |
+| 模态框遮罩 | 消失 | opacity 1→0 | 150ms | exit |
+| 模态框容器 | 出现 | opacity 0→1 + scale(0.96)→scale(1) + translateY(8px)→translateY(0) | 250ms | entrance |
+| 模态框容器 | 消失 | opacity 1→0 + scale(1)→scale(0.96) + translateY(0)→translateY(4px) | 150ms | exit |
+| 模态框内按钮 | hover/active | 同全局按钮规则 | — | — |
+| Toast 通知 | 出现 | opacity 0→1 + translateX(20px)→translateX(0)（从右滑入） | 200ms | entrance |
+| Toast 通知 | 自动消失 | opacity 1→0 + translateX(0)→translateX(20px)（向右滑出） | 200ms | exit |
+| Toast 撤销按钮 | hover | 文字下划线 + 颜色变亮 | 100ms | standard |
+| 右键菜单/上下文菜单 | 出现 | opacity 0→1 + scale(0.95)→scale(1) | 150ms | entrance |
+| 右键菜单/上下文菜单 | 消失 | opacity 1→0 + scale(1)→scale(0.97) | 100ms | exit |
+
+##### H. 欢迎页与空状态
+
+| 元素 | 触发 | 动效 | 时长 | 缓动 |
+|-----|------|------|------|------|
+| 欢迎标记（✦/✧） | 入场 | opacity 0→1 + scale(0.5)→scale(1) + 轻微旋转（-10deg→0） | 400ms | entrance（延迟 100ms） |
+| 欢迎标题 | 入场 | opacity 0→1 + translateY(12px)→translateY(0) | 300ms | entrance（延迟 200ms） |
+| 欢迎描述 | 入场 | opacity 0→1 + translateY(8px)→translateY(0) | 300ms | entrance（延迟 300ms） |
+| 欢迎 CTA 按钮 | 入场 | opacity 0→1 + translateY(6px)→translateY(0) | 300ms | entrance（延迟 400ms） |
+| 快捷提示按钮组 | 入场 | stagger 依次 opacity 0→1 + translateY(4px)→0 | 每项 200ms，间隔 50ms | entrance（延迟 500ms 开始） |
+| 页脚注释 | 入场 | opacity 0→1 | 300ms | standard（延迟 700ms） |
+| 欢迎→聊天过渡 | 发送第一条消息后 | 欢迎内容 opacity 1→0 + translateY(0)→translateY(-8px)，然后聊天消息流入 | 200ms 退出 + 250ms 入场 | exit → entrance |
+| 配置引导卡片 | 入场 | 同欢迎页序列，但更快（总时长 500ms） | — | entrance |
+| 快捷提示按钮 | hover | 背景色变为 `--color-accent-bg` + 边框色变为 `--color-accent-border` | 150ms | standard |
+
+##### I. 文档 AI 操作反馈
+
+| 元素 | 触发 | 动效 | 时长 | 缓动 |
+|-----|------|------|------|------|
+| "AI 正在创建/修改文档"提示 | 出现 | 顶部横条从上方滑入（translateY -100%→0） | 200ms | entrance |
+| "AI 正在创建/修改文档"提示 | 完成 | 横条向上滑出（translateY 0→-100%） | 200ms | exit |
+| 字数变化指示器 | 更新 | 数字 crossfade（旧数字淡出，新数字淡入） | 200ms | standard |
+| 版本回滚 | 执行后 | 文档内容 crossfade（同文档切换） | 200ms | standard |
+| 文档创建成功 | 侧边栏出现新文档 | 新条目 stagger 插入（opacity 0→1 + translateX(-4px)→0） | 200ms | entrance |
+
+##### J. GDD 流式生成
+
+| 元素 | 触发 | 动效 | 时长 | 缓动 |
+|-----|------|------|------|------|
+| GDD 生成开始 | 触发 `/gdd` | 聊天区显示"正在生成 GDD..."提示 + 预览区出现加载状态 | 200ms | standard |
+| 流式内容更新 | token 到达 | 内容直接追加（无逐字淡入——流式输出本身就是最自然的动效） | 0ms | — |
+| GDD 生成完成 | 最后一个 token | 生成提示横条滑出 + 文档标题/内容 settle（无额外动效） | 200ms | exit |
+
+#### 2.4.6 动效铁律（书桌版）
+
+1. **物理性铁律**：每个动效必须能在真实书桌上找到对应行为。找不到的，删掉。
+2. **无永久动效**：界面不能有永远在动的元素。台灯常亮不呼吸，木头静置不脉动，图标不旋转，背景不流动。
+3. **微交互速度铁律**：hover/active 反馈 ≤ 150ms。超过 200ms 的响应让人感觉"卡"。
+4. **禁止清单**：
+   - ❌ 辉光/发光 box-shadow 动画（物体不发光）
+   - ❌ 弹性/弹跳动画（书桌上的东西有重量，不弹）
+   - ❌ 3D 翻转/旋转（除了装饰性胶带和图标微旋转）
+   - ❌ 扫描线/网格滚动/粒子效果（这是物理桌面，不是屏幕）
+   - ❌ 持续旋转的 spinner（AI 思考用三个依次点，不用转圈）
+   - ❌ 模糊背景叠加大量动画（模糊已经很昂贵了，不要加动效）
+   - ❌ 多个元素同时做不同方向的动效（视觉混乱）
+5. **可中断性**：所有动效必须可被用户操作中断（Esc 关闭面板、输入新消息打断 AI 等），中断时动效立即跳到最终状态或平滑反向，不要让用户等动效结束。
+6. **prefers-reduced-motion**：尊重系统 `prefers-reduced-motion: reduce` 设置。开启时：
+   - 所有入场/出场动效改为 opacity 0↔1 切换（无位移、无缩放），时长 100ms
+   - 关闭所有 stagger 编排
+   - 关闭思考指示器的点动画（改为静态文字"思考中..."）
+   - 关闭欢迎页入场序列（直接显示）
+   - 保留 hover/active 反馈（这些对可用性至关重要）
+
+#### 2.4.7 核心动效（具象命名）
+
+为方便沟通，以下高频动效使用具象命名：
+
+1. **台灯常亮（Desk Lamp Glow）**：输入区和文档区的暖光晕是静态 CSS radial-gradient，不脉动、不闪烁
+2. **按键回弹（Key Press）**：按钮 active 时 `translateY(1px)`，释放后回弹，模拟物理按键
+3. **纸张落下（Page Fall）**：新消息/浮层/小元素入场——opacity + 微 translateY，无弹性，像纸落到桌上
+4. **抽屉滑动（Drawer Slide）**：侧边栏、面板展开——宽度/transform 过渡，像拉开抽屉
+5. **笔尖轻点（Pen Tap）**：AI 思考时三个圆点依次出现，像笔尖在纸上轻点思考
+6. **便签贴上（Note Place）**：选区编辑面板展开——从浮层尺寸展开，像在纸上贴一张便签
+7. **新纸覆盖（Sheet Replace）**：接受 AI 替换时——旧内容位置高亮后渐隐为新内容，像用新纸盖住旧纸
+8. **台灯照亮（Lamp Reveal）**：欢迎页 stagger 入场序列——从上到下依次亮起，像台灯逐渐照亮桌面
 
 ### 2.5 文案风格（Desk Copy）
 
@@ -332,17 +581,22 @@
 - ✅ 移除三栏多余边框
 - ✅ 消息气泡去卡片化
 - ✅ 输入区边框轻量化
+- ✅ 前端模块化拆分（单文件 → 多 JS 模块）
 
-### P0 — 当前重点：选区编辑交互（Selection Edit）
+### P0 — 进行中：选区编辑视觉落地（Selection Edit Visual Polish）
 
-> 选区编辑是 Phase 1 迭代阶段的一等交互，对标 Cursor Inline Edit。这是 frontend-skill 动效原则的最高优先级应用场景。
+> 选区编辑交互逻辑已实现（selection-edit.js），当前需要将视觉升级为"便签纸"样式，
+> 这是 Draft Desk 美学在核心交互场景的最高优先级应用。
+> 设计规格详见第 6.8 节「便签纸视觉规范（精确实现稿）」。
 
-**交互设计详见第 6 章**，核心视觉任务：
-- [ ] 选区浮层（Bubble Toolbar）设计与动效
-- [ ] AI 生成中的状态反馈（思考、生成、diff 预览）
-- [ ] Ask/Edit 模式差异化交互
-- [ ] 选区编辑面板"便签纸"样式
-- [ ] 快捷键触发与反馈（Ctrl+K / Ctrl+Shift+E）
+核心视觉任务：
+- [ ] 浮层工具栏（Bubble Toolbar）升级为"金属边便签"样式
+- [ ] 编辑面板升级为"米黄色便签纸 + 胶带"视觉（打破暗色主题）
+- [ ] Diff 预览区域双栏布局（原文/新文）
+- [ ] AI 思考/生成状态的"笔尖轻点"动效
+- [ ] 替换动效："新纸覆盖"过渡
+- [ ] Ask/Edit 模式视觉差异化（Ask 模式显示🔒）
+- [ ] 撤销 toast 样式（"角落小标签"）
 
 ### P1 — 排版与留白精细化
 
@@ -384,6 +638,7 @@
 - [ ] 等宽字体仅出现在代码块中
 - [ ] 无辉光、无扫描线、无网格、无大写终端文案
 - [ ] 所有文案读起来像自然语言，不像系统输出
+- [ ] 所有动效时长/缓动都使用 CSS 变量（`--dur-*`、`--ease-*`），无硬编码 `transition: 200ms`
 
 ### 5.2 体验检查
 
@@ -391,7 +646,9 @@
 - [ ] 长时间注视（30秒）不觉得刺眼或疲劳
 - [ ] 所有可交互元素（按钮、链接、输入框）都有明确的视觉反馈
 - [ ] 空状态文案清晰告知用户下一步该做什么
-- [ ] 动效不超过 200ms（响应式），没有持续的动画干扰阅读
+- [ ] 响应式动效（hover/active）≤ 150ms，没有持续的动画干扰阅读
+- [ ] 没有元素永远在动（无呼吸灯、无脉动、无旋转 spinner）
+- [ ] 所有动效可被 Esc 或用户操作即时中断
 
 ### 5.3 主题契合度检查
 
@@ -399,6 +656,20 @@
 - [ ] 文档区看起来像"被灯光照亮的手稿"而非"屏幕上的文字"
 - [ ] 黄铜色让人想到金属物件（台灯、镇纸、钢笔），而非"科技感点缀色"
 - [ ] 整体气质是安静内敛的，不是炫酷张扬的
+- [ ] 每个动效都能说出"这在模拟什么物理行为"
+
+### 5.4 动效石蕊测试（Motion Litmus）
+
+对每个动效回答以下问题，任何一个答案是"否"则删除或修改该动效：
+
+1. **物理性**：这个动效能在真实书桌上找到对应行为吗？
+2. **必要性**：如果去掉这个动效，用户会困惑"发生了什么"吗？
+3. **速度感**：hover/active 反馈是否在 150ms 内完成？
+4. **安静度**：动效停止后界面是否完全静止（无余震、无脉动）？
+5. **可中断性**：用户能否在动效进行中打断它？
+6. **无弹跳**：是否使用了任何弹性/回弹/spring 曲线？（必须是"否"）
+7. **无辉光**：是否使用了发光 box-shadow 动画？（必须是"否"）
+8. **prefers-reduced-motion**：在系统开启"减少动态效果"时，动效是否优雅降级？
 
 ---
 
@@ -540,23 +811,30 @@
 
 ### 6.6 选区编辑动效清单（Motion Checklist）
 
-| 动效 | 时长 | 缓动 | 物理隐喻 |
-|-----|------|------|---------|
-| 浮层出现 | 150ms | ease-out | 便签落下 |
-| 浮层消失 | 100ms | ease-in | 便签抽走 |
-| 面板展开 | 200ms | cubic-bezier(0.16,1,0.3,1) | 折叠纸展开 |
-| 面板关闭 | 150ms | ease-in | 纸被合上 |
-| 思考指示器 | 每点 250ms | linear | 笔尖轻点 |
-| 流式光标 | 1Hz 闪烁 | — | 笔在书写 |
-| 接受替换 | 200ms+300ms | ease-out | 新纸覆盖 |
-| 按钮按下 | 100ms | — | 按键下沉 |
+> 完整动效规范见 §2.4.5.F 文档预览区，以下为选区编辑专章快速参考。
+> 所有动效遵循 §2.4 动效系统的统一时长/缓动/物理隐喻规则。
+
+| 动效 | 时长 | 缓动 | 物理隐喻 | 命名 |
+|-----|------|------|---------|------|
+| 浮层工具栏出现 | 150ms | entrance | 便签落下 | 纸张落下 |
+| 浮层工具栏消失 | 100ms | exit | 便签抽走 | — |
+| 面板展开（浮层→便签） | 200ms | standard | 折叠纸展开 | 便签贴上 |
+| 面板内内容淡入 | 150ms（延迟80ms） | standard | 墨迹显现 | — |
+| 面板关闭 | 150ms | exit | 纸被合上 | — |
+| 思考指示器（三点） | 每点 250ms | linear | 笔尖轻点 | 笔尖轻点 |
+| 流式生成光标 | 1Hz 闪烁 | linear | 笔在书写 | — |
+| 接受替换（面板滑出） | 200ms | exit | 便签抽走 | — |
+| 接受替换（原文高亮） | 500ms | standard | 新纸覆盖 | 新纸覆盖 |
+| 按钮按下 | 100ms | standard | 按键下沉 | 按键回弹 |
+| 胶带装饰（静态） | 无动效 | — | 纸胶带固定便签 | — |
 
 **所有动效共同铁律**：
 - 没有弹性/弹跳
 - 没有辉光/发光
-- 没有 3D 翻转/旋转（除了胶带装饰）
+- 没有 3D 翻转/旋转（除了左上角静态胶带装饰为 45°）
 - 所有动效可被 Esc 或用户操作中断
-- 动效总时长不超过 300ms（状态过渡），响应式反馈不超过 150ms
+- 状态过渡 ≤ 250ms，响应式反馈 ≤ 150ms
+- 遵循 §2.4.6 动效铁律全文
 
 ### 6.7 拒绝的设计方案（反模式）
 
@@ -571,3 +849,319 @@
 | 用蓝色/青色作为选区高亮 | 打破单一黄铜强调色原则，且蓝色是浏览器默认色，无品牌识别 |
 | Edit 模式下也要求点击确认 | Edit 模式是"AI 可写"模式，多一次点击是不必要的摩擦；Enter 一键确认是高效工作流 |
 | Ask 模式下也允许 Enter 替换 | Ask 模式是安全锁，误触 Enter 自动替换会破坏安全感 |
+
+---
+
+### 6.8 便签纸视觉规范（精确实现稿）
+
+> 本节是选区编辑视觉落地的**精确规格**，所有 CSS 样式必须严格遵循。
+> 核心设计决策：**选区编辑面板打破暗色主题**——它是一张贴在深色书桌上的浅色便签纸，
+> 这是整个界面中唯一的亮色交互元素，形成强烈的视觉焦点。
+
+#### 6.8.1 新增 CSS 变量（便签纸配色系统）
+
+```css
+/* 便签纸系统（Sticky Note System）—— 选区编辑面板专用 */
+--color-note-bg:           #F2E8D5;   /* 便签纸米黄底色（略带暖意的旧纸色） */
+--color-note-bg-hover:     #EDE2CC;   /* 便签纸 hover 状态（微暗） */
+--color-note-text:         #2C2520;   /* 纸上墨迹（深棕近黑，非纯黑） */
+--color-note-text-secondary: #6B5D4D; /* 纸上次要文字（铅笔灰） */
+--color-note-tape:         rgba(180, 140, 80, 0.55);  /* 半透明纸胶带（黄铜色家族） */
+--color-note-border-old:   rgba(139, 94, 60, 0.25);   /* 原文侧删除线颜色（砖红淡色） */
+--color-note-border-new:   rgba(107, 143, 78, 0.4);   /* 新文侧添加线颜色（墨绿淡色） */
+--color-note-shadow:       rgba(20, 15, 10, 0.4);     /* 纸张投影（深棕，模拟纸的厚度） */
+```
+
+**设计推导**：
+- 便签纸是物理世界中真实存在的物件（米黄色便利贴），颜色取真实便签纸色温（~3500K 暖黄）
+- 不使用纯白（`#FFFFFF`）——白色便签在暖深色桌面上过于刺眼，米黄色更柔和、更像真实旧纸
+- 不使用纯黑文字——深棕色（`#2C2520`）在米黄纸上更柔和，像墨水而非像素
+- 胶带是半透明的——物理世界中纸胶带贴在纸上是半透明的，不是纯色块
+
+#### 6.8.2 浮层工具栏（Bubble Toolbar）样式
+
+**类名**：`.selection-edit-bubble`
+
+```
+位置：absolute，选区下方 6px（或上方，视视口位置自动翻转）
+尺寸：高度 34px，宽度自适应内容
+```
+
+| 属性 | 值 | 说明 |
+|-----|----|------|
+| background | `--color-bg-elevated` | 深棕木质面板（与文档区同色系，不是便签色——bubble 是金属工具，不是纸） |
+| border | `1px solid var(--color-accent-dim)` | 黄铜色细描边（金属边框） |
+| border-radius | `6px` | 实物圆角，不是 UI 控件的大圆角 |
+| box-shadow | `0 2px 8px var(--color-note-shadow)` | 向下投影，模拟浮在纸上的金属片 |
+| padding | `4px` | 内边距紧凑 |
+| z-index | `100` | 高于文档内容 |
+| animation | `bubbleAppear 150ms ease-out forwards` | 落下动效 |
+
+**按钮**（`.selection-edit-bubble-btn`）：
+- 高度 26px，padding: 4px 10px
+- 黄铜色背景 `--color-accent` + 深棕文字 `--color-bg-primary`
+- 图标+文字间距 6px，字体 13px Inter
+- hover：背景变亮 `--color-accent-hover`，translateY(-1px)
+- active：translateY(0)
+- 无其他按钮——单一核心动作：AI 改写
+
+**拒绝带箭头的 tooltip 样式**：bubble 不需要"指向"选区的小三角箭头——便签放在纸上不需要指向，箭头是 UI 控件语言，不是物理语言。
+
+#### 6.8.3 编辑面板（Edit Panel / 便签纸主体）样式
+
+**类名**：`.selection-edit-panel`
+
+```
+位置：absolute，紧贴选区下方（或上方），与选区左对齐
+宽度：min(520px, 视口宽度 - 48px)
+最大高度：70vh，超出内部滚动
+```
+
+| 属性 | 值 | 说明 |
+|-----|----|------|
+| background | `var(--color-note-bg)` | 米黄色便签纸——打破暗色主题的唯一亮色 |
+| color | `var(--color-note-text)` | 深棕墨迹文字 |
+| border-radius | `2px 2px 3px 3px` | 微微不规则圆角，像真实纸张切割（非完美圆角） |
+| box-shadow | `0 4px 16px var(--color-note-shadow), 0 1px 3px rgba(0,0,0,0.2)` | 双层阴影：近距离模糊模拟纸的厚度，远距离投影模拟悬浮高度 |
+| padding | `0` | 胶带、header、内容区各自管理 padding |
+| font-family | `var(--font-body)` | UI 部分用 Inter |
+| transform-origin | `top center` | 展开动效起点 |
+| z-index | `101` | 高于 bubble |
+| overflow | `hidden` | 裁剪胶带旋转溢出 |
+
+**左上角胶带**（`.selection-edit-panel::before` 伪元素）：
+```css
+content: '';
+position: absolute;
+top: -8px;
+left: 24px;
+width: 40px;
+height: 18px;
+background: var(--color-note-tape);
+transform: rotate(-3deg);
+border-radius: 1px;
+/* 胶带边缘微微不规则，模拟手撕效果 */
+box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+```
+
+**设计说明**：
+- 胶带不在正中间——真实贴便签时胶带会偏一点，不在正上方
+- -3 度旋转——微微倾斜，模拟手贴时的不完美
+- 半透明——纸胶带是半透明的，可以看到下面的纸色
+
+#### 6.8.4 面板内部布局
+
+**Header 区域**（`.selection-edit-panel-header`）：
+- padding: 12px 16px 8px
+- display: flex, align-items: center, gap: 8px
+- 图标：wand-2，14px，颜色 `--color-accent`（黄铜色，在米黄纸上像金属徽章）
+- 标题文字：14px Inter，font-weight 600，`var(--color-note-text)`
+- Ask 模式：在标题旁显示 🔒 图标 + "只读预览" 小字（`var(--color-note-text-secondary)`）
+- 选中字数：右侧，12px，`var(--color-note-text-secondary)`
+- 关闭按钮：右侧，32px 圆形按钮，hover 时背景 `rgba(0,0,0,0.06)`
+
+**输入阶段（无结果时）**：
+- 输入框容器：padding: 0 16px 16px
+- 输入框（`#selectionEditInput`）：
+  - 宽度 100%
+  - 背景：`rgba(0,0,0,0.04)`——像铅笔在纸上轻轻画的线框
+  - border：`1px solid rgba(0,0,0,0.1)`，focus 时 `var(--color-accent)`
+  - border-radius: 4px
+  - padding: 10px 12px
+  - font-size: 14px Inter
+  - color: `var(--color-note-text)`
+  - placeholder: `var(--color-note-text-secondary)`
+  - outline: none
+- 提交按钮：输入框右侧，黄铜色主按钮
+
+**Diff 预览阶段（生成中/完成后）**：
+- Diff 容器（`.selection-edit-diff`）：
+  - padding: 0 16px 12px
+  - display: flex（双栏并排）
+  - gap: 12px
+  - 小屏（<480px）：flex-direction: column（上下堆叠）
+
+- 原文侧（`.selection-edit-diff-old`）：
+  - flex: 1
+  - background: `rgba(180, 80, 80, 0.06)`——极淡砖红底
+  - border-left: 3px solid `var(--color-note-border-old)`——删除线色
+  - padding: 10px 12px
+  - border-radius: 0 3px 3px 0
+  - font-family: `var(--font-display)`——Fraunces 衬线体，与文档一致
+  - font-size: 14px
+  - line-height: 1.7
+  - color: `var(--color-note-text-secondary)`——灰色，像被划掉的文字
+  - text-decoration: line-through 可选（但可能过强，仅在 hover 时显示删除线）
+
+- 新文侧（`.selection-edit-diff-new`）：
+  - flex: 1
+  - background: `rgba(107, 143, 78, 0.08)`——极淡墨绿底
+  - border-left: 3px solid `var(--color-note-border-new)`——添加线色
+  - padding: 10px 12px
+  - border-radius: 0 3px 3px 0
+  - font-family: `var(--font-display)`——Fraunces 衬线体
+  - font-size: 14px
+  - line-height: 1.7
+  - color: `var(--color-note-text)`——深色，新文字清晰可读
+  - min-height: 60px
+
+**思考指示器**（生成中，新文侧内）：
+- 三个小圆点（`.thinking-dot`），直径 6px，`var(--color-note-text-secondary)`
+- 依次淡入：每个点 opacity 0→1，间隔 250ms，循环
+- 文字 "AI 正在思考..." 在点右侧，12px，`var(--color-note-text-secondary)`
+
+**流式光标**（`.ai-cursor`，生成中）：
+- 宽度 2px，高度 1em
+- 背景 `var(--color-accent)`——黄铜色
+- display: inline-block
+- margin-left: 1px
+- animation: `blink 1s step-end infinite`
+- vertical-align: text-bottom
+
+**操作按钮区域**（`.selection-edit-actions`）：
+- padding: 0 16px 16px
+- display: flex, justify-content: flex-end, gap: 8px
+- "放弃"按钮：次要按钮，文字颜色 `var(--color-note-text-secondary)`，border `rgba(0,0,0,0.15)`，transparent 背景
+- "替换"按钮（Edit 模式）：黄铜色主按钮 `var(--color-accent)`，文字深棕，focus 时 outline 2px solid `var(--color-accent-hover)`
+- "插入到文档"按钮（Ask 模式）：同替换按钮样式，但文字是"插入到文档"，无 Enter 快捷键
+- Edit 模式下按钮默认 autofocus，支持 Enter 键
+- Ask 模式下无默认聚焦按钮，Enter 在输入框内为换行
+
+#### 6.8.5 动效精确规格
+
+> 动效系统规范见 §2.4，本节为选区编辑动效的精确 keyframes 和参数。
+
+```css
+/* 浮层落下（纸张落下） */
+@keyframes bubbleAppear {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+/* 浮层消失 */
+@keyframes bubbleDisappear {
+  from { opacity: 1; transform: translateY(0); }
+  to   { opacity: 0; transform: translateY(-2px); }
+}
+
+/* 便签纸展开（便签贴上） */
+@keyframes noteUnfold {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+/* 便签纸合上 */
+@keyframes noteFold {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to   { opacity: 0; transform: translateY(-4px) scale(0.98); }
+}
+
+/* 思考点依次出现（笔尖轻点）——三个点使用 animation-delay 错开，不是脉动 */
+@keyframes dotAppear {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+/* 用法：三个 span.dot，分别设置 animation-delay: 0ms, 250ms, 500ms；保留最后一个点的 opacity 为 1 */
+
+/* 光标闪烁（笔在书写） */
+@keyframes blink {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0.3; }
+}
+
+/* 替换高亮（新纸覆盖） */
+@keyframes replaceHighlight {
+  0%   { background-color: transparent; }
+  20%  { background-color: var(--color-accent-selection); }
+  100% { background-color: transparent; }
+}
+```
+
+**动效时序表**：
+
+| 动效 | keyframes | 时长 | 缓动 | 延迟 |
+|-----|-----------|------|------|------|
+| 浮层工具栏出现 | `bubbleAppear` | 150ms | `var(--ease-entrance)` | — |
+| 浮层工具栏消失 | `bubbleDisappear` | 100ms | `var(--ease-exit)` | — |
+| 便签面板展开 | `noteUnfold` | 200ms | `var(--ease-standard)` | — |
+| 面板内容淡入 | opacity 0→1 | 150ms | `var(--ease-standard)` | 80ms |
+| 便签面板关闭 | `noteFold` | 150ms | `var(--ease-exit)` | — |
+| 思考点依次出现 | `dotAppear` forwards | 200ms/点 | `var(--ease-linear)` | 0/250/500ms |
+| 流式光标 | `blink` | 1000ms 循环 | `var(--ease-linear)` | — |
+| 接受替换-面板滑出 | `noteFold` | 200ms | `var(--ease-exit)` | — |
+| 接受替换-原文高亮 | `replaceHighlight` | 500ms | `var(--ease-standard)` | 与面板同时 |
+| 按钮按下 | translateY(1px) | 100ms | `var(--ease-standard)` | — |
+
+**替换动效完整流程**：
+1. 用户点击"替换"或按 Enter
+2. 便签面板执行 `noteFold`（200ms exit）
+3. 同时原文位置触发 `replaceHighlight`（500ms，黄铜高亮渐入渐出）
+4. 200ms后面板消失，开始替换文本内容
+5. 500ms后高亮消失，显示撤销 toast
+6. 总感知时长：~500ms
+
+**拒绝的动效**：
+- 便签纸从工具栏"展开"为面板（width/height 变形太数字感，不像纸）——改为 opacity + 微位移 + scale
+- 弹性缓动（ease-out-back/spring）——纸有重量，不弹
+- 思考点脉冲呼吸动画（所有点同时明暗）——改为依次出现，更像人在思考时的停顿
+- 旋转/翻转动画——物理上纸不会翻转贴到文档上
+- 辉光/发光效果——纸不发光
+- 持续旋转的 spinner——用三个依次点替代
+
+#### 6.8.6 撤销 Toast 样式
+
+替换成功后显示 toast：
+- 位置：右下角，距右 24px，距底 24px
+- 背景：`var(--color-bg-elevated)` + 1px `var(--color-border-subtle)`
+- 文字：13px Inter，"已替换" + 可点击的"撤销"链接（`var(--color-accent)`）
+- padding: 10px 16px
+- border-radius: 6px
+- box-shadow: `0 4px 12px rgba(0,0,0,0.3)`
+- 自动消失：3 秒
+- 点击"撤销"：立即调用版本回滚，toast 消失
+
+#### 6.8.7 选区高亮样式
+
+浏览器默认选区被覆盖：
+```css
+::selection {
+  background: var(--color-accent-selection);  /* rgba(212,168,83,0.3) 黄铜半透明 */
+  color: var(--color-text-primary);
+}
+
+.doc-editor-textarea::selection {
+  background: var(--color-accent-selection);
+}
+```
+
+选区激活时（面板打开后），选区保持高亮状态（通过 CSS class 模拟，因为 window.getSelection() 在面板打开时可能被清除）：
+- JS 在面板打开前记录选区位置和文本
+- 面板打开后，在对应文本范围包裹 `<mark class="selection-active-mark">` 元素
+- `.selection-active-mark` 样式：`background: var(--color-accent-selection); border-radius: 2px;`
+
+#### 6.8.8 响应式行为
+
+| 视口宽度 | 面板行为 |
+|---------|---------|
+| >640px | 双栏 Diff，宽度 min(520px, ...)，定位在选区旁 |
+| 480-640px | 双栏 Diff，面板宽度视口-32px |
+| <480px | 单栏 Diff（原文在上，新文在下），面板宽度视口-16px |
+
+小屏（<768px）时：
+- 面板 fixed 定位在屏幕底部（bottom sheet 样式），而非 absolute 在选区旁
+- 宽度 100%，border-radius: 8px 8px 0 0
+- 最大高度 70vh
+- 从底部滑入动效（translateY(100%) → translateY(0)，250ms ease-out）
+
+#### 6.8.9 实现验收检查清单
+
+- [ ] 便签纸是米黄色 `#F2E8D5`，不是纯白
+- [ ] 文字是深棕 `#2C2520`，不是纯黑
+- [ ] 左上角有半透明胶带装饰，-3 度旋转
+- [ ] Diff 双栏：砖红删除侧 + 墨绿添加侧
+- [ ] 新文侧使用 Fraunces 衬线体（与文档一致）
+- [ ] 思考指示器是三个依次淡入的小点（非脉冲/旋转）
+- [ ] 流式光标是 1Hz 闪烁的黄铜色竖线
+- [ ] 所有动效无弹性、无辉光、无弹跳
+- [ ] Edit 模式 Enter 可替换，Ask 模式不能
+- [ ] Ask 模式面板显示🔒图标
+- [ ] 替换后有 3 秒撤销 toast
+- [ ] 面板是界面中唯一的亮色元素，视觉焦点明确
