@@ -276,7 +276,7 @@ function renderDocPreview(onComplete) {
 
     previewPanel.innerHTML = aiBanner + `
       <div class="doc-preview-empty">
-        <i aria-hidden="true" data-lucide="file-text" class="icon-48 icon-tertiary"></i>
+        <div class="preview-empty-mark">✧</div>
         <h3>文档预览</h3>
         ${ctaHtml}
       </div>`;
@@ -330,7 +330,7 @@ function renderDocPreview(onComplete) {
       </button>`;
   } else {
     actionButtons = `
-      ${hasToc ? `<button class="btn-secondary-sm ${state.tocVisible ? 'active' : ''}" onclick="toggleToc()" title="目录" aria-label="目录" ${disableActions ? 'disabled' : ''}>
+      ${hasToc ? `<button id="tocToggleBtn" class="btn-secondary-sm ${state.tocVisible ? 'active' : ''}" onclick="toggleToc()" title="目录" aria-label="目录" ${disableActions ? 'disabled' : ''}>
         <i aria-hidden="true" data-lucide="list" class="icon-14"></i>
       </button>` : ''}
       <button class="btn-secondary-sm" onclick="startEditDoc()" ${disableActions ? 'disabled' : ''}>
@@ -479,7 +479,18 @@ function renderDocPreview(onComplete) {
 
 function toggleToc() {
   state.tocVisible = !state.tocVisible;
-  renderDocPreview();
+  const tocEl = $('docPreviewToc');
+  const backdrop = document.querySelector('.doc-preview-toc-backdrop');
+  const tocBtn = $('tocToggleBtn');
+  if (state.tocVisible) {
+    if (tocEl) tocEl.classList.add('visible');
+    if (backdrop) backdrop.classList.add('visible');
+    if (tocBtn) tocBtn.classList.add('active');
+  } else {
+    if (tocEl) tocEl.classList.remove('visible');
+    if (backdrop) backdrop.classList.remove('visible');
+    if (tocBtn) tocBtn.classList.remove('active');
+  }
 }
 
 
@@ -608,6 +619,14 @@ function setupTocObserver() {
     const target = contentEl.querySelector(`#${CSS.escape(targetId)}`);
     if (target) {
       contentEl.scrollTo({ top: Math.max(0, target.offsetTop - 80), behavior: 'smooth' });
+    }
+    if (state.tocVisible) {
+      state.tocVisible = false;
+      tocEl.classList.remove('visible');
+      const backdrop = document.querySelector('.doc-preview-toc-backdrop');
+      if (backdrop) backdrop.classList.remove('visible');
+      const tocBtn = $('tocToggleBtn');
+      if (tocBtn) tocBtn.classList.remove('active');
     }
   };
   tocEl.addEventListener('click', tocClickHandler);
