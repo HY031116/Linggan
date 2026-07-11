@@ -395,7 +395,8 @@ function renderDocPreview() {
   };
 
   const renderedHtml = renderContent(displayDoc.content || '', isStreaming || isAiPreview);
-  const tocHtml = isEditing ? '' : renderDocToc(extractDocToc(renderedHtml));
+  const showToc = !isEditing && !isStreaming && !isAiPreview;
+  const tocHtml = showToc ? renderDocToc(extractDocToc(renderedHtml)) : '';
 
   const contentArea = isEditing ? `
     <textarea id="docEditor" class="doc-editor-textarea" spellcheck="false">${escapeHtml(doc.content || '')}</textarea>
@@ -441,9 +442,10 @@ function renderDocPreview() {
       setupEditorShortcuts(editor);
       updateEditorStatus();
     }
-  } else {
+  } else if (showToc) {
     setupTocObserver();
-    setupTocClickHandlers();
+  } else {
+    teardownTocObserver();
   }
   lucide.createIcons();
   if (state.selectionEdit.active && !isEditing) {
@@ -494,66 +496,77 @@ function renderDocToc(items) {
 
 let tocObserver = null;
 let tocScrollHandler = null;
+let tocClickHandler = null;
+
+function teardownTocObserver() {
+  const contentEl = document.querySelector('.doc-preview-content');
+  const tocEl = $('docPreviewToc');
+  if (tocScrollHandler && contentEl) {
+    contentEl.removeEventListener('scroll', tocScrollHandler);
+  }
+  if (tocClickHandler && tocEl) {
+    tocEl.removeEventListener('click', tocClickHandler);
+  }
+  tocScrollHandler = null;
+  tocClickHandler = null;
+  tocObserver = null;
+}
 
 function setupTocObserver() {
   const tocEl = $('docPreviewToc');
   const contentEl = document.querySelector('.doc-preview-content');
   if (!tocEl || !contentEl) return;
 
-  if (tocObserver) { tocObserver.disconnect(); tocObserver = null; }
-  if (tocScrollHandler) { contentEl.removeEventListener('scroll', tocScrollHandler); tocScrollHandler = null; }
+  teardownTocObserver();
 
   const headings = contentEl.querySelectorAll('.doc-heading[id]');
   if (headings.length === 0) return;
 
+  const navEl = tocEl.querySelector('.doc-toc-nav');
+  let currentActiveId = '';
+
   const updateActive = () => {
-    const tocRect = tocEl.getBoundingClientRect();
-    const offset = tocRect.top + 24;
+    const scrollTop = contentEl.scrollTop;
+    const headerOffset = 90;
     let activeId = '';
     for (const h of headings) {
-      const rect = h.getBoundingClientRect();
-      if (rect.top <= offset + 40) {
+      if (h.offsetTop - headerOffset <= scrollTop + 10) {
         activeId = h.id;
       } else {
         break;
       }
     }
+    if (activeId === currentActiveId) return;
+    currentActiveId = activeId;
     tocEl.querySelectorAll('.doc-toc-link').forEach(link => {
       const isActive = link.getAttribute('data-target') === activeId;
       link.classList.toggle('active', isActive);
-      if (isActive) {
-        link.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      if (isActive && navEl) {
+        const linkRect = link.getBoundingClientRect();
+        const navRect = navEl.getBoundingClientRect();
+        if (linkRect.top < navRect.top + 4 || linkRect.bottom > navRect.bottom - 4) {
+          link.scrollIntoView({ block: 'nearest' });
+        }
       }
     });
   };
 
   tocScrollHandler = () => updateActive();
   contentEl.addEventListener('scroll', tocScrollHandler, { passive: true });
-  setTimeout(updateActive, 50);
-}
 
+  tocClickHandler = (e) => {
+    const link = e.target.closest('.doc-toc-link');
+    if (!link) return;
+    e.preventDefault();
+    const targetId = link.getAttribute('data-target');
+    const target = contentEl.querySelector(`#${CSS.escape(targetId)}`);
+    if (target) {
+      contentEl.scrollTo({ top: Math.max(0, target.offsetTop - 80), behavior: 'smooth' });
+    }
+  };
+  tocEl.addEventListener('click', tocClickHandler);
 
-function setupTocClickHandlers() {
-  const tocEl = $('docPreviewToc');
-  const contentEl = document.querySelector('.doc-preview-content');
-  if (!tocEl || !tocEl.dataset._tocClickBound) {
-    if (tocEl) tocEl.dataset._tocClickBound = '1';
-  }
-  if (tocEl && !tocEl._tocClickHandler) {
-    tocEl._tocClickHandler = (e) => {
-      const link = e.target.closest('.doc-toc-link');
-      if (!link) return;
-      e.preventDefault();
-      const targetId = link.getAttribute('data-target');
-      const target = contentEl?.querySelector(`#${CSS.escape(targetId)}`);
-      if (target && contentEl) {
-        const headerOffset = 80;
-        const top = target.offsetTop - headerOffset;
-        contentEl.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
-      }
-    };
-    tocEl.addEventListener('click', tocEl._tocClickHandler);
-  }
+  requestAnimationFrame(() => updateActive());
 }
 
 

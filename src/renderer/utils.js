@@ -70,21 +70,32 @@ const renderMarkdown = (text) => {
 const addHeadingAnchors = (html) => {
   if (!html) return html;
   const seen = new Set();
+  const existingIds = new Set();
+  const idExtractRe = /\bid="([^"]*)"/gi;
+  let idm;
+  while ((idm = idExtractRe.exec(html)) !== null) existingIds.add(idm[1]);
   return html.replace(/<(h[1-6])([^>]*)>(.*?)<\/\1>/gi, (match, tag, attrs, content) => {
     const text = content.replace(/<[^>]+>/g, '').trim();
     if (!text) return match;
     let baseId = text.toLowerCase()
       .replace(/[^\u4e00-\u9fa5a-zA-Z0-9\s-]/g, '')
       .replace(/\s+/g, '-')
+      .replace(/^-+|-+$/g, '')
       .substring(0, 60) || 'heading';
     let id = baseId;
     let counter = 1;
-    while (seen.has(id)) {
+    while (seen.has(id) || existingIds.has(id)) {
       id = `${baseId}-${counter++}`;
     }
     seen.add(id);
-    const cleanAttrs = attrs.replace(/\bid=["'][^"']*["']/gi, '').trim();
-    return `<${tag}${cleanAttrs ? ' ' + cleanAttrs : ''} id="${id}" class="doc-heading">${content}<a href="#${id}" class="doc-heading-anchor" aria-label="锚点">#</a></${tag}>`;
+    const existingClassMatch = attrs.match(/\bclass="([^"]*)"/i);
+    const existingClass = existingClassMatch ? existingClassMatch[1].trim() : '';
+    const mergedClass = existingClass ? `${existingClass} doc-heading` : 'doc-heading';
+    let cleanAttrs = attrs
+      .replace(/\bid=["'][^"']*["']/gi, '')
+      .replace(/\bclass="[^"]*"/gi, '')
+      .trim();
+    return `<${tag}${cleanAttrs ? ' ' + cleanAttrs : ''} id="${id}" class="${mergedClass}">${content}<a href="#${id}" class="doc-heading-anchor" aria-label="锚点链接">#</a></${tag}>`;
   });
 };
 

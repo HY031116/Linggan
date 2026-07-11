@@ -1561,6 +1561,7 @@ input, textarea { font-family: inherit; }
   display: flex;
   flex: 1;
   overflow: hidden;
+  min-height: 0;
 }
 
 .doc-preview-content {
