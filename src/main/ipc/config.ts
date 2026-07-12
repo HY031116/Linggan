@@ -1,4 +1,4 @@
-import { IpcMain, dialog } from 'electron';
+import { IpcMain, dialog, BrowserWindow } from 'electron';
 import { z } from 'zod';
 import { getConfig, saveConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
@@ -115,11 +115,15 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
     if (!result.success) return result;
     const current = result.data?.current;
     try {
-      const { canceled, filePaths } = await dialog.showOpenDialog({
+      const win = BrowserWindow.fromWebContents(_event.sender);
+      const openOptions: Electron.OpenDialogOptions = {
         title: '选择默认导出目录',
         properties: ['openDirectory', 'createDirectory'],
         defaultPath: current && current.trim() ? current : undefined,
-      });
+      };
+      const { canceled, filePaths } = win
+        ? await dialog.showOpenDialog(win, openOptions)
+        : await dialog.showOpenDialog(openOptions);
       if (canceled || filePaths.length === 0) {
         return { success: false, code: 'CANCELLED' };
       }
