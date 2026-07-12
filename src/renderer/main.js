@@ -16,6 +16,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     const dropdown = $('projectDropdown');
     if (switcher && dropdown && !switcher.contains(e.target)) dropdown.classList.remove('show');
   });
+  const projectSwitcher = $('projectSwitcher');
+  if (projectSwitcher) {
+    projectSwitcher.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleProjectDropdown();
+      }
+    });
+  }
   try {
     const result = await window.api.window.isMaximized();
     if (result && result.success && result.data) state.isMaximized = !!result.data.isMaximized;

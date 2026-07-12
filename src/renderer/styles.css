@@ -355,6 +355,8 @@ textarea {
   padding: 0 var(--space-3);
   gap: var(--space-3);
   z-index: var(--z-fixed);
+  flex-wrap: nowrap;
+  overflow: hidden;
 }
 
 .titlebar::after {
@@ -380,16 +382,20 @@ textarea {
   z-index: 1;
   display: flex;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .titlebar-left {
   gap: var(--space-2);
+  flex: 0 1 auto;
   min-width: var(--sidebar-width);
+  overflow: hidden;
 }
 
 .titlebar-right {
   gap: var(--space-1);
   margin-left: auto;
+  flex-shrink: 0;
 }
 
 .logo {
@@ -397,6 +403,8 @@ textarea {
   align-items: baseline;
   gap: 6px;
   -webkit-app-region: no-drag;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .logo-text {
   font-family: var(--font-display);
@@ -433,6 +441,9 @@ textarea {
   font: inherit;
   color: inherit;
   text-align: left;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
 }
 .project-switcher:hover {
   border-color: var(--color-border);
@@ -452,6 +463,14 @@ textarea {
   height: 6px;
   border-radius: 50%;
   background: var(--color-accent);
+  flex-shrink: 0;
+}
+#currentProjectName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
+  min-width: 0;
 }
 
 .project-dropdown {

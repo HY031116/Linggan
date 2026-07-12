@@ -48,11 +48,12 @@
             <span class="logo-text">灵感</span>
             <span class="logo-badge">Linggan</span>
           </div>
-          <button
-            type="button"
+          <div
             class="project-switcher"
             id="projectSwitcher"
             onclick="toggleProjectDropdown()"
+            role="button"
+            tabindex="0"
             aria-haspopup="true"
             aria-expanded="false"
           >
@@ -89,7 +90,7 @@
                 <span>管理项目</span>
               </button>
             </div>
-          </button>
+          </div>
         </div>
         <div class="titlebar-right">
           <button class="icon-btn" onclick="openSettingsModal()" title="设置" aria-label="设置">
