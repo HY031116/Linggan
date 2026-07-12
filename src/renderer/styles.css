@@ -356,7 +356,6 @@ textarea {
   gap: var(--space-3);
   z-index: var(--z-fixed);
   flex-wrap: nowrap;
-  overflow: hidden;
 }
 
 .titlebar::after {
@@ -389,7 +388,6 @@ textarea {
   gap: var(--space-2);
   flex: 0 1 auto;
   min-width: var(--sidebar-width);
-  overflow: hidden;
 }
 
 .titlebar-right {
