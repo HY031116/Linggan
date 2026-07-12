@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { LLMMessage, ToolCall } from '../src/services/llm.js';
+import type { LLMMessage } from '../src/services/llm.js';
 import type { ConversationState } from '../src/main/ipc/conversation-state.js';
 
 // Mock document service（避免真实 DB/文件 IO）
@@ -14,6 +14,19 @@ vi.mock('../src/utils/logger.js', () => ({
   default: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
 }));
 
+// Mock config（控制 token 预算用于截断测试）
+const mockGetConfig = vi.fn();
+vi.mock('../src/config/index.js', () => ({
+  getConfig: () => mockGetConfig(),
+}));
+
+// Mock skill-registry（避免 resolveForConversation 访问未初始化的 DB）
+vi.mock('../src/agents/skills/skill-registry.js', () => ({
+  resolveForConversation: vi.fn(() => []),
+  registerConvStateUpdater: vi.fn(),
+  getDefaultAttachedSkillIds: vi.fn(() => []),
+}));
+
 import { buildContextMessages } from '../src/main/ipc/chat-context.js';
 import { getDocumentById, readDocumentContent } from '../src/main/services/document.js';
 
@@ -21,12 +34,6 @@ const mockedGetDocumentById = vi.mocked(getDocumentById);
 const mockedReadDocumentContent = vi.mocked(readDocumentContent);
 
 // --- Helpers ---
-const makeToolCall = (id: string): ToolCall => ({
-  id,
-  type: 'function',
-  function: { name: 'test_tool', arguments: '{}' },
-});
-
 const makeConv = (overrides: Partial<ConversationState> = {}): ConversationState => ({
   messages: [{ role: 'system', content: 'sys {{CURRENT_DATE}}' }],
   guideState: null,
@@ -40,6 +47,7 @@ const makeConv = (overrides: Partial<ConversationState> = {}): ConversationState
   lastCreatedDocId: null,
   lastUpdatedDocIds: [],
   recentToolResults: [],
+  activeSkillIds: [],
   ...overrides,
 });
 
@@ -54,13 +62,18 @@ const makeDoc = (id: string, projectId = 'proj_test') => ({
   word_count: 100,
 });
 
-const fillMsgs = (n: number, prefix = 'fill'): LLMMessage[] =>
-  Array.from({ length: n }, (_, i) => ({ role: 'user', content: `${prefix}${i}` }));
+// 每条约 30 token（100 个 'x' + 序号 + 元数据开销），用于快速构造超预算场景
+const fillLong = (n: number): LLMMessage[] =>
+  Array.from({ length: n }, (_, i) => ({ role: 'user', content: 'x'.repeat(100) + i }));
 
 beforeEach(() => {
   vi.clearAllMocks();
   mockedGetDocumentById.mockReturnValue(null);
   mockedReadDocumentContent.mockReturnValue('');
+  // 默认预算：window=200, ratio=0.3 → budget=140，system≈8 → 历史预算≈132
+  mockGetConfig.mockReturnValue({
+    llm: { context_window: 200, context_reserve_ratio: 0.3 },
+  });
 });
 
 describe('buildContextMessages — 基础', () => {
@@ -184,63 +197,52 @@ describe('buildContextMessages — 工具结果缓存', () => {
   });
 });
 
-describe('buildContextMessages — 历史窗口截断', () => {
-  it('F1: 消息数 = MAX_HISTORY+1 时不截断', () => {
-    const messages: LLMMessage[] = [{ role: 'system', content: 'sys' }, ...fillMsgs(20)];
+describe('buildContextMessages — token 预算截断', () => {
+  // 默认 config: window=200, ratio=0.3 → budget=140, system≈8 → 历史预算≈132
+  // fillLong 每条约 30 token，4 条≈120 < 132 全保留，5 条≈150 > 132 截断
+
+  it('F1: 未超预算时全量保留', () => {
+    const messages: LLMMessage[] = [{ role: 'system', content: 'sys' }, ...fillLong(4)];
     const conv = makeConv({ messages });
     const result = buildContextMessages(conv, null, undefined);
-    expect(result).toHaveLength(21);
+    expect(result).toHaveLength(5); // system + 4
   });
 
-  it('F2: 消息数 > MAX_HISTORY+1 时截断为最近 20 条 + system', () => {
-    const messages: LLMMessage[] = [{ role: 'system', content: 'sys' }, ...fillMsgs(25)];
+  it('F2: 超预算时从最远端截断，保留最近的消息', () => {
+    const messages: LLMMessage[] = [{ role: 'system', content: 'sys' }, ...fillLong(10)];
     const conv = makeConv({ messages });
     const result = buildContextMessages(conv, null, undefined);
-    expect(result).toHaveLength(21);
-    expect(result[1].content).toBe('fill5'); // 最后 20 条从 fill5 开始
+    expect(result[0].role).toBe('system');
+    // 保留最近 4 条（132/30≈4.4）
+    expect(result).toHaveLength(5);
+    // 验证保留的是最后 4 条
+    const lastOriginal = messages[messages.length - 1].content;
+    expect(result[result.length - 1].content).toBe(lastOriginal);
   });
-});
 
-describe('buildContextMessages — tool 孤立保护', () => {
-  it('G1: 截断导致孤立 tool 时，回溯补全对应 assistant', () => {
-    // 构造：assistant(tool_calls) + 20填充 + tool → 截断把 assistant 切到窗口外
+  it('F3: 单条历史消息超预算时仍至少保留最近一条', () => {
+    // budget=45, system≈8, remaining≈37；200 字符消息≈54 token > 37
+    mockGetConfig.mockReturnValue({
+      llm: { context_window: 50, context_reserve_ratio: 0.1 },
+    });
+    const huge = 'x'.repeat(200);
     const messages: LLMMessage[] = [
       { role: 'system', content: 'sys' },
-      { role: 'assistant', content: null, tool_calls: [makeToolCall('tc1')] },
-      ...fillMsgs(20),
-      { role: 'tool', content: 'tool result', tool_call_id: 'tc1' },
+      { role: 'user', content: huge },
+      { role: 'assistant', content: 'reply' },
     ];
     const conv = makeConv({ messages });
     const result = buildContextMessages(conv, null, undefined);
-    // 回溯从截断边界往回找 assistant，会把边界到 assistant 之间的消息全部补回
-    // 这里 = system + (assistant + 原被切掉的填充 + 窗口内20条) = 1 + 22 = 23
-    expect(result).toHaveLength(23);
-    expect(result.find((m) => m.role === 'assistant' && m.tool_calls?.length)).toBeDefined();
-    expect(result.find((m) => m.role === 'tool' && m.tool_call_id === 'tc1')).toBeDefined();
+    expect(result[0].role).toBe('system');
+    expect(result.length).toBeGreaterThanOrEqual(2);
+    // 最近一条（assistant）必须保留
+    expect(result[result.length - 1].content).toBe('reply');
   });
 
-  it('G2: tool 无对应 assistant 时被过滤', () => {
-    const messages: LLMMessage[] = [
-      { role: 'system', content: 'sys' },
-      ...fillMsgs(21),
-      { role: 'tool', content: 'orphan', tool_call_id: 'nonexistent' },
-    ];
+  it('F4: system 消息始终保留在首位', () => {
+    const messages: LLMMessage[] = [{ role: 'system', content: 'sys' }, ...fillLong(20)];
     const conv = makeConv({ messages });
     const result = buildContextMessages(conv, null, undefined);
-    expect(result.find((m) => m.role === 'tool')).toBeUndefined();
-  });
-
-  it('G3: 成对 tool 调用在窗口内时不触发保护', () => {
-    const messages: LLMMessage[] = [
-      { role: 'system', content: 'sys' },
-      ...fillMsgs(20),
-      { role: 'assistant', content: null, tool_calls: [makeToolCall('tc1')] },
-      { role: 'tool', content: 'result', tool_call_id: 'tc1' },
-    ];
-    const conv = makeConv({ messages });
-    const result = buildContextMessages(conv, null, undefined);
-    expect(result).toHaveLength(21);
-    expect(result.find((m) => m.role === 'tool')).toBeDefined();
-    expect(result.find((m) => m.role === 'assistant' && m.tool_calls?.length)).toBeDefined();
+    expect(result[0].role).toBe('system');
   });
 });

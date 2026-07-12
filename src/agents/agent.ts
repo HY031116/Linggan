@@ -37,6 +37,11 @@ export interface AgentStreamOptions {
   temperature?: number;
   signal?: AbortSignal;
   allowedTools?: string[];
+  /**
+   * 当 Agent 产生需要持久化的中间消息（assistant tool_calls / tool 结果）时回调。
+   * 调用方负责将其追加到对话状态与 DB。最终 assistant 文本消息由调用方自行持久化。
+   */
+  onPersistMessage?: (msg: LLMMessage) => void;
 }
 
 export interface AgentStreamResult {
@@ -92,6 +97,7 @@ export const runAgentStream = async (
     temperature,
     signal,
     allowedTools: optionsAllowedTools,
+    onPersistMessage,
   } = options;
 
   const llm = getLLMProvider();
@@ -297,14 +303,20 @@ export const runAgentStream = async (
       break;
     }
 
+    // 延迟持久化：先执行所有工具，全部成功后再一起持久化 assistant+tool 消息。
+    // 这样若工具执行失败或被中断，不会留下孤立的 assistant tool_calls（会导致下一轮 API 400）。
     const allResults = await Promise.all(orderedIndices.map((idx) => toolExecutions.get(idx)!));
 
+    // 所有工具结果就绪，原子化持久化整组消息
+    onPersistMessage?.(assistantMsg);
     for (const r of allResults) {
-      agentMessages.push({
+      const toolMsg: LLMMessage = {
         role: 'tool',
         tool_call_id: r.tcId,
         content: r.content,
-      });
+      };
+      agentMessages.push(toolMsg);
+      onPersistMessage?.(toolMsg);
       toolResults.push(r.cachedEntry);
     }
   }

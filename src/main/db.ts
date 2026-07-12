@@ -146,9 +146,14 @@ const createTables = () => {
       content TEXT NOT NULL,
       created_at TEXT DEFAULT (datetime('now')),
       token_count INTEGER DEFAULT 0,
+      tool_calls TEXT,
+      tool_call_id TEXT,
       FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
     )
   `);
+
+  // 迁移：为旧库的 messages 表补充工具消息字段（ALTER TABLE ADD COLUMN 幂等性差，需先检查列是否存在）
+  migrateMessagesToolColumns();
 
   db.run(`
     CREATE TABLE IF NOT EXISTS doc_chunks (
@@ -244,6 +249,24 @@ export const migrateProjectDocsDir = (dbInstance: SqlJsDatabase): void => {
     logger.info('projects 表 docs_dir 字段迁移完成');
   } catch (error) {
     logger.error({ error }, 'projects docs_dir 字段迁移失败');
+  }
+};
+
+const migrateMessagesToolColumns = () => {
+  if (!db) return;
+  const columns = db.exec('PRAGMA table_info(messages)');
+  if (columns.length === 0) return;
+
+  const existingCols = new Set(columns[0].values.map((row) => String(row[1])));
+  const needCols: Array<{ name: string; def: string }> = [
+    { name: 'tool_calls', def: 'TEXT' },
+    { name: 'tool_call_id', def: 'TEXT' },
+  ];
+  for (const col of needCols) {
+    if (!existingCols.has(col.name)) {
+      db.run(`ALTER TABLE messages ADD COLUMN ${col.name} ${col.def}`);
+      logger.info({ column: col.name }, 'messages 表已补充列');
+    }
   }
 };
 
