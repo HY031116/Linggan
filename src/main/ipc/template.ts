@@ -1,4 +1,4 @@
-﻿import { IpcMain } from 'electron';
+import { IpcMain } from 'electron';
 import {
   getAllTemplates,
   getTemplateById,
@@ -7,6 +7,7 @@ import {
   validateRequiredFields,
 } from '../../services/template.js';
 import { logger } from '../../utils/logger.js';
+import { toErrorMessage } from '../../utils/error.js';
 
 export const registerTemplateIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('template:list', async () => {
@@ -22,7 +23,7 @@ export const registerTemplateIpc = (ipcMain: IpcMain) => {
       return { success: true, data: templates };
     } catch (error) {
       logger.error({ error }, '获取模板列表失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 
@@ -47,7 +48,7 @@ export const registerTemplateIpc = (ipcMain: IpcMain) => {
       };
     } catch (error) {
       logger.error({ error, id }, '获取模板失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 
@@ -70,7 +71,7 @@ export const registerTemplateIpc = (ipcMain: IpcMain) => {
         return { success: true, data: { content } };
       } catch (error) {
         logger.error({ error, templateId }, '渲染模板失败');
-        return { success: false, error: (error as Error).message };
+        return { success: false, error: toErrorMessage(error) };
       }
     },
   );

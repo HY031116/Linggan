@@ -66,7 +66,7 @@ export const deleteProject = (id: string): boolean => {
 export const updateProject = (id: string, updates: Partial<Project>): boolean => {
   try {
     const fields: string[] = [];
-    const values: any[] = [];
+    const values: unknown[] = [];
 
     if (updates.name !== undefined) {
       fields.push('name = ?');

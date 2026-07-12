@@ -1,6 +1,7 @@
 import { IpcMain } from 'electron';
 import { getConfig, saveConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
+import { toErrorMessage } from '../../utils/error.js';
 import { LLMProvider, resetLLMProvider } from '../../services/llm.js';
 
 export const registerConfigIpc = (ipcMain: IpcMain) => {
@@ -10,7 +11,7 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
       return { success: true, data: config };
     } catch (error) {
       logger.error({ error }, '获取配置失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 
@@ -22,7 +23,7 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
       return { success: true, data: config };
     } catch (error) {
       logger.error({ error }, '保存配置失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 

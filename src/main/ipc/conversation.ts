@@ -10,6 +10,7 @@ import {
 import { getCurrentProjectId } from './project.js';
 import { removeConversationState } from './conversation-state.js';
 import { logger } from '../../utils/logger.js';
+import { toErrorMessage } from '../../utils/error.js';
 
 export const registerConversationIpc = (ipcMain: IpcMain) => {
   ipcMain.handle(
@@ -21,7 +22,7 @@ export const registerConversationIpc = (ipcMain: IpcMain) => {
         return { success: true, data: convs };
       } catch (error) {
         logger.error({ error }, '获取对话列表失败');
-        return { success: false, error: (error as Error).message };
+        return { success: false, error: toErrorMessage(error) };
       }
     },
   );
@@ -34,7 +35,7 @@ export const registerConversationIpc = (ipcMain: IpcMain) => {
       return { success: true, data: { ...conv, messages } };
     } catch (error) {
       logger.error({ error, id }, '获取对话失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 
@@ -47,7 +48,7 @@ export const registerConversationIpc = (ipcMain: IpcMain) => {
         return { success: true, data: conv };
       } catch (error) {
         logger.error({ error }, '创建对话失败');
-        return { success: false, error: (error as Error).message };
+        return { success: false, error: toErrorMessage(error) };
       }
     },
   );
@@ -62,7 +63,7 @@ export const registerConversationIpc = (ipcMain: IpcMain) => {
         return { success: true, data: conv };
       } catch (error) {
         logger.error({ error, id }, '重命名对话失败');
-        return { success: false, error: (error as Error).message };
+        return { success: false, error: toErrorMessage(error) };
       }
     },
   );
@@ -75,7 +76,7 @@ export const registerConversationIpc = (ipcMain: IpcMain) => {
       return { success: true, data: { deleted: true } };
     } catch (error) {
       logger.error({ error, id }, '删除对话失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 };

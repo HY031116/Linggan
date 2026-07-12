@@ -11,6 +11,7 @@ import {
   rollbackToVersion,
 } from '../services/document.js';
 import { logger } from '../../utils/logger.js';
+import { toErrorMessage } from '../../utils/error.js';
 
 export const registerDocumentIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('document:list', async (_event, { projectId }: { projectId: string }) => {
@@ -19,7 +20,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       return { success: true, data: documents };
     } catch (error) {
       logger.error({ error, projectId }, '获取文档列表失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 
@@ -33,7 +34,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       return { success: true, data: { ...doc, content: content || '' } };
     } catch (error) {
       logger.error({ error, id }, '获取文档失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 
@@ -60,7 +61,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
         return { success: true, data: docWithContent };
       } catch (error) {
         logger.error({ error, projectId, title }, '创建文档失败');
-        return { success: false, error: (error as Error).message };
+        return { success: false, error: toErrorMessage(error) };
       }
     },
   );
@@ -83,7 +84,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
         return { success: true, data: { ...updatedDoc, content: newContent } };
       } catch (error) {
         logger.error({ error, id }, '更新文档失败');
-        return { success: false, error: (error as Error).message };
+        return { success: false, error: toErrorMessage(error) };
       }
     },
   );
@@ -97,7 +98,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       return { success: true, data: { deleted: true } };
     } catch (error) {
       logger.error({ error, id }, '删除文档失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 
@@ -110,7 +111,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       return { success: true, data: { path: doc.file_path } };
     } catch (error) {
       logger.error({ error, id }, '导出文档失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 
@@ -127,7 +128,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       return { success: true, data: list };
     } catch (error) {
       logger.error({ error, id }, '获取版本列表失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 
@@ -140,7 +141,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       return { success: true, data: version };
     } catch (error) {
       logger.error({ error, versionId }, '获取版本内容失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 
@@ -157,7 +158,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
         return { success: true, data: { rolledBack: true, document: doc } };
       } catch (error) {
         logger.error({ error, versionId }, '回滚版本失败');
-        return { success: false, error: (error as Error).message };
+        return { success: false, error: toErrorMessage(error) };
       }
     },
   );

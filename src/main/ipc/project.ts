@@ -10,6 +10,7 @@ import {
   Project,
 } from '../services/project.js';
 import { logger } from '../../utils/logger.js';
+import { toErrorMessage } from '../../utils/error.js';
 import { removeProjectConversationStates } from './conversation-state.js';
 
 let currentProjectId: string | null = null;
@@ -25,10 +26,14 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
       return { success: true, data: projectsWithCurrent };
     } catch (error) {
       logger.error(
-        { error, errorMessage: (error as Error).message, errorStack: (error as Error).stack },
+        {
+          error,
+          errorMessage: toErrorMessage(error),
+          errorStack: error instanceof Error ? error.stack : undefined,
+        },
         '获取项目列表失败',
       );
-      return { success: false, error: (error as Error).message || String(error) };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 
@@ -41,7 +46,7 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
       return { success: true, data: project };
     } catch (error) {
       logger.error({ error, id }, '获取项目失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 
@@ -63,7 +68,7 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
         return { success: true, data: project };
       } catch (error) {
         logger.error({ error, name }, '创建项目失败');
-        return { success: false, error: (error as Error).message };
+        return { success: false, error: toErrorMessage(error) };
       }
     },
   );
@@ -86,7 +91,7 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
         return { success: true, data: project };
       } catch (error) {
         logger.error({ error, id }, '更新项目失败');
-        return { success: false, error: (error as Error).message };
+        return { success: false, error: toErrorMessage(error) };
       }
     },
   );
@@ -104,7 +109,7 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
       return { success: true, data: { deleted: true } };
     } catch (error) {
       logger.error({ error, id }, '删除项目失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 
@@ -119,7 +124,7 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
       return { success: true, data: { projectId: id, projectName: project.name } };
     } catch (error) {
       logger.error({ error, id }, '切换项目失败');
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 
@@ -131,7 +136,7 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
       const project = getProjectById(currentProjectId);
       return { success: true, data: project };
     } catch (error) {
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 };

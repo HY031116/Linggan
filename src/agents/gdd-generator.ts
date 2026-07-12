@@ -5,6 +5,7 @@ import {
   getDocumentById,
   updateDocument,
   deleteDocument,
+  type Document,
 } from '../main/services/document.js';
 import { logger } from '../utils/logger.js';
 import fs from 'fs';
@@ -204,7 +205,7 @@ export const generateGDDStream = async (
   signal?: AbortSignal,
 ): Promise<{
   success: boolean;
-  document?: any;
+  document?: Document | null;
   content?: string;
   error?: string;
   aborted?: boolean;
@@ -308,7 +309,7 @@ export const generateGDDFromGuide = async (
   signal?: AbortSignal,
 ): Promise<{
   success: boolean;
-  document?: any;
+  document?: Document | null;
   content?: string;
   error?: string;
   aborted?: boolean;

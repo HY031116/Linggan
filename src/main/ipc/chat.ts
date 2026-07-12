@@ -18,7 +18,12 @@ import {
   deleteLastMessage,
   getConversationById,
 } from '../services/conversation.js';
-import { getDocumentById, readDocumentContent, updateDocument } from '../services/document.js';
+import {
+  getDocumentById,
+  readDocumentContent,
+  updateDocument,
+  type Document,
+} from '../services/document.js';
 import {
   markdownToNormalizedText,
   normalizeForSearch,
@@ -372,7 +377,7 @@ const streamGDDToDocument = async (
   templateId: string,
   sender: WebContents,
   signal?: AbortSignal,
-): Promise<{ success: boolean; document?: any; error?: string; aborted?: boolean }> => {
+): Promise<{ success: boolean; document?: Document | null; error?: string; aborted?: boolean }> => {
   let streamDocId: string | null = null;
   let accumulatedContent = '';
 

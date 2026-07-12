@@ -38,6 +38,18 @@ export interface ToolDefinition {
   function: FunctionDefinition;
 }
 
+/** LLM API 原始 JSON 响应（OpenAI 兼容协议） */
+interface LLMChatApiResponse {
+  choices?: Array<{
+    message?: {
+      content?: string | null;
+      tool_calls?: ToolCall[];
+    };
+    finish_reason?: string;
+  }>;
+  usage?: unknown;
+}
+
 export interface LLMResponse {
   content: string | null;
   tool_calls?: ToolCall[];
@@ -149,7 +161,7 @@ export class LLMProvider {
           throw new Error(`API 请求失败: ${response.status} ${response.statusText} - ${errorText}`);
         }
 
-        const data = (await response.json()) as any;
+        const data = (await response.json()) as LLMChatApiResponse;
         const choice = data.choices?.[0];
         const message = choice?.message || {};
 
@@ -157,7 +169,7 @@ export class LLMProvider {
         const tool_calls: ToolCall[] | undefined = message.tool_calls;
         // 协议层隔离：有 tool_calls 时 content 置空（模型在工具调用轮次的文本是内部协议标记，不面向用户）
         const content = tool_calls?.length ? null : rawContent;
-        const finishReason: FinishReason = choice?.finish_reason || null;
+        const finishReason: FinishReason = (choice?.finish_reason as FinishReason) || null;
 
         logger.debug(
           {
@@ -174,7 +186,7 @@ export class LLMProvider {
           content,
           tool_calls,
           finishReason,
-          usage: data.usage,
+          usage: data.usage as LLMResponse['usage'],
         };
       } catch (error) {
         lastError = error as Error;
