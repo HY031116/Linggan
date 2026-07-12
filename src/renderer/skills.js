@@ -61,6 +61,23 @@ async function loadSkillList() {
 
 async function toggleDefaultAttached(skillId, attached) {
   try {
+    if (attached) {
+      const skillResult = await window.api.skill.get(skillId);
+      if (skillResult?.success && skillResult.data?.meta?.containsScripts) {
+        const confirmed = await new Promise(resolve => {
+          showConfirm(
+            '设置含脚本的技能为默认挂接',
+            '该技能包含可执行脚本。设为默认挂接后，每次新建对话都会自动加载此技能，其脚本可能会被执行。\n\n请确认你信任此技能的来源。',
+            () => resolve(true),
+            { danger: true, onCancel: () => resolve(false) }
+          );
+        });
+        if (!confirmed) {
+          loadSkillList();
+          return;
+        }
+      }
+    }
     const result = await window.api.skill.setDefaultAttached(skillId, attached);
     if (!result || !result.success) {
       toast('操作失败', 'error');

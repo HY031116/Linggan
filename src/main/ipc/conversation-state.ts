@@ -6,6 +6,7 @@ import {
   createConversation as createConvService,
 } from '../services/conversation.js';
 import type { GuideState } from '../../agents/gdd-generator.js';
+import { registerConvStateUpdater, getDefaultAttachedSkillIds } from '../../agents/skills/skill-registry.js';
 
 type GuideMode = 'none' | 'guide';
 export type PermissionMode = 'ask' | 'edit';
@@ -28,6 +29,15 @@ export interface ConversationState {
 }
 
 const conversations: Map<string, ConversationState> = new Map();
+
+// 注册 skill 挂接变更回调，同步更新内存状态
+registerConvStateUpdater((conversationId, skillIds) => {
+  const state = conversations.get(conversationId);
+  if (state) {
+    state.activeSkillIds = skillIds;
+    logger.debug({ conversationId, skillIds }, '对话内存状态 activeSkillIds 已同步');
+  }
+});
 
 export const removeConversationState = (conversationId: string): void => {
   const state = conversations.get(conversationId);
@@ -92,7 +102,7 @@ export const getOrCreateConvState = (
     lastCreatedDocId: null,
     lastUpdatedDocIds: [],
     recentToolResults: [],
-    activeSkillIds: [],
+    activeSkillIds: getDefaultAttachedSkillIds(),
   };
   conversations.set(convData.conversation.id, state);
   return state;
@@ -116,7 +126,7 @@ export const createNewConvState = (
     lastCreatedDocId: null,
     lastUpdatedDocIds: [],
     recentToolResults: [],
-    activeSkillIds: [],
+    activeSkillIds: getDefaultAttachedSkillIds(),
   };
   conversations.set(conv.id, state);
   return state;

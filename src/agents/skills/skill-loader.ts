@@ -15,6 +15,27 @@ import { logger } from '../../utils/logger.js';
 
 const EXECUTABLE_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.ts', '.py', '.sh', '.bat', '.cmd', '.ps1', '.exe']);
 
+/**
+ * 校验 skillId 的安全性（防止路径遍历）
+ *
+ * 禁止包含 ..、绝对路径、路径分隔符。仅允许字母、数字、下划线、连字符、中文字符。
+ * 非法 id 抛 Error，由调用方捕获处理。
+ */
+export const validateSkillId = (skillId: string): void => {
+  if (!skillId || typeof skillId !== 'string') {
+    throw new Error('skill id 不能为空');
+  }
+  if (skillId.includes('..') || path.isAbsolute(skillId)) {
+    throw new Error('skill id 非法：包含路径遍历');
+  }
+  if (/[\\/]/.test(skillId)) {
+    throw new Error('skill id 非法：包含路径分隔符');
+  }
+  if (!/^[\w\u4e00-\u9fa5-]+$/.test(skillId)) {
+    throw new Error('skill id 非法：包含不安全字符');
+  }
+};
+
 /** 获取 skills 根目录路径 */
 export const getSkillsDir = (): string => {
   return path.join(getDataPath(), 'skills');
@@ -218,6 +239,7 @@ export const scanSkills = (): SkillMeta[] => {
 
 /** 获取单个 skill 的完整内容（含正文） */
 export const loadSkillContent = (skillId: string): Skill | null => {
+  validateSkillId(skillId);
   const skillMdPath = path.join(getSkillsDir(), skillId, 'SKILL.md');
   if (!fs.existsSync(skillMdPath)) return null;
 
@@ -262,6 +284,7 @@ export const writeSkillFile = (
   author?: string,
   tags?: string[],
 ): void => {
+  validateSkillId(skillId);
   const skillDir = path.join(getSkillsDir(), skillId);
   if (!fs.existsSync(skillDir)) {
     fs.mkdirSync(skillDir, { recursive: true });
@@ -320,6 +343,7 @@ const removeDirRecursive = (dir: string): void => {
 
 /** 删除 skill 目录 + DB 记录 */
 export const deleteSkillDir = (skillId: string): void => {
+  validateSkillId(skillId);
   const skillDir = path.join(getSkillsDir(), skillId);
   if (fs.existsSync(skillDir)) {
     removeDirRecursive(skillDir);

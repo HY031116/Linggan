@@ -7,10 +7,19 @@
  * - getContent：获取单个 skill 正文用于注入
  */
 import type { Skill, SkillMeta } from './skill-types.js';
-import { scanSkills, loadSkillContent, writeSkillFile, deleteSkillDir, slugify, getSkillsDir } from './skill-loader.js';
+import { scanSkills, loadSkillContent, writeSkillFile, deleteSkillDir, slugify, getSkillsDir, validateSkillId } from './skill-loader.js';
 import { query, queryOne, run } from '../../main/db.js';
 import { logger } from '../../utils/logger.js';
 import fs from 'fs';
+
+/** 对话级 activeSkillIds 更新回调（解耦 agents 层与 main/ipc 层） */
+type ConvStateUpdater = (conversationId: string, skillIds: string[]) => void;
+let convStateUpdater: ConvStateUpdater | null = null;
+
+/** 注册对话状态更新回调（由 conversation-state 层调用） */
+export const registerConvStateUpdater = (updater: ConvStateUpdater): void => {
+  convStateUpdater = updater;
+};
 
 /** 扩展 SkillMeta 类型，添加对话级标记 */
 export interface SkillMetaWithConv extends SkillMeta {
@@ -60,12 +69,17 @@ export const getConversationSkillIds = (conversationId: string): string[] => {
 
 /** 设置对话级挂接集 */
 export const setConversationSkills = (conversationId: string, skillIds: string[]): void => {
+  for (const id of skillIds) validateSkillId(id);
   run('DELETE FROM conversation_skills WHERE conversation_id = ?', [conversationId]);
   for (const skillId of skillIds) {
     run(
       'INSERT OR IGNORE INTO conversation_skills (conversation_id, skill_id) VALUES (?, ?)',
       [conversationId, skillId],
     );
+  }
+  // 同步更新内存中的 ConversationState.activeSkillIds
+  if (convStateUpdater) {
+    convStateUpdater(conversationId, skillIds);
   }
   logger.info({ conversationId, skillIds }, '对话 skill 挂接已更新');
 };
@@ -80,6 +94,7 @@ export const getDefaultAttachedSkillIds = (): string[] => {
 
 /** 设置/取消默认挂接 */
 export const setDefaultAttached = (skillId: string, attached: boolean): SkillMeta | null => {
+  validateSkillId(skillId);
   run(
     'UPDATE skills SET default_attached = ? WHERE id = ?',
     [attached ? 1 : 0, skillId],

@@ -211,6 +211,8 @@ export const buildContextMessages = (
           skillContent.substring(0, MAX_SKILL_CONTENT) +
           `\n\n...（技能内容过长，已截断至${MAX_SKILL_CONTENT}字）`;
       }
+      // 转义 content 中的 </skill> 标签，防止用户 skill 内容提前关闭隔离标签
+      skillContent = skillContent.replace(/<\/skill>/gi, '&lt;/skill&gt;');
       const sourceLabel = skill.source === 'third-party' ? 'third-party' : 'user-created';
       contextAdditions += `\n\n<skill name="${skill.name}" source="${sourceLabel}">\n${skillContent}\n</skill>`;
     }
