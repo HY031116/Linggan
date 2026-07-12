@@ -456,26 +456,31 @@ function renderDocPreview(onComplete) {
         <i aria-hidden="true" data-lucide="list" class="icon-14"></i>
       </button>` : ''}
       <button class="btn-secondary-sm" onclick="startEditDoc()" ${disableActions ? 'disabled' : ''}>
-        <i aria-hidden="true" data-lucide="pencil" class="icon-14"></i>编辑
+        <i aria-hidden="true" data-lucide="pencil" class="icon-14"></i>
+        <span>编辑</span>
       </button>
       <button class="btn-primary-sm" onclick="startAiEditFromDoc()" ${disableActions ? 'disabled' : ''}>
-        <i aria-hidden="true" data-lucide="wand-2" class="icon-14"></i>AI编辑
+        <i aria-hidden="true" data-lucide="wand-2" class="icon-14"></i>
+        <span>AI编辑</span>
       </button>
       <div class="doc-actions-menu-wrapper">
-        <button class="btn-secondary-sm" onclick="toggleDocActionsMenu(event)" title="更多" aria-label="更多">
+        <button class="btn-secondary-sm doc-actions-trigger" onclick="toggleDocActionsMenu(event)" title="更多" aria-label="更多">
           <i aria-hidden="true" data-lucide="more-horizontal" class="icon-14"></i>
         </button>
         ${state.docActionsMenuOpen ? `
           <div class="doc-actions-dropdown">
             <button class="doc-actions-item" onclick="closeDocActionsMenu(); openVersionHistory();" ${disableActions ? 'disabled' : ''}>
-              <i aria-hidden="true" data-lucide="history" class="icon-14"></i>历史
+              <i aria-hidden="true" data-lucide="history" class="icon-14"></i>
+              <span>历史</span>
             </button>
             <button class="doc-actions-item" onclick="closeDocActionsMenu(); exportCurrentDoc();" ${disableActions ? 'disabled' : ''}>
-              <i aria-hidden="true" data-lucide="download" class="icon-14"></i>导出
+              <i aria-hidden="true" data-lucide="download" class="icon-14"></i>
+              <span>导出</span>
             </button>
             <div class="doc-actions-divider"></div>
             <button class="doc-actions-item doc-actions-item--danger" onclick="closeDocActionsMenu(); deleteCurrentDoc();" ${disableActions ? 'disabled' : ''}>
-              <i aria-hidden="true" data-lucide="trash-2" class="icon-14"></i>删除
+              <i aria-hidden="true" data-lucide="trash-2" class="icon-14"></i>
+              <span>删除</span>
             </button>
           </div>
         ` : ''}
@@ -561,7 +566,7 @@ function renderDocPreview(onComplete) {
           </div>
         </div>
       ` : ''}
-      <div class="doc-preview-content${isStreaming ? ' ai-streaming' : ''}${isAiPreview ? ' ai-preview' : ''}">
+      <div class="doc-preview-content markdown-body${isStreaming ? ' ai-streaming' : ''}${isAiPreview ? ' ai-preview' : ''}">
         ${renderedHtml}
       </div>
     </div>`;
