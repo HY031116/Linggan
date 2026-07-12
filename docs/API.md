@@ -433,7 +433,7 @@ window.api
 
 ### 5.6 document:export — 导出文档
 
-获取文档的本地文件路径，用户可在系统文件管理器中打开或复制。
+将文档复制为 Markdown 文件到用户指定的位置（弹出系统保存对话框，预填「默认导出目录」配置，未设置时回退系统下载目录）。
 
 **请求参数**：
 ```typescript
@@ -445,15 +445,62 @@ window.api
 
 **响应数据**：
 ```typescript
+// 成功
 {
   success: true,
   data: {
-    path: string;     // 文档的本地绝对路径
+    path: string;     // 实际导出的文件绝对路径
   }
+}
+// 用户取消
+{ success: false, code: 'CANCELLED' }
+```
+
+### 5.7 document:exportProject — 导出整个项目
+
+将项目下所有文档复制为 Markdown 文件，写入用户在对话框中选择的目录下的「<项目名>/」子文件夹（同名文件自动追加 `(2)` 等后缀）。仅导出文档正文，不含对话与版本历史。
+
+**请求参数**：
+```typescript
+{
+  projectId: string;  // 项目 ID
 }
 ```
 
-### 5.7 版本历史接口
+**响应数据**：
+```typescript
+// 成功
+{
+  success: true,
+  data: {
+    dir: string;      // 项目导出文件夹的绝对路径
+    count: number;    // 成功导出的文档数量
+  }
+}
+// 用户取消
+{ success: false, code: 'CANCELLED' }
+```
+
+### 5.8 config:pickExportDir — 选择默认导出目录
+
+弹出系统目录选择对话框，返回用户选择的目录路径（不落库，由 `config:update` 统一保存）。
+
+**请求参数**：
+```typescript
+{
+  current?: string;   // 可选，对话框预填的当前目录
+}
+```
+
+**响应数据**：
+```typescript
+// 成功
+{ success: true, data: { path: string } }
+// 用户取消
+{ success: false, code: 'CANCELLED' }
+```
+
+### 5.9 版本历史接口
 
 #### document:versions — 获取版本列表
 

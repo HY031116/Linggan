@@ -1,4 +1,6 @@
-import { IpcMain } from 'electron';
+import { IpcMain, dialog, BrowserWindow, app } from 'electron';
+import fs from 'fs';
+import path from 'path';
 import { z } from 'zod';
 import {
   getProjectDocuments,
@@ -11,9 +13,26 @@ import {
   getVersionById,
   rollbackToVersion,
 } from '../services/document.js';
+import { getProjectById } from '../services/project.js';
+import { getConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
 import { toErrorMessage } from '../../utils/error.js';
 import { validateIpcInput } from './validate.js';
+
+const safeFileName = (name: string): string => {
+  const cleaned = (name || '未命名文档').replace(/[<>:"/\\|?*]/g, '_').trim();
+  return cleaned.length > 0 ? cleaned : '未命名文档';
+};
+
+const getExportDefaultDir = (): string | undefined => {
+  const configured = getConfig().app.export_dir;
+  if (configured && configured.trim()) return configured;
+  try {
+    return app.getPath('downloads');
+  } catch {
+    return undefined;
+  }
+};
 
 export const registerDocumentIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('document:list', async (_event, raw) => {
@@ -129,12 +148,98 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
     const { id } = result.data;
     try {
       const doc = getDocumentById(id);
-      if (!doc || !doc.file_path) {
+      if (!doc) {
         return { success: false, error: '文档不存在', code: 'NOT_FOUND' };
       }
-      return { success: true, data: { path: doc.file_path } };
+      const content = readDocumentContent(id);
+      if (content === null) {
+        return { success: false, error: '文档内容读取失败', code: 'NOT_FOUND' };
+      }
+      const win = BrowserWindow.fromWebContents(_event.sender);
+      const defaultDir = getExportDefaultDir();
+      const defaultPath = path.join(
+        defaultDir || app.getPath('downloads'),
+        `${safeFileName(doc.title)}.md`,
+      );
+      const saveOptions = {
+        title: '导出文档',
+        defaultPath,
+        filters: [{ name: 'Markdown', extensions: ['md'] }],
+      };
+      const { canceled, filePath } = win
+        ? await dialog.showSaveDialog(win, saveOptions)
+        : await dialog.showSaveDialog(saveOptions);
+      if (canceled || !filePath) {
+        return { success: false, code: 'CANCELLED' };
+      }
+      fs.writeFileSync(filePath, content, 'utf-8');
+      logger.info({ id, filePath }, '文档已导出');
+      return { success: true, data: { path: filePath } };
     } catch (error) {
       logger.error({ error, id }, '导出文档失败');
+      return { success: false, error: toErrorMessage(error) };
+    }
+  });
+
+  ipcMain.handle('document:exportProject', async (_event, raw) => {
+    const result = validateIpcInput(z.object({ projectId: z.string().min(1) }), raw);
+    if (!result.success) return result;
+    const { projectId } = result.data;
+    try {
+      const project = getProjectById(projectId);
+      if (!project) {
+        return { success: false, error: '项目不存在', code: 'NOT_FOUND' };
+      }
+      const docs = getProjectDocuments(projectId);
+      if (docs.length === 0) {
+        return { success: false, error: '该项目下没有可导出的文档' };
+      }
+
+      const win = BrowserWindow.fromWebContents(_event.sender);
+      const defaultDir = getExportDefaultDir();
+      const openOptions: Electron.OpenDialogOptions = {
+        title: '选择导出位置（将创建以项目命名的子文件夹）',
+        properties: ['openDirectory', 'createDirectory'],
+        defaultPath: defaultDir,
+      };
+      const { canceled, filePaths } = win
+        ? await dialog.showOpenDialog(win, openOptions)
+        : await dialog.showOpenDialog(openOptions);
+      if (canceled || filePaths.length === 0) {
+        return { success: false, code: 'CANCELLED' };
+      }
+
+      const baseDir = filePaths[0];
+      const projectDirName = safeFileName(project.name || 'project');
+      const projectDir = path.join(baseDir, projectDirName);
+      if (!fs.existsSync(projectDir)) {
+        fs.mkdirSync(projectDir, { recursive: true });
+      }
+
+      const usedNames = new Set<string>();
+      let exported = 0;
+      for (const doc of docs) {
+        const content = readDocumentContent(doc.id);
+        if (content === null) continue;
+        const baseName = safeFileName(doc.title);
+        let fileName = `${baseName}.md`;
+        let suffix = 2;
+        while (usedNames.has(fileName) || fs.existsSync(path.join(projectDir, fileName))) {
+          fileName = `${baseName} (${suffix}).md`;
+          suffix += 1;
+        }
+        usedNames.add(fileName);
+        fs.writeFileSync(path.join(projectDir, fileName), content, 'utf-8');
+        exported += 1;
+      }
+
+      if (exported === 0) {
+        return { success: false, error: '没有可导出的文档内容' };
+      }
+      logger.info({ projectId, projectDir, exported }, '项目文档已导出');
+      return { success: true, data: { dir: projectDir, count: exported } };
+    } catch (error) {
+      logger.error({ error, projectId }, '导出项目文档失败');
       return { success: false, error: toErrorMessage(error) };
     }
   });

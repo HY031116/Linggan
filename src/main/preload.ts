@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('api', {
       safeInvoke('document:update', { id, title, content }),
     delete: (id: string) => safeInvoke('document:delete', { id }),
     export: (id: string) => safeInvoke('document:export', { id }),
+    exportProject: (projectId: string) => safeInvoke('document:exportProject', { projectId }),
     versions: (id: string) => safeInvoke('document:versions', { id }),
     versionGet: (versionId: string) => safeInvoke('document:version:get', { versionId }),
     versionRollback: (versionId: string) => safeInvoke('document:version:rollback', { versionId }),
@@ -128,6 +129,7 @@ contextBridge.exposeInMainWorld('api', {
     update: (updates: Record<string, unknown>) => safeInvoke('config:update', updates),
     testConnection: (llmConfig?: { api_key?: string; base_url?: string; model?: string }) =>
       safeInvoke('config:testConnection', llmConfig),
+    pickExportDir: (current?: string) => safeInvoke('config:pickExportDir', { current }),
   },
   template: {
     list: () => safeInvoke('template:list'),

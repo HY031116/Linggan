@@ -1,4 +1,4 @@
-import { IpcMain } from 'electron';
+import { IpcMain, dialog } from 'electron';
 import { z } from 'zod';
 import { getConfig, saveConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
@@ -100,6 +100,33 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
           message = `请求失败 (HTTP ${match[1]})：${message.split(' - ')[1] || '未知错误'}`;
       }
       return { success: false, error: message };
+    }
+  });
+
+  ipcMain.handle('config:pickExportDir', async (_event, raw) => {
+    const result = validateIpcInput(
+      z
+        .object({
+          current: z.string().optional(),
+        })
+        .optional(),
+      raw,
+    );
+    if (!result.success) return result;
+    const current = result.data?.current;
+    try {
+      const { canceled, filePaths } = await dialog.showOpenDialog({
+        title: '选择默认导出目录',
+        properties: ['openDirectory', 'createDirectory'],
+        defaultPath: current && current.trim() ? current : undefined,
+      });
+      if (canceled || filePaths.length === 0) {
+        return { success: false, code: 'CANCELLED' };
+      }
+      return { success: true, data: { path: filePaths[0] } };
+    } catch (error) {
+      logger.error({ error }, '选择导出目录失败');
+      return { success: false, error: toErrorMessage(error) };
     }
   });
 };

@@ -19,6 +19,7 @@ const ConfigSchema = z
       .object({
         theme: z.string().default('auto'),
         last_project_id: z.string().nullable().default(null),
+        export_dir: z.string().nullable().default(null),
         window_size: z
           .object({
             width: z.number().default(1200),

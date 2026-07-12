@@ -480,6 +480,9 @@ function renderProjectManager() {
           <button class="btn-secondary-sm" onclick="openEditProjectModal('${p.id}')">
             <i aria-hidden="true" data-lucide="pencil" class="icon-14"></i>
           </button>
+          <button class="btn-secondary-sm" onclick="exportProject('${p.id}')" title="导出整个项目">
+            <i aria-hidden="true" data-lucide="download" class="icon-14"></i>
+          </button>
           <button class="btn-primary-sm" onclick="selectProject('${p.id}'); closeProjectManager();">打开</button>
           <button class="btn-secondary-sm btn-danger-sm" onclick="deleteProjectFromManager('${p.id}')">
             <i aria-hidden="true" data-lucide="trash-2" class="icon-14"></i>
@@ -972,6 +975,7 @@ async function loadConfigForSettings() {
       $('cfgModel').value = cfg.llm?.model || 'deepseek-chat';
       $('cfgTemperature').value = cfg.llm?.temperature ?? 0.7;
       $('cfgMaxTokens').value = cfg.llm?.max_tokens ?? 8000;
+      $('cfgExportDir').value = cfg.app?.export_dir || '';
     }
   } catch (e) { toast('获取配置失败', 'error'); }
 }
@@ -1023,7 +1027,11 @@ async function testLLMConnection() {
 
 async function saveSettings() {
   const apiKey = $('cfgApiKey').value.trim();
-  const updates = { llm: { base_url: $('cfgBaseUrl').value.trim(), api_key: apiKey, model: $('cfgModel').value.trim(), temperature: parseFloat($('cfgTemperature').value) || 0.7, max_tokens: parseInt($('cfgMaxTokens').value) || 8000 } };
+  const exportDir = $('cfgExportDir').value.trim();
+  const updates = {
+    llm: { base_url: $('cfgBaseUrl').value.trim(), api_key: apiKey, model: $('cfgModel').value.trim(), temperature: parseFloat($('cfgTemperature').value) || 0.7, max_tokens: parseInt($('cfgMaxTokens').value) || 8000 },
+    app: { export_dir: exportDir || null },
+  };
   try {
     const result = await window.api.config.update(updates);
     if (result.success) {
@@ -1045,11 +1053,38 @@ async function openDataFolder() {
 }
 
 
+async function pickExportDir() {
+  try {
+    const current = $('cfgExportDir').value.trim() || undefined;
+    const result = await window.api.config.pickExportDir(current);
+    if (result.success && result.data?.path) {
+      $('cfgExportDir').value = result.data.path;
+    } else if (result.code !== 'CANCELLED') {
+      toast('选择目录失败：' + (result.error || '未知错误'), 'error');
+    }
+  } catch (e) { toast('选择目录失败：' + e.message, 'error'); }
+}
+
+function resetExportDir() {
+  $('cfgExportDir').value = '';
+}
+
 async function exportCurrentDoc() {
   if (!state.currentDocumentId) { toast('暂无文档可导出', 'error'); return; }
   try {
     const result = await window.api.document.export(state.currentDocumentId);
-    if (result.success) toast('导出成功：' + result.data.path, 'success');
+    if (result.success) toast('已导出到：' + result.data.path, 'success');
+    else if (result.code === 'CANCELLED') { /* 用户取消，不打扰 */ }
+    else toast('导出失败：' + result.error, 'error');
+  } catch (e) { toast('导出失败：' + e.message, 'error'); }
+}
+
+async function exportProject(projectId) {
+  if (!projectId) { toast('请先选择项目', 'error'); return; }
+  try {
+    const result = await window.api.document.exportProject(projectId);
+    if (result.success) toast(`已导出 ${result.data.count} 篇文档到：${result.data.dir}`, 'success');
+    else if (result.code === 'CANCELLED') { /* 用户取消，不打扰 */ }
     else toast('导出失败：' + result.error, 'error');
   } catch (e) { toast('导出失败：' + e.message, 'error'); }
 }

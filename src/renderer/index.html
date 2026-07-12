@@ -275,6 +275,21 @@
           <div id="testConnectionResult" style="display:none;margin-top:var(--space-2);font-size:13px;"></div>
         </div>
         <div class="settings-section">
+          <h4 class="settings-section-title">导出</h4>
+          <div class="form-group">
+            <label>默认导出目录</label>
+            <div style="display:flex;gap:var(--space-2);">
+              <input type="text" id="cfgExportDir" placeholder="未设置，默认使用系统下载目录" readonly style="flex:1;">
+              <button type="button" class="btn-secondary-sm" onclick="pickExportDir()">
+                <i aria-hidden="true" data-lucide="folder-open" class="icon-12"></i>
+                浏览
+              </button>
+              <button type="button" class="btn-secondary-sm" onclick="resetExportDir()">重置</button>
+            </div>
+            <div class="form-hint">导出文档时，保存对话框会预填此目录；留空则默认使用系统下载目录。每次导出仍可自行选择位置。</div>
+          </div>
+        </div>
+        <div class="settings-section">
           <h4 class="settings-section-title">数据与隐私</h4>
           <div class="settings-info-card">
             <i aria-hidden="true" data-lucide="shield-check" class="icon-16" style="color:var(--color-success);flex-shrink:0;"></i>
