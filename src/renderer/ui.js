@@ -380,7 +380,7 @@ function renderProjectLists() {
   dropdownList.innerHTML = state.projects.map(p => {
     const active = p.id === state.currentProjectId;
     const dotClass = active ? 'dot--active' : 'dot--inactive';
-    return `<div class="dropdown-project-item ${active ? 'active' : ''}" onclick="selectProject('${p.id}'); toggleProjectDropdown();">
+    return `<div class="dropdown-project-item ${active ? 'active' : ''}" role="button" tabindex="0" onclick="selectProject('${p.id}'); toggleProjectDropdown();" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectProject('${p.id}');toggleProjectDropdown();}">
       <span class="dot ${dotClass}"></span>
       <span>${escapeHtml(p.name)}</span>
     </div>`;
@@ -446,7 +446,7 @@ function renderDocTree() {
     const attachAction = isAttached ? `detachDocFromContext('${d.id}')` : `attachDocToContext('${d.id}')`;
     const attachedBadge = isAttached ? `<i aria-hidden="true" data-lucide="paperclip" class="icon-11" style="color:var(--color-text-tertiary);flex-shrink:0;"></i>` : '';
     return `
-      <div class="doc-tree-item ${isActive ? 'active' : ''}" onclick="selectDocument('${d.id}')">
+      <div class="doc-tree-item ${isActive ? 'active' : ''}" role="button" tabindex="0" onclick="selectDocument('${d.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectDocument('${d.id}');}">
         ${isStreaming ? '<span class="badge--streaming-dot icon-5" style="background:var(--color-accent);animation:pulse 1.5s infinite;border-radius:50%;flex-shrink:0;"></span>' : ''}
         <span class="doc-name">${displayName}</span>
         ${attachedBadge}
@@ -553,13 +553,14 @@ function showChatWelcome() {
     <div class="chat-message assistant">
       ${aiAvatarHtml()}
       <div class="message-content">
+        <div class="message-speaker">灵感 GDD</div>
         <div class="message-bubble">
           <p>你好！我是灵感 GDD 助手，专注于游戏设计文档的生成与管理。</p>
           <p>你可以告诉我：</p>
           <ul><li>游戏的核心玩法是什么？</li><li>这是什么类型的游戏？</li><li>目标玩家群体是谁？</li></ul>
           <p>或者直接描述你的游戏想法，我会帮你整理成完整的 GDD 文档。</p>
         </div>
-        <span class="message-time">灵感 · 刚刚</span>
+        <span class="message-time">刚刚</span>
       </div>
     </div>`;
   lucide.createIcons();
@@ -579,6 +580,7 @@ function addChatMessage(role, content, sourceRefs = [], isError = false, retryTe
     div.innerHTML = `
       ${aiAvatarHtml()}
       <div class="message-content">
+        <div class="message-speaker">灵感 GDD</div>
         <div class="message-bubble" style="${isError ? 'border-left:3px solid var(--color-error);' : ''}">
           ${renderMarkdown(content)}
           ${sourceRefs.length > 0 ? `
@@ -587,7 +589,7 @@ function addChatMessage(role, content, sourceRefs = [], isError = false, retryTe
             </div>` : ''}
         </div>
         <div class="message-meta">
-          <span class="message-time">灵感 GDD · 刚刚</span>
+          <span class="message-time">刚刚</span>
           <div class="message-actions">${actionsHtml}</div>
         </div>
       </div>`;
@@ -595,8 +597,9 @@ function addChatMessage(role, content, sourceRefs = [], isError = false, retryTe
     div.innerHTML = `
       <div class="message-avatar user">你</div>
       <div class="message-content">
+        <div class="message-speaker">你</div>
         <div class="message-bubble"><p>${escapeHtml(content)}</p></div>
-        <span class="message-time">你 · 刚刚</span>
+        <span class="message-time">刚刚</span>
       </div>`;
   }
   messages.appendChild(div);
@@ -651,6 +654,7 @@ function addTypingIndicator() {
   div.innerHTML = `
     ${aiAvatarHtml()}
     <div class="message-content">
+      <div class="message-speaker">灵感 GDD</div>
       <div class="message-thinking" style="display:flex;">
         <div class="thinking-indicator">
           <span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span>
@@ -735,7 +739,7 @@ function buildToolStepsHtml() {
     if (hasCreate && hasUpdate) summaryText = '已创建并更新文档';
     else if (hasCreate) summaryText = '已创建文档';
     else if (hasUpdate) summaryText = '已更新文档';
-    return `<div class="tool-steps-summary" onclick="this.nextElementSibling.classList.toggle('collapsed');this.querySelector('.toggle-icon').classList.toggle('collapsed');">
+    return `<div class="tool-steps-summary" role="button" tabindex="0" onclick="this.nextElementSibling.classList.toggle('collapsed');this.querySelector('.toggle-icon').classList.toggle('collapsed');" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.nextElementSibling.classList.toggle('collapsed');this.querySelector('.toggle-icon').classList.toggle('collapsed');}">
       <span class="check">✓</span>
       <span>${summaryText}</span>
       <span class="toggle-icon collapsed" style="margin-left:auto;font-size:10px;">▾</span>
@@ -855,7 +859,7 @@ function renderConvList() {
     const isActive = c.id === state.currentConversationId;
     const title = escapeHtml(c.title || '新对话');
     return `
-      <div class="conv-item${isActive ? ' active' : ''}" data-id="${c.id}" onclick="selectConversation('${c.id}')" title="${title}">
+      <div class="conv-item${isActive ? ' active' : ''}" data-id="${c.id}" role="button" tabindex="0" onclick="selectConversation('${c.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectConversation('${c.id}');}" title="${title}">
         <span class="conv-item__title">${title}</span>
         <div class="conv-item__actions">
           <button class="conv-item__action-btn" onclick="event.stopPropagation(); showRenameConvInput('${c.id}', '${(c.title||'').replace(/'/g, "\\'")}')" title="重命名">
@@ -989,7 +993,7 @@ async function testLLMConnection() {
 
   try {
     btn.disabled = true;
-    btnText.textContent = '测试中...';
+    btnText.textContent = '测试中…';
     resultEl.style.display = 'none';
     resultEl.textContent = '';
 
