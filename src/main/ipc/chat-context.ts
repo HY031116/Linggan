@@ -122,7 +122,7 @@ const MAX_BACKTRACK = 10;
 export const buildContextMessages = (
   conv: ConversationState,
   projectId: string | null,
-  documentId: string | undefined,
+  documentId: string | null | undefined,
 ): LLMMessage[] => {
   const msgs = [...conv.messages];
 

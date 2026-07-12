@@ -63,7 +63,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       contextMessages,
       {
         projectId,
-        documentId,
+        documentId: documentId || undefined,
         conversationId: conv.conversationId,
         permissionMode: conv.permissionMode,
         attachedDocIds: conv.attachedDocIds,
@@ -320,7 +320,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     pid: string | null,
     cid: string | null | undefined,
     message: string,
-    documentId: string | undefined,
+    documentId: string | null | undefined,
     sender: WebContents,
   ) => {
     const conv = getOrCreateConvState(cid, pid, SYSTEM_PROMPT);
@@ -368,9 +368,9 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     const result = validateIpcInput(
       z.object({
         message: z.string().min(1),
-        projectId: z.string().optional(),
-        conversationId: z.string().optional(),
-        documentId: z.string().optional(),
+        projectId: z.string().nullable().optional(),
+        conversationId: z.string().nullable().optional(),
+        documentId: z.string().nullable().optional(),
       }),
       raw,
     );
@@ -383,8 +383,8 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('chat:cancel', async (_event, raw) => {
     const result = validateIpcInput(
       z.object({
-        projectId: z.string().optional(),
-        conversationId: z.string().optional(),
+        projectId: z.string().nullable().optional(),
+        conversationId: z.string().nullable().optional(),
       }),
       raw,
     );
@@ -403,8 +403,8 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('chat:history', async (_event, raw) => {
     const result = validateIpcInput(
       z.object({
-        projectId: z.string().optional(),
-        conversationId: z.string().optional(),
+        projectId: z.string().nullable().optional(),
+        conversationId: z.string().nullable().optional(),
       }),
       raw,
     );
@@ -431,8 +431,8 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('chat:clear', async (_event, raw) => {
     const result = validateIpcInput(
       z.object({
-        projectId: z.string().optional(),
-        conversationId: z.string().optional(),
+        projectId: z.string().nullable().optional(),
+        conversationId: z.string().nullable().optional(),
       }),
       raw,
     );
@@ -462,8 +462,8 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('chat:set-mode', async (_event, raw) => {
     const result = validateIpcInput(
       z.object({
-        projectId: z.string().optional(),
-        conversationId: z.string().optional(),
+        projectId: z.string().nullable().optional(),
+        conversationId: z.string().nullable().optional(),
         mode: z.enum(['ask', 'edit']),
       }),
       raw,
@@ -484,8 +484,8 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('chat:get-mode', async (_event, raw) => {
     const result = validateIpcInput(
       z.object({
-        projectId: z.string().optional(),
-        conversationId: z.string().optional(),
+        projectId: z.string().nullable().optional(),
+        conversationId: z.string().nullable().optional(),
       }),
       raw,
     );
@@ -506,8 +506,8 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('chat:attach-doc', async (_event, raw) => {
     const result = validateIpcInput(
       z.object({
-        projectId: z.string().optional(),
-        conversationId: z.string().optional(),
+        projectId: z.string().nullable().optional(),
+        conversationId: z.string().nullable().optional(),
         docId: z.string().min(1),
       }),
       raw,
@@ -543,8 +543,8 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('chat:detach-doc', async (_event, raw) => {
     const result = validateIpcInput(
       z.object({
-        projectId: z.string().optional(),
-        conversationId: z.string().optional(),
+        projectId: z.string().nullable().optional(),
+        conversationId: z.string().nullable().optional(),
         docId: z.string().min(1),
       }),
       raw,
@@ -563,8 +563,8 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('chat:clear-attachments', async (_event, raw) => {
     const result = validateIpcInput(
       z.object({
-        projectId: z.string().optional(),
-        conversationId: z.string().optional(),
+        projectId: z.string().nullable().optional(),
+        conversationId: z.string().nullable().optional(),
       }),
       raw,
     );

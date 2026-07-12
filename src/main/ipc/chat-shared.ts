@@ -15,7 +15,7 @@ export interface RespondPayload {
   projectId: string | null;
   conversationId?: string;
   conversationTitle?: string;
-  documentId?: string;
+  documentId?: string | null;
   createdDocId?: string;
   createdDocIds?: string[];
   updatedDocIds?: string[];
@@ -29,7 +29,7 @@ export interface DispatchCtx {
   message: string;
   projectId: string | null;
   conversationId: string | null;
-  documentId: string | undefined;
+  documentId: string | null | undefined;
   conv: ConversationState;
   sender: WebContents;
   signal: AbortSignal;
