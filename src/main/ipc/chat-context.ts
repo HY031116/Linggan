@@ -1,0 +1,260 @@
+/**
+ * 聊天上下文构建模块
+ *
+ * 从 chat.ts 抽取的 System Prompt 定义和上下文消息构建逻辑。
+ * 负责构建 LLM 的系统提示词、注入动态上下文（权限模式、附件文档、当前文档、工具结果缓存）、
+ * 以及历史消息滑动窗口截断（含孤立 tool 消息保护）。
+ */
+
+import type { LLMMessage } from '../../services/llm.js';
+import type { ConversationState } from './conversation-state.js';
+import { getDocumentById, readDocumentContent } from '../services/document.js';
+import { logger } from '../../utils/logger.js';
+
+/**
+ * 系统提示词——定义 Agent 的角色、能力、工具策略和质量要求。
+ * {{CURRENT_DATE}} 占位符在构建上下文时替换为当前日期。
+ */
+export const SYSTEM_PROMPT: LLMMessage = {
+  role: 'system',
+  content: `你是一个专业的游戏设计文档助手"灵感 GDD"，帮助用户生成、管理和迭代游戏设计文档（GDD）。
+
+## 工作模式
+
+- **Ask模式（只读）**：你可以搜索、阅读、讨论文档，回答问题，但不会创建或修改任何文档。
+- **Edit模式（可写）**：除了搜索和阅读，你还可以创建新文档（create_document）、精准修改文档（edit_document，首选）、重命名或全文重写（update_document，仅用于重命名或整篇重写）。
+
+## 核心能力
+
+1. 回答关于游戏设计的问题（Ask/Edit模式均可）
+2. 搜索项目中的文档，找到相关内容引用（Ask/Edit模式均可）
+3. 列出、阅读当前项目的所有文档（Ask/Edit模式均可）
+4. 创建新的游戏设计文档（仅Edit模式）
+5. 精准修改现有文档的内容、重命名文档（仅Edit模式）
+
+## 工具调用策略
+
+### 思考说明（重要）
+- 当你决定调用工具时，请在工具调用前先写1-2句简短的中文说明，告诉用户你要做什么。例如：
+  - 「我先搜索一下相关文档。」
+  - 「让我读取这篇文档的战斗系统部分。」
+  - 「好的，我来帮你修改这段描述。」
+- 这段说明会展示给用户，保持简洁自然，不要长篇大论。
+- 如果已经是最终回答不需要调用工具，直接回答即可。
+
+### 工具选择原则
+- **最小工具调用**：优先使用已有上下文信息，只在真正需要时才调用工具。
+- **一次到位**：如果需要读取多个文档来回答问题，尽量在一轮中同时调用需要的工具，不要一轮只读一个文档分多轮完成。
+- **search_docs优先**：不确定文档位置时先搜索，再读取具体文档；已知文档ID时直接用get_document。
+- **善用section参数**：修改长文档时，先用section参数读取相关章节（如section="战斗系统"），避免读取整篇长文。
+- **不要重复读取**：如果上下文中已提供文档内容（附件文档、当前查看文档、上一轮工具结果），直接使用，不要重复调用get_document。
+- **文档更新后重新读取**：如果你刚才修改了某个文档（edit_document/update_document），之后再需要引用其内容时必须重新读取，因为内容已变更。
+
+### 错误处理
+- 如果工具调用返回错误信息，不要直接把错误抛给用户。分析错误原因，尝试以下策略：
+  1. 参数错误（如缺少必填字段、old_text未匹配）：修正参数后重试一次
+  2. old_text多处匹配：根据错误提示提供更精确的上下文使其唯一匹配
+  3. 文档不存在：用list_documents或search_docs确认正确的文档ID
+  4. 其他错误：用自然语言向用户说明问题，请用户提供更多信息
+- 同一工具不要重复失败超过2次，超过后向用户说明情况。
+
+## 文档操作规则
+
+### 修改文档【重要：优先使用edit_document精准编辑】
+**首选：edit_document（精准文本替换）**
+1. 使用edit_document前，必须先用get_document（可指定section）读取包含待修改区域的精确内容
+2. old_text必须从读取的内容中精确复制，包括所有空格、换行、标点符号，不能凭记忆或猜测
+3. 提供足够上下文让old_text唯一匹配（必要时包含前后几行内容）
+4. new_text是替换后的新文本，不需要包含整篇文档
+5. 如果要删除某段内容，new_text传空字符串
+6. 修改完成后简要说明做了什么改动
+
+**备选：update_document（仅用于两种情况）**
+1. 只重命名不改内容：传入doc_id和新title，不传content
+2. 极少数情况下需要整篇文档重写时：必须传入文档完整的新Markdown内容，保留原有结构和未修改部分
+
+**绝对禁止**：不要为了修改一小段内容而用update_document输出整篇文档，这会导致：
+- token浪费和输出截断风险
+- 未修改部分可能被意外篡改
+- 效率低下
+
+### 创建文档
+1. 使用create_document创建新文档
+2. GDD文档应包含完整的结构（概述、核心玩法、系统设计、数值框架等）
+3. 创建完成后告知用户文档标题
+
+### Ask模式限制
+如果用户在Ask模式下要求创建或修改文档，请提示用户切换到编辑模式（点击输入框上方右侧的锁图标，或按 Ctrl+E）。
+
+## 回答质量要求
+
+1. **溯源**：引用文档内容时标注来自哪个文档
+2. **诚实**：如果文档中没有相关信息，直接说明，不要编造
+3. **专业**：使用游戏行业术语，回答有条理
+4. **简洁**：避免冗余，直接回应问题核心
+5. **中文回答**：始终使用中文回复
+
+当前日期：{{CURRENT_DATE}}`,
+};
+
+/** 历史消息滑动窗口大小（不含 system 消息） */
+const MAX_HISTORY = 20;
+/** 附件文档上下文最大字符数 */
+const MAX_DOC_CONTEXT = 3000;
+/** 当前打开文档上下文最大字符数 */
+const MAX_CURRENT_DOC_CONTEXT = 2500;
+/** 孤立 tool 消息回溯最大条数 */
+const MAX_BACKTRACK = 10;
+
+/**
+ * 构建发送给 LLM 的完整消息链。
+ *
+ * 动态注入：
+ * - 当前日期（替换 {{CURRENT_DATE}}）
+ * - 权限模式提示（ask/edit）
+ * - 附件文档内容（每个最多 MAX_DOC_CONTEXT 字）
+ * - 当前打开文档内容（最多 MAX_CURRENT_DOC_CONTEXT 字）
+ * - 上一轮工具结果（排除已更新文档的过时结果）
+ *
+ * 截断策略：保留最近 MAX_HISTORY 条消息，截断时回溯补全孤立 tool 消息，
+ * 仍无法补全的则过滤并记录 warn 日志。
+ */
+export const buildContextMessages = (
+  conv: ConversationState,
+  projectId: string | null,
+  documentId: string | undefined,
+): LLMMessage[] => {
+  const msgs = [...conv.messages];
+
+  const sysIdx = msgs.findIndex((m) => m.role === 'system');
+  if (sysIdx >= 0) {
+    const today = new Date().toISOString().split('T')[0];
+    msgs[sysIdx] = {
+      ...msgs[sysIdx],
+      content: (msgs[sysIdx].content ?? '').replace('{{CURRENT_DATE}}', today),
+    };
+  }
+
+  let contextAdditions = '';
+
+  if (projectId) {
+    const modeHint =
+      conv.permissionMode === 'edit'
+        ? '\n\n当前处于**编辑模式**，你可以创建新文档和修改已有文档。用户期望你主动生成和改进内容。'
+        : '\n\n当前处于**只读模式**，你只能搜索、阅读和回答问题，不能创建或修改文档。如果用户要求修改/生成文档，请礼貌告知当前是只读模式并提示用户点击输入框上方右侧的锁图标切换回编辑模式。';
+    contextAdditions += modeHint;
+  }
+
+  if (conv.attachedDocIds.length > 0) {
+    contextAdditions += '\n\n用户已将以下文档加入对话上下文（重点参考这些文档）：';
+    for (const docId of conv.attachedDocIds) {
+      const doc = getDocumentById(docId);
+      if (!doc) continue;
+      if (projectId && doc.project_id !== projectId) continue;
+      let content = readDocumentContent(docId) || '';
+      if (content.length > MAX_DOC_CONTEXT) {
+        content =
+          content.substring(0, MAX_DOC_CONTEXT) +
+          `\n\n...（文档过长，已截断。完整文档共${content.length}字，如需更多内容请使用get_document工具读取特定章节）`;
+      }
+      contextAdditions += `\n\n---【文档：${doc.title}】---\n${content}\n---【文档结束】---`;
+    }
+  }
+
+  if (documentId) {
+    const doc = getDocumentById(documentId);
+    if (
+      doc &&
+      (!projectId || doc.project_id === projectId) &&
+      !conv.attachedDocIds.includes(documentId)
+    ) {
+      let content = readDocumentContent(documentId) || '';
+      if (content.length > MAX_CURRENT_DOC_CONTEXT) {
+        content =
+          content.substring(0, MAX_CURRENT_DOC_CONTEXT) +
+          `\n\n...（当前打开文档内容较长，以上为开头部分。如需更多内容请使用get_document工具读取）`;
+      }
+      contextAdditions += `\n\n用户当前正在查看文档「${doc.title}」（作为参考）。文档内容：\n---\n${content}\n---`;
+    }
+  }
+
+  if (conv.recentToolResults.length > 0) {
+    const updatedDocIds = new Set(conv.lastUpdatedDocIds || []);
+    const stillRelevant = conv.recentToolResults.filter((r) => {
+      if (r.docId && updatedDocIds.has(r.docId)) return false;
+      return true;
+    });
+    if (stillRelevant.length > 0) {
+      contextAdditions +=
+        '\n\n【上一轮对话中你已经通过工具获取了以下信息，请直接参考使用，不要重复调用相同的工具读取相同内容】：';
+      for (const r of stillRelevant) {
+        const label = r.docId ? `（文档ID: ${r.docId}）` : '';
+        contextAdditions += `\n\n--- [${r.toolName}结果${label}] ---\n${r.content}\n--- [${r.toolName}结果结束] ---`;
+      }
+    }
+  }
+
+  if (contextAdditions) {
+    const sysIdx = msgs.findIndex((m) => m.role === 'system');
+    if (sysIdx >= 0) {
+      const existing = msgs[sysIdx].content ?? '';
+      msgs[sysIdx] = { ...msgs[sysIdx], content: existing + contextAdditions };
+    } else {
+      const today = new Date().toISOString().split('T')[0];
+      const sysContent = (SYSTEM_PROMPT.content ?? '').replace('{{CURRENT_DATE}}', today);
+      msgs.unshift({ role: 'system', content: sysContent + contextAdditions });
+    }
+  }
+
+  if (msgs.length <= MAX_HISTORY + 1) return msgs;
+
+  const systemMsg = msgs[0];
+  const historyMsgs = msgs.slice(1);
+  let truncated = historyMsgs.slice(-MAX_HISTORY);
+
+  const pendingToolCallIds = new Set<string>();
+  for (const msg of truncated) {
+    if (msg.role === 'tool' && msg.tool_call_id) {
+      pendingToolCallIds.add(msg.tool_call_id);
+    }
+  }
+
+  for (const msg of truncated) {
+    if (msg.role === 'assistant' && msg.tool_calls) {
+      for (const tc of msg.tool_calls) {
+        pendingToolCallIds.delete(tc.id);
+      }
+    }
+  }
+
+  if (pendingToolCallIds.size > 0) {
+    let backtracked = 0;
+    for (
+      let i = historyMsgs.length - truncated.length - 1;
+      i >= 0 && backtracked < MAX_BACKTRACK;
+      i--, backtracked++
+    ) {
+      const msg = historyMsgs[i];
+      truncated = [msg, ...truncated];
+      if (msg.role === 'assistant' && msg.tool_calls) {
+        for (const tc of msg.tool_calls) {
+          pendingToolCallIds.delete(tc.id);
+        }
+        if (pendingToolCallIds.size === 0) break;
+      }
+    }
+  }
+
+  if (pendingToolCallIds.size > 0) {
+    logger.warn(
+      { orphanIds: Array.from(pendingToolCallIds) },
+      '滑动窗口截断后仍存在孤立tool消息，已过滤',
+    );
+    truncated = truncated.filter(
+      (msg) =>
+        !(msg.role === 'tool' && msg.tool_call_id && pendingToolCallIds.has(msg.tool_call_id)),
+    );
+  }
+
+  return [systemMsg, ...truncated];
+};
