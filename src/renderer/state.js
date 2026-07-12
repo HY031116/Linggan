@@ -24,6 +24,7 @@ const state = {
   editOriginalContent: null,
   hasLLMConfig: false,
   confirmCallback: null,
+  confirmCancelCallback: null,
   sidebarOpen: true,
   isMaximized: false,
   searchQuery: '',

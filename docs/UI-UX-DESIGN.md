@@ -1396,3 +1396,321 @@ box-shadow: 0 1px 2px rgba(0,0,0,0.1);
 - [ ] Ask 模式面板显示🔒图标
 - [ ] 替换后有 3 秒撤销 toast
 - [ ] 面板是界面中唯一的亮色元素，视觉焦点明确
+
+---
+
+## 7. 设置页面重设计（Settings Modal Redesign）
+
+> 状态：设计定稿（2026-07-13）
+> 目标：解决设置页面内容分类混乱、视觉层级不一致、技能管理放错位置的问题
+> 核心隐喻：**书桌抽屉里的牛皮纸文件夹**——拉开抽屉，你看到的不是"设置面板"，而是分类整理好的工具和资料
+
+### 7.1 Visual Thesis（视觉命题）
+
+> *"你拉开书桌的抽屉。里面不是密密麻麻的开关和仪表盘，而是几个牛皮纸文件夹：一个放着 AI 服务的配置卡片（刚填到一半的 API Key），一个放着导出偏好的小便签，最底下压着一张关于数据存储位置的说明。抽屉的木板有温暖的纹理，黄铜文件夹标签在暗处微微反光。你拿起笔填完 API Key，测试一下通了，把文件夹推回去，继续工作。"*
+
+拆解为三个维度：
+- **Mood（情绪）**：安静、规整、可预期——设置是"整理工具"的行为，不是"配置系统"的行为，不应该有科技感的压迫
+- **Material（材质）**：牛皮纸文件夹、木质抽屉内板、黄铜标签夹；延续 Draft Desk 的暖棕+黄铜色系，模态框本身像一张放在桌面上的文件夹衬纸
+- **Energy（能量）**：克制的进入动效（纸张滑入），输入框焦点是黄铜色微光，按钮反馈是微妙的位移——没有任何东西在"闪烁"或"跳动"
+
+**为什么不做 Tab 侧边栏导航？**
+- 当前只有 2-3 个真正的设置分类（LLM/偏好/关于），左侧 Tab 是过度设计
+- 抽屉/文件夹隐喻更符合物理世界——你打开抽屉看到所有东西，而不是点击标签切换
+- frontend-skill 原则："No cards by default"、"calm surface hierarchy"——分组用背景色微差和分隔线，不用卡片和边框
+
+### 7.2 Content Plan（内容规划）
+
+设置页面按**使用频率**和**心智模型**重新拆分，而不是按"功能模块"堆叠：
+
+#### 第一分区：AI 服务配置（主任务区，占 70% 视觉权重）
+
+**这是用户打开设置的核心原因**——首次配置或更换 LLM 服务商。
+
+- **Provider 选择区**：大尺寸下拉选择器（不再是普通 select），切换时下方所有内容平滑联动
+- **服务商介绍卡**：当前选中 Provider 的说明卡片（保留现有 intro-card，但风格改为更"安静"的牛皮纸标签样式）
+- **核心表单**：API Key（必填/可选徽章）、Base URL、Model——按逻辑垂直排列
+- **API Key 操作区**：输入框右侧"获取 Key"链接按钮，保持现有
+- **高级参数折叠**：保留现有 `<details>` 折叠，但样式优化为更像"文件夹里的夹层"
+- **操作按钮**："测试连接"和"保存配置"——**关键变更：按钮放在本分区底部，而非模态框最底部**。测试成功后"保存配置"按钮变为激活态（未修改时 disabled）
+- **连接状态反馈**：测试结果直接显示在按钮下方，绿色对勾或红色叉号
+
+#### 第二分区：偏好设置（次要区，占 20% 视觉权重）
+
+- **默认导出目录**：保留现有，输入框+浏览按钮+重置按钮
+- （未来预留：主题切换、快捷键自定义——Phase 1 不实现，但布局上预留空间）
+
+#### 第三分区：数据与关于（信息区，占 10% 视觉权重）
+
+- **数据隐私说明卡**：保留现有绿色盾牌信息卡，但文案更简洁
+- **操作按钮**："打开数据文件夹"
+- **版本号**：右下角极淡小字（`v0.1.0`）——之前没有，补上
+
+#### ❌ 移出：技能管理
+
+**技能从设置中移除**。理由（第一性原则推导）：
+1. 技能是用户**创作的内容资产**（可分享的 Markdown 文件），不是"应用设置"
+2. VS Code 的"扩展"不在"设置"里，Photoshop 的"画笔预设"不在"首选项"里——内容管理和应用配置是两个心智模型
+3. 对话输入栏已有技能按钮（bookmark 图标），设置中再放一个造成入口冗余
+4. 技能编辑器（skillEditorModal）和技能选择器（skillPickerModal）已是独立模态框，不需要再在设置里嵌一个列表
+
+**技能入口统一**：仅在对话输入工具栏的 bookmark 按钮打开技能选择器，选择器中有"管理技能"按钮跳转到技能列表/编辑器。
+
+### 7.3 Interaction Thesis（交互主张）
+
+三个核心动效/交互设计，让设置页面"感觉对"：
+
+1. **文件夹滑入动效**：模态框出现时，像从抽屉里抽出一张文件夹——opacity + translateY(8px→0) + 极微 scale(0.98→1)，200ms ease-out，没有弹跳
+2. **脏检测与保存按钮**：用户修改任何字段后，"保存配置"按钮从 disabled 变为激活态（从灰变黄铜色），同时按钮文字从"配置未修改"变为"保存配置"；测试连接成功后自动提示"连接正常，记得保存"
+3. **Provider 切换平滑联动**：切换 Provider 时，intro 卡片文案、API Key 必填状态、默认 Base URL/Model 平滑过渡（opacity 淡入淡出，而非瞬间替换）
+
+**键盘快捷键**：
+- Enter 在 API Key 输入框：触发"测试连接"
+- Enter 在测试成功后：触发"保存配置"
+- Esc：关闭模态框（如果有未保存修改，显示确认提示）
+- Cmd/Ctrl+S：保存配置
+
+### 7.4 一致性修复清单
+
+当前代码中的不一致问题及修复方案：
+
+| 问题 | 现状 | 修复 |
+|-----|------|------|
+| LLM 分区无标题 | 其他三个分区都有 `// xxx` 标题，LLM 作为最核心分区反而没有 | 添加 `// AI 服务` 作为第一个 section title |
+| `.settings-body` 样式污染 | 技能编辑器（skillEditorModal）复用了 `.settings-body` 类，但它不是设置页面 | 技能编辑器改用自己的类名 `.skill-editor-body`，不依赖设置页面样式 |
+| 操作按钮位置分离 | "测试连接"在 LLM 分区中间，"保存"在模态框最底 | 两个按钮都移到 LLM 分区底部，形成完整操作组 |
+| 密度不均 | LLM 有 7+ 控件，导出只有 1 个字段 | 偏好设置分区增加轻量分隔，视觉上与主任务区分层，但不做卡片包裹 |
+| 技能列表冗余 | 设置中有技能列表，对话栏有技能按钮 | 从设置中删除技能管理分区，技能入口统一到对话栏 bookmark 按钮 |
+| 模态框 max-width 固定 | 640px 固定宽度，但设置内容不需要这么宽 | 收紧到 560px——更紧凑，更像一张真实的文件夹衬纸 |
+| form-group padding 不一致 | `.form-group` 有 `padding: 0 var(--space-5)`，但 `.settings-section` 也有 padding | 统一内边距，消除双重 padding |
+
+### 7.5 精确视觉规格
+
+#### 7.5.1 模态框尺寸与结构
+
+**类名调整**：
+- `.modal--large` 保留用于版本历史、项目管理等
+- 设置模态框使用新类名 `.modal--settings`，或直接复用 `.modal--large` 但调整内容 padding
+
+```
+设置模态框整体：
+- max-width: 560px（从 640px 收紧）
+- max-height: 85vh
+- background: var(--color-bg-secondary)（暖棕木质，不是纯黑）
+- border-radius: 8px（从通用 modal 继承，微调更"纸质"）
+- box-shadow: 0 8px 32px rgba(0,0,0,0.4), 0 1px 0 rgba(212,168,83,0.1) inset——顶部极淡黄铜色高光线，模拟文件夹边缘
+```
+
+**DOM 结构**：
+```html
+<div class="modal modal--settings">
+  <!-- 标题栏 -->
+  <h3 class="modal-title modal-title--icon">
+    <i data-lucide="settings" class="icon-18"></i>
+    <span>设置</span>
+  </h3>
+
+  <!-- 内容区 -->
+  <div class="settings-body">
+    <!-- 第一分区：AI 服务 -->
+    <div class="settings-section">
+      <h4 class="settings-section-title">AI 服务</h4>
+      <!-- intro 卡片 -->
+      <div class="settings-intro-card">...</div>
+      <!-- Provider 选择 -->
+      <div class="form-group">...</div>
+      <!-- API Key / Base URL / Model -->
+      <div class="form-group">...</div>
+      <!-- 高级参数折叠 -->
+      <details class="settings-advanced">...</details>
+      <!-- 按钮组：测试 + 保存（关键变更：放在分区内） -->
+      <div class="settings-actions">
+        <button class="btn-secondary" id="testConnectionBtn">测试连接</button>
+        <button class="btn-primary" id="saveSettingsBtn" disabled>保存配置</button>
+      </div>
+      <!-- 测试结果反馈 -->
+      <div id="testConnectionResult" class="settings-result"></div>
+    </div>
+
+    <!-- 分隔线：极淡黄铜色线，不是黑边框 -->
+    <div class="settings-divider"></div>
+
+    <!-- 第二分区：偏好 -->
+    <div class="settings-section">
+      <h4 class="settings-section-title">偏好</h4>
+      <div class="form-group">
+        <label>默认导出目录</label>
+        <!-- ... -->
+      </div>
+    </div>
+
+    <!-- 分隔线 -->
+    <div class="settings-divider"></div>
+
+    <!-- 第三分区：数据 -->
+    <div class="settings-section">
+      <h4 class="settings-section-title">数据</h4>
+      <div class="settings-info-card">...</div>
+      <button class="btn-secondary" onclick="openDataFolder()">打开数据文件夹</button>
+    </div>
+  </div>
+
+  <!-- 底部：只有"关闭"按钮（"保存"已经在 AI 分区内） -->
+  <div class="modal-actions">
+    <button class="btn-ghost" onclick="closeSettingsModal()">关闭</button>
+  </div>
+
+  <!-- 版本号（右下角，极淡） -->
+  <div class="settings-version">v0.1.0</div>
+</div>
+```
+
+#### 7.5.2 新增/调整 CSS 变量
+
+无需新增颜色变量，复用现有 Draft Desk 色系：
+- 背景：`--color-bg-secondary`（暖棕，文件夹衬纸色）
+- 分区标题：`--color-text-tertiary` + `// ` 前缀（保持现有代码注释风格一致）
+- 分隔线：`1px solid var(--color-border-subtle)`——极淡，几乎看不见，用间距为主、分隔线为辅
+- 按钮组：`--color-accent`（黄铜主按钮）、`--color-bg-tertiary`（次要按钮背景）
+
+#### 7.5.3 分区样式
+
+**`.settings-divider`（分隔线）**：
+```css
+.settings-divider {
+  height: 1px;
+  background: var(--color-border-subtle);
+  margin: 0 var(--space-5);
+}
+```
+不使用 `border-top` 直接加在 section 上——独立元素更灵活。
+
+**`.settings-actions`（按钮组，放在 AI 分区底部）**：
+```css
+.settings-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding: 0 var(--space-5);
+}
+.settings-actions .btn-secondary,
+.settings-actions .btn-primary {
+  flex: 1;  /* 两个按钮等宽 */
+}
+```
+
+**`.settings-result`（测试结果反馈）**：
+```css
+.settings-result {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.settings-result.success {
+  color: var(--color-success);
+  background: var(--color-success-bg);
+}
+.settings-result.error {
+  color: var(--color-error);
+  background: var(--color-error-bg);
+}
+```
+
+**`.settings-version`（版本号）**：
+```css
+.settings-version {
+  position: absolute;
+  bottom: var(--space-3);
+  right: var(--space-4);
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--color-text-tertiary);
+  opacity: 0.5;
+}
+```
+
+#### 7.5.4 Intro 卡片样式微调
+
+保留现有 `.settings-intro-card` 结构，但做以下微调让它更"安静"：
+- 背景从 `--color-accent-bg` 改为 `rgba(212,168,83,0.05)`——极淡，只是标记"这里是说明"
+- 边框从 `--color-accent-dim` 改为 `transparent`——去掉边框，靠背景微差区分
+- 图标背景从 `--color-accent-dim` 改为 `rgba(212,168,83,0.15)`——更淡
+- padding 从 `var(--space-4)` 改为 `var(--space-3)`——更紧凑
+
+#### 7.5.5 模态框进入动效
+
+```css
+@keyframes settingsModalAppear {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.modal--settings {
+  animation: settingsModalAppear 200ms var(--ease-entrance) forwards;
+}
+```
+**物理隐喻**：文件夹从抽屉里被拉出来放到桌面上——有一个轻微的"拿起"和"放下"的位移感，但没有弹跳、没有旋转。
+
+遮罩层淡入：opacity 0→1, 150ms linear。
+
+### 7.6 脏检测逻辑（JS 变更）
+
+新增以下交互逻辑（[ui.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/ui.js)）：
+
+1. **加载配置时**：记录初始值快照（`initialConfigSnapshot = JSON.stringify(...)`）
+2. **任何 input/select change 事件**：比较当前值与快照，有差异则设置 `state.settingsDirty = true`，激活保存按钮
+3. **保存成功后**：更新快照，`state.settingsDirty = false`，保存按钮回到 disabled 态
+4. **点击关闭/Esc 时**：如果 `state.settingsDirty = true`，弹出确认模态框"有未保存的修改，确定关闭吗？"
+5. **测试连接成功**：保存按钮旁显示✓和"连接正常"提示，但不自动保存——用户仍需点击保存（避免意外覆盖配置）
+
+### 7.7 技能移出后的调整
+
+1. 从设置模态框 HTML 中删除整个"技能管理"section（[index.html#L620-L638](file:///d:/My%20Project/SOLO/Linggan/src/renderer/index.html#L620-L638)）
+2. 从 `openSettingsModal()` 中删除 `loadSkillList()` 调用（[ui.js#L1025](file:///d:/My%20Project/SOLO/Linggan/src/renderer/ui.js#L1025)）
+3. 技能编辑器模态框（skillEditorModal）的 `.settings-body` 类名替换为 `.skill-editor-body`，并复制必要的 padding 样式——不再依赖设置页面的样式
+4. 对话输入栏的 bookmark 按钮（skillToggleBtn）点击后打开技能选择器（skillPickerModal），选择器底部加"管理技能"按钮，点击后打开技能编辑器列表（可复用现有 skillList 逻辑，但在独立模态框而非设置中）
+
+### 7.8 拒绝的设计方案（反模式）
+
+| 方案 | 拒绝原因 |
+|-----|---------|
+| 左侧 Tab 导航（通用/AI/偏好/关于） | 当前只有 3 个分类，Tab 是过度设计；抽屉隐喻更符合 Draft Desk 美学；frontend-skill: "calm surface hierarchy" 不需要导航 chrome |
+| 卡片化分区（每个 section 包在 card 里） | 违反 "No cards by default" 原则；暖棕背景+分隔线已足够区分分区；卡片增加视觉噪音 |
+| 保存按钮固定在底部（现有方案保留） | "测试"和"保存"是同一任务流的两个步骤，应该放在一起；用户填完 API Key 后视线在表单区域，不应该跳转到模态框最底部找保存 |
+| 即时自动保存（无需保存按钮） | API Key 输入过程中就自动保存会导致不完整的配置被写入；用户需要"测试通过后再保存"的明确动作；设置修改是低频操作，显式保存更安全 |
+| 把技能保留在设置里但用 Tab 单独分类 | 分类错误没有被解决——技能是内容不是设置，增加 Tab 只会让错误更隐蔽 |
+| 弹出独立设置窗口（非模态框） | 桌面应用设置可以是独立窗口，但当前是模态框且用户已习惯；改为窗口是大改动，收益不足以抵消成本；Phase 1 保持模态框，未来如设置项大量增长再考虑独立窗口 |
+|  Accordion（手风琴）折叠分区 | 手风琴会隐藏内容，增加点击成本；用户打开设置就是要看/改东西，不应该再点击展开；所有分区应该默认展开 |
+
+### 7.9 实施检查清单
+
+- [ ] 模态框宽度从 640px 调整为 560px
+- [ ] LLM 分区添加 `// AI 服务` section title
+- [ ] 从设置中移除技能管理 section（HTML + JS）
+- [ ] "测试连接"和"保存配置"按钮移到 AI 分区底部，形成按钮组（等宽）
+- [ ] 模态框底部只剩"关闭"按钮
+- [ ] 实现脏检测逻辑：修改字段后保存按钮激活，未修改时 disabled
+- [ ] 测试连接结果显示在按钮组下方（success/error 样式）
+- [ ] 添加右下角版本号 `v0.1.0`
+- [ ] 添加设置模态框进入动效（文件夹滑入）
+- [ ] 技能编辑器不再复用 `.settings-body` 类，改用独立样式
+- [ ] 分隔线使用独立 `.settings-divider` 元素，极淡黄铜色
+- [ ] Intro 卡片样式微调（更淡、无边框、更紧凑）
+- [ ] Esc/关闭时检查未保存修改，弹出确认
+- [ ] 回车在 API Key 输入框触发测试连接，测试成功后回车触发保存
+- [ ] `openSettingsModal()` 中移除 `loadSkillList()` 调用
+- [ ] 技能入口统一到对话栏 bookmark 按钮
+
+**置信度**：88/100
+- 扣分项 1：未实测 560px 宽度是否足够容纳所有表单元素（特别是长 Base URL）
+- 扣分项 2：用户可能习惯了"保存按钮在右下角"的通用模式，按钮位置变更有轻微学习成本
+- 加分项：严格遵循 frontend-skill 和 frontend-design 的核心原则，内容分类从第一性原则推导而非沿用惯例

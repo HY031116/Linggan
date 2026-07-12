@@ -95,11 +95,10 @@ async function toggleDefaultAttached(skillId, attached) {
 
 function openSkillEditor(skillId) {
   _editingSkillId = skillId || null;
-  const modal = $('skillEditorModal');
-  const modeLabel = $('skillEditorMode');
   const nameInput = $('skillName');
   const descInput = $('skillDescription');
   const contentInput = $('skillContent');
+  const modeLabel = $('skillEditorMode');
 
   if (skillId) {
     modeLabel.textContent = '编辑技能';
@@ -109,6 +108,7 @@ function openSkillEditor(skillId) {
         nameInput.value = skill.name || '';
         descInput.value = skill.description || '';
         contentInput.value = result.data.content || '';
+        setTimeout(() => nameInput.focus(), 50);
       }
     });
   } else {
@@ -117,12 +117,14 @@ function openSkillEditor(skillId) {
     descInput.value = '';
     contentInput.value = '';
   }
-  modal.classList.add('show');
-  setTimeout(() => nameInput.focus(), 50);
+  openModal('skillEditorModal', skillId ? null : 'skillName');
+  if (!skillId) {
+    setTimeout(() => nameInput.focus(), 100);
+  }
 }
 
 function closeSkillEditor() {
-  $('skillEditorModal').classList.remove('show');
+  closeModal('skillEditorModal');
   _editingSkillId = null;
 }
 
@@ -163,7 +165,7 @@ async function editSkill(skillId) {
 }
 
 async function deleteSkillConfirm(skillId, skillName) {
-  showConfirmModal(
+  showConfirm(
     `确定要删除技能「${skillName}」吗？此操作不可撤销。`,
     async () => {
       try {
@@ -178,7 +180,7 @@ async function deleteSkillConfirm(skillId, skillName) {
         toast('删除失败', 'error');
       }
     },
-    'danger',
+    { danger: true },
   );
 }
 
@@ -195,18 +197,17 @@ async function toggleConversationSkills() {
 }
 
 async function openSkillPicker() {
-  const modal = $('skillPickerModal');
   const listContainer = $('skillPickerList');
   try {
     const result = await window.api.skill.list(state.currentConversationId);
     if (!result || !result.success || !result.data) {
       listContainer.innerHTML = '<div class="form-hint">暂无可用技能</div>';
-      modal.classList.add('show');
+      openModal('skillPickerModal');
       return;
     }
     const skills = result.data;
     if (skills.length === 0) {
-      listContainer.innerHTML = '<div class="form-hint">暂无技能。请在设置中创建技能。</div>';
+      listContainer.innerHTML = '<div class="form-hint">暂无技能。点击左下角「管理技能」创建新技能。</div>';
     } else {
       _skillPickerState = skills.map(s => ({ ...s, _active: !!s.activeInConv }));
       listContainer.innerHTML = _skillPickerState.map((s, i) => `
@@ -226,11 +227,21 @@ async function openSkillPicker() {
   } catch (error) {
     listContainer.innerHTML = '<div class="form-hint" style="color:var(--color-danger);">加载失败</div>';
   }
-  modal.classList.add('show');
+  openModal('skillPickerModal');
 }
 
 function closeSkillPicker() {
-  $('skillPickerModal').classList.remove('show');
+  closeModal('skillPickerModal');
+}
+
+async function openSkillManager() {
+  closeSkillPicker();
+  openModal('skillManagerModal');
+  await loadSkillList();
+}
+
+function closeSkillManager() {
+  closeModal('skillManagerModal');
 }
 
 async function applyConversationSkills() {

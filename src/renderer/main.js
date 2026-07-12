@@ -1,7 +1,15 @@
 document.addEventListener('DOMContentLoaded', async () => {
   lucide.createIcons();
+  setupSettingsEvents();
   checkLLMConfig();
   loadProjects();
+  try {
+    const info = await window.api.app.info();
+    if (info?.success && info.data?.version) {
+      const verEl = document.getElementById('appVersion');
+      if (verEl) verEl.textContent = 'v' + info.data.version;
+    }
+  } catch (_) {}
   setupCommandSuggestions();
   setupDocumentStreaming();
   setupDocumentEvents();

@@ -3291,6 +3291,13 @@ textarea {
 .modal--large {
   max-width: 640px;
 }
+.modal--settings {
+  max-width: 560px;
+  position: relative;
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.4),
+    0 1px 0 rgba(212, 168, 83, 0.1) inset;
+}
 .modal--confirm {
   max-width: 400px;
   text-align: center;
@@ -3346,7 +3353,7 @@ textarea {
   color: var(--color-text-primary);
   font-size: var(--text-sm);
   outline: none;
-  transition: NOT_MATCHED var(--transition-fast);
+  transition: border-color var(--transition-fast);
   font-family: var(--font-mono);
 }
 .form-group input:focus,
@@ -3442,9 +3449,9 @@ textarea {
 .settings-intro-card {
   display: flex;
   gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--color-accent-bg);
-  border: 1px solid var(--color-accent-dim);
+  padding: var(--space-3);
+  background: rgba(212, 168, 83, 0.05);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   margin-bottom: var(--space-4);
 }
@@ -3452,7 +3459,7 @@ textarea {
   width: 36px;
   height: 36px;
   border-radius: var(--radius-sm);
-  background: var(--color-accent-dim);
+  background: rgba(212, 168, 83, 0.15);
   color: var(--color-accent);
   display: flex;
   align-items: center;
@@ -3511,6 +3518,57 @@ textarea {
 .settings-advanced-body {
   padding: 0 var(--space-3) var(--space-3);
   border-top: 1px solid var(--color-border-subtle);
+}
+
+.settings-divider {
+  height: 1px;
+  background: var(--color-border-subtle);
+  margin: 0 var(--space-5);
+}
+
+.settings-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding: 0 var(--space-5);
+}
+.settings-actions .btn-secondary,
+.settings-actions .btn-primary {
+  flex: 1;
+}
+
+.settings-result {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.settings-result.success {
+  color: var(--color-success);
+  background: var(--color-success-bg);
+}
+.settings-result.error {
+  color: var(--color-error);
+  background: var(--color-error-bg);
+}
+
+.settings-version {
+  position: absolute;
+  bottom: var(--space-3);
+  right: var(--space-4);
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--color-text-tertiary);
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.skill-editor-body,
+.skill-picker-body {
+  padding: var(--space-4) 0;
 }
 
 .version-history-body {

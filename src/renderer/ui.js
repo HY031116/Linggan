@@ -1020,13 +1020,44 @@ async function pickProjectDocsDir() {
   }
 }
 
+let settingsSnapshot = '';
+
+function getSettingsSnapshot() {
+  return JSON.stringify({
+    provider: $('cfgProvider').value,
+    apiKey: $('cfgApiKey').value,
+    baseUrl: $('cfgBaseUrl').value,
+    model: $('cfgModel').value,
+    temperature: $('cfgTemperature').value,
+    maxTokens: $('cfgMaxTokens').value,
+    exportDir: $('cfgExportDir').value,
+  });
+}
+
+function updateSettingsDirtyState() {
+  const saveBtn = $('saveSettingsBtn');
+  if (!saveBtn) return;
+  const dirty = getSettingsSnapshot() !== settingsSnapshot;
+  saveBtn.disabled = !dirty;
+}
+
 function openSettingsModal() {
   loadConfigForSettings();
-  loadSkillList();
   openModal('settingsModal', 'cfgApiKey');
 }
 
 function closeSettingsModal() {
+  if (getSettingsSnapshot() !== settingsSnapshot) {
+    showConfirm(
+      '有未保存的修改',
+      '你有未保存的配置修改，确定关闭吗？',
+      () => {
+        closeModal('settingsModal');
+      },
+      { danger: false },
+    );
+    return;
+  }
   closeModal('settingsModal');
 }
 
@@ -1154,6 +1185,42 @@ function onProviderChange() {
     modelInput.value = preset.defaultModel;
     modelInput.placeholder = preset.defaultModel || '模型名称';
   }
+
+  updateSettingsDirtyState();
+}
+
+function setupSettingsEvents() {
+  const fields = [
+    'cfgProvider',
+    'cfgApiKey',
+    'cfgBaseUrl',
+    'cfgModel',
+    'cfgTemperature',
+    'cfgMaxTokens',
+    'cfgExportDir',
+  ];
+  fields.forEach((id) => {
+    const el = $(id);
+    if (el) {
+      el.addEventListener('input', updateSettingsDirtyState);
+      el.addEventListener('change', updateSettingsDirtyState);
+    }
+  });
+
+  const apiKeyInput = $('cfgApiKey');
+  if (apiKeyInput) {
+    apiKeyInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        const saveBtn = $('saveSettingsBtn');
+        if (saveBtn && !saveBtn.disabled) {
+          saveSettings();
+        } else {
+          testLLMConnection();
+        }
+      }
+    });
+  }
 }
 
 async function loadConfigForSettings() {
@@ -1162,13 +1229,15 @@ async function loadConfigForSettings() {
     if (result.success) {
       const cfg = result.data;
       $('cfgProvider').value = cfg.llm?.provider || 'deepseek';
-      onProviderChange(); // 触发联动更新 intro 卡片和 API Key 状态
+      onProviderChange();
       $('cfgBaseUrl').value = cfg.llm?.base_url || 'https://api.deepseek.com';
       $('cfgApiKey').value = cfg.llm?.api_key || '';
       $('cfgModel').value = cfg.llm?.model || 'deepseek-chat';
       $('cfgTemperature').value = cfg.llm?.temperature ?? 0.7;
       $('cfgMaxTokens').value = cfg.llm?.max_tokens ?? 8000;
       $('cfgExportDir').value = cfg.app?.export_dir || '';
+      settingsSnapshot = getSettingsSnapshot();
+      updateSettingsDirtyState();
     }
   } catch (e) {
     toast('获取配置失败', 'error');
@@ -1186,6 +1255,7 @@ async function testLLMConnection() {
     btnText.textContent = '测试中…';
     resultEl.style.display = 'none';
     resultEl.textContent = '';
+    resultEl.className = 'settings-result';
 
     const llmConfig = {
       provider: $('cfgProvider').value,
@@ -1196,28 +1266,28 @@ async function testLLMConnection() {
 
     const result = await window.api.config.testConnection(llmConfig);
 
-    resultEl.style.display = 'block';
+    resultEl.style.display = 'flex';
     if (result.success) {
-      resultEl.style.color = 'var(--color-success)';
-      resultEl.innerHTML = `<i aria-hidden="true" data-lucide="check-circle" class="icon-14" style="vertical-align:-2px;margin-right:4px;"></i>连接成功！可以开始使用了`;
+      resultEl.classList.add('success');
+      resultEl.innerHTML = `<i aria-hidden="true" data-lucide="check-circle" class="icon-14" style="flex-shrink:0"></i>连接成功！可以开始使用了`;
       lucide.createIcons();
     } else {
-      resultEl.style.color = 'var(--color-error)';
+      resultEl.classList.add('error');
       const friendlyMsg = humanizeError(result.error)
         .split('\n')[0]
         .replace(/^[^\u4e00-\u9fa5a-zA-Z]+/, '')
         .replace(/\*\*/g, '');
-      resultEl.innerHTML = `<i aria-hidden="true" data-lucide="x-circle" class="icon-14" style="vertical-align:-2px;margin-right:4px;"></i>${escapeHtml(friendlyMsg)}`;
+      resultEl.innerHTML = `<i aria-hidden="true" data-lucide="x-circle" class="icon-14" style="flex-shrink:0"></i>${escapeHtml(friendlyMsg)}`;
       lucide.createIcons();
     }
   } catch (e) {
-    resultEl.style.display = 'block';
-    resultEl.style.color = 'var(--color-error)';
+    resultEl.style.display = 'flex';
+    resultEl.classList.add('error');
     const friendlyMsg = humanizeError(e.message)
       .split('\n')[0]
       .replace(/^[^\u4e00-\u9fa5a-zA-Z]+/, '')
       .replace(/\*\*/g, '');
-    resultEl.innerHTML = `<i aria-hidden="true" data-lucide="x-circle" class="icon-14" style="vertical-align:-2px;margin-right:4px;"></i>${escapeHtml(friendlyMsg)}`;
+    resultEl.innerHTML = `<i aria-hidden="true" data-lucide="x-circle" class="icon-14" style="flex-shrink:0"></i>${escapeHtml(friendlyMsg)}`;
     lucide.createIcons();
   } finally {
     btn.disabled = false;
@@ -1244,9 +1314,10 @@ async function saveSettings() {
     if (result.success) {
       const provider = $('cfgProvider').value;
       const preset = PROVIDER_PRESETS[provider] || PROVIDER_PRESETS.custom;
-      // Ollama 等无鉴权 provider 不需要 API Key 即可使用
       state.hasLLMConfig = preset.requiresAuth ? !!apiKey : true;
       updateConfigWarning();
+      settingsSnapshot = getSettingsSnapshot();
+      updateSettingsDirtyState();
       toast('配置已保存', 'success');
       closeSettingsModal();
       updateEmptyState();
@@ -1271,6 +1342,7 @@ async function pickExportDir() {
     const result = await window.api.config.pickExportDir(current);
     if (result.success && result.data?.path) {
       $('cfgExportDir').value = result.data.path;
+      updateSettingsDirtyState();
     } else if (result.code !== 'CANCELLED') {
       toast('选择目录失败：' + (result.error || '未知错误'), 'error');
     }
@@ -1281,6 +1353,7 @@ async function pickExportDir() {
 
 function resetExportDir() {
   $('cfgExportDir').value = '';
+  updateSettingsDirtyState();
 }
 
 async function exportCurrentDoc() {
@@ -1320,6 +1393,7 @@ function showConfirm(title, message, callback, options = {}) {
   $('confirmTitle').textContent = title;
   $('confirmMessage').textContent = message;
   state.confirmCallback = callback;
+  state.confirmCancelCallback = options.onCancel || null;
   const okBtn = $('confirmOkBtn');
   const iconEl = $('confirmIcon');
   const iconWrapper = iconEl.parentElement;
@@ -1335,12 +1409,17 @@ function showConfirm(title, message, callback, options = {}) {
 
 function closeConfirmModal() {
   closeModal('confirmModal');
+  const cancelCb = state.confirmCancelCallback;
   state.confirmCallback = null;
+  state.confirmCancelCallback = null;
+  if (typeof cancelCb === 'function') cancelCb();
 }
 
 function handleConfirmOk() {
   const cb = state.confirmCallback;
-  closeConfirmModal();
+  state.confirmCallback = null;
+  state.confirmCancelCallback = null;
+  closeModal('confirmModal');
   if (typeof cb === 'function') cb();
 }
 
@@ -1415,6 +1494,18 @@ function closeTopModal() {
     closeConfirmModal();
     return true;
   }
+  if ($('skillEditorModal').classList.contains('show')) {
+    closeSkillEditor();
+    return true;
+  }
+  if ($('skillManagerModal').classList.contains('show')) {
+    closeSkillManager();
+    return true;
+  }
+  if ($('skillPickerModal').classList.contains('show')) {
+    closeSkillPicker();
+    return true;
+  }
   if ($('versionHistoryModal').classList.contains('show')) {
     closeVersionHistory();
     return true;
@@ -1446,6 +1537,9 @@ function setupModalBackdropClose() {
     'confirmModal',
     'projectManagerModal',
     'editProjectModal',
+    'skillEditorModal',
+    'skillPickerModal',
+    'skillManagerModal',
   ];
   modals.forEach((id) => {
     const modal = $(id);
@@ -1458,6 +1552,9 @@ function setupModalBackdropClose() {
           else if (id === 'confirmModal') closeConfirmModal();
           else if (id === 'projectManagerModal') closeProjectManager();
           else if (id === 'editProjectModal') closeEditProjectModal();
+          else if (id === 'skillEditorModal') closeSkillEditor();
+          else if (id === 'skillPickerModal') closeSkillPicker();
+          else if (id === 'skillManagerModal') closeSkillManager();
         }
       });
     }

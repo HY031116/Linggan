@@ -421,13 +421,14 @@
       aria-modal="true"
       aria-labelledby="settingsTitle"
     >
-      <div class="modal modal--large">
+      <div class="modal modal--large modal--settings">
         <h3 class="modal-title modal-title--icon" id="settingsTitle">
           <i aria-hidden="true" data-lucide="settings" class="icon-18"></i>
           设置
         </h3>
         <div class="settings-body">
           <div class="settings-section">
+            <h4 class="settings-section-title">AI 服务</h4>
             <div class="settings-intro-card">
               <div class="settings-intro-icon">
                 <i aria-hidden="true" data-lucide="sparkles" class="icon-18"></i>
@@ -554,22 +555,31 @@
                 </div>
               </div>
             </details>
-            <button
-              class="btn-secondary"
-              id="testConnectionBtn"
-              onclick="testLLMConnection()"
-              style="width: 100%; margin-top: var(--space-3)"
-            >
-              <i aria-hidden="true" data-lucide="zap" class="icon-14"></i>
-              <span id="testConnectionText">测试连接</span>
-            </button>
-            <div
-              id="testConnectionResult"
-              style="display: none; margin-top: var(--space-2); font-size: 13px"
-            ></div>
+            <div class="settings-actions">
+              <button
+                class="btn-secondary"
+                id="testConnectionBtn"
+                onclick="testLLMConnection()"
+              >
+                <i aria-hidden="true" data-lucide="zap" class="icon-14"></i>
+                <span id="testConnectionText">测试连接</span>
+              </button>
+              <button
+                class="btn-primary"
+                id="saveSettingsBtn"
+                onclick="saveSettings()"
+                disabled
+              >
+                保存配置
+              </button>
+            </div>
+            <div id="testConnectionResult" class="settings-result" style="display: none"></div>
           </div>
+
+          <div class="settings-divider"></div>
+
           <div class="settings-section">
-            <h4 class="settings-section-title">导出</h4>
+            <h4 class="settings-section-title">偏好</h4>
             <div class="form-group">
               <label for="cfgExportDir">默认导出目录</label>
               <div style="display: flex; gap: var(--space-2)">
@@ -594,8 +604,11 @@
               </div>
             </div>
           </div>
+
+          <div class="settings-divider"></div>
+
           <div class="settings-section">
-            <h4 class="settings-section-title">数据与隐私</h4>
+            <h4 class="settings-section-title">数据</h4>
             <div class="settings-info-card">
               <i
                 aria-hidden="true"
@@ -617,30 +630,11 @@
               打开数据文件夹
             </button>
           </div>
-          <div class="settings-section">
-            <h4 class="settings-section-title">技能管理</h4>
-            <div class="form-hint" style="margin-bottom: var(--space-3)">
-              技能是一份可分享的 Markdown 指令文件，挂载到对话后作为 AI
-              的参考知识。你也可以将他人制作的技能文件夹放入 data/skills/ 目录即用。
-            </div>
-            <div
-              id="skillList"
-              style="display: flex; flex-direction: column; gap: var(--space-2)"
-            ></div>
-            <button
-              class="btn-secondary"
-              style="width: 100%; margin-top: var(--space-3)"
-              onclick="openSkillEditor()"
-            >
-              <i aria-hidden="true" data-lucide="plus" class="icon-14"></i>
-              新建技能
-            </button>
-          </div>
         </div>
         <div class="modal-actions">
-          <button class="btn-secondary" onclick="closeSettingsModal()">取消</button>
-          <button class="btn-primary" onclick="saveSettings()">保存配置</button>
+          <button class="btn-ghost" onclick="closeSettingsModal()">关闭</button>
         </div>
+        <div class="settings-version" id="appVersion">v0.1.0</div>
       </div>
     </div>
 
@@ -771,7 +765,7 @@
           <i aria-hidden="true" data-lucide="bookmark" class="icon-18"></i>
           <span id="skillEditorMode">新建技能</span>
         </h3>
-        <div class="settings-body">
+        <div class="skill-editor-body">
           <div class="form-group">
             <label>技能名称</label>
             <input type="text" id="skillName" placeholder="如：Roguelike 品类包" maxlength="200" />
@@ -820,7 +814,7 @@
           <i aria-hidden="true" data-lucide="bookmark" class="icon-18"></i>
           对话技能
         </h3>
-        <div class="settings-body" style="max-height: 400px; overflow-y: auto">
+        <div class="skill-picker-body" style="max-height: 400px; overflow-y: auto">
           <div class="form-hint" style="margin-bottom: var(--space-3)">
             勾选要挂载到当前对话的技能。挂载后技能内容将作为 AI 的参考知识。
           </div>
@@ -829,9 +823,47 @@
             style="display: flex; flex-direction: column; gap: var(--space-2)"
           ></div>
         </div>
+        <div class="modal-actions" style="justify-content: space-between;">
+          <button class="btn-ghost" onclick="openSkillManager()">
+            <i aria-hidden="true" data-lucide="bookmark" class="icon-14"></i>
+            管理技能
+          </button>
+          <div style="display:flex;gap:var(--space-2);">
+            <button class="btn-secondary" onclick="closeSkillPicker()">取消</button>
+            <button class="btn-primary" onclick="applyConversationSkills()">应用</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div
+      class="modal-overlay"
+      id="skillManagerModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="skillManagerTitle"
+    >
+      <div class="modal modal--large">
+        <h3 class="modal-title modal-title--icon" id="skillManagerTitle">
+          <i aria-hidden="true" data-lucide="bookmark" class="icon-18"></i>
+          技能管理
+        </h3>
+        <div class="skill-editor-body">
+          <div class="form-group" style="padding: 0 var(--space-5);">
+            <div class="form-hint" style="margin-bottom: var(--space-3)">
+              技能是一份可分享的 Markdown 指令文件，挂载到对话后作为 AI 的参考知识。你也可以将他人制作的技能文件夹放入 data/skills/ 目录即用。
+            </div>
+          </div>
+          <div id="skillList" style="display: flex; flex-direction: column; gap: var(--space-2); padding: 0 var(--space-5);"></div>
+          <div style="padding: 0 var(--space-5); margin-top: var(--space-3);">
+            <button class="btn-secondary" style="width: 100%;" onclick="openSkillEditor()">
+              <i aria-hidden="true" data-lucide="plus" class="icon-14"></i>
+              新建技能
+            </button>
+          </div>
+        </div>
         <div class="modal-actions">
-          <button class="btn-secondary" onclick="closeSkillPicker()">取消</button>
-          <button class="btn-primary" onclick="applyConversationSkills()">应用</button>
+          <button class="btn-ghost" onclick="closeSkillManager()">关闭</button>
         </div>
       </div>
     </div>
