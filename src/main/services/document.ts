@@ -9,6 +9,7 @@ import {
   removeSummary,
 } from '../../services/doc-summary.js';
 import { generateId } from './id.js';
+import { getProjectById } from './project.js';
 
 export interface Document {
   id: string;
@@ -37,6 +38,10 @@ const getProjectsDir = (): string => {
 };
 
 const getProjectDocsDir = (projectId: string): string => {
+  const project = getProjectById(projectId);
+  if (project?.docs_dir?.trim()) {
+    return path.resolve(project.docs_dir.trim());
+  }
   return path.join(getProjectsDir(), projectId);
 };
 

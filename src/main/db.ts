@@ -104,11 +104,14 @@ const createTables = () => {
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL UNIQUE,
       description TEXT DEFAULT '',
+      docs_dir TEXT DEFAULT '',
       created_at TEXT DEFAULT (datetime('now')),
       updated_at TEXT DEFAULT (datetime('now')),
       last_opened_at TEXT DEFAULT (datetime('now'))
     )
   `);
+
+  migrateProjectDocsDir(db);
 
   db.run(`
     CREATE TABLE IF NOT EXISTS documents (
@@ -217,12 +220,31 @@ const createTables = () => {
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_chunks_doc ON doc_chunks(doc_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_chunks_project ON doc_chunks(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_versions_doc ON doc_versions(doc_id)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_conversation_skills_conv ON conversation_skills(conversation_id)`);
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_conversation_skills_conv ON conversation_skills(conversation_id)`,
+  );
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_summaries_project ON doc_summaries(project_id)`);
 
   migrateConversationsFK();
 
   logger.info('数据库表已创建');
+};
+
+export const migrateProjectDocsDir = (dbInstance: SqlJsDatabase): void => {
+  try {
+    const schemaRows = dbInstance.exec(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='projects'",
+    );
+    if (schemaRows.length === 0 || schemaRows[0].values.length === 0) return;
+    const schema = String(schemaRows[0].values[0][0] || '');
+    if (schema.includes('docs_dir')) return;
+
+    logger.info('projects 表缺少 docs_dir 字段，开始迁移...');
+    dbInstance.run("ALTER TABLE projects ADD COLUMN docs_dir TEXT DEFAULT ''");
+    logger.info('projects 表 docs_dir 字段迁移完成');
+  } catch (error) {
+    logger.error({ error }, 'projects docs_dir 字段迁移失败');
+  }
 };
 
 const migrateConversationsFK = () => {

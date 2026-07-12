@@ -37,12 +37,13 @@ contextBridge.exposeInMainWorld('api', {
   project: {
     list: () => safeInvoke('project:list'),
     get: (id: string) => safeInvoke('project:get', { id }),
-    create: (name: string, description?: string) =>
-      safeInvoke('project:create', { name, description }),
+    create: (name: string, description?: string, docsDir?: string) =>
+      safeInvoke('project:create', { name, description, docsDir }),
     update: (id: string, updates: { name?: string; description?: string }) =>
       safeInvoke('project:update', { id, ...updates }),
     delete: (id: string) => safeInvoke('project:delete', { id }),
     switch: (id: string) => safeInvoke('project:switch', { id }),
+    pickDocsDir: (current?: string) => safeInvoke('project:pickDocsDir', { current }),
   },
   document: {
     list: (projectId: string) => safeInvoke('document:list', { projectId }),

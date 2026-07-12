@@ -1,456 +1,832 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN" class="dark" data-theme="dark">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#1A1510">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1A1510" />
     <title>灵感 Linggan — GDD 构思台</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
-  <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/marked@9.1.6/marked.min.js"></script>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release/build/styles/atom-one-dark.min.css">
-  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release/build/highlight.min.js"></script>
-</head>
-<body>
-  <div id="app" class="app">
-    <header class="titlebar">
-      <div class="titlebar-drag"></div>
-      <div class="titlebar-left">
-        <button class="icon-btn mobile-menu-btn" id="mobileMenuBtn" onclick="toggleSidebar()" title="打开菜单" aria-label="打开菜单">
-          <i aria-hidden="true" data-lucide="menu" class="icon-18"></i>
-        </button>
-        <button class="icon-btn" id="sidebarToggle" onclick="toggleSidebar()" title="切换侧边栏" aria-label="切换侧边栏" aria-expanded="true">
-          <i aria-hidden="true" data-lucide="panel-left" class="icon-18"></i>
-        </button>
-        <div class="logo">
-          <span class="logo-text">灵感</span>
-          <span class="logo-badge">Linggan</span>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked@9.1.6/marked.min.js"></script>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release/build/styles/atom-one-dark.min.css"
+    />
+    <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release/build/highlight.min.js"></script>
+  </head>
+  <body>
+    <div id="app" class="app">
+      <header class="titlebar">
+        <div class="titlebar-drag"></div>
+        <div class="titlebar-left">
+          <button
+            class="icon-btn mobile-menu-btn"
+            id="mobileMenuBtn"
+            onclick="toggleSidebar()"
+            title="打开菜单"
+            aria-label="打开菜单"
+          >
+            <i aria-hidden="true" data-lucide="menu" class="icon-18"></i>
+          </button>
+          <button
+            class="icon-btn"
+            id="sidebarToggle"
+            onclick="toggleSidebar()"
+            title="切换侧边栏"
+            aria-label="切换侧边栏"
+            aria-expanded="true"
+          >
+            <i aria-hidden="true" data-lucide="panel-left" class="icon-18"></i>
+          </button>
+          <div class="logo">
+            <span class="logo-text">灵感</span>
+            <span class="logo-badge">Linggan</span>
+          </div>
+          <button
+            type="button"
+            class="project-switcher"
+            id="projectSwitcher"
+            onclick="toggleProjectDropdown()"
+            aria-haspopup="true"
+            aria-expanded="false"
+          >
+            <span class="project-dot"></span>
+            <span id="currentProjectName">选择项目</span>
+            <i
+              aria-hidden="true"
+              data-lucide="chevron-down"
+              class="icon-14"
+              style="color: var(--color-text-tertiary)"
+            ></i>
+            <div class="project-dropdown" id="projectDropdown">
+              <div class="dropdown-header">项目列表</div>
+              <div id="dropdownProjectList"></div>
+              <div class="dropdown-divider"></div>
+              <button
+                class="dropdown-item"
+                onclick="
+                  openNewProjectModal();
+                  toggleProjectDropdown();
+                "
+              >
+                <i aria-hidden="true" data-lucide="plus" class="icon-16"></i>
+                <span>新建项目</span>
+              </button>
+              <button
+                class="dropdown-item"
+                onclick="
+                  openProjectManager();
+                  toggleProjectDropdown();
+                "
+              >
+                <i aria-hidden="true" data-lucide="folder-open" class="icon-16"></i>
+                <span>管理项目</span>
+              </button>
+            </div>
+          </button>
         </div>
-        <button type="button" class="project-switcher" id="projectSwitcher" onclick="toggleProjectDropdown()" aria-haspopup="true" aria-expanded="false">
-          <span class="project-dot"></span>
-          <span id="currentProjectName">选择项目</span>
-          <i aria-hidden="true" data-lucide="chevron-down" class="icon-14" style="color:var(--color-text-tertiary);"></i>
-          <div class="project-dropdown" id="projectDropdown">
-            <div class="dropdown-header">项目列表</div>
-            <div id="dropdownProjectList"></div>
-            <div class="dropdown-divider"></div>
-            <button class="dropdown-item" onclick="openNewProjectModal(); toggleProjectDropdown();">
-              <i aria-hidden="true" data-lucide="plus" class="icon-16"></i>
-              <span>新建项目</span>
+        <div class="titlebar-right">
+          <button class="icon-btn" onclick="openSettingsModal()" title="设置" aria-label="设置">
+            <i aria-hidden="true" data-lucide="settings" class="icon-18"></i>
+          </button>
+          <div class="window-controls">
+            <button class="win-btn" onclick="minimizeWindow()" title="最小化" aria-label="最小化">
+              <i aria-hidden="true" data-lucide="minus" class="icon-14"></i>
             </button>
-            <button class="dropdown-item" onclick="openProjectManager(); toggleProjectDropdown();">
-              <i aria-hidden="true" data-lucide="folder-open" class="icon-16"></i>
-              <span>管理项目</span>
+            <button
+              class="win-btn"
+              onclick="maximizeWindow()"
+              title="最大化"
+              aria-label="最大化"
+              id="maximizeBtn"
+            >
+              <i aria-hidden="true" data-lucide="square" class="icon-12" id="maximizeIcon"></i>
+            </button>
+            <button
+              class="win-btn win-btn-close"
+              onclick="closeWindow()"
+              title="关闭"
+              aria-label="关闭"
+            >
+              <i aria-hidden="true" data-lucide="x" class="icon-14"></i>
             </button>
           </div>
-        </button>
-      </div>
-      <div class="titlebar-right">
-        <button class="icon-btn" onclick="openSettingsModal()" title="设置" aria-label="设置">
-          <i aria-hidden="true" data-lucide="settings" class="icon-18"></i>
-        </button>
-        <div class="window-controls">
-          <button class="win-btn" onclick="minimizeWindow()" title="最小化" aria-label="最小化">
-            <i aria-hidden="true" data-lucide="minus" class="icon-14"></i>
-          </button>
-          <button class="win-btn" onclick="maximizeWindow()" title="最大化" aria-label="最大化" id="maximizeBtn">
-            <i aria-hidden="true" data-lucide="square" class="icon-12" id="maximizeIcon"></i>
-          </button>
-          <button class="win-btn win-btn-close" onclick="closeWindow()" title="关闭" aria-label="关闭">
-            <i aria-hidden="true" data-lucide="x" class="icon-14"></i>
-          </button>
         </div>
-      </div>
-    </header>
+      </header>
 
-    <div class="workspace" id="workspace">
-      <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeMobileSidebar()"></div>
-      <aside class="workspace-sidebar" id="sidebar">
-        <div class="sidebar-mobile-search">
-          <div class="search-box">
-            <i aria-hidden="true" data-lucide="search" class="icon-16 icon-tertiary"></i>
-            <input type="text" id="mobileSearchInput" placeholder="搜索文档…" aria-label="搜索文档" oninput="handleSearch(this.value)">
+      <div class="workspace" id="workspace">
+        <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeMobileSidebar()"></div>
+        <aside class="workspace-sidebar" id="sidebar">
+          <div class="sidebar-mobile-search">
+            <div class="search-box">
+              <i aria-hidden="true" data-lucide="search" class="icon-16 icon-tertiary"></i>
+              <input
+                type="text"
+                id="mobileSearchInput"
+                placeholder="搜索文档…"
+                aria-label="搜索文档"
+                oninput="handleSearch(this.value)"
+              />
+            </div>
           </div>
-        </div>
-        <div class="sidebar-section">
-          <div class="sidebar-header">
-            <span class="sidebar-title">对话</span>
-            <div style="display:flex;gap:var(--space-1);align-items:center;">
-              <button class="btn-icon" onclick="newConversation()" title="新对话" aria-label="新对话">
+          <div class="sidebar-section">
+            <div class="sidebar-header">
+              <span class="sidebar-title">对话</span>
+              <div style="display: flex; gap: var(--space-1); align-items: center">
+                <button
+                  class="btn-icon"
+                  onclick="newConversation()"
+                  title="新对话"
+                  aria-label="新对话"
+                >
+                  <i aria-hidden="true" data-lucide="plus" class="icon-16"></i>
+                </button>
+              </div>
+            </div>
+            <div class="sidebar-conv-list" id="convList">
+              <div class="sidebar-empty" style="padding: var(--space-4) 0">
+                <p style="font-size: var(--text-xs)">选择项目后开始对话</p>
+              </div>
+            </div>
+          </div>
+          <div class="sidebar-section">
+            <div class="sidebar-header">
+              <span class="sidebar-title">文档</span>
+              <button
+                class="btn-icon"
+                onclick="createNewDocument()"
+                title="新建文档"
+                aria-label="新建文档"
+              >
                 <i aria-hidden="true" data-lucide="plus" class="icon-16"></i>
               </button>
             </div>
-          </div>
-          <div class="sidebar-conv-list" id="convList">
-            <div class="sidebar-empty" style="padding:var(--space-4) 0;">
-              <p style="font-size:var(--text-xs);">选择项目后开始对话</p>
+            <div class="doc-search-row">
+              <div class="doc-search-wrapper" style="width: 100%">
+                <i
+                  aria-hidden="true"
+                  data-lucide="search"
+                  class="icon-13"
+                  style="color: var(--color-text-tertiary)"
+                ></i>
+                <input
+                  type="text"
+                  id="docSearchInput"
+                  class="doc-search-input"
+                  placeholder="搜索文档… (Ctrl+K)"
+                  aria-label="搜索文档"
+                  oninput="handleSearch(this.value)"
+                />
+                <button
+                  class="doc-search-clear"
+                  id="docSearchClear"
+                  onclick="clearSearch()"
+                  style="display: none"
+                  aria-label="清除搜索"
+                >
+                  <i aria-hidden="true" data-lucide="x" class="icon-11"></i>
+                </button>
+              </div>
+            </div>
+            <div class="sidebar-doc-list" id="docTree">
+              <div class="sidebar-empty">
+                <i
+                  aria-hidden="true"
+                  data-lucide="folder-open"
+                  class="icon-32"
+                  style="color: var(--color-text-tertiary)"
+                ></i>
+                <p>选择或创建项目以开始</p>
+              </div>
             </div>
           </div>
-        </div>
-        <div class="sidebar-section">
-          <div class="sidebar-header">
-            <span class="sidebar-title">文档</span>
-            <button class="btn-icon" onclick="createNewDocument()" title="新建文档" aria-label="新建文档">
-              <i aria-hidden="true" data-lucide="plus" class="icon-16"></i>
+          <div class="sidebar-footer">
+            <button
+              class="config-warning-badge"
+              id="configWarningBadge"
+              style="display: none"
+              onclick="openSettingsModal()"
+            >
+              <i
+                aria-hidden="true"
+                data-lucide="alert-triangle"
+                class="icon-14"
+                style="color: var(--color-warning)"
+              ></i>
+              <span>配置 API Key</span>
             </button>
           </div>
-          <div class="doc-search-row">
-            <div class="doc-search-wrapper" style="width:100%;">
-              <i aria-hidden="true" data-lucide="search" class="icon-13" style="color:var(--color-text-tertiary);"></i>
-              <input type="text" id="docSearchInput" class="doc-search-input" placeholder="搜索文档… (Ctrl+K)" aria-label="搜索文档" oninput="handleSearch(this.value)">
-              <button class="doc-search-clear" id="docSearchClear" onclick="clearSearch()" style="display:none;" aria-label="清除搜索">
-                <i aria-hidden="true" data-lucide="x" class="icon-11"></i>
-              </button>
-            </div>
-          </div>
-          <div class="sidebar-doc-list" id="docTree">
-            <div class="sidebar-empty">
-              <i aria-hidden="true" data-lucide="folder-open" class="icon-32" style="color:var(--color-text-tertiary);"></i>
-              <p>选择或创建项目以开始</p>
-            </div>
-          </div>
-        </div>
-        <div class="sidebar-footer">
-          <button class="config-warning-badge" id="configWarningBadge" style="display:none;" onclick="openSettingsModal()">
-            <i aria-hidden="true" data-lucide="alert-triangle" class="icon-14" style="color:var(--color-warning);"></i>
-            <span>配置 API Key</span>
-          </button>
-        </div>
-      </aside>
+        </aside>
 
-      <main class="workspace-chat">
-        <div class="chat-header-bar">
-          <div class="chat-breadcrumb">
-            <span id="chatProjectName">未选择项目</span>
-            <span id="chatConvSeparator" style="display:none;margin:0 var(--space-2);color:var(--color-text-tertiary);">/</span>
-            <span id="chatConvTitle" style="color:var(--color-text-secondary);display:none;">新对话</span>
+        <main class="workspace-chat">
+          <div class="chat-header-bar">
+            <div class="chat-breadcrumb">
+              <span id="chatProjectName">未选择项目</span>
+              <span
+                id="chatConvSeparator"
+                style="display: none; margin: 0 var(--space-2); color: var(--color-text-tertiary)"
+                >/</span
+              >
+              <span id="chatConvTitle" style="color: var(--color-text-secondary); display: none"
+                >新对话</span
+              >
+            </div>
+            <div class="chat-actions">
+              <button
+                class="btn-secondary-sm"
+                id="gddQuickBtn"
+                onclick="quickStartGDD()"
+                title="一键生成GDD"
+                aria-label="一键生成GDD"
+              >
+                <i aria-hidden="true" data-lucide="sparkles" class="icon-14"></i>
+              </button>
+              <button
+                class="btn-secondary-sm"
+                onclick="clearCurrentConversation()"
+                title="清空当前对话"
+                aria-label="清空当前对话"
+              >
+                <i aria-hidden="true" data-lucide="trash-2" class="icon-14"></i>
+              </button>
+            </div>
           </div>
-          <div class="chat-actions">
-            <button class="btn-secondary-sm" id="gddQuickBtn" onclick="quickStartGDD()" title="一键生成GDD" aria-label="一键生成GDD">
-              <i aria-hidden="true" data-lucide="sparkles" class="icon-14"></i>
-            </button>
-            <button class="btn-secondary-sm" onclick="clearCurrentConversation()" title="清空当前对话" aria-label="清空当前对话">
-              <i aria-hidden="true" data-lucide="trash-2" class="icon-14"></i>
-            </button>
-          </div>
-        </div>
 
-        <div class="chat-messages" id="chatMessages">
-          <div class="chat-empty-state" id="chatEmpty">
-            <div class="empty-state-content" id="emptyStateContent">
-              <div class="welcome-mark">✦</div>
-              <h2 class="welcome-title">构思你的游戏</h2>
-              <p class="welcome-desc">AI 驱动的游戏设计文档助手。描述你的想法，即可生成结构化 GDD。</p>
-              <button class="btn-primary welcome-cta" onclick="openNewProjectModal()">
-                创建第一个项目
-              </button>
-              <div class="welcome-footer-note">数据完全存储在本地，仅在调用 AI 时联网</div>
+          <div class="chat-messages" id="chatMessages">
+            <div class="chat-empty-state" id="chatEmpty">
+              <div class="empty-state-content" id="emptyStateContent">
+                <div class="welcome-mark">✦</div>
+                <h2 class="welcome-title">构思你的游戏</h2>
+                <p class="welcome-desc">
+                  AI 驱动的游戏设计文档助手。描述你的想法，即可生成结构化 GDD。
+                </p>
+                <button class="btn-primary welcome-cta" onclick="openNewProjectModal()">
+                  创建第一个项目
+                </button>
+                <div class="welcome-footer-note">数据完全存储在本地，仅在调用 AI 时联网</div>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div class="chat-input-area">
-          <div class="attachments-bar" id="attachmentsBar" style="display:none;">
-            <div class="attachments-label"><i aria-hidden="true" data-lucide="paperclip" class="icon-14"></i>上下文</div>
-            <div class="attachment-chips" id="attachmentChips"></div>
-            <button class="attach-doc-btn" id="attachCurrentDocBtn" onclick="attachCurrentDoc()" title="将当前文档加入上下文" aria-label="将当前文档加入上下文">
-              <i aria-hidden="true" data-lucide="plus" class="icon-14"></i>添加当前文档
-            </button>
+          <div class="chat-input-area">
+            <div class="attachments-bar" id="attachmentsBar" style="display: none">
+              <div class="attachments-label">
+                <i aria-hidden="true" data-lucide="paperclip" class="icon-14"></i>上下文
+              </div>
+              <div class="attachment-chips" id="attachmentChips"></div>
+              <button
+                class="attach-doc-btn"
+                id="attachCurrentDocBtn"
+                onclick="attachCurrentDoc()"
+                title="将当前文档加入上下文"
+                aria-label="将当前文档加入上下文"
+              >
+                <i aria-hidden="true" data-lucide="plus" class="icon-14"></i>添加当前文档
+              </button>
+            </div>
+            <div class="chat-input-wrapper" id="chatInputWrapper">
+              <div class="chat-input-toolbar">
+                <button
+                  class="mode-lock-btn"
+                  id="modeLockBtn"
+                  onclick="toggleReadOnlyMode()"
+                  title="只读模式：AI只能回答问题，不能修改文档"
+                  aria-label="切换只读模式"
+                >
+                  <i id="modeLockIcon" data-lucide="lock-open" class="icon-14"></i>
+                </button>
+                <button
+                  class="mode-lock-btn"
+                  id="skillToggleBtn"
+                  onclick="toggleConversationSkills()"
+                  title="技能：挂载/卸载对话参考技能"
+                  aria-label="技能"
+                >
+                  <i data-lucide="bookmark" class="icon-14"></i>
+                  <span
+                    id="skillBadge"
+                    style="
+                      display: none;
+                      font-size: 10px;
+                      background: var(--color-accent);
+                      color: var(--color-text-inverse);
+                      border-radius: 8px;
+                      padding: 0 5px;
+                      min-width: 14px;
+                      text-align: center;
+                      line-height: 14px;
+                    "
+                    >0</span
+                  >
+                </button>
+              </div>
+              <div class="command-suggestions" id="commandSuggestions">
+                <div class="command-suggestions-header">可用命令</div>
+                <div class="command-list" id="commandList"></div>
+              </div>
+              <div class="input-row">
+                <textarea
+                  id="chatInput"
+                  placeholder="描述你的游戏想法，例如：做一个赛博朋克题材的Roguelike卡牌游戏… (Enter发送)"
+                  rows="1"
+                  onkeydown="handleChatKeydown(event)"
+                  oninput="handleChatInput(event)"
+                  disabled
+                ></textarea>
+                <button
+                  class="send-btn"
+                  id="sendBtn"
+                  onclick="handleSendClick()"
+                  disabled
+                  aria-label="发送"
+                >
+                  <i
+                    id="sendBtnIcon"
+                    data-lucide="send"
+                    class="icon-18"
+                    style="color: var(--color-text-inverse)"
+                  ></i>
+                </button>
+              </div>
+            </div>
           </div>
-          <div class="chat-input-wrapper" id="chatInputWrapper">
-            <div class="chat-input-toolbar">
-              <button class="mode-lock-btn" id="modeLockBtn" onclick="toggleReadOnlyMode()" title="只读模式：AI只能回答问题，不能修改文档" aria-label="切换只读模式">
-                <i id="modeLockIcon" data-lucide="lock-open" class="icon-14"></i>
-              </button>
-              <button class="mode-lock-btn" id="skillToggleBtn" onclick="toggleConversationSkills()" title="技能：挂载/卸载对话参考技能" aria-label="技能">
-                <i data-lucide="bookmark" class="icon-14"></i>
-                <span id="skillBadge" style="display:none;font-size:10px;background:var(--color-accent);color:var(--color-text-inverse);border-radius:8px;padding:0 5px;min-width:14px;text-align:center;line-height:14px;">0</span>
-              </button>
-            </div>
-            <div class="command-suggestions" id="commandSuggestions">
-              <div class="command-suggestions-header">可用命令</div>
-              <div class="command-list" id="commandList"></div>
-            </div>
-            <div class="input-row">
-              <textarea 
-                id="chatInput" 
-                placeholder="描述你的游戏想法，例如：做一个赛博朋克题材的Roguelike卡牌游戏… (Enter发送)"
-                rows="1"
-                onkeydown="handleChatKeydown(event)"
-                oninput="handleChatInput(event)"
-                disabled
-              ></textarea>
-              <button class="send-btn" id="sendBtn" onclick="handleSendClick()" disabled aria-label="发送">
-                <i id="sendBtnIcon" data-lucide="send" class="icon-18" style="color:var(--color-text-inverse);"></i>
-              </button>
-            </div>
-          </div>
-        </div>
-      </main>
+        </main>
 
-      <aside class="workspace-preview" id="docPreviewCard">
-        <div class="doc-preview-empty">
-          <div class="preview-empty-mark">✧</div>
-          <h3>文档预览</h3>
-          <p>开始对话生成文档，或从左侧选择文档查看</p>
-        </div>
-      </aside>
+        <aside class="workspace-preview" id="docPreviewCard">
+          <div class="doc-preview-empty">
+            <div class="preview-empty-mark">✧</div>
+            <h3>文档预览</h3>
+            <p>开始对话生成文档，或从左侧选择文档查看</p>
+          </div>
+        </aside>
+      </div>
     </div>
-  </div>
 
-  <div class="modal-overlay" id="newProjectModal" role="dialog" aria-modal="true" aria-labelledby="newProjectTitle">
-    <div class="modal">
-      <h3 class="modal-title" id="newProjectTitle">新建项目</h3>
-      <div class="form-group">
-        <label for="projectName">项目名称</label>
-        <input type="text" id="projectName" placeholder="例如：我的游戏项目" autocomplete="off">
-      </div>
-      <div class="form-group">
-        <label for="projectDesc">项目描述（可选）</label>
-        <textarea id="projectDesc" placeholder="简要描述你的游戏项目" rows="3" autocomplete="off"></textarea>
-      </div>
-      <div class="modal-actions">
-        <button class="btn-secondary" onclick="closeNewProjectModal()">取消</button>
-        <button class="btn-primary" onclick="createProject()">创建</button>
+    <div
+      class="modal-overlay"
+      id="newProjectModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="newProjectTitle"
+    >
+      <div class="modal">
+        <h3 class="modal-title" id="newProjectTitle">新建项目</h3>
+        <div class="form-group">
+          <label for="projectName">项目名称</label>
+          <input type="text" id="projectName" placeholder="例如：我的游戏项目" autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <label for="projectDesc">项目描述（可选）</label>
+          <textarea
+            id="projectDesc"
+            placeholder="简要描述你的游戏项目"
+            rows="3"
+            autocomplete="off"
+          ></textarea>
+        </div>
+        <div class="form-group">
+          <label for="projectDocsDir">文档存放位置</label>
+          <div class="input-with-button">
+            <input
+              type="text"
+              id="projectDocsDir"
+              placeholder="默认：应用数据目录"
+              readonly
+              autocomplete="off"
+            />
+            <button type="button" class="btn-secondary" onclick="pickProjectDocsDir()">
+              选择文件夹
+            </button>
+          </div>
+          <div class="form-hint">文档将直接保存到该位置，无需导出即可在文件夹中查看。</div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-secondary" onclick="closeNewProjectModal()">取消</button>
+          <button class="btn-primary" onclick="createProject()">创建</button>
+        </div>
       </div>
     </div>
-  </div>
 
-  <div class="modal-overlay" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-    <div class="modal modal--large">
-      <h3 class="modal-title modal-title--icon" id="settingsTitle">
-        <i aria-hidden="true" data-lucide="settings" class="icon-18"></i>
-        设置
-      </h3>
-      <div class="settings-body">
-        <div class="settings-section">
-          <div class="settings-intro-card">
-            <div class="settings-intro-icon"><i aria-hidden="true" data-lucide="sparkles" class="icon-18"></i></div>
-            <div class="settings-intro-text">
-              <div class="settings-intro-title">使用 DeepSeek AI 驱动</div>
-              <div class="settings-intro-desc">推荐使用 DeepSeek，首充 10 元可用数月，性价比高。你的 API Key 和数据都存储在本地，不会上传到第三方服务器。</div>
-            </div>
-          </div>
-          <div class="form-group">
-            <label for="cfgApiKey">API Key <span class="label-badge">必填</span></label>
-            <div style="display:flex;gap:var(--space-2);">
-              <input type="password" id="cfgApiKey" placeholder="sk-…" style="flex:1;" autocomplete="off">
-              <button type="button" class="btn-secondary-sm" onclick="window.api.app.openExternal('https://platform.deepseek.com/api_keys')" style="white-space:nowrap;">
-                <i aria-hidden="true" data-lucide="external-link" class="icon-12"></i>
-                获取 Key
-              </button>
-            </div>
-            <div class="form-hint">前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal('https://platform.deepseek.com/api_keys')" style="color:var(--color-text-link);">DeepSeek 开放平台</a> 注册账号后获取 API Key</div>
-          </div>
-          <div class="form-group">
-            <label for="cfgBaseUrl">API Base URL</label>
-            <input type="text" id="cfgBaseUrl" placeholder="https://api.deepseek.com" value="https://api.deepseek.com" autocomplete="off">
-          </div>
-          <div class="form-group">
-            <label for="cfgModel">模型名称</label>
-            <input type="text" id="cfgModel" placeholder="deepseek-chat" value="deepseek-chat" autocomplete="off">
-          </div>
-          <details class="settings-advanced">
-            <summary class="settings-advanced-toggle">
-              <i aria-hidden="true" data-lucide="chevron-right" class="icon-14" style="transition:transform 0.15s;"></i>
-              高级参数（通常无需修改）
-            </summary>
-            <div class="settings-advanced-body">
-              <div class="form-row">
-                <div class="form-group flex-1">
-                  <label for="cfgTemperature">Temperature（创造性）</label>
-                  <input type="number" id="cfgTemperature" min="0" max="2" step="0.1" placeholder="0.7" value="0.7" autocomplete="off">
-                  <div class="form-hint">值越高回复越有创意，值越低越稳定</div>
-                </div>
-                <div class="form-group flex-1">
-                  <label for="cfgMaxTokens">Max Tokens（最大长度）</label>
-                  <input type="number" id="cfgMaxTokens" min="100" max="32000" step="100" placeholder="8000" value="8000" autocomplete="off">
+    <div
+      class="modal-overlay"
+      id="settingsModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settingsTitle"
+    >
+      <div class="modal modal--large">
+        <h3 class="modal-title modal-title--icon" id="settingsTitle">
+          <i aria-hidden="true" data-lucide="settings" class="icon-18"></i>
+          设置
+        </h3>
+        <div class="settings-body">
+          <div class="settings-section">
+            <div class="settings-intro-card">
+              <div class="settings-intro-icon">
+                <i aria-hidden="true" data-lucide="sparkles" class="icon-18"></i>
+              </div>
+              <div class="settings-intro-text">
+                <div class="settings-intro-title">使用 DeepSeek AI 驱动</div>
+                <div class="settings-intro-desc">
+                  推荐使用 DeepSeek，首充 10 元可用数月，性价比高。你的 API Key
+                  和数据都存储在本地，不会上传到第三方服务器。
                 </div>
               </div>
             </div>
-          </details>
-          <button class="btn-secondary" id="testConnectionBtn" onclick="testLLMConnection()" style="width:100%;margin-top:var(--space-3);">
-            <i aria-hidden="true" data-lucide="zap" class="icon-14"></i>
-            <span id="testConnectionText">测试连接</span>
-          </button>
-          <div id="testConnectionResult" style="display:none;margin-top:var(--space-2);font-size:13px;"></div>
-        </div>
-        <div class="settings-section">
-          <h4 class="settings-section-title">导出</h4>
-          <div class="form-group">
-            <label for="cfgExportDir">默认导出目录</label>
-            <div style="display:flex;gap:var(--space-2);">
-              <input type="text" id="cfgExportDir" placeholder="未设置，默认使用系统下载目录" readonly style="flex:1;" autocomplete="off">
-              <button type="button" class="btn-secondary-sm" onclick="pickExportDir()">
-                <i aria-hidden="true" data-lucide="folder-open" class="icon-12"></i>
-                浏览
-              </button>
-              <button type="button" class="btn-secondary-sm" onclick="resetExportDir()">重置</button>
+            <div class="form-group">
+              <label for="cfgApiKey">API Key <span class="label-badge">必填</span></label>
+              <div style="display: flex; gap: var(--space-2)">
+                <input
+                  type="password"
+                  id="cfgApiKey"
+                  placeholder="sk-…"
+                  style="flex: 1"
+                  autocomplete="off"
+                />
+                <button
+                  type="button"
+                  class="btn-secondary-sm"
+                  onclick="window.api.app.openExternal('https://platform.deepseek.com/api_keys')"
+                  style="white-space: nowrap"
+                >
+                  <i aria-hidden="true" data-lucide="external-link" class="icon-12"></i>
+                  获取 Key
+                </button>
+              </div>
+              <div class="form-hint">
+                前往
+                <a
+                  href="#"
+                  onclick="
+                    event.preventDefault();
+                    window.api.app.openExternal('https://platform.deepseek.com/api_keys');
+                  "
+                  style="color: var(--color-text-link)"
+                  >DeepSeek 开放平台</a
+                >
+                注册账号后获取 API Key
+              </div>
             </div>
-            <div class="form-hint">导出文档时，保存对话框会预填此目录；留空则默认使用系统下载目录。每次导出仍可自行选择位置。</div>
+            <div class="form-group">
+              <label for="cfgBaseUrl">API Base URL</label>
+              <input
+                type="text"
+                id="cfgBaseUrl"
+                placeholder="https://api.deepseek.com"
+                value="https://api.deepseek.com"
+                autocomplete="off"
+              />
+            </div>
+            <div class="form-group">
+              <label for="cfgModel">模型名称</label>
+              <input
+                type="text"
+                id="cfgModel"
+                placeholder="deepseek-chat"
+                value="deepseek-chat"
+                autocomplete="off"
+              />
+            </div>
+            <details class="settings-advanced">
+              <summary class="settings-advanced-toggle">
+                <i
+                  aria-hidden="true"
+                  data-lucide="chevron-right"
+                  class="icon-14"
+                  style="transition: transform 0.15s"
+                ></i>
+                高级参数（通常无需修改）
+              </summary>
+              <div class="settings-advanced-body">
+                <div class="form-row">
+                  <div class="form-group flex-1">
+                    <label for="cfgTemperature">Temperature（创造性）</label>
+                    <input
+                      type="number"
+                      id="cfgTemperature"
+                      min="0"
+                      max="2"
+                      step="0.1"
+                      placeholder="0.7"
+                      value="0.7"
+                      autocomplete="off"
+                    />
+                    <div class="form-hint">值越高回复越有创意，值越低越稳定</div>
+                  </div>
+                  <div class="form-group flex-1">
+                    <label for="cfgMaxTokens">Max Tokens（最大长度）</label>
+                    <input
+                      type="number"
+                      id="cfgMaxTokens"
+                      min="100"
+                      max="32000"
+                      step="100"
+                      placeholder="8000"
+                      value="8000"
+                      autocomplete="off"
+                    />
+                  </div>
+                </div>
+              </div>
+            </details>
+            <button
+              class="btn-secondary"
+              id="testConnectionBtn"
+              onclick="testLLMConnection()"
+              style="width: 100%; margin-top: var(--space-3)"
+            >
+              <i aria-hidden="true" data-lucide="zap" class="icon-14"></i>
+              <span id="testConnectionText">测试连接</span>
+            </button>
+            <div
+              id="testConnectionResult"
+              style="display: none; margin-top: var(--space-2); font-size: 13px"
+            ></div>
+          </div>
+          <div class="settings-section">
+            <h4 class="settings-section-title">导出</h4>
+            <div class="form-group">
+              <label for="cfgExportDir">默认导出目录</label>
+              <div style="display: flex; gap: var(--space-2)">
+                <input
+                  type="text"
+                  id="cfgExportDir"
+                  placeholder="未设置，默认使用系统下载目录"
+                  readonly
+                  style="flex: 1"
+                  autocomplete="off"
+                />
+                <button type="button" class="btn-secondary-sm" onclick="pickExportDir()">
+                  <i aria-hidden="true" data-lucide="folder-open" class="icon-12"></i>
+                  浏览
+                </button>
+                <button type="button" class="btn-secondary-sm" onclick="resetExportDir()">
+                  重置
+                </button>
+              </div>
+              <div class="form-hint">
+                导出文档时，保存对话框会预填此目录；留空则默认使用系统下载目录。每次导出仍可自行选择位置。
+              </div>
+            </div>
+          </div>
+          <div class="settings-section">
+            <h4 class="settings-section-title">数据与隐私</h4>
+            <div class="settings-info-card">
+              <i
+                aria-hidden="true"
+                data-lucide="shield-check"
+                class="icon-16"
+                style="color: var(--color-success); flex-shrink: 0"
+              ></i>
+              <span
+                >所有文档和对话数据均存储在你的电脑本地，仅在调用 AI 生成内容时联网。API Key
+                加密保存在本地配置文件中。</span
+              >
+            </div>
+            <button
+              class="btn-secondary"
+              style="width: 100%; margin-top: var(--space-3)"
+              onclick="openDataFolder()"
+            >
+              <i aria-hidden="true" data-lucide="folder-open" class="icon-14"></i>
+              打开数据文件夹
+            </button>
+          </div>
+          <div class="settings-section">
+            <h4 class="settings-section-title">技能管理</h4>
+            <div class="form-hint" style="margin-bottom: var(--space-3)">
+              技能是一份可分享的 Markdown 指令文件，挂载到对话后作为 AI
+              的参考知识。你也可以将他人制作的技能文件夹放入 data/skills/ 目录即用。
+            </div>
+            <div
+              id="skillList"
+              style="display: flex; flex-direction: column; gap: var(--space-2)"
+            ></div>
+            <button
+              class="btn-secondary"
+              style="width: 100%; margin-top: var(--space-3)"
+              onclick="openSkillEditor()"
+            >
+              <i aria-hidden="true" data-lucide="plus" class="icon-14"></i>
+              新建技能
+            </button>
           </div>
         </div>
-        <div class="settings-section">
-          <h4 class="settings-section-title">数据与隐私</h4>
-          <div class="settings-info-card">
-            <i aria-hidden="true" data-lucide="shield-check" class="icon-16" style="color:var(--color-success);flex-shrink:0;"></i>
-            <span>所有文档和对话数据均存储在你的电脑本地，仅在调用 AI 生成内容时联网。API Key 加密保存在本地配置文件中。</span>
+        <div class="modal-actions">
+          <button class="btn-secondary" onclick="closeSettingsModal()">取消</button>
+          <button class="btn-primary" onclick="saveSettings()">保存配置</button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      class="modal-overlay modal--large"
+      id="versionHistoryModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="versionHistoryTitle"
+    >
+      <div class="modal">
+        <h3 class="modal-title modal-title--icon" id="versionHistoryTitle">
+          <i aria-hidden="true" data-lucide="history" class="icon-18"></i>
+          版本历史
+        </h3>
+        <div class="version-history-body" id="versionHistoryContent">
+          <div class="version-list" id="versionList"></div>
+          <div class="version-preview" id="versionPreview">
+            <p class="version-preview-empty">选择一个版本查看内容</p>
           </div>
-          <button class="btn-secondary" style="width:100%;margin-top:var(--space-3);" onclick="openDataFolder()">
-            <i aria-hidden="true" data-lucide="folder-open" class="icon-14"></i>
-            打开数据文件夹
+        </div>
+        <div class="modal-actions">
+          <button class="btn-secondary" onclick="closeVersionHistory()">关闭</button>
+          <button
+            class="btn-primary"
+            id="rollbackVersionBtn"
+            onclick="rollbackToSelectedVersion()"
+            style="display: none"
+          >
+            <i aria-hidden="true" data-lucide="rotate-ccw" class="icon-14"></i>
+            回滚到此版本
           </button>
         </div>
-        <div class="settings-section">
-          <h4 class="settings-section-title">技能管理</h4>
-          <div class="form-hint" style="margin-bottom:var(--space-3);">技能是一份可分享的 Markdown 指令文件，挂载到对话后作为 AI 的参考知识。你也可以将他人制作的技能文件夹放入 data/skills/ 目录即用。</div>
-          <div id="skillList" style="display:flex;flex-direction:column;gap:var(--space-2);"></div>
-          <button class="btn-secondary" style="width:100%;margin-top:var(--space-3);" onclick="openSkillEditor()">
+      </div>
+    </div>
+
+    <div
+      class="modal-overlay"
+      id="confirmModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="confirmTitle"
+    >
+      <div class="modal modal--confirm">
+        <div class="confirm-icon-wrapper">
+          <i
+            aria-hidden="true"
+            data-lucide="alert-triangle"
+            id="confirmIcon"
+            class="confirm-icon"
+          ></i>
+        </div>
+        <h3 class="modal-title" id="confirmTitle">确认操作</h3>
+        <p class="confirm-message" id="confirmMessage">确定要执行此操作吗？</p>
+        <div class="modal-actions">
+          <button class="btn-secondary" id="confirmCancelBtn" onclick="closeConfirmModal()">
+            取消
+          </button>
+          <button class="btn-primary btn-danger" id="confirmOkBtn" onclick="handleConfirmOk()">
+            确定
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      class="modal-overlay"
+      id="projectManagerModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="projectManagerTitle"
+    >
+      <div class="modal modal--large">
+        <h3 class="modal-title modal-title--icon" id="projectManagerTitle">
+          <i aria-hidden="true" data-lucide="folder-open" class="icon-18"></i>
+          项目管理
+        </h3>
+        <div class="project-manager-body" id="projectManagerList"></div>
+        <div class="modal-actions">
+          <button class="btn-secondary" onclick="closeProjectManager()">关闭</button>
+          <button
+            class="btn-primary"
+            onclick="
+              closeProjectManager();
+              openNewProjectModal();
+            "
+          >
             <i aria-hidden="true" data-lucide="plus" class="icon-14"></i>
-            新建技能
+            新建项目
           </button>
         </div>
       </div>
-      <div class="modal-actions">
-        <button class="btn-secondary" onclick="closeSettingsModal()">取消</button>
-        <button class="btn-primary" onclick="saveSettings()">保存配置</button>
-      </div>
     </div>
-  </div>
 
-  <div class="modal-overlay modal--large" id="versionHistoryModal" role="dialog" aria-modal="true" aria-labelledby="versionHistoryTitle">
-    <div class="modal">
-      <h3 class="modal-title modal-title--icon" id="versionHistoryTitle">
-        <i aria-hidden="true" data-lucide="history" class="icon-18"></i>
-        版本历史
-      </h3>
-      <div class="version-history-body" id="versionHistoryContent">
-        <div class="version-list" id="versionList"></div>
-        <div class="version-preview" id="versionPreview">
-          <p class="version-preview-empty">选择一个版本查看内容</p>
-        </div>
-      </div>
-      <div class="modal-actions">
-        <button class="btn-secondary" onclick="closeVersionHistory()">关闭</button>
-        <button class="btn-primary" id="rollbackVersionBtn" onclick="rollbackToSelectedVersion()" style="display:none;">
-          <i aria-hidden="true" data-lucide="rotate-ccw" class="icon-14"></i>
-          回滚到此版本
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <div class="modal-overlay" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
-    <div class="modal modal--confirm">
-      <div class="confirm-icon-wrapper">
-        <i aria-hidden="true" data-lucide="alert-triangle" id="confirmIcon" class="confirm-icon"></i>
-      </div>
-      <h3 class="modal-title" id="confirmTitle">确认操作</h3>
-      <p class="confirm-message" id="confirmMessage">确定要执行此操作吗？</p>
-      <div class="modal-actions">
-        <button class="btn-secondary" id="confirmCancelBtn" onclick="closeConfirmModal()">取消</button>
-        <button class="btn-primary btn-danger" id="confirmOkBtn" onclick="handleConfirmOk()">确定</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="modal-overlay" id="projectManagerModal" role="dialog" aria-modal="true" aria-labelledby="projectManagerTitle">
-    <div class="modal modal--large">
-      <h3 class="modal-title modal-title--icon" id="projectManagerTitle">
-        <i aria-hidden="true" data-lucide="folder-open" class="icon-18"></i>
-        项目管理
-      </h3>
-      <div class="project-manager-body" id="projectManagerList">
-      </div>
-      <div class="modal-actions">
-        <button class="btn-secondary" onclick="closeProjectManager()">关闭</button>
-        <button class="btn-primary" onclick="closeProjectManager(); openNewProjectModal();">
-          <i aria-hidden="true" data-lucide="plus" class="icon-14"></i>
-          新建项目
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <div class="modal-overlay" id="editProjectModal" role="dialog" aria-modal="true" aria-labelledby="editProjectTitle">
-    <div class="modal">
-      <h3 class="modal-title" id="editProjectTitle">编辑项目</h3>
-      <div class="form-group">
-        <label>项目名称</label>
-        <input type="text" id="editProjectName" placeholder="项目名称">
-      </div>
-      <div class="form-group">
-        <label>项目描述</label>
-        <textarea id="editProjectDesc" rows="3" placeholder="项目描述（可选）"></textarea>
-      </div>
-      <div class="modal-actions">
-        <button class="btn-secondary" onclick="closeEditProjectModal()">取消</button>
-        <button class="btn-primary" onclick="saveProjectEdit()">保存</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="modal-overlay" id="skillEditorModal" role="dialog" aria-modal="true" aria-labelledby="skillEditorTitle">
-    <div class="modal modal--large">
-      <h3 class="modal-title modal-title--icon" id="skillEditorTitle">
-        <i aria-hidden="true" data-lucide="bookmark" class="icon-18"></i>
-        <span id="skillEditorMode">新建技能</span>
-      </h3>
-      <div class="settings-body">
+    <div
+      class="modal-overlay"
+      id="editProjectModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="editProjectTitle"
+    >
+      <div class="modal">
+        <h3 class="modal-title" id="editProjectTitle">编辑项目</h3>
         <div class="form-group">
-          <label>技能名称</label>
-          <input type="text" id="skillName" placeholder="如：Roguelike 品类包" maxlength="200">
+          <label>项目名称</label>
+          <input type="text" id="editProjectName" placeholder="项目名称" />
         </div>
         <div class="form-group">
-          <label>描述</label>
-          <input type="text" id="skillDescription" placeholder="一句话描述技能用途" maxlength="500">
+          <label>项目描述</label>
+          <textarea id="editProjectDesc" rows="3" placeholder="项目描述（可选）"></textarea>
         </div>
-        <div class="form-group">
-          <label>指令正文（Markdown）</label>
-          <textarea id="skillContent" rows="12" placeholder="# 指令内容&#10;&#10;当用户生成或迭代 XX 类 GDD 时，遵循以下设计约束：&#10;1. ..." style="font-family:var(--font-mono, 'SF Mono', monospace);font-size:13px;line-height:1.6;resize:vertical;"></textarea>
-          <div class="form-hint">这段内容将作为 AI 的参考知识注入对话。建议不超过 2000 字。</div>
+        <div class="modal-actions">
+          <button class="btn-secondary" onclick="closeEditProjectModal()">取消</button>
+          <button class="btn-primary" onclick="saveProjectEdit()">保存</button>
         </div>
-      </div>
-      <div class="modal-actions">
-        <button class="btn-secondary" onclick="closeSkillEditor()">取消</button>
-        <button class="btn-primary" onclick="saveSkillFromEditor()">保存</button>
       </div>
     </div>
-  </div>
 
-  <div class="modal-overlay" id="skillPickerModal" role="dialog" aria-modal="true" aria-labelledby="skillPickerTitle">
-    <div class="modal">
-      <h3 class="modal-title modal-title--icon" id="skillPickerTitle">
-        <i aria-hidden="true" data-lucide="bookmark" class="icon-18"></i>
-        对话技能
-      </h3>
-      <div class="settings-body" style="max-height:400px;overflow-y:auto;">
-        <div class="form-hint" style="margin-bottom:var(--space-3);">勾选要挂载到当前对话的技能。挂载后技能内容将作为 AI 的参考知识。</div>
-        <div id="skillPickerList" style="display:flex;flex-direction:column;gap:var(--space-2);"></div>
-      </div>
-      <div class="modal-actions">
-        <button class="btn-secondary" onclick="closeSkillPicker()">取消</button>
-        <button class="btn-primary" onclick="applyConversationSkills()">应用</button>
+    <div
+      class="modal-overlay"
+      id="skillEditorModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="skillEditorTitle"
+    >
+      <div class="modal modal--large">
+        <h3 class="modal-title modal-title--icon" id="skillEditorTitle">
+          <i aria-hidden="true" data-lucide="bookmark" class="icon-18"></i>
+          <span id="skillEditorMode">新建技能</span>
+        </h3>
+        <div class="settings-body">
+          <div class="form-group">
+            <label>技能名称</label>
+            <input type="text" id="skillName" placeholder="如：Roguelike 品类包" maxlength="200" />
+          </div>
+          <div class="form-group">
+            <label>描述</label>
+            <input
+              type="text"
+              id="skillDescription"
+              placeholder="一句话描述技能用途"
+              maxlength="500"
+            />
+          </div>
+          <div class="form-group">
+            <label>指令正文（Markdown）</label>
+            <textarea
+              id="skillContent"
+              rows="12"
+              placeholder="# 指令内容&#10;&#10;当用户生成或迭代 XX 类 GDD 时，遵循以下设计约束：&#10;1. ..."
+              style="
+                font-family: var(--font-mono, 'SF Mono', monospace);
+                font-size: 13px;
+                line-height: 1.6;
+                resize: vertical;
+              "
+            ></textarea>
+            <div class="form-hint">这段内容将作为 AI 的参考知识注入对话。建议不超过 2000 字。</div>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-secondary" onclick="closeSkillEditor()">取消</button>
+          <button class="btn-primary" onclick="saveSkillFromEditor()">保存</button>
+        </div>
       </div>
     </div>
-  </div>
 
-  <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
+    <div
+      class="modal-overlay"
+      id="skillPickerModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="skillPickerTitle"
+    >
+      <div class="modal">
+        <h3 class="modal-title modal-title--icon" id="skillPickerTitle">
+          <i aria-hidden="true" data-lucide="bookmark" class="icon-18"></i>
+          对话技能
+        </h3>
+        <div class="settings-body" style="max-height: 400px; overflow-y: auto">
+          <div class="form-hint" style="margin-bottom: var(--space-3)">
+            勾选要挂载到当前对话的技能。挂载后技能内容将作为 AI 的参考知识。
+          </div>
+          <div
+            id="skillPickerList"
+            style="display: flex; flex-direction: column; gap: var(--space-2)"
+          ></div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-secondary" onclick="closeSkillPicker()">取消</button>
+          <button class="btn-primary" onclick="applyConversationSkills()">应用</button>
+        </div>
+      </div>
+    </div>
 
-  
+    <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="state.js"></script>
-  <script src="utils.js"></script>
-  <script src="error-reporter.js"></script>
-  <script src="ui.js"></script>
-  <script src="document.js"></script>
-  <script src="chat.js"></script>
-  <script src="selection-edit.js"></script>
-  <script src="skills.js"></script>
-  <script src="main.js"></script>
-</body>
+    <script src="state.js"></script>
+    <script src="utils.js"></script>
+    <script src="error-reporter.js"></script>
+    <script src="ui.js"></script>
+    <script src="document.js"></script>
+    <script src="chat.js"></script>
+    <script src="selection-edit.js"></script>
+    <script src="skills.js"></script>
+    <script src="main.js"></script>
+  </body>
 </html>
-

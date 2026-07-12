@@ -1,10 +1,11 @@
-import { IpcMain, dialog, BrowserWindow } from 'electron';
+import { IpcMain } from 'electron';
 import { z } from 'zod';
 import { getConfig, saveConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
 import { toErrorMessage } from '../../utils/error.js';
 import { LLMProvider, resetLLMProvider } from '../../services/llm.js';
 import { validateIpcInput } from './validate.js';
+import { pickDirectory } from './dialog-helper.js';
 
 export const registerConfigIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('config:get', async () => {
@@ -115,19 +116,14 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
     if (!result.success) return result;
     const current = result.data?.current;
     try {
-      const win = BrowserWindow.fromWebContents(_event.sender);
-      const openOptions: Electron.OpenDialogOptions = {
+      const picked = await pickDirectory(_event.sender, {
         title: '选择默认导出目录',
-        properties: ['openDirectory', 'createDirectory'],
-        defaultPath: current && current.trim() ? current : undefined,
-      };
-      const { canceled, filePaths } = win
-        ? await dialog.showOpenDialog(win, openOptions)
-        : await dialog.showOpenDialog(openOptions);
-      if (canceled || filePaths.length === 0) {
-        return { success: false, code: 'CANCELLED' };
+        current,
+      });
+      if (!picked.success) {
+        return { success: false, code: picked.code, error: picked.error };
       }
-      return { success: true, data: { path: filePaths[0] } };
+      return { success: true, data: { path: picked.data.path } };
     } catch (error) {
       logger.error({ error }, '选择导出目录失败');
       return { success: false, error: toErrorMessage(error) };
