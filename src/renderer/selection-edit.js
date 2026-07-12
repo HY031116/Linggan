@@ -1,6 +1,20 @@
+// 选区编辑常量
+const CONTEXT_LEN = 50;              // 选区上下文锚点长度（字符）
+const MAX_PANEL_WIDTH = 520;         // 编辑面板最大宽度（px）
+const PANEL_HEIGHT_RATIO = 0.7;      // 面板高度占视口比例
+const BUBBLE_HEIGHT = 34;            // 浮层气泡高度（px）
+const BUBBLE_DEBOUNCE_MS = 300;      // 选区稳定后气泡显示延迟（ms）
+const HIGHLIGHT_DURATION_MS = 600;   // 替换文本高亮持续时间（ms）
+const ANIMATION_FAST_MS = 100;       // 快速动画时长（ms）
+const ANIMATION_NORMAL_MS = 150;     // 标准动画时长（ms）
+const TEXTAREA_MAX_HEIGHT = 120;     // textarea 最大高度（px）
+const APPLY_DELAY_MS = 200;          // 接受替换后延迟（ms）
+const UNDO_TOAST_DURATION = 3000;    // 撤销提示显示时长（ms）
+const TOAST_FADE_MS = 200;           // toast 消失动画时长（ms）
+const SPACE_THRESHOLD = 20;         // 空间判定阈值（px）
+
 function getSelectionContext(contentEl, range) {
   const selectedText = range.toString();
-  const CONTEXT_LEN = 50;
 
   const fullText = contentEl.textContent || '';
 
@@ -35,8 +49,8 @@ function captureSelectionFromDOM() {
 
 function positionPanelNearSelection(panel, range) {
   const rect = range.getBoundingClientRect();
-  const panelWidth = Math.min(520, window.innerWidth - 48);
-  const panelHeight = panel.offsetHeight || (window.innerHeight * 0.7);
+  const panelWidth = Math.min(MAX_PANEL_WIDTH, window.innerWidth - 48);
+  const panelHeight = panel.offsetHeight || (window.innerHeight * PANEL_HEIGHT_RATIO);
 
   let left = rect.left;
   let top;
@@ -45,7 +59,7 @@ function positionPanelNearSelection(panel, range) {
   const spaceBelow = window.innerHeight - rect.bottom;
   const spaceAbove = rect.top;
 
-  if (spaceBelow < panelHeight + 20 && spaceAbove > panelHeight + 20) {
+  if (spaceBelow < panelHeight + SPACE_THRESHOLD && spaceAbove > panelHeight + SPACE_THRESHOLD) {
     placement = 'top';
   }
 
@@ -73,7 +87,7 @@ function positionPanelNearSelection(panel, range) {
 function positionBubbleNearSelection(bubble, range) {
   const rect = range.getBoundingClientRect();
   const bubbleRect = bubble.getBoundingClientRect();
-  const bubbleHeight = 34;
+  const bubbleHeight = BUBBLE_HEIGHT;
 
   let left = rect.left;
   let top;
@@ -81,7 +95,7 @@ function positionBubbleNearSelection(bubble, range) {
 
   const spaceBelow = window.innerHeight - rect.bottom;
 
-  if (spaceBelow < bubbleHeight + 20) {
+  if (spaceBelow < bubbleHeight + SPACE_THRESHOLD) {
     placement = 'top';
   }
 
@@ -142,7 +156,7 @@ function setupSelectionEdit() {
       const ctx = captureSelectionFromDOM();
       if (!ctx) { hideSelectionBubble(); return; }
       showSelectionBubble(ctx.contentEl, ctx.range, ctx.selectedText, ctx.prefix, ctx.suffix);
-    }, 300);
+    }, BUBBLE_DEBOUNCE_MS);
   });
 
   document.addEventListener('mousedown', (e) => {
@@ -250,7 +264,7 @@ function highlightReplacedText(newText) {
           while (mark.firstChild) p.insertBefore(mark.firstChild, mark);
           p.removeChild(mark);
           p.normalize();
-        }, 600);
+        }, HIGHLIGHT_DURATION_MS);
       } catch (e) {}
       return;
     }
@@ -262,7 +276,7 @@ function hideSelectionBubble() {
   const bubble = $('selectionEditBubble');
   if (bubble) {
     bubble.style.animation = 'bubbleDisappear 100ms var(--ease-exit) forwards';
-    setTimeout(() => bubble.remove(), 100);
+    setTimeout(() => bubble.remove(), ANIMATION_FAST_MS);
   }
   if (selectionBubbleTimeout) {
     clearTimeout(selectionBubbleTimeout);
@@ -430,7 +444,7 @@ function renderSelectionEditPanel() {
 
 function autoResizeTextarea(textarea) {
   textarea.style.height = 'auto';
-  textarea.style.height = Math.min(textarea.scrollHeight, 120) + 'px';
+  textarea.style.height = Math.min(textarea.scrollHeight, TEXTAREA_MAX_HEIGHT) + 'px';
 }
 
 
@@ -537,7 +551,7 @@ async function acceptSelectionEdit() {
       if (panel) panel.classList.remove('closing');
       if (acceptBtn) acceptBtn.disabled = false;
     }
-  }, 200);
+  }, APPLY_DELAY_MS);
 }
 
 
@@ -565,9 +579,9 @@ function showUndoToast(docId, versionId) {
       toastEl.style.opacity = '0';
       toastEl.style.transform = 'translateX(20px)';
       toastEl.style.transition = 'opacity 200ms var(--ease-exit), transform 200ms var(--ease-exit)';
-      setTimeout(() => toastEl.remove(), 200);
+      setTimeout(() => toastEl.remove(), TOAST_FADE_MS);
     }
-  }, 3000);
+  }, UNDO_TOAST_DURATION);
 }
 
 
@@ -595,7 +609,7 @@ async function undoSelectionEdit(docId, versionId, toastEl) {
     toastEl.style.opacity = '0';
     toastEl.style.transform = 'translateX(20px)';
     toastEl.style.transition = 'opacity 200ms var(--ease-exit), transform 200ms var(--ease-exit)';
-    setTimeout(() => toastEl.remove(), 200);
+    setTimeout(() => toastEl.remove(), TOAST_FADE_MS);
   }
 }
 
@@ -620,7 +634,7 @@ function closeSelectionEdit() {
   const panel = $('selectionEditPanel');
   if (panel) {
     panel.classList.add('closing');
-    setTimeout(() => panel.remove(), 150);
+    setTimeout(() => panel.remove(), ANIMATION_NORMAL_MS);
   }
   hideSelectionBubble();
   state.selectionEdit.active = false;
