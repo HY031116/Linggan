@@ -13,6 +13,10 @@ const ConfigSchema = z
         model: z.string().default('deepseek-chat'),
         temperature: z.number().default(0.7),
         max_tokens: z.number().default(8000),
+        // 上下文窗口大小（token），用于历史消息预算截断。默认 256k，适配主流大窗口模型。
+        context_window: z.number().int().positive().default(256000),
+        // 预留给输出与动态注入（附件文档/当前文档/工具结果缓存）的比例，输入历史消息预算 = context_window * (1 - ratio)
+        context_reserve_ratio: z.number().min(0.1).max(0.8).default(0.25),
       })
       .default({}),
     app: z

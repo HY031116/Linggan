@@ -25,6 +25,7 @@ import {
   respondError,
   addMessage,
   removeLastUserMessage,
+  trimOrphanToolMessages,
 } from './chat-shared.js';
 import { handleGddCommandStream, handleGuideModeStream } from './chat-gdd.js';
 import { validateIpcInput } from './validate.js';
@@ -73,7 +74,19 @@ const handleAgentStream: CommandHandler = async (ctx) => {
         fullContent += token;
         sender.send('chat:stream-token', { content: token });
       },
-      { temperature: 0.7, signal, allowedTools },
+      {
+        temperature: 0.7,
+        signal,
+        allowedTools,
+        onPersistMessage: (msg) => {
+          // 持久化 Agent 产生的工具中间消息（assistant tool_calls / tool 结果），
+          // 使跨轮与跨重启能保留完整工具调用上下文。
+          addMessage(conv, msg.role, msg.content ?? '', {
+            toolCalls: msg.tool_calls,
+            toolCallId: msg.tool_call_id,
+          });
+        },
+      },
       (status) => {
         if ((status.phase === 'tool_start' || status.phase === 'tool_call') && status.toolName) {
           if (status.phase === 'tool_start') {
@@ -224,6 +237,8 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       projectUpdated: projectUpdated || undefined,
     });
   } catch (error) {
+    // 防御层：清理可能残留的未配对 tool 消息（Agent 中断/失败时的双保险）
+    trimOrphanToolMessages(conv);
     if (isAbortError(error)) {
       const cancelContent = fullContent ? fullContent + '\n\n_（已停止）_' : '已停止生成。';
       if (fullContent) {

@@ -3,14 +3,15 @@
  *
  * 从 chat.ts 抽取的 System Prompt 定义和上下文消息构建逻辑。
  * 负责构建 LLM 的系统提示词、注入动态上下文（权限模式、附件文档、当前文档、工具结果缓存）、
- * 以及历史消息滑动窗口截断（含孤立 tool 消息保护）。
+ * 以及基于 token 预算的历史消息截断。
  */
 
-import type { LLMMessage } from '../../services/llm.js';
+import { type LLMMessage, estimateMessagesTokens } from '../../services/llm.js';
 import type { ConversationState } from './conversation-state.js';
 import { getDocumentById, readDocumentContent } from '../services/document.js';
 import { logger } from '../../utils/logger.js';
 import { resolveForConversation } from '../../agents/skills/skill-registry.js';
+import { getConfig } from '../../config/index.js';
 
 /**
  * 系统提示词——定义 Agent 的角色、能力、工具策略和质量要求。
@@ -98,14 +99,10 @@ export const SYSTEM_PROMPT: LLMMessage = {
 当前日期：{{CURRENT_DATE}}`,
 };
 
-/** 历史消息滑动窗口大小（不含 system 消息） */
-const MAX_HISTORY = 20;
 /** 附件文档上下文最大字符数 */
 const MAX_DOC_CONTEXT = 3000;
 /** 当前打开文档上下文最大字符数 */
 const MAX_CURRENT_DOC_CONTEXT = 2500;
-/** 孤立 tool 消息回溯最大条数 */
-const MAX_BACKTRACK = 10;
 /** 单个 skill 正文最大字符数 */
 const MAX_SKILL_CONTENT = 2000;
 
@@ -119,8 +116,8 @@ const MAX_SKILL_CONTENT = 2000;
  * - 当前打开文档内容（最多 MAX_CURRENT_DOC_CONTEXT 字）
  * - 上一轮工具结果（排除已更新文档的过时结果）
  *
- * 截断策略：保留最近 MAX_HISTORY 条消息，截断时回溯补全孤立 tool 消息，
- * 仍无法补全的则过滤并记录 warn 日志。
+ * 截断策略：按 token 预算（context_window × (1 - context_reserve_ratio)）截断。
+ * system 消息始终保留；历史消息从最近向最远累加，预算耗尽则停止；至少保留最近一条历史消息。
  */
 export const buildContextMessages = (
   conv: ConversationState,
@@ -240,55 +237,57 @@ export const buildContextMessages = (
     }
   }
 
-  if (msgs.length <= MAX_HISTORY + 1) return msgs;
+  // token 预算截断：system 消息（含动态注入）始终保留，历史消息从最近向最远累加
+  if (msgs.length <= 1) return msgs;
 
-  const systemMsg = msgs[0];
-  const historyMsgs = msgs.slice(1);
-  let truncated = historyMsgs.slice(-MAX_HISTORY);
+  const config = getConfig();
+  const budget = Math.floor(
+    config.llm.context_window * (1 - config.llm.context_reserve_ratio),
+  );
 
-  const pendingToolCallIds = new Set<string>();
-  for (const msg of truncated) {
-    if (msg.role === 'tool' && msg.tool_call_id) {
-      pendingToolCallIds.add(msg.tool_call_id);
+  const sysPos = msgs.findIndex((m) => m.role === 'system');
+  // 无 system 消息的退化场景：全部按历史消息处理，从最近向最远保留
+  if (sysPos < 0) {
+    const keptAll: LLMMessage[] = [];
+    let usedAll = 0;
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const t = estimateMessagesTokens([msgs[i]]);
+      if (usedAll + t > budget && keptAll.length > 0) break;
+      keptAll.unshift(msgs[i]);
+      usedAll += t;
     }
+    return keptAll;
   }
 
-  for (const msg of truncated) {
-    if (msg.role === 'assistant' && msg.tool_calls) {
-      for (const tc of msg.tool_calls) {
-        pendingToolCallIds.delete(tc.id);
-      }
-    }
-  }
+  const systemMsg = msgs[sysPos];
+  const historyMsgs = msgs.filter((_, i) => i !== sysPos);
+  const systemTokens = estimateMessagesTokens([systemMsg]);
+  const remainingBudget = budget - systemTokens;
 
-  if (pendingToolCallIds.size > 0) {
-    let backtracked = 0;
-    for (
-      let i = historyMsgs.length - truncated.length - 1;
-      i >= 0 && backtracked < MAX_BACKTRACK;
-      i--, backtracked++
-    ) {
-      const msg = historyMsgs[i];
-      truncated = [msg, ...truncated];
-      if (msg.role === 'assistant' && msg.tool_calls) {
-        for (const tc of msg.tool_calls) {
-          pendingToolCallIds.delete(tc.id);
-        }
-        if (pendingToolCallIds.size === 0) break;
-      }
-    }
-  }
-
-  if (pendingToolCallIds.size > 0) {
+  if (remainingBudget <= 0) {
+    // system 已占满预算，仅保留最近一条历史消息，保证用户当前问题可见
     logger.warn(
-      { orphanIds: Array.from(pendingToolCallIds) },
-      '滑动窗口截断后仍存在孤立tool消息，已过滤',
+      { systemTokens, budget },
+      'system 消息已占满 token 预算，仅保留最近一条历史消息',
     );
-    truncated = truncated.filter(
-      (msg) =>
-        !(msg.role === 'tool' && msg.tool_call_id && pendingToolCallIds.has(msg.tool_call_id)),
+    return [systemMsg, historyMsgs[historyMsgs.length - 1]];
+  }
+
+  const kept: LLMMessage[] = [];
+  let usedTokens = 0;
+  for (let i = historyMsgs.length - 1; i >= 0; i--) {
+    const msgTokens = estimateMessagesTokens([historyMsgs[i]]);
+    if (usedTokens + msgTokens > remainingBudget && kept.length > 0) break;
+    kept.unshift(historyMsgs[i]);
+    usedTokens += msgTokens;
+  }
+
+  if (kept.length < historyMsgs.length) {
+    logger.debug(
+      { total: historyMsgs.length, kept: kept.length, usedTokens, budget },
+      '按 token 预算截断历史消息',
     );
   }
 
-  return [systemMsg, ...truncated];
+  return [systemMsg, ...kept];
 };

@@ -18,6 +18,8 @@ export interface Message {
   content: string;
   created_at: string;
   token_count: number;
+  tool_calls?: string | null;
+  tool_call_id?: string | null;
 }
 
 export const listConversations = (projectId: string | null): Conversation[] => {
@@ -111,10 +113,23 @@ export const getMessagesByConversationId = (conversationId: string): LLMMessage[
     'SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC',
     [conversationId],
   );
-  return rows.map((r) => ({
-    role: r.role as LLMMessage['role'],
-    content: r.content,
-  }));
+  return rows.map((r) => {
+    const msg: LLMMessage = {
+      role: r.role as LLMMessage['role'],
+      content: r.content,
+    };
+    if (r.tool_calls) {
+      try {
+        msg.tool_calls = JSON.parse(r.tool_calls) as NonNullable<LLMMessage['tool_calls']>;
+      } catch {
+        // 损坏的 JSON 跳过，避免单条消息导致整个对话不可用
+      }
+    }
+    if (r.tool_call_id) {
+      msg.tool_call_id = r.tool_call_id;
+    }
+    return msg;
+  });
 };
 
 export const addMessage = (
@@ -122,12 +137,15 @@ export const addMessage = (
   role: string,
   content: string,
   tokenCount: number = 0,
+  toolCalls?: LLMMessage['tool_calls'],
+  toolCallId?: string,
 ): void => {
   const id = generateId('msg');
   try {
+    const toolCallsJson = toolCalls ? JSON.stringify(toolCalls) : null;
     run(
-      'INSERT INTO messages (id, conversation_id, role, content, token_count) VALUES (?, ?, ?, ?, ?)',
-      [id, conversationId, role, content, tokenCount],
+      'INSERT INTO messages (id, conversation_id, role, content, token_count, tool_calls, tool_call_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [id, conversationId, role, content, tokenCount, toolCallsJson, toolCallId ?? null],
     );
     if (role === 'user') {
       const convs = query<{ id: string; title: string }>(

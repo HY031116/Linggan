@@ -478,13 +478,35 @@ export class LLMProvider {
   async complete(prompt: string, options: LLMOptions = {}): Promise<LLMResponse> {
     return this.chat([{ role: 'user', content: prompt }], options);
   }
-
-  estimateTokens(text: string): number {
-    const chineseChars = (text.match(/[\u4e00-\u9fa5]/g) || []).length;
-    const otherChars = text.length - chineseChars;
-    return Math.ceil(chineseChars / 2) + Math.ceil(otherChars / 4);
-  }
 }
+
+/**
+ * 独立的 token 估算（不依赖 LLMProvider 实例）。
+ * 中文按 2 字符/token，其他按 4 字符/token。仅用于本地预算截断，非精确 tokenizer。
+ */
+export const estimateTokens = (text: string): number => {
+  const chineseChars = (text.match(/[\u4e00-\u9fa5]/g) || []).length;
+  const otherChars = text.length - chineseChars;
+  return Math.ceil(chineseChars / 2) + Math.ceil(otherChars / 4);
+};
+
+/**
+ * 估算一组消息的 token 总量，包含 content、tool_calls 与每条消息的元数据开销。
+ */
+export const estimateMessagesTokens = (messages: LLMMessage[]): number => {
+  let total = 0;
+  for (const msg of messages) {
+    if (msg.content) total += estimateTokens(msg.content);
+    if (msg.tool_calls) {
+      for (const tc of msg.tool_calls) {
+        total += estimateTokens(tc.function.name + tc.function.arguments);
+      }
+    }
+    // 每条消息的 role/结构元数据开销
+    total += 4;
+  }
+  return total;
+};
 
 let llmProviderInstance: LLMProvider | null = null;
 
