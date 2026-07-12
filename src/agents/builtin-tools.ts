@@ -9,7 +9,18 @@ import {
 import { getProjectById } from '../main/services/project.js';
 import { semanticSearch } from '../services/doc-chunks.js';
 import { logger } from '../utils/logger.js';
+import { toErrorMessage } from '../utils/error.js';
 import { z } from 'zod';
+
+/** 统一工具错误处理：记录日志并返回标准错误结果 */
+const handleToolError = (error: unknown, toolName: string) => {
+  logger.error({ error }, `${toolName} 工具执行失败`);
+  return {
+    success: false,
+    content: '',
+    error: toErrorMessage(error),
+  };
+};
 
 export const registerBuiltinTools = (): void => {
   registerSearchDocsTool();
@@ -83,12 +94,7 @@ const registerSearchDocsTool = (): void => {
           content,
         };
       } catch (error) {
-        logger.error({ error }, 'search_docs 工具执行失败');
-        return {
-          success: false,
-          content: '',
-          error: error instanceof Error ? error.message : String(error),
-        };
+        return handleToolError(error, 'search_docs');
       }
     },
   });
@@ -192,11 +198,7 @@ const registerGetDocumentTool = (): void => {
           content: `文档标题：${doc.title}\n字数：${doc.word_count}\n更新时间：${doc.updated_at}\n\n---\n\n${content}`,
         };
       } catch (error) {
-        return {
-          success: false,
-          content: '',
-          error: error instanceof Error ? error.message : String(error),
-        };
+        return handleToolError(error, 'get_document');
       }
     },
   });
@@ -244,11 +246,7 @@ const registerListDocumentsTool = (): void => {
           content,
         };
       } catch (error) {
-        return {
-          success: false,
-          content: '',
-          error: error instanceof Error ? error.message : String(error),
-        };
+        return handleToolError(error, 'list_documents');
       }
     },
   });
@@ -287,11 +285,7 @@ const registerGetCurrentProjectTool = (): void => {
           content: `当前项目：${project.name}\n项目描述：${project.description || '暂无描述'}\n创建时间：${project.created_at}`,
         };
       } catch (error) {
-        return {
-          success: false,
-          content: '',
-          error: error instanceof Error ? error.message : String(error),
-        };
+        return handleToolError(error, 'get_current_project');
       }
     },
   });
@@ -351,12 +345,7 @@ const registerCreateDocumentTool = (): void => {
           documentTitle: doc.title,
         };
       } catch (error) {
-        logger.error({ error, title }, 'create_document 工具执行失败');
-        return {
-          success: false,
-          content: '',
-          error: error instanceof Error ? error.message : String(error),
-        };
+        return handleToolError(error, 'create_document');
       }
     },
   });
@@ -573,12 +562,7 @@ const registerEditDocumentTool = (): void => {
           newContent,
         };
       } catch (error) {
-        logger.error({ error, docId }, 'edit_document 工具执行失败');
-        return {
-          success: false,
-          content: '',
-          error: error instanceof Error ? error.message : String(error),
-        };
+        return handleToolError(error, 'edit_document');
       }
     },
   });
@@ -685,12 +669,7 @@ const registerUpdateDocumentTool = (): void => {
           isOnlyRename,
         };
       } catch (error) {
-        logger.error({ error, docId }, 'update_document 工具执行失败');
-        return {
-          success: false,
-          content: '',
-          error: error instanceof Error ? error.message : String(error),
-        };
+        return handleToolError(error, 'update_document');
       }
     },
   });
