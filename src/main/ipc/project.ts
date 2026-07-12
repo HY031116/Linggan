@@ -1,4 +1,5 @@
 import { IpcMain } from 'electron';
+import { z } from 'zod';
 import {
   getAllProjects,
   getProjectById,
@@ -11,6 +12,7 @@ import {
 } from '../services/project.js';
 import { logger } from '../../utils/logger.js';
 import { toErrorMessage } from '../../utils/error.js';
+import { validateIpcInput } from './validate.js';
 import { removeProjectConversationStates } from './conversation-state.js';
 
 let currentProjectId: string | null = null;
@@ -37,7 +39,10 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
     }
   });
 
-  ipcMain.handle('project:get', async (_event, { id }: { id: string }) => {
+  ipcMain.handle('project:get', async (_event, raw) => {
+    const result = validateIpcInput(z.object({ id: z.string().min(1) }), raw);
+    if (!result.success) return result;
+    const { id } = result.data;
     try {
       const project = getProjectById(id);
       if (!project) {
@@ -50,53 +55,63 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
     }
   });
 
-  ipcMain.handle(
-    'project:create',
-    async (_event, { name, description }: { name: string; description?: string }) => {
-      try {
-        if (!name || name.trim() === '') {
-          return { success: false, error: '项目名称不能为空', code: 'VALIDATION_ERROR' };
-        }
-        const existing = getProjectByName(name.trim());
-        if (existing) {
-          return { success: false, error: '项目名称已存在', code: 'ALREADY_EXISTS' };
-        }
-        const project = createProjectService(name.trim(), description || '');
-        if (!project) {
-          return { success: false, error: '创建项目失败' };
-        }
-        return { success: true, data: project };
-      } catch (error) {
-        logger.error({ error, name }, '创建项目失败');
-        return { success: false, error: toErrorMessage(error) };
+  ipcMain.handle('project:create', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({ name: z.string().min(1), description: z.string().optional() }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { name, description } = result.data;
+    try {
+      if (!name || name.trim() === '') {
+        return { success: false, error: '项目名称不能为空', code: 'VALIDATION_ERROR' };
       }
-    },
-  );
-
-  ipcMain.handle(
-    'project:update',
-    async (
-      _event,
-      { id, name, description }: { id: string; name?: string; description?: string },
-    ) => {
-      try {
-        const updates: Partial<Project> = {};
-        if (name !== undefined) updates.name = name;
-        if (description !== undefined) updates.description = description;
-        const success = updateProjectService(id, updates);
-        if (!success) {
-          return { success: false, error: '更新项目失败' };
-        }
-        const project = getProjectById(id);
-        return { success: true, data: project };
-      } catch (error) {
-        logger.error({ error, id }, '更新项目失败');
-        return { success: false, error: toErrorMessage(error) };
+      const existing = getProjectByName(name.trim());
+      if (existing) {
+        return { success: false, error: '项目名称已存在', code: 'ALREADY_EXISTS' };
       }
-    },
-  );
+      const project = createProjectService(name.trim(), description || '');
+      if (!project) {
+        return { success: false, error: '创建项目失败' };
+      }
+      return { success: true, data: project };
+    } catch (error) {
+      logger.error({ error, name }, '创建项目失败');
+      return { success: false, error: toErrorMessage(error) };
+    }
+  });
 
-  ipcMain.handle('project:delete', async (_event, { id }: { id: string }) => {
+  ipcMain.handle('project:update', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        id: z.string().min(1),
+        name: z.string().optional(),
+        description: z.string().optional(),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { id, name, description } = result.data;
+    try {
+      const updates: Partial<Project> = {};
+      if (name !== undefined) updates.name = name;
+      if (description !== undefined) updates.description = description;
+      const success = updateProjectService(id, updates);
+      if (!success) {
+        return { success: false, error: '更新项目失败' };
+      }
+      const project = getProjectById(id);
+      return { success: true, data: project };
+    } catch (error) {
+      logger.error({ error, id }, '更新项目失败');
+      return { success: false, error: toErrorMessage(error) };
+    }
+  });
+
+  ipcMain.handle('project:delete', async (_event, raw) => {
+    const result = validateIpcInput(z.object({ id: z.string().min(1) }), raw);
+    if (!result.success) return result;
+    const { id } = result.data;
     try {
       removeProjectConversationStates(id);
       const success = deleteProjectService(id);
@@ -113,7 +128,10 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
     }
   });
 
-  ipcMain.handle('project:switch', async (_event, { id }: { id: string }) => {
+  ipcMain.handle('project:switch', async (_event, raw) => {
+    const result = validateIpcInput(z.object({ id: z.string().min(1) }), raw);
+    if (!result.success) return result;
+    const { id } = result.data;
     try {
       const project = getProjectById(id);
       if (!project) {

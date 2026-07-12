@@ -14,7 +14,7 @@ import {
   findSourceEnd,
   findInNormalized,
 } from '../services/selection-edit-matcher.js';
-import { PermissionMode, getOrCreateConvState, createNewConvState } from './conversation-state.js';
+import { getOrCreateConvState, createNewConvState } from './conversation-state.js';
 import { SYSTEM_PROMPT, buildContextMessages } from './chat-context.js';
 import {
   type DoneType,
@@ -27,6 +27,7 @@ import {
   removeLastUserMessage,
 } from './chat-shared.js';
 import { handleGddCommandStream, handleGuideModeStream } from './chat-gdd.js';
+import { validateIpcInput } from './validate.js';
 
 // ============================================================================
 // Helpers
@@ -363,202 +364,217 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     }
   };
 
-  ipcMain.handle(
-    'chat:stream',
-    async (
-      event,
-      {
-        message,
-        projectId,
-        conversationId,
-        documentId,
-      }: { message: string; projectId?: string; conversationId?: string; documentId?: string },
-    ) => {
-      const pid = projectId || getCurrentProjectId();
-      return runDispatch(pid, conversationId || null, message, documentId, event.sender);
-    },
-  );
+  ipcMain.handle('chat:stream', async (event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        message: z.string().min(1),
+        projectId: z.string().optional(),
+        conversationId: z.string().optional(),
+        documentId: z.string().optional(),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { message, projectId, conversationId, documentId } = result.data;
+    const pid = projectId || getCurrentProjectId();
+    return runDispatch(pid, conversationId || null, message, documentId, event.sender);
+  });
 
-  ipcMain.handle(
-    'chat:cancel',
-    async (
-      _event,
-      { projectId, conversationId }: { projectId?: string; conversationId?: string },
-    ) => {
+  ipcMain.handle('chat:cancel', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        projectId: z.string().optional(),
+        conversationId: z.string().optional(),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { projectId, conversationId } = result.data;
+    const pid = projectId || getCurrentProjectId();
+    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+    if (conv.abortController) {
+      conv.abortController.abort();
+      conv.abortController = null;
+      logger.info({ projectId: pid, conversationId: conv.conversationId }, '用户取消了生成');
+    }
+    return { success: true };
+  });
+
+  ipcMain.handle('chat:history', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        projectId: z.string().optional(),
+        conversationId: z.string().optional(),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { projectId, conversationId } = result.data;
+    try {
       const pid = projectId || getCurrentProjectId();
       const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+      const nonSystemMessages = conv.messages.filter((m) => m.role !== 'system');
+      return {
+        success: true,
+        data: {
+          messages: nonSystemMessages,
+          conversationId: conv.conversationId,
+          currentProjectId: pid,
+        },
+      };
+    } catch (error) {
+      logger.error({ error }, '获取历史对话失败');
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  ipcMain.handle('chat:clear', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        projectId: z.string().optional(),
+        conversationId: z.string().optional(),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { projectId, conversationId } = result.data;
+    const pid = projectId || getCurrentProjectId();
+    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+    try {
       if (conv.abortController) {
         conv.abortController.abort();
-        conv.abortController = null;
-        logger.info({ projectId: pid, conversationId: conv.conversationId }, '用户取消了生成');
       }
-      return { success: true };
-    },
-  );
-
-  ipcMain.handle(
-    'chat:history',
-    async (
-      _event,
-      { projectId, conversationId }: { projectId?: string; conversationId?: string },
-    ) => {
-      try {
-        const pid = projectId || getCurrentProjectId();
-        const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-        const nonSystemMessages = conv.messages.filter((m) => m.role !== 'system');
-        return {
-          success: true,
-          data: {
-            messages: nonSystemMessages,
-            conversationId: conv.conversationId,
-            currentProjectId: pid,
-          },
-        };
-      } catch (error) {
-        logger.error({ error }, '获取历史对话失败');
-        return { success: false, error: error instanceof Error ? error.message : String(error) };
-      }
-    },
-  );
-
-  ipcMain.handle(
-    'chat:clear',
-    async (
-      _event,
-      { projectId, conversationId }: { projectId?: string; conversationId?: string },
-    ) => {
-      const pid = projectId || getCurrentProjectId();
-      const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-      try {
-        if (conv.abortController) {
-          conv.abortController.abort();
-        }
-        clearConv(conv.conversationId);
-        conv.messages = [SYSTEM_PROMPT];
-        conv.guideState = null;
-        conv.guideMode = 'none';
-        conv.attachedDocIds = [];
-        conv.lastCreatedDocId = null;
-        conv.lastUpdatedDocIds = [];
-        conv.recentToolResults = [];
-        return { success: true, data: { cleared: true, conversationId: conv.conversationId } };
-      } catch (error) {
-        logger.error({ error, projectId: pid }, '清空对话失败');
-        return { success: false, error: error instanceof Error ? error.message : '清空对话失败' };
-      }
-    },
-  );
-
-  ipcMain.handle(
-    'chat:set-mode',
-    async (
-      _event,
-      {
-        projectId,
-        conversationId,
-        mode,
-      }: { projectId?: string; conversationId?: string; mode: PermissionMode },
-    ) => {
-      const pid = projectId || getCurrentProjectId();
-      const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-      conv.permissionMode = mode;
-      if (mode === 'ask') {
-        conv.attachedDocIds = [];
-      }
-      _event.sender.send('chat:mode-changed', { mode, conversationId: conv.conversationId });
-      logger.info({ projectId: pid, conversationId: conv.conversationId, mode }, '切换权限模式');
-      return { success: true, data: { mode, conversationId: conv.conversationId } };
-    },
-  );
-
-  ipcMain.handle(
-    'chat:get-mode',
-    async (
-      _event,
-      { projectId, conversationId }: { projectId?: string; conversationId?: string },
-    ) => {
-      const pid = projectId || getCurrentProjectId();
-      const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-      return {
-        success: true,
-        data: {
-          mode: conv.permissionMode,
-          attachedDocIds: conv.attachedDocIds,
-          conversationId: conv.conversationId,
-        },
-      };
-    },
-  );
-
-  ipcMain.handle(
-    'chat:attach-doc',
-    async (
-      _event,
-      {
-        projectId,
-        conversationId,
-        docId,
-      }: { projectId?: string; conversationId?: string; docId: string },
-    ) => {
-      const pid = projectId || getCurrentProjectId();
-      const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-      const doc = getDocumentById(docId);
-      if (!doc) {
-        return { success: false, error: '文档不存在' };
-      }
-      if (pid && doc.project_id !== pid) {
-        return { success: false, error: '只能附件当前项目的文档' };
-      }
-      if (!conv.attachedDocIds.includes(docId)) {
-        conv.attachedDocIds.push(docId);
-      }
-      if (conv.permissionMode !== 'edit') {
-        conv.permissionMode = 'edit';
-      }
-      logger.info({ projectId: pid, conversationId: conv.conversationId, docId }, '附件文档');
-      return {
-        success: true,
-        data: {
-          attachedDocIds: conv.attachedDocIds,
-          conversationId: conv.conversationId,
-          doc: { id: doc.id, title: doc.title },
-        },
-      };
-    },
-  );
-
-  ipcMain.handle(
-    'chat:detach-doc',
-    async (
-      _event,
-      {
-        projectId,
-        conversationId,
-        docId,
-      }: { projectId?: string; conversationId?: string; docId: string },
-    ) => {
-      const pid = projectId || getCurrentProjectId();
-      const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-      conv.attachedDocIds = conv.attachedDocIds.filter((id) => id !== docId);
-      return {
-        success: true,
-        data: { attachedDocIds: conv.attachedDocIds, conversationId: conv.conversationId },
-      };
-    },
-  );
-
-  ipcMain.handle(
-    'chat:clear-attachments',
-    async (
-      _event,
-      { projectId, conversationId }: { projectId?: string; conversationId?: string },
-    ) => {
-      const pid = projectId || getCurrentProjectId();
-      const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+      clearConv(conv.conversationId);
+      conv.messages = [SYSTEM_PROMPT];
+      conv.guideState = null;
+      conv.guideMode = 'none';
       conv.attachedDocIds = [];
-      return { success: true, data: { conversationId: conv.conversationId } };
-    },
-  );
+      conv.lastCreatedDocId = null;
+      conv.lastUpdatedDocIds = [];
+      conv.recentToolResults = [];
+      return { success: true, data: { cleared: true, conversationId: conv.conversationId } };
+    } catch (error) {
+      logger.error({ error, projectId: pid }, '清空对话失败');
+      return { success: false, error: error instanceof Error ? error.message : '清空对话失败' };
+    }
+  });
+
+  ipcMain.handle('chat:set-mode', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        projectId: z.string().optional(),
+        conversationId: z.string().optional(),
+        mode: z.enum(['ask', 'edit']),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { projectId, conversationId, mode } = result.data;
+    const pid = projectId || getCurrentProjectId();
+    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+    conv.permissionMode = mode;
+    if (mode === 'ask') {
+      conv.attachedDocIds = [];
+    }
+    _event.sender.send('chat:mode-changed', { mode, conversationId: conv.conversationId });
+    logger.info({ projectId: pid, conversationId: conv.conversationId, mode }, '切换权限模式');
+    return { success: true, data: { mode, conversationId: conv.conversationId } };
+  });
+
+  ipcMain.handle('chat:get-mode', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        projectId: z.string().optional(),
+        conversationId: z.string().optional(),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { projectId, conversationId } = result.data;
+    const pid = projectId || getCurrentProjectId();
+    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+    return {
+      success: true,
+      data: {
+        mode: conv.permissionMode,
+        attachedDocIds: conv.attachedDocIds,
+        conversationId: conv.conversationId,
+      },
+    };
+  });
+
+  ipcMain.handle('chat:attach-doc', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        projectId: z.string().optional(),
+        conversationId: z.string().optional(),
+        docId: z.string().min(1),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { projectId, conversationId, docId } = result.data;
+    const pid = projectId || getCurrentProjectId();
+    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+    const doc = getDocumentById(docId);
+    if (!doc) {
+      return { success: false, error: '文档不存在' };
+    }
+    if (pid && doc.project_id !== pid) {
+      return { success: false, error: '只能附件当前项目的文档' };
+    }
+    if (!conv.attachedDocIds.includes(docId)) {
+      conv.attachedDocIds.push(docId);
+    }
+    if (conv.permissionMode !== 'edit') {
+      conv.permissionMode = 'edit';
+    }
+    logger.info({ projectId: pid, conversationId: conv.conversationId, docId }, '附件文档');
+    return {
+      success: true,
+      data: {
+        attachedDocIds: conv.attachedDocIds,
+        conversationId: conv.conversationId,
+        doc: { id: doc.id, title: doc.title },
+      },
+    };
+  });
+
+  ipcMain.handle('chat:detach-doc', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        projectId: z.string().optional(),
+        conversationId: z.string().optional(),
+        docId: z.string().min(1),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { projectId, conversationId, docId } = result.data;
+    const pid = projectId || getCurrentProjectId();
+    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+    conv.attachedDocIds = conv.attachedDocIds.filter((id) => id !== docId);
+    return {
+      success: true,
+      data: { attachedDocIds: conv.attachedDocIds, conversationId: conv.conversationId },
+    };
+  });
+
+  ipcMain.handle('chat:clear-attachments', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        projectId: z.string().optional(),
+        conversationId: z.string().optional(),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { projectId, conversationId } = result.data;
+    const pid = projectId || getCurrentProjectId();
+    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+    conv.attachedDocIds = [];
+    return { success: true, data: { conversationId: conv.conversationId } };
+  });
 
   // ==========================================================================
   // 选区级 AI 编辑（单轮 LLM 调用，不走 ReAct）

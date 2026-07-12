@@ -1,4 +1,5 @@
 import { IpcMain } from 'electron';
+import { z } from 'zod';
 import {
   getAllTemplates,
   getTemplateById,
@@ -8,6 +9,7 @@ import {
 } from '../../services/template.js';
 import { logger } from '../../utils/logger.js';
 import { toErrorMessage } from '../../utils/error.js';
+import { validateIpcInput } from './validate.js';
 
 export const registerTemplateIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('template:list', async () => {
@@ -27,7 +29,10 @@ export const registerTemplateIpc = (ipcMain: IpcMain) => {
     }
   });
 
-  ipcMain.handle('template:get', async (_event, { id }: { id: string }) => {
+  ipcMain.handle('template:get', async (_event, raw) => {
+    const result = validateIpcInput(z.object({ id: z.string().min(1) }), raw);
+    if (!result.success) return result;
+    const { id } = result.data;
     try {
       const template = getTemplateById(id);
       if (!template) {
@@ -52,29 +57,32 @@ export const registerTemplateIpc = (ipcMain: IpcMain) => {
     }
   });
 
-  ipcMain.handle(
-    'template:render',
-    async (_event, { templateId, data }: { templateId: string; data: Record<string, string> }) => {
-      try {
-        const validation = validateRequiredFields(templateId, data);
-        if (!validation.valid) {
-          return {
-            success: false,
-            error: `缺少必填字段: ${validation.missingFields.join(', ')}`,
-            code: 'VALIDATION_ERROR',
-          };
-        }
-        const content = renderTemplate(templateId, data);
-        if (!content) {
-          return { success: false, error: '渲染模板失败' };
-        }
-        return { success: true, data: { content } };
-      } catch (error) {
-        logger.error({ error, templateId }, '渲染模板失败');
-        return { success: false, error: toErrorMessage(error) };
+  ipcMain.handle('template:render', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({ templateId: z.string().min(1), data: z.record(z.string()) }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { templateId, data } = result.data;
+    try {
+      const validation = validateRequiredFields(templateId, data);
+      if (!validation.valid) {
+        return {
+          success: false,
+          error: `缺少必填字段: ${validation.missingFields.join(', ')}`,
+          code: 'VALIDATION_ERROR',
+        };
       }
-    },
-  );
+      const content = renderTemplate(templateId, data);
+      if (!content) {
+        return { success: false, error: '渲染模板失败' };
+      }
+      return { success: true, data: { content } };
+    } catch (error) {
+      logger.error({ error, templateId }, '渲染模板失败');
+      return { success: false, error: toErrorMessage(error) };
+    }
+  });
 };
 
 export default registerTemplateIpc;
