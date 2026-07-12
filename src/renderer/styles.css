@@ -441,7 +441,6 @@ textarea {
   text-align: left;
   flex-shrink: 1;
   min-width: 0;
-  overflow: hidden;
 }
 .project-switcher:hover {
   border-color: var(--color-border);
