@@ -1,6 +1,6 @@
 # 灵感 Linggan UI/UX 设计决策文档
 
-> 文档状态：Phase 1 选区编辑视觉落地（2026-07-12）
+> 文档状态：Phase 1 选区编辑视觉落地 + 用户消息包裹复审·frontend-skill 版（2026-07-12）
 > 适用范围：Electron 桌面端三栏统一工作台
 >
 > **设计方向**：Draft Desk · 深夜手稿台
@@ -542,14 +542,18 @@ transition: opacity var(--dur-fast) var(--ease-standard),
 
 ---
 
-### 3.3 问题 P1：消息气泡卡片化 ✅ 已完成（2026-07-11）
+### 3.3 问题 P1：消息气泡卡片化 ⚠️ 已完成但被复审（2026-07-11 → 2026-07-12）
 
 **现状**：`.message-bubble` 有圆角、背景色、padding，像聊天气泡卡片。
 
-**决策**：
+**原决策（2026-07-11）**：
 - 用户消息右对齐但无气泡背景，仅文字
 - AI 消息左对齐，头像+文字，无气泡
 - 移除消息之间的多余分割线
+
+**⚠️ 复审状态（2026-07-12）**：原决策"用户消息无气泡背景"部分被用户反馈为"看起来像 bug"。
+经第一性原则复审，发现原决策将"消息边界视觉"与"卡片化"混为一谈是逻辑错误。
+新决策见 §3.5「用户消息缺少视觉包裹」，采用「对话记录簿」方案（完全无气泡 + 说话者标签 + 增大间距，已确认）。
 
 ---
 
@@ -561,6 +565,232 @@ transition: opacity var(--dur-fast) var(--ease-standard),
 - 输入区使用 `--color-bg-tertiary` 背景，仅 1px `--color-border-subtle` 底边线
 - Focus 时边线变为黄铜色，无外发光（改为微亮背景）
 - 移除 box-shadow
+
+---
+
+### 3.5 问题 P1：用户消息缺少视觉包裹（设计复审·2026-07-12）
+
+> ⚠️ 本节是对 §3.3「消息气泡卡片化」决策的复审。原决策"用户消息右对齐仅文字，无气泡背景"
+> 在用户实际使用中被反馈为"看起来像 bug 而非设计"。本节按第一性原则重新推导。
+
+#### 【事实（Facts）】
+
+1. 当前实现（[styles.css#L861-L863](file:///d:/My%20Project/SOLO/Linggan/src/renderer/styles.css#L861-L863)）：
+   ```css
+   .message-bubble { position: relative; }  /* 仅此一行，无背景/padding/圆角/边框 */
+   ```
+2. 用户消息 DOM 结构（[ui.js#L594-L600](file:///d:/My%20Project/SOLO/Linggan/src/renderer/ui.js#L594-L600)）：
+   ```html
+   <div class="chat-message user">
+     <div class="message-avatar user">你</div>
+     <div class="message-content">
+       <div class="message-bubble"><p>{content}</p></div>
+       <span class="message-time">你 · 刚刚</span>
+     </div>
+   </div>
+   ```
+3. `.chat-message.user` 右对齐 + `max-width: 85%` + `flex-direction: row-reverse`
+4. 用户反馈原文：「我发送的内容没有对话气泡包裹 这是设计还是问题？」
+5. §3.3 决策记录（2026-07-11）：有意去除气泡，遵循 §2.2「减法优先」「默认不用卡片」原则
+6. AI 消息同样无气泡背景，但因其有头像 + markdown 富文本 + meta 操作栏，视觉上"有内容感"掩盖了缺失
+
+#### 【假设（Assumptions）】
+
+**⚠️ 未知熟知（隐性假设——最危险区域，逐条标记待验证）**：
+
+1. **假设 A**：§3.3 决策假设"去除气泡 = 减法优先原则的正确应用"。
+   - 质疑：减法优先针对的是"装饰性卡片/边框"，但消息气泡承载的是**语义区分**功能（谁在说话、消息边界），不是纯装饰。
+2. **假设 B**：假设"用户消息纯文字右对齐就足够区分"。
+   - 质疑：当消息较短（1-2 行）时，纯文字漂浮在深色背景上缺少"落点"，视觉上像未完成的状态。
+3. **假设 C**：假设"用户和 AI 消息都不需要气泡，保持一致性"。
+   - 质疑：AI 消息天然有结构（头像 + 富文本 + 操作栏），用户消息只有一行文字——两者结构不对称，"都不加气泡"反而让用户消息的"裸露感"更突出。
+4. **假设 D**：假设"参考 Linear/ChatGPT 等工具的无气泡设计是正确方向"。
+   - 质疑：ChatGPT 的无气泡设计依赖**强头像 + 名字标签 + 充足留白**三要素，当前实现只有头像无名字标签，留白也不足以替代气泡的边界功能。
+
+**🚀 未知未知（颠覆性盲区）**：
+
+- 可能的崩溃方式：如果完全恢复传统气泡（圆角 + 背景色 + padding），会回到 §3.3 拒绝的"卡片化"状态，与 Draft Desk 美学冲突。
+- 替代方向：气泡不是唯一包裹方式——**背景色微差 + 内边距**（无圆角、无边框）也能建立消息边界，且不违反"减法优先"。
+
+#### 【Skill-Based Re-analysis（frontend-design + frontend-skill 应用）】
+
+引入两个 frontend skill 后，原「纸张微差」方案（6% 黄铜色淡底）被判定为**最差中间态**：
+
+| Skill 原则 | 原方案违反点 |
+|-----------|------------|
+| frontend-skill: "No cards by default" | 6% 淡底是 timid chrome——既不够大胆也不够克制 |
+| frontend-skill: "cards only when the card is the interaction" | 用户消息是内容，不是交互单元，不该加卡片 |
+| frontend-skill: "calm surface hierarchy" | 应通过 spacing/alignment 建立 hierarchy，而非背景色 |
+| frontend-design: "Bold aesthetic direction" | 6% 透明度是不 committed 的妥协，既不 bold 也不 minimal |
+| frontend-design: "Cohesive point-of-view" | 半透明气泡与 Draft Desk 的"物理桌面"隐喻不匹配——纸上不会有半透明色块 |
+
+**真正的问题（第一性原则重新诊断）**：
+
+用户消息看起来像 bug，**不是因为缺气泡**，而是因为缺**组合锚定（compositional anchoring）**。
+
+ChatGPT 的无气泡设计之所以成立，依赖三要素：
+1. 消息上方的**说话者标签**（"You" / "ChatGPT"）——主标识
+2. 充足的**垂直间距**——自然边界
+3. 清晰的**对齐 + 头像**——次标识
+
+当前实现的状态：
+
+| 要素 | 当前状态 | 问题 |
+|-----|---------|------|
+| 说话者标签 | ❌ 无（时间标签在消息下方，且是"你 · 刚刚"混合体） | 缺少主标识 |
+| 垂直间距 | ⚠️ `gap: var(--space-4)` 约 16px | 不足，消息挤在一起 |
+| 对齐+头像 | ✅ 有（右对齐 + "你"头像） | 唯一正常的要素 |
+
+**结论**：不需要加气泡/背景。需要**补齐缺失的组合要素**。
+
+#### 【推导（Reasoning）】
+
+**从第一性原则 + frontend-skill 重新推导消息视觉的本质需求**：
+
+1. **消息的本质功能**：在对话流中标识"这是一条独立的消息单元"——有明确的起点和终点，有发送者归属。
+2. **frontend-skill 的核心判断**：
+   - "No cards by default" + "cards only when the card is the interaction" → 消息是内容，不是交互单元，不该包裹
+   - "If a panel can become plain layout without losing meaning, remove the card treatment" → 消息可以成为 plain layout，meaning 来自说话者标签
+   - "calm surface hierarchy" + "strong typography and spacing" → hierarchy 来自 typography（说话者标签）和 spacing（留白），不来自 chrome（背景/边框）
+3. **物理隐喻（Draft Desk）**：消息像**摊开在书桌上的对话记录簿**——每条记录以说话者名字开头，内容紧随其后，消息之间靠留白分行。不是便利贴（那是选区编辑的语义），不是气泡（那是即时通讯的语义），是**手写会议记录**。
+4. **组合锚定三要素**（替代气泡的边界功能）：
+   - 说话者标签（speaker label）= 消息的"抬头"，建立归属——**主标识**
+   - 垂直间距 = 消息之间的"段落断行"——**自然边界**
+   - 对齐 + 头像 = 视觉方向锚定——**次标识**
+
+#### 【Visual Thesis（视觉命题·frontend-skill 落地）】
+
+> *"对话记录簿"——聊天区是一本摊开在书桌上的对话记录簿。
+> 每条消息是簿上的一行记录，以说话者名字开头，内容紧随其后。
+> 消息之间靠留白分行，不靠边框或色块。像翻阅一本手写的会议记录。"*
+
+**Content Plan**：
+- 说话者标签（speaker label）= 消息的"抬头"，建立归属——替代气泡的边界功能
+- 消息正文 = 标签下方的内容，AI 左对齐，用户右对齐
+- 时间戳 = 最弱的元信息，保持在下方，`--color-text-tertiary`
+
+**Interaction Thesis**：
+1. 说话者标签作为视觉锚点——替代气泡的边界功能，建立"谁在说话"
+2. 增大垂直间距——留白即边界，符合"calm surface hierarchy"
+3. 头像保留在侧——与说话者标签形成"信件抬头"式的双重锚定
+
+#### 【反直觉结论（Counter-intuitive Insights）·修订版】
+
+1. **加气泡是错误方向**——原 §3.3 去气泡的直觉是对的，但执行不完整（缺了 compensating elements）。正确做法是补齐组合要素，不是回退到气泡。
+2. **6% 透明度是最差解**——frontend-design 要求 bold direction，6% 既不 bold（几乎看不见）也不 minimal（多了一层 chrome）。要么 0%（纯留白+标签），要么 bold（明显的视觉处理），不要中间态。
+3. **说话者标签 > 气泡**——标签建立"谁在说话"的语义比气泡建立"消息边界"更高效，且不需要 chrome。这是 frontend-skill "typography over chrome" 原则的直接应用。
+4. **Draft Desk 的最佳匹配是对话记录簿，不是聊天窗口**——书桌上翻开的笔记本记录对话，每段以人名开头，靠留白分行。这比"便利贴/气泡"更符合手稿台隐喻。
+5. **结构不对称应该用 typography 补齐，不是用 chrome 补齐**——AI 消息有富文本天然有边界，用户消息纯文本缺边界。原方案用"给用户加背景"补齐（chrome），正确做法是用"给两者都加说话者标签"补齐（typography）——对称的 typography 替代不对称的 chrome。
+
+#### 【结论与最小可行解（Conclusion & MVS）·修订版】
+
+**新决策（取代原「纸张微差」方案）**：
+
+采用**「对话记录簿」（Conversation Ledger）**方案——完全无气泡，通过组合要素建立消息边界：
+
+**改动清单**：
+
+1. **新增说话者标签**（speaker label，消息正文上方）：
+   - 用户消息：`<div class="message-speaker">你</div>`，右对齐
+   - AI 消息：`<div class="message-speaker">灵感 GDD</div>`，左对齐
+   - 样式：`font-size: 11px; font-weight: 600; color: var(--color-text-tertiary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--space-1); font-family: var(--font-body);`
+   - AI 标签可用 `var(--color-accent)` 微弱区分（可选，保持单强调色原则）
+
+2. **增大消息间距**：
+   - `.chat-messages` gap: `var(--space-4)` → `var(--space-6)`（约 24px，更充裕的留白）
+   - 说话者标签到正文：`var(--space-1)`（约 4px，紧凑——标签是抬头，紧贴内容）
+   - 正文到时间戳：`var(--space-2)`（约 8px）
+
+3. **`.message-bubble` 保持无背景**（维持 `position: relative` 仅此）：
+   - 不加 background、padding、border、border-radius、box-shadow
+   - 完全透明，纯文字——chrome 为零
+
+4. **时间戳简化**：
+   - 去掉"你 ·" / "灵感 GDD ·"前缀（说话者标签已承担归属功能，时间戳不再重复）
+   - 改为纯时间："刚刚" / "14:32"
+   - 样式保持 `--color-text-tertiary` 极弱
+
+5. **头像位置不变**：
+   - AI 头像在左，用户头像在右
+   - 与说话者标签形成"头像 + 标签"的双重锚定
+
+**DOM 结构变更**（[ui.js#L594-L600](file:///d:/My%20Project/SOLO/Linggan/src/renderer/ui.js#L594-L600)）：
+```html
+<!-- 用户消息（修订后） -->
+<div class="chat-message user">
+  <div class="message-avatar user">你</div>
+  <div class="message-content">
+    <div class="message-speaker">你</div>
+    <div class="message-bubble"><p>{content}</p></div>
+    <span class="message-time">刚刚</span>
+  </div>
+</div>
+
+<!-- AI 消息（修订后） -->
+<div class="chat-message assistant">
+  ${aiAvatarHtml()}
+  <div class="message-content">
+    <div class="message-speaker">灵感 GDD</div>
+    <div class="message-bubble">...</div>
+    <div class="message-meta">...</div>
+  </div>
+</div>
+```
+
+**为什么这是从两个 skill 推导出来的**：
+
+| Skill 原则 | 本方案如何满足 |
+|-----------|--------------|
+| frontend-skill: "No cards by default" | ✅ 零 chrome，纯组合 |
+| frontend-skill: "calm surface hierarchy" | ✅ hierarchy 来自标签 + 间距 + 对齐 |
+| frontend-skill: "strong typography and spacing" | ✅ 说话者标签是 typography 层级的运用 |
+| frontend-skill: "If a panel can become plain layout without losing meaning, remove the card" | ✅ 消息成为 plain layout，meaning 来自标签 |
+| frontend-skill: "cardless layouts... use sections, columns, dividers, lists" | ✅ 消息是 list items，靠 spacing 分隔 |
+| frontend-design: "Bold aesthetic direction" | ✅ 完全 cardless 是 bold 的 commitment |
+| frontend-design: "Cohesive point-of-view" | ✅ "对话记录簿"与 Draft Desk 手稿台隐喻一致 |
+| frontend-design: "Memorable differentiation" | ✅ speaker-label-above 模式在 AI 工具中罕见，形成辨识度 |
+
+**为什么原「纸张微差」方案被拒绝**：
+- 6% 透明度 = timid chrome（frontend-skill 拒绝："No cards by default"）
+- 不 bold 也不 minimal = 最差中间态（frontend-design 拒绝："Bold aesthetic direction"）
+- 半透明色块与物理桌面隐喻不匹配（Draft Desk 拒绝：纸上不会有半透明色块）
+- 用 chrome 补齐不对称 = 错误方向（应该用 typography 补齐）
+
+#### 【备选方案（供参考，不推荐）】
+
+| 方案 | 描述 | 拒绝原因 |
+|-----|------|---------|
+| B. 墨边（Ink Margin） | 用户消息右侧 2px 黄铜色竖线 | 增加了 chrome，且竖线语义与"消息边界"关联弱 |
+| C. 纸色微差（原方案修订） | `--color-bg-tertiary` 实色背景 + padding | 回到卡片化，违反 "No cards by default" |
+| D. 完全恢复传统气泡 | 圆角 + 实色背景 + padding + 阴影 | §3.3 已拒绝的卡片化回退 |
+| E. 说话者标签 + 极淡背景 | 标签 + `rgba(212,168,83,0.03)` 3% 淡底 | 仍然是 timid chrome，且标签已足够建立边界，背景冗余 |
+
+#### 【反事实压力测试（反方备忘录）·修订版】
+
+假设"对话记录簿"方案的隐性假设全部错误——即假设：
+- 用户其实就是要气泡，不要什么"记录簿"
+- 说话者标签太弱，无法建立消息边界
+- 无背景的设计在深色主题中无法区分消息
+
+**最惨烈崩盘方式**：
+- 加了说话者标签后，用户消息仍然看起来"飘着"——因为深色背景上纯文字 + 小标签缺乏视觉重量
+- 用户觉得"你为什么要加个多余的标签，直接给我气泡不行吗"
+- 垂直间距增大后，对话流显得"松散"，不像实时聊天
+
+**应急转向路径**：
+1. 如果标签太弱 → 将标签从 11px 提升到 12px，颜色从 `--color-text-tertiary` 提升到 `--color-text-secondary`
+2. 如果纯文字仍然飘 → 回退到方案 C（纸色微差），用 `--color-bg-tertiary` 实色背景 + padding——这是"标签 + 实色背景"的组合，比原 6% 透明度更 bold
+3. 如果用户坚持要气泡 → 回退到方案 D，但用 Draft Desk 色系（黄铜色淡底 + 暖棕文字），不用通用蓝白气泡
+
+#### 【协作契约·修订版】
+
+- 置信度：82/100
+  - 扣分项 1：未实测说话者标签在深色背景上的视觉重量
+  - 扣分项 2：用户可能就是想要气泡，record-book 风格需要适应成本
+  - 加分项：完全符合两个 frontend skill 的核心原则，方向正确
+- **推荐方案**：「对话记录簿」——完全无气泡 + 说话者标签 + 增大间距
+- **✅ 已确认（2026-07-12）**：用户确认接受"无气泡"方向，采用说话者标签 + 留白替代气泡包裹
+- **下一步**：实施 DOM 结构变更（[ui.js#L594-L600](file:///d:/My%20Project/SOLO/Linggan/src/renderer/ui.js#L594-L600)）和样式更新（[styles.css#L818-L863](file:///d:/My%20Project/SOLO/Linggan/src/renderer/styles.css#L818-L863)）
 
 ---
 
@@ -600,6 +830,7 @@ transition: opacity var(--dur-fast) var(--ease-standard),
 
 ### P1 — 排版与留白精细化
 
+- [ ] **用户消息视觉包裹（§3.5 复审决策·frontend-skill 版·已确认）**——采用「对话记录簿」方案：完全无气泡，新增说话者标签（`<div class="message-speaker">` 11px uppercase）+ 增大消息间距（`gap: space-4` → `space-6`）+ 时间戳简化。方向已确认，待实施。
 - [ ] 文档 Markdown 排版审计（标题层级、段落间距、引用块、列表密度）
 - [ ] 聊天消息流排版（行高、回复间距、工具调用结果样式）
 - [ ] 侧边栏信息密度优化（对话列表项、文档树条目高度与间距）
