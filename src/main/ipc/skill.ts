@@ -21,10 +21,7 @@ import { logger } from '../../utils/logger.js';
 export const registerSkillIpc = (ipcMain: IpcMain): void => {
   // skill:list — 列出全部 skill（触发惰性增量扫描）
   ipcMain.handle('skill:list', async (_event, raw) => {
-    const result = validateIpcInput(
-      z.object({ conversationId: z.string().optional() }),
-      raw,
-    );
+    const result = validateIpcInput(z.object({ conversationId: z.string().optional() }), raw);
     if (!result.success) return result;
     try {
       const skills = listSkills(result.data.conversationId);
@@ -37,10 +34,7 @@ export const registerSkillIpc = (ipcMain: IpcMain): void => {
 
   // skill:get — 取完整内容
   ipcMain.handle('skill:get', async (_event, raw) => {
-    const result = validateIpcInput(
-      z.object({ id: z.string().min(1) }),
-      raw,
-    );
+    const result = validateIpcInput(z.object({ id: z.string().min(1) }), raw);
     if (!result.success) return result;
     try {
       const skill = getSkillContent(result.data.id);
@@ -109,10 +103,7 @@ export const registerSkillIpc = (ipcMain: IpcMain): void => {
 
   // skill:delete — 删目录 + 清 DB
   ipcMain.handle('skill:delete', async (_event, raw) => {
-    const result = validateIpcInput(
-      z.object({ id: z.string().min(1) }),
-      raw,
-    );
+    const result = validateIpcInput(z.object({ id: z.string().min(1) }), raw);
     if (!result.success) return result;
     try {
       deleteSkill(result.data.id);

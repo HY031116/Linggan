@@ -1,0 +1,238 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  registerTool,
+  resetTools,
+  executeToolCall,
+  toolsToFunctionSchema,
+  READ_ONLY_TOOLS,
+  WRITE_TOOLS,
+} from '../src/agents/tools.js';
+import type { Tool, AgentToolCall, AgentContext } from '../src/agents/tools.js';
+
+// --- 测试用 mock 工具 ---
+
+const makeMockTool = (name: string): Tool => ({
+  definition: {
+    name,
+    description: `Mock tool: ${name}`,
+    parameters: [],
+  },
+  handler: async () => ({ success: true, content: `${name} executed` }),
+});
+
+// 注册全部测试用工具（覆盖 READ_ONLY + WRITE 分组）
+const registerAllMockTools = () => {
+  // READ_ONLY_TOOLS
+  for (const name of READ_ONLY_TOOLS) {
+    registerTool(makeMockTool(name));
+  }
+  // WRITE_TOOLS 中多出的写工具
+  for (const name of WRITE_TOOLS) {
+    if (!READ_ONLY_TOOLS.includes(name)) {
+      registerTool(makeMockTool(name));
+    }
+  }
+};
+
+const makeToolCall = (name: string): AgentToolCall => ({
+  id: `call_${name}`,
+  name,
+  arguments: {},
+});
+
+const makeContext = (permissionMode: 'ask' | 'edit'): AgentContext => ({
+  projectId: 'proj_test',
+  permissionMode,
+});
+
+beforeEach(() => {
+  resetTools();
+  registerAllMockTools();
+});
+
+// ============================================================================
+// executeToolCall — ask 模式权限隔离
+// ============================================================================
+
+describe('executeToolCall — ask 模式（只读）', () => {
+  const askCtx = makeContext('ask');
+
+  it('ask 模式允许执行只读工具（search_docs）', async () => {
+    const result = await executeToolCall(makeToolCall('search_docs'), askCtx);
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('search_docs executed');
+  });
+
+  it('ask 模式允许执行只读工具（get_document）', async () => {
+    const result = await executeToolCall(makeToolCall('get_document'), askCtx);
+    expect(result.success).toBe(true);
+  });
+
+  it('ask 模式允许执行只读工具（list_documents）', async () => {
+    const result = await executeToolCall(makeToolCall('list_documents'), askCtx);
+    expect(result.success).toBe(true);
+  });
+
+  it('ask 模式允许执行只读工具（get_current_project）', async () => {
+    const result = await executeToolCall(makeToolCall('get_current_project'), askCtx);
+    expect(result.success).toBe(true);
+  });
+
+  it('ask 模式禁止执行写工具（create_document）', async () => {
+    const result = await executeToolCall(makeToolCall('create_document'), askCtx);
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('权限不足');
+    expect(result.content).toContain('Ask');
+    expect(result.error).toContain('create_document');
+  });
+
+  it('ask 模式禁止执行写工具（edit_document）', async () => {
+    const result = await executeToolCall(makeToolCall('edit_document'), askCtx);
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('权限不足');
+  });
+
+  it('ask 模式禁止执行写工具（update_document）', async () => {
+    const result = await executeToolCall(makeToolCall('update_document'), askCtx);
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('权限不足');
+  });
+
+  it('ask 模式禁止执行写工具（update_project）', async () => {
+    const result = await executeToolCall(makeToolCall('update_project'), askCtx);
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('权限不足');
+  });
+
+  it('ask 模式禁止消息中提示用户切换到 Edit 模式', async () => {
+    const result = await executeToolCall(makeToolCall('create_document'), askCtx);
+    expect(result.content).toContain('切换到Edit模式');
+  });
+});
+
+// ============================================================================
+// executeToolCall — edit 模式权限放通
+// ============================================================================
+
+describe('executeToolCall — edit 模式（可写）', () => {
+  const editCtx = makeContext('edit');
+
+  it('edit 模式允许执行只读工具', async () => {
+    const result = await executeToolCall(makeToolCall('search_docs'), editCtx);
+    expect(result.success).toBe(true);
+  });
+
+  it('edit 模式允许执行写工具（create_document）', async () => {
+    const result = await executeToolCall(makeToolCall('create_document'), editCtx);
+    expect(result.success).toBe(true);
+  });
+
+  it('edit 模式允许执行写工具（edit_document）', async () => {
+    const result = await executeToolCall(makeToolCall('edit_document'), editCtx);
+    expect(result.success).toBe(true);
+  });
+
+  it('edit 模式允许执行写工具（update_document）', async () => {
+    const result = await executeToolCall(makeToolCall('update_document'), editCtx);
+    expect(result.success).toBe(true);
+  });
+
+  it('edit 模式允许执行写工具（update_project）', async () => {
+    const result = await executeToolCall(makeToolCall('update_project'), editCtx);
+    expect(result.success).toBe(true);
+  });
+});
+
+// ============================================================================
+// executeToolCall — 边界情况
+// ============================================================================
+
+describe('executeToolCall — 边界情况', () => {
+  it('调用未注册的工具返回错误', async () => {
+    const result = await executeToolCall(makeToolCall('nonexistent_tool'), makeContext('edit'));
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('未知工具');
+  });
+
+  it('permissionMode 为 undefined 时默认按 edit 模式处理', async () => {
+    const ctx: AgentContext = { projectId: 'proj_test' }; // 无 permissionMode
+    const result = await executeToolCall(makeToolCall('create_document'), ctx);
+    // permissionMode !== 'edit' → ask 模式 → 应被拒绝
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('权限不足');
+  });
+});
+
+// ============================================================================
+// toolsToFunctionSchema — allowedTools 过滤
+// ============================================================================
+
+describe('toolsToFunctionSchema — allowedTools 过滤', () => {
+  it('无 allowedTools 时返回全部注册工具', () => {
+    const schemas = toolsToFunctionSchema();
+    const names = schemas.map((s) => s.function.name);
+    expect(names).toHaveLength(WRITE_TOOLS.length);
+    for (const tool of WRITE_TOOLS) {
+      expect(names).toContain(tool);
+    }
+  });
+
+  it('传入 READ_ONLY_TOOLS 时只返回只读工具', () => {
+    const schemas = toolsToFunctionSchema(READ_ONLY_TOOLS);
+    const names = schemas.map((s) => s.function.name);
+    expect(names).toHaveLength(READ_ONLY_TOOLS.length);
+    for (const tool of READ_ONLY_TOOLS) {
+      expect(names).toContain(tool);
+    }
+    // 不应包含写工具
+    expect(names).not.toContain('create_document');
+    expect(names).not.toContain('edit_document');
+    expect(names).not.toContain('update_document');
+  });
+
+  it('传入 WRITE_TOOLS 时返回全部工具', () => {
+    const schemas = toolsToFunctionSchema(WRITE_TOOLS);
+    const names = schemas.map((s) => s.function.name);
+    expect(names).toHaveLength(WRITE_TOOLS.length);
+  });
+
+  it('传入空数组时返回空列表', () => {
+    const schemas = toolsToFunctionSchema([]);
+    expect(schemas).toHaveLength(0);
+  });
+
+  it('生成的 schema 结构正确（type=function）', () => {
+    const schemas = toolsToFunctionSchema(['search_docs']);
+    expect(schemas).toHaveLength(1);
+    expect(schemas[0].type).toBe('function');
+    expect(schemas[0].function.name).toBe('search_docs');
+    expect(schemas[0].function.parameters).toBeDefined();
+  });
+});
+
+// ============================================================================
+// READ_ONLY_TOOLS / WRITE_TOOLS 常量不变式
+// ============================================================================
+
+describe('READ_ONLY_TOOLS / WRITE_TOOLS 常量不变式', () => {
+  it('WRITE_TOOLS 包含所有 READ_ONLY_TOOLS', () => {
+    for (const tool of READ_ONLY_TOOLS) {
+      expect(WRITE_TOOLS).toContain(tool);
+    }
+  });
+
+  it('WRITE_TOOLS 额外包含写工具', () => {
+    const writeOnly = WRITE_TOOLS.filter((t) => !READ_ONLY_TOOLS.includes(t));
+    expect(writeOnly).toContain('create_document');
+    expect(writeOnly).toContain('edit_document');
+    expect(writeOnly).toContain('update_document');
+    expect(writeOnly).toContain('update_project');
+  });
+
+  it('READ_ONLY_TOOLS 不包含任何写工具', () => {
+    expect(READ_ONLY_TOOLS).not.toContain('create_document');
+    expect(READ_ONLY_TOOLS).not.toContain('edit_document');
+    expect(READ_ONLY_TOOLS).not.toContain('update_document');
+    expect(READ_ONLY_TOOLS).not.toContain('update_project');
+  });
+});

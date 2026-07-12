@@ -37,6 +37,13 @@ vi.mock('../src/utils/logger.js', () => ({
   },
 }));
 
+// Mock skill-registry 避免 DB 查询
+vi.mock('../src/agents/skills/skill-registry.js', () => ({
+  registerConvStateUpdater: vi.fn(),
+  getDefaultAttachedSkillIds: vi.fn(() => []),
+  resolveForConversation: vi.fn(() => []),
+}));
+
 import {
   getOrCreateConvState,
   createNewConvState,

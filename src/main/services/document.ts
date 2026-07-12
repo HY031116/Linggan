@@ -4,10 +4,7 @@ import { query, queryOne, run } from '../db.js';
 import { logger } from '../../utils/logger.js';
 import { getStoragePaths } from '../../config/index.js';
 import { indexDocument, removeDocumentChunks } from '../../services/doc-chunks.js';
-import {
-  triggerSummaryExtraction,
-  removeSummary,
-} from '../../services/doc-summary.js';
+import { triggerSummaryExtraction, removeSummary } from '../../services/doc-summary.js';
 import { generateId } from './id.js';
 import { getProjectById } from './project.js';
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { LLMMessage } from '../src/services/llm.js';
+import type { LLMMessage, ToolCall } from '../src/services/llm.js';
 import type { ConversationState } from '../src/main/ipc/conversation-state.js';
 
 // Mock document service（避免真实 DB/文件 IO）
@@ -65,6 +65,12 @@ const makeDoc = (id: string, projectId = 'proj_test') => ({
 // 每条约 30 token（100 个 'x' + 序号 + 元数据开销），用于快速构造超预算场景
 const fillLong = (n: number): LLMMessage[] =>
   Array.from({ length: n }, (_, i) => ({ role: 'user', content: 'x'.repeat(100) + i }));
+
+const makeToolCall = (id: string): ToolCall => ({
+  id,
+  type: 'function',
+  function: { name: 'get_document', arguments: '{"doc_id":"d1"}' },
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -244,5 +250,167 @@ describe('buildContextMessages — token 预算截断', () => {
     const conv = makeConv({ messages });
     const result = buildContextMessages(conv, null, undefined);
     expect(result[0].role).toBe('system');
+  });
+});
+
+describe('buildContextMessages — 截断后 tool 消息对完整性保护', () => {
+  // 默认 config: window=200, ratio=0.3 → budget=140, system≈8 → 历史预算≈132
+  // fillLong 每条约 30 token
+
+  it('G1: 截断切断 assistant(tool_calls) 时，移除开头的孤立 tool 消息', () => {
+    // 构造：assistant(tool_calls) + 大量填充 + tool(result)
+    // 截断会把 assistant 切到窗口外，tool 留在窗口内开头 → 孤儿
+    const messages: LLMMessage[] = [
+      { role: 'system', content: 'sys' },
+      { role: 'assistant', content: null, tool_calls: [makeToolCall('tc1')] },
+      ...fillLong(6), // 6×30=180 token，远超预算
+      { role: 'tool', content: 'tool result', tool_call_id: 'tc1' },
+    ];
+    const conv = makeConv({ messages });
+    const result = buildContextMessages(conv, null, undefined);
+    // 结果中不应有孤立的 tool 消息
+    const toolMsgs = result.filter((m) => m.role === 'tool');
+    expect(toolMsgs).toHaveLength(0);
+  });
+
+  it('G2: 截断切断 tool(result) 时，移除开头的孤立 assistant(tool_calls)', () => {
+    // 构造：大量填充 + assistant(tool_calls) + tool(result)
+    // 截断恰好把 assistant 留在窗口开头，tool 被切掉 → 孤立
+    const messages: LLMMessage[] = [
+      { role: 'system', content: 'sys' },
+      ...fillLong(3), // 3×30=90 token
+      { role: 'assistant', content: null, tool_calls: [makeToolCall('tc1')] },
+      { role: 'tool', content: 'tool result', tool_call_id: 'tc1' },
+      ...fillLong(3), // 再 90 token，总 180+ > 132
+    ];
+    const conv = makeConv({ messages });
+    const result = buildContextMessages(conv, null, undefined);
+    // 开头不应是孤立的 assistant(tool_calls)
+    const assistantWithToolCalls = result.filter(
+      (m) => m.role === 'assistant' && m.tool_calls?.length,
+    );
+    // 如果有 assistant(tool_calls)，必须有配对的 tool 消息
+    for (const a of assistantWithToolCalls) {
+      for (const tc of a.tool_calls!) {
+        const hasPair = result.some(
+          (m) => m.role === 'tool' && m.tool_call_id === tc.id,
+        );
+        expect(hasPair).toBe(true);
+      }
+    }
+  });
+
+  it('G3: 配对完整的 tool 消息在截断后不被移除', () => {
+    // 构造：填充 + assistant(tool_calls) + tool(result) + 填充
+    // 截断保留最近的消息，assistant+tool 对在保留范围内
+    const messages: LLMMessage[] = [
+      { role: 'system', content: 'sys' },
+      ...fillLong(2),
+      { role: 'assistant', content: null, tool_calls: [makeToolCall('tc1')] },
+      { role: 'tool', content: 'result', tool_call_id: 'tc1' },
+      { role: 'user', content: 'question' },
+    ];
+    const conv = makeConv({ messages });
+    const result = buildContextMessages(conv, null, undefined);
+    // assistant+tool 对应完整保留
+    expect(result.some((m) => m.role === 'assistant' && m.tool_calls?.length)).toBe(true);
+    expect(result.some((m) => m.role === 'tool' && m.tool_call_id === 'tc1')).toBe(true);
+  });
+
+  it('G4: 多 tool_call 部分配对时移除整组', () => {
+    // 构造：assistant(tc1, tc2) + tool(tc1) + 大量填充
+    // 截断后只剩 tool(tc1)，其配对 assistant 被切掉 → 孤儿
+    const messages: LLMMessage[] = [
+      { role: 'system', content: 'sys' },
+      { role: 'assistant', content: null, tool_calls: [makeToolCall('tc1'), makeToolCall('tc2')] },
+      { role: 'tool', content: 'result1', tool_call_id: 'tc1' },
+      { role: 'tool', content: 'result2', tool_call_id: 'tc2' },
+      ...fillLong(6),
+    ];
+    const conv = makeConv({ messages });
+    const result = buildContextMessages(conv, null, undefined);
+    // 不应有孤立的 tool 消息
+    const toolMsgs = result.filter((m) => m.role === 'tool');
+    for (const t of toolMsgs) {
+      const hasPair = result.some(
+        (m) => m.role === 'assistant' && m.tool_calls?.some((tc) => tc.id === t.tool_call_id),
+      );
+      expect(hasPair).toBe(true);
+    }
+  });
+});
+
+describe('buildContextMessages — system 溢出分支', () => {
+  it('H1: system 占满预算时仅保留最近一条非 tool 消息', () => {
+    // 超长 system 占满预算，历史中末尾是 tool 消息
+    mockGetConfig.mockReturnValue({
+      llm: { context_window: 50, context_reserve_ratio: 0.1 },
+    });
+    const huge = 'x'.repeat(200);
+    const messages: LLMMessage[] = [
+      { role: 'system', content: huge },
+      { role: 'user', content: 'question' },
+      { role: 'assistant', content: null, tool_calls: [makeToolCall('tc1')] },
+      { role: 'tool', content: 'result', tool_call_id: 'tc1' },
+    ];
+    const conv = makeConv({ messages });
+    const result = buildContextMessages(conv, null, undefined);
+    // system 保留
+    expect(result[0].role).toBe('system');
+    // 不应包含孤立的 tool 消息（takeSafeHead 跳过 tool）
+    expect(result.some((m) => m.role === 'tool')).toBe(false);
+    // 应保留最近一条非 tool 消息
+    if (result.length > 1) {
+      expect(result[1].role).not.toBe('tool');
+    }
+  });
+
+  it('H2: system 占满预算且历史全为 tool 消息时仅返回 system', () => {
+    mockGetConfig.mockReturnValue({
+      llm: { context_window: 50, context_reserve_ratio: 0.1 },
+    });
+    const huge = 'x'.repeat(200);
+    const messages: LLMMessage[] = [
+      { role: 'system', content: huge },
+      { role: 'tool', content: 'result1', tool_call_id: 'tc1' },
+      { role: 'tool', content: 'result2', tool_call_id: 'tc2' },
+    ];
+    const conv = makeConv({ messages });
+    const result = buildContextMessages(conv, null, undefined);
+    expect(result).toHaveLength(1);
+    expect(result[0].role).toBe('system');
+  });
+});
+
+describe('buildContextMessages — 无 system 退化分支', () => {
+  it('I1: 无 system 时按 token 预算从最近向最远保留', () => {
+    // 不注入任何上下文（projectId=null, 无附件, 无当前文档）
+    // conv.messages 中无 system → buildContextMessages 不会自动创建 system
+    const messages: LLMMessage[] = [...fillLong(6)];
+    const conv = makeConv({ messages });
+    const result = buildContextMessages(conv, null, undefined);
+    // 全部 6 条约 180 token > budget 140 → 截断
+    expect(result.length).toBeLessThan(6);
+    // 保留最近的消息
+    expect(result[result.length - 1].content).toBe(messages[messages.length - 1].content);
+  });
+
+  it('I2: 无 system 时截断后不产生孤儿 tool 消息', () => {
+    // 无 system，构造 tool 消息在截断边界
+    const messages: LLMMessage[] = [
+      { role: 'assistant', content: null, tool_calls: [makeToolCall('tc1')] },
+      ...fillLong(6),
+      { role: 'tool', content: 'result', tool_call_id: 'tc1' },
+    ];
+    const conv = makeConv({ messages });
+    const result = buildContextMessages(conv, null, undefined);
+    // 不应有孤立的 tool 消息
+    const toolMsgs = result.filter((m) => m.role === 'tool');
+    for (const t of toolMsgs) {
+      const hasPair = result.some(
+        (m) => m.role === 'assistant' && m.tool_calls?.some((tc) => tc.id === t.tool_call_id),
+      );
+      expect(hasPair).toBe(true);
+    }
   });
 });

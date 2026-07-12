@@ -6,7 +6,10 @@ import {
   createConversation as createConvService,
 } from '../services/conversation.js';
 import type { GuideState } from '../../agents/gdd-generator.js';
-import { registerConvStateUpdater, getDefaultAttachedSkillIds } from '../../agents/skills/skill-registry.js';
+import {
+  registerConvStateUpdater,
+  getDefaultAttachedSkillIds,
+} from '../../agents/skills/skill-registry.js';
 
 type GuideMode = 'none' | 'guide';
 export type PermissionMode = 'ask' | 'edit';

@@ -4,6 +4,7 @@ import { getConfig, saveConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
 import { toErrorMessage } from '../../utils/error.js';
 import { LLMProvider, resetLLMProvider } from '../../services/llm.js';
+import { isAuthProvider } from '../../services/providers.js';
 import { validateIpcInput } from './validate.js';
 import { pickDirectory } from './dialog-helper.js';
 
@@ -37,6 +38,7 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
     const result = validateIpcInput(
       z
         .object({
+          provider: z.string().optional(),
           api_key: z.string().optional(),
           base_url: z.string().optional(),
           model: z.string().optional(),
@@ -48,7 +50,12 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
     const llmConfig = result.data;
     try {
       const currentConfig = getConfig();
+      const testProvider =
+        llmConfig?.provider !== undefined && llmConfig.provider !== null
+          ? llmConfig.provider
+          : currentConfig.llm.provider;
       const testConfig = {
+        provider: testProvider,
         api_key:
           llmConfig?.api_key !== undefined && llmConfig.api_key !== null
             ? llmConfig.api_key
@@ -64,7 +71,8 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
         temperature: 0,
       };
 
-      if (!testConfig.api_key || !testConfig.api_key.trim()) {
+      // Ollama 等无鉴权 provider 允许空 API Key
+      if (isAuthProvider(testProvider) && (!testConfig.api_key || !testConfig.api_key.trim())) {
         return { success: false, error: '请先填写 API Key' };
       }
 

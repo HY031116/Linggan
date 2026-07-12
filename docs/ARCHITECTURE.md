@@ -375,7 +375,7 @@ createWindow（创建无边框窗口frame:false，加载index.html）
 
 ### 4.3 LLM 上下文构建规则
 
-- **历史滑动窗口**: 最多保留最近 20 条消息（不含 system），截断时确保孤立 tool 消息不残留（回溯补全或过滤）
+- **Token 预算截断**: 历史消息预算 = `context_window × (1 - context_reserve_ratio)`，system 消息始终保留，历史消息从最近向最远累加直至预算耗尽；截断后迭代清理孤立 tool 消息（移除无配对 assistant 的 tool 结果、移除有未配对 tool_call_id 的 assistant）
 - **系统 Prompt 动态注入**:
   - 当前日期替换 `{{CURRENT_DATE}}`
   - 当前权限模式提示（ask/edit）

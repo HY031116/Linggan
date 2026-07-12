@@ -8,12 +8,28 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { SkillFrontmatterSchema, type Skill, type SkillMeta, type SkillSource } from './skill-types.js';
+import {
+  SkillFrontmatterSchema,
+  type Skill,
+  type SkillMeta,
+  type SkillSource,
+} from './skill-types.js';
 import { getDataPath } from '../../config/index.js';
 import { query, queryOne, run } from '../../main/db.js';
 import { logger } from '../../utils/logger.js';
 
-const EXECUTABLE_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.ts', '.py', '.sh', '.bat', '.cmd', '.ps1', '.exe']);
+const EXECUTABLE_EXTENSIONS = new Set([
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.ts',
+  '.py',
+  '.sh',
+  '.bat',
+  '.cmd',
+  '.ps1',
+  '.exe',
+]);
 
 /**
  * 校验 skillId 的安全性（防止路径遍历）
@@ -43,13 +59,14 @@ export const getSkillsDir = (): string => {
 
 /** 将名称转为 URL 安全的 skill id */
 export const slugify = (name: string): string => {
-  return name
-    .toLowerCase()
-    .trim()
-    .replace(/[^\w\u4e00-\u9fa5-]+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
-    || `skill-${Date.now()}`;
+  return (
+    name
+      .toLowerCase()
+      .trim()
+      .replace(/[^\w\u4e00-\u9fa5-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '') || `skill-${Date.now()}`
+  );
 };
 
 /** 检测 skill 目录是否含可执行脚本 */
@@ -80,7 +97,9 @@ const detectSource = (frontmatter: { author?: string }): SkillSource => {
 };
 
 /** 解析 SKILL.md 文件（frontmatter + 正文） */
-const parseSkillFile = (filePath: string): { frontmatter: Record<string, unknown>; content: string } | null => {
+const parseSkillFile = (
+  filePath: string,
+): { frontmatter: Record<string, unknown>; content: string } | null => {
   try {
     const raw = fs.readFileSync(filePath, 'utf-8');
     const fmMatch = raw.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
@@ -98,7 +117,11 @@ const parseSkillFile = (filePath: string): { frontmatter: Record<string, unknown
         let val: unknown = match[2].trim();
         // 处理 tags: [a, b, c] 格式
         if (typeof val === 'string' && val.startsWith('[') && val.endsWith(']')) {
-          val = val.slice(1, -1).split(',').map((s) => s.trim()).filter(Boolean);
+          val = val
+            .slice(1, -1)
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
         }
         frontmatter[key] = val;
       }
@@ -211,8 +234,15 @@ export const scanSkills = (): SkillMeta[] => {
          contains_scripts = excluded.contains_scripts,
          file_mtime = excluded.file_mtime,
          updated_at = excluded.updated_at`,
-      [skill.id, skill.name, skill.description, skill.containsScripts ? 1 : 0,
-       dbRow?.default_attached ?? 0, skill.fileMtime, skill.updatedAt],
+      [
+        skill.id,
+        skill.name,
+        skill.description,
+        skill.containsScripts ? 1 : 0,
+        dbRow?.default_attached ?? 0,
+        skill.fileMtime,
+        skill.updatedAt,
+      ],
     );
     logger.debug({ skillId, skillName: skill.name }, 'skill 已扫描并更新');
   }
@@ -290,11 +320,7 @@ export const writeSkillFile = (
     fs.mkdirSync(skillDir, { recursive: true });
   }
 
-  const fmLines = [
-    '---',
-    `name: ${name}`,
-    `description: ${description}`,
-  ];
+  const fmLines = ['---', `name: ${name}`, `description: ${description}`];
   if (version) fmLines.push(`version: ${version}`);
   if (author) fmLines.push(`author: ${author}`);
   if (tags && tags.length > 0) fmLines.push(`tags: [${tags.join(', ')}]`);

@@ -1,5 +1,6 @@
 import { getConfig } from '../config/index.js';
 import { logger } from '../utils/logger.js';
+import { isAuthProvider } from './providers.js';
 
 export type LLMMessageRole = 'system' | 'user' | 'assistant' | 'tool';
 
@@ -85,6 +86,7 @@ export interface StreamResult {
 }
 
 interface LLMProviderConfig {
+  provider: string;
   api_key: string;
   base_url: string;
   model: string;
@@ -98,6 +100,7 @@ export class LLMProvider {
   constructor() {
     const appConfig = getConfig();
     this.config = {
+      provider: appConfig.llm.provider,
       api_key: appConfig.llm.api_key,
       base_url: appConfig.llm.base_url,
       model: appConfig.llm.model,
@@ -108,6 +111,24 @@ export class LLMProvider {
 
   updateConfig(config: Partial<LLMProviderConfig>) {
     this.config = { ...this.config, ...config };
+  }
+
+  /**
+   * 根据 provider 与 api_key 动态构建请求头。
+   * - 需要鉴权的 provider：始终携带 Authorization: Bearer
+   * - Ollama 等无鉴权 provider 且 api_key 为空：省略 Authorization 头，避免发送空 Bearer
+   * - 无鉴权 provider 但用户显式填写了 api_key：仍携带（兼容某些 Ollama 代理场景）
+   */
+  private buildHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    const needsAuth = isAuthProvider(this.config.provider);
+    const hasKey = !!this.config.api_key.trim();
+    if (needsAuth || hasKey) {
+      headers['Authorization'] = `Bearer ${this.config.api_key}`;
+    }
+    return headers;
   }
 
   async chat(messages: LLMMessage[], options: LLMOptions = {}): Promise<LLMResponse> {
@@ -148,10 +169,7 @@ export class LLMProvider {
 
         const response = await fetch(url, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${this.config.api_key}`,
-          },
+          headers: this.buildHeaders(),
           body: JSON.stringify(payload),
           signal: combinedSignal,
         });
@@ -252,10 +270,7 @@ export class LLMProvider {
 
         const response = await fetch(url, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${this.config.api_key}`,
-          },
+          headers: this.buildHeaders(),
           body: JSON.stringify(payload),
           signal: combinedSignal,
         });

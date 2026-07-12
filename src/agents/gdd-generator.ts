@@ -241,12 +241,13 @@ export const generateGDDStream = async (
 
     // 构建项目级设计约束（用于跨文档一致性）
     // 排除当前正在生成的文档（docId 此时为 null，无排除）
-    const constraintsContext = projectId
-      ? buildConstraintsContext(projectId, [])
-      : '';
+    const constraintsContext = projectId ? buildConstraintsContext(projectId, []) : '';
 
     if (constraintsContext) {
-      logger.info({ projectId, constraintsLength: constraintsContext.length }, '已注入项目设计约束');
+      logger.info(
+        { projectId, constraintsLength: constraintsContext.length },
+        '已注入项目设计约束',
+      );
     }
 
     const systemPrompt = buildGeneratePrompt(templateId, userDescription, constraintsContext);

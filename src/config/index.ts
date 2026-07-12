@@ -7,7 +7,7 @@ const ConfigSchema = z
   .object({
     llm: z
       .object({
-        provider: z.string().default('deepseek'),
+        provider: z.enum(['deepseek', 'openai', 'ollama', 'custom']).default('deepseek'),
         api_key: z.string().default(''),
         base_url: z.string().default('https://api.deepseek.com'),
         model: z.string().default('deepseek-chat'),

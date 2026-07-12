@@ -246,10 +246,7 @@ export const extractSummary = async (
       updated_at: new Date().toISOString(),
     };
 
-    logger.info(
-      { docId, settingCount: parsed.key_settings.length },
-      '文档摘要已提取并保存',
-    );
+    logger.info({ docId, settingCount: parsed.key_settings.length }, '文档摘要已提取并保存');
     return result;
   } catch (error) {
     if (isAbortError(error)) {
@@ -264,10 +261,7 @@ export const extractSummary = async (
 /**
  * 异步触发摘要提取（不阻塞主流程，失败仅记日志）
  */
-export const triggerSummaryExtraction = (
-  docId: string,
-  versionId?: string | null,
-): void => {
+export const triggerSummaryExtraction = (docId: string, versionId?: string | null): void => {
   extractSummary(docId, versionId).catch((e) =>
     logger.error({ error: e, docId }, '异步摘要提取异常'),
   );
@@ -294,9 +288,7 @@ export const getProjectSummaries = (
   );
 
   const excludeSet = new Set(excludeDocIds);
-  return rows
-    .filter((r) => !excludeSet.has(r.doc_id))
-    .map(rowToSummary);
+  return rows.filter((r) => !excludeSet.has(r.doc_id)).map(rowToSummary);
 };
 
 /**
@@ -428,9 +420,7 @@ export const validateConsistency = async (
 /**
  * 将冲突列表格式化为用户可读的提示文本
  */
-export const formatConflictsForUser = (
-  conflicts: ConsistencyConflict[],
-): string => {
+export const formatConflictsForUser = (conflicts: ConsistencyConflict[]): string => {
   if (conflicts.length === 0) return '';
 
   const critical = conflicts.filter((c) => c.severity === 'critical');

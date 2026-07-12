@@ -432,15 +432,32 @@
                 <i aria-hidden="true" data-lucide="sparkles" class="icon-18"></i>
               </div>
               <div class="settings-intro-text">
-                <div class="settings-intro-title">使用 DeepSeek AI 驱动</div>
-                <div class="settings-intro-desc">
+                <div class="settings-intro-title" id="cfgProviderTitle">使用 DeepSeek AI 驱动</div>
+                <div class="settings-intro-desc" id="cfgProviderDesc">
                   推荐使用 DeepSeek，首充 10 元可用数月，性价比高。你的 API Key
                   和数据都存储在本地，不会上传到第三方服务器。
                 </div>
               </div>
             </div>
             <div class="form-group">
-              <label for="cfgApiKey">API Key <span class="label-badge">必填</span></label>
+              <label for="cfgProvider">AI 服务商</label>
+              <select
+                id="cfgProvider"
+                onchange="onProviderChange()"
+                autocomplete="off"
+              >
+                <option value="deepseek">DeepSeek</option>
+                <option value="openai">OpenAI</option>
+                <option value="ollama">Ollama（本地）</option>
+                <option value="custom">自定义</option>
+              </select>
+              <div class="form-hint" id="cfgProviderHint">推荐，首充 10 元可用数月，性价比高</div>
+            </div>
+            <div class="form-group" id="cfgApiKeyGroup">
+              <label for="cfgApiKey">
+                API Key
+                <span class="label-badge" id="cfgApiKeyBadge">必填</span>
+              </label>
               <div style="display: flex; gap: var(--space-2)">
                 <input
                   type="password"
@@ -452,6 +469,7 @@
                 <button
                   type="button"
                   class="btn-secondary-sm"
+                  id="cfgApiKeyLink"
                   onclick="window.api.app.openExternal('https://platform.deepseek.com/api_keys')"
                   style="white-space: nowrap"
                 >
@@ -459,7 +477,7 @@
                   获取 Key
                 </button>
               </div>
-              <div class="form-hint">
+              <div class="form-hint" id="cfgApiKeyHint">
                 前往
                 <a
                   href="#"

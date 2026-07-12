@@ -7,7 +7,15 @@
  * - getContent：获取单个 skill 正文用于注入
  */
 import type { Skill, SkillMeta } from './skill-types.js';
-import { scanSkills, loadSkillContent, writeSkillFile, deleteSkillDir, slugify, getSkillsDir, validateSkillId } from './skill-loader.js';
+import {
+  scanSkills,
+  loadSkillContent,
+  writeSkillFile,
+  deleteSkillDir,
+  slugify,
+  getSkillsDir,
+  validateSkillId,
+} from './skill-loader.js';
 import { query, queryOne, run } from '../../main/db.js';
 import { logger } from '../../utils/logger.js';
 import fs from 'fs';
@@ -56,7 +64,7 @@ export const listSkills = (conversationId?: string): SkillMetaWithConv[] => {
   // 标记当前对话已挂接的 skill
   const activeIds = getConversationSkillIds(conversationId);
   return skills.map((s) => ({ ...s, activeInConv: activeIds.includes(s.id) }));
-}
+};
 
 /** 获取对话级挂接的 skill ID 列表 */
 export const getConversationSkillIds = (conversationId: string): string[] => {
@@ -72,10 +80,10 @@ export const setConversationSkills = (conversationId: string, skillIds: string[]
   for (const id of skillIds) validateSkillId(id);
   run('DELETE FROM conversation_skills WHERE conversation_id = ?', [conversationId]);
   for (const skillId of skillIds) {
-    run(
-      'INSERT OR IGNORE INTO conversation_skills (conversation_id, skill_id) VALUES (?, ?)',
-      [conversationId, skillId],
-    );
+    run('INSERT OR IGNORE INTO conversation_skills (conversation_id, skill_id) VALUES (?, ?)', [
+      conversationId,
+      skillId,
+    ]);
   }
   // 同步更新内存中的 ConversationState.activeSkillIds
   if (convStateUpdater) {
@@ -86,19 +94,14 @@ export const setConversationSkills = (conversationId: string, skillIds: string[]
 
 /** 获取默认挂接集 */
 export const getDefaultAttachedSkillIds = (): string[] => {
-  const rows = query<{ id: string }>(
-    'SELECT id FROM skills WHERE default_attached = 1',
-  );
+  const rows = query<{ id: string }>('SELECT id FROM skills WHERE default_attached = 1');
   return rows.map((r) => r.id);
 };
 
 /** 设置/取消默认挂接 */
 export const setDefaultAttached = (skillId: string, attached: boolean): SkillMeta | null => {
   validateSkillId(skillId);
-  run(
-    'UPDATE skills SET default_attached = ? WHERE id = ?',
-    [attached ? 1 : 0, skillId],
-  );
+  run('UPDATE skills SET default_attached = ? WHERE id = ?', [attached ? 1 : 0, skillId]);
   const row = queryOne<SkillDbRow>(
     `SELECT id, name, description, contains_scripts, default_attached, file_mtime, updated_at
      FROM skills WHERE id = ?`,
@@ -114,7 +117,10 @@ export const setDefaultAttached = (skillId: string, attached: boolean): SkillMet
  * 用于 agent.ts 注入 system prompt。
  * 优先使用对话级挂接（activeSkillIds），若传入则为空则使用默认挂接集。
  */
-export const resolveForConversation = (conversationId?: string, activeSkillIds?: string[]): Skill[] => {
+export const resolveForConversation = (
+  conversationId?: string,
+  activeSkillIds?: string[],
+): Skill[] => {
   let skillIds: string[];
   if (activeSkillIds && activeSkillIds.length > 0) {
     skillIds = activeSkillIds;
@@ -168,15 +174,17 @@ export const createSkill = (
 
   return {
     id: skillId,
-    meta: meta ? dbRowToMeta(meta) : {
-      id: skillId,
-      name,
-      description,
-      containsScripts: false,
-      defaultAttached: false,
-      fileMtime: 0,
-      updatedAt: Date.now(),
-    },
+    meta: meta
+      ? dbRowToMeta(meta)
+      : {
+          id: skillId,
+          name,
+          description,
+          containsScripts: false,
+          defaultAttached: false,
+          fileMtime: 0,
+          updatedAt: Date.now(),
+        },
   };
 };
 

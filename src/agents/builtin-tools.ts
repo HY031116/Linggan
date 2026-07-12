@@ -6,7 +6,11 @@ import {
   createDocument,
   updateDocument,
 } from '../main/services/document.js';
-import { getProjectById, updateProject as updateProjectService, getProjectByName } from '../main/services/project.js';
+import {
+  getProjectById,
+  updateProject as updateProjectService,
+  getProjectByName,
+} from '../main/services/project.js';
 import { semanticSearch } from '../services/doc-chunks.js';
 import { logger } from '../utils/logger.js';
 import { toErrorMessage } from '../utils/error.js';
@@ -687,7 +691,8 @@ const registerUpdateProjectTool = (): void => {
         {
           name: 'name',
           type: 'string',
-          description: '新的项目名称。如果不想修改名称，不要传此参数。注意：项目名称不能与其它项目重复。',
+          description:
+            '新的项目名称。如果不想修改名称，不要传此参数。注意：项目名称不能与其它项目重复。',
           required: false,
         },
         {
@@ -770,7 +775,8 @@ const registerUpdateProjectTool = (): void => {
 
         const updated = getProjectById(context.projectId);
         const changedFields: string[] = [];
-        if (newName !== undefined) changedFields.push(`名称：${existingProject.name} → ${updated?.name}`);
+        if (newName !== undefined)
+          changedFields.push(`名称：${existingProject.name} → ${updated?.name}`);
         if (newDescription !== undefined) {
           changedFields.push('描述已更新');
         }

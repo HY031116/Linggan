@@ -1051,11 +1051,118 @@ async function createProject() {
   }
 }
 
+// Provider 预设（与 src/services/providers.ts 保持一致）
+const PROVIDER_PRESETS = {
+  deepseek: {
+    requiresAuth: true,
+    defaultBaseUrl: 'https://api.deepseek.com',
+    defaultModel: 'deepseek-chat',
+    apiKeyUrl: 'https://platform.deepseek.com/api_keys',
+    label: 'DeepSeek',
+    title: '使用 DeepSeek AI 驱动',
+    desc: '推荐使用 DeepSeek，首充 10 元可用数月，性价比高。你的 API Key 和数据都存储在本地，不会上传到第三方服务器。',
+    hint: '推荐，首充 10 元可用数月，性价比高',
+    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://platform.deepseek.com/api_keys\')" style="color:var(--color-text-link)">DeepSeek 开放平台</a> 注册账号后获取 API Key',
+  },
+  openai: {
+    requiresAuth: true,
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4o-mini',
+    apiKeyUrl: 'https://platform.openai.com/api-keys',
+    label: 'OpenAI',
+    title: '使用 OpenAI 驱动',
+    desc: '通过 OpenAI 官方 API 调用 GPT 系列模型，兼容所有 OpenAI 兼容服务。',
+    hint: '官方协议，兼容所有 OpenAI 兼容服务',
+    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://platform.openai.com/api-keys\')" style="color:var(--color-text-link)">OpenAI Platform</a> 获取 API Key',
+  },
+  ollama: {
+    requiresAuth: false,
+    defaultBaseUrl: 'http://localhost:11434/v1',
+    defaultModel: 'qwen2.5:7b',
+    apiKeyUrl: null,
+    label: 'Ollama（本地）',
+    title: '使用 Ollama 本地模型',
+    desc: '完全本地运行，无需联网，无需 API Key。需先安装 Ollama 并拉取模型（如 qwen2.5:7b）。',
+    hint: '本地部署，无需联网，需先安装 Ollama 并拉取模型',
+    apiKeyHint: 'Ollama 本地部署无需 API Key，留空即可',
+  },
+  custom: {
+    requiresAuth: true,
+    defaultBaseUrl: '',
+    defaultModel: '',
+    apiKeyUrl: null,
+    label: '自定义',
+    title: '自定义 AI 服务',
+    desc: '手动填写所有参数，适用于其他 OpenAI 兼容服务（如 Azure OpenAI、vLLM 等）。',
+    hint: '手动填写所有参数，适用于其他 OpenAI 兼容服务',
+    apiKeyHint: '填写你的服务提供商提供的 API Key',
+  },
+};
+
+/** Provider 选择器联动：切换时更新默认值、intro 卡片、API Key 必填状态 */
+function onProviderChange() {
+  const provider = $('cfgProvider').value;
+  const preset = PROVIDER_PRESETS[provider] || PROVIDER_PRESETS.custom;
+
+  // 更新 intro 卡片
+  $('cfgProviderTitle').textContent = preset.title;
+  $('cfgProviderDesc').textContent = preset.desc;
+  $('cfgProviderHint').textContent = preset.hint;
+
+  // 更新 API Key 区域
+  const apiKeyGroup = $('cfgApiKeyGroup');
+  const apiKeyBadge = $('cfgApiKeyBadge');
+  const apiKeyLink = $('cfgApiKeyLink');
+  const apiKeyHint = $('cfgApiKeyHint');
+
+  if (preset.requiresAuth) {
+    apiKeyGroup.style.display = '';
+    apiKeyBadge.textContent = '必填';
+    apiKeyBadge.style.display = '';
+  } else {
+    apiKeyGroup.style.display = '';
+    apiKeyBadge.textContent = '可选';
+    apiKeyBadge.style.display = '';
+  }
+
+  // 更新获取 Key 按钮
+  if (preset.apiKeyUrl) {
+    apiKeyLink.style.display = '';
+    apiKeyLink.setAttribute('onclick', `window.api.app.openExternal('${preset.apiKeyUrl}')`);
+  } else {
+    apiKeyLink.style.display = 'none';
+  }
+
+  // 更新 API Key hint
+  apiKeyHint.innerHTML = preset.apiKeyHint;
+
+  // 联动填充默认 Base URL 和 Model（仅当用户未手动修改时）
+  const baseUrlInput = $('cfgBaseUrl');
+  const modelInput = $('cfgModel');
+  // 检查当前值是否为某个预设的默认值（说明用户未手动修改）
+  const isDefault = Object.values(PROVIDER_PRESETS).some(
+    (p) => p.defaultBaseUrl === baseUrlInput.value || baseUrlInput.value === '',
+  );
+  if (isDefault || !baseUrlInput.value) {
+    baseUrlInput.value = preset.defaultBaseUrl;
+    baseUrlInput.placeholder = preset.defaultBaseUrl || 'https://…';
+  }
+  const isModelDefault = Object.values(PROVIDER_PRESETS).some(
+    (p) => p.defaultModel === modelInput.value || modelInput.value === '',
+  );
+  if (isModelDefault || !modelInput.value) {
+    modelInput.value = preset.defaultModel;
+    modelInput.placeholder = preset.defaultModel || '模型名称';
+  }
+}
+
 async function loadConfigForSettings() {
   try {
     const result = await window.api.config.get();
     if (result.success) {
       const cfg = result.data;
+      $('cfgProvider').value = cfg.llm?.provider || 'deepseek';
+      onProviderChange(); // 触发联动更新 intro 卡片和 API Key 状态
       $('cfgBaseUrl').value = cfg.llm?.base_url || 'https://api.deepseek.com';
       $('cfgApiKey').value = cfg.llm?.api_key || '';
       $('cfgModel').value = cfg.llm?.model || 'deepseek-chat';
@@ -1081,6 +1188,7 @@ async function testLLMConnection() {
     resultEl.textContent = '';
 
     const llmConfig = {
+      provider: $('cfgProvider').value,
       api_key: $('cfgApiKey').value.trim(),
       base_url: $('cfgBaseUrl').value.trim(),
       model: $('cfgModel').value.trim(),
@@ -1122,6 +1230,7 @@ async function saveSettings() {
   const exportDir = $('cfgExportDir').value.trim();
   const updates = {
     llm: {
+      provider: $('cfgProvider').value,
       base_url: $('cfgBaseUrl').value.trim(),
       api_key: apiKey,
       model: $('cfgModel').value.trim(),
@@ -1133,7 +1242,10 @@ async function saveSettings() {
   try {
     const result = await window.api.config.update(updates);
     if (result.success) {
-      state.hasLLMConfig = !!apiKey;
+      const provider = $('cfgProvider').value;
+      const preset = PROVIDER_PRESETS[provider] || PROVIDER_PRESETS.custom;
+      // Ollama 等无鉴权 provider 不需要 API Key 即可使用
+      state.hasLLMConfig = preset.requiresAuth ? !!apiKey : true;
       updateConfigWarning();
       toast('配置已保存', 'success');
       closeSettingsModal();
