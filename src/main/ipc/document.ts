@@ -212,8 +212,21 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       const baseDir = filePaths[0];
       const projectDirName = safeFileName(project.name || 'project');
       const projectDir = path.join(baseDir, projectDirName);
-      if (!fs.existsSync(projectDir)) {
+      // 直接使用 recursive mkdir（对已存在目录幂等），避免 existsSync 竞态。
+      // Windows 上目录被其他程序占用（资源管理器/编辑器/杀软）时会抛 EPERM，
+      // 需单独处理并给出可操作的提示。
+      try {
         fs.mkdirSync(projectDir, { recursive: true });
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException)?.code;
+        if (code === 'EPERM' || code === 'EACCES') {
+          return {
+            success: false,
+            error: `无法创建目录 "${projectDir}"，该位置可能被其他程序占用（如资源管理器、编辑器或杀毒软件正在扫描）。请关闭相关程序后重试，或选择其他导出位置。`,
+            code: 'DIR_LOCKED',
+          };
+        }
+        throw error;
       }
 
       const usedNames = new Set<string>();
