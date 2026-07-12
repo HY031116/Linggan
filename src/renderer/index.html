@@ -460,12 +460,11 @@
                 API Key
                 <span class="label-badge" id="cfgApiKeyBadge">必填</span>
               </label>
-              <div style="display: flex; gap: var(--space-2)">
+              <div class="input-with-button">
                 <input
                   type="password"
                   id="cfgApiKey"
                   placeholder="sk-…"
-                  style="flex: 1"
                   autocomplete="off"
                 />
                 <button
@@ -473,7 +472,6 @@
                   class="btn-secondary-sm"
                   id="cfgApiKeyLink"
                   onclick="window.api.app.openExternal('https://platform.deepseek.com/api_keys')"
-                  style="white-space: nowrap"
                 >
                   <i aria-hidden="true" data-lucide="external-link" class="icon-12"></i>
                   获取 Key
@@ -582,13 +580,12 @@
             <h4 class="settings-section-title">偏好</h4>
             <div class="form-group">
               <label for="cfgExportDir">默认导出目录</label>
-              <div style="display: flex; gap: var(--space-2)">
+              <div class="input-with-button">
                 <input
                   type="text"
                   id="cfgExportDir"
                   placeholder="未设置，默认使用系统下载目录"
                   readonly
-                  style="flex: 1"
                   autocomplete="off"
                 />
                 <button type="button" class="btn-secondary-sm" onclick="pickExportDir()">
