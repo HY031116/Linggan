@@ -1,10 +1,10 @@
-import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { query, queryOne, run } from '../db.js';
 import { logger } from '../../utils/logger.js';
 import { getStoragePaths } from '../../config/index.js';
 import { indexDocument, removeDocumentChunks } from '../../services/doc-chunks.js';
+import { generateId } from './id.js';
 
 export interface Document {
   id: string;
@@ -27,10 +27,6 @@ export interface DocVersion {
 }
 
 const MAX_VERSIONS_PER_DOC = 30;
-
-const generateId = (prefix: string = 'doc'): string => {
-  return prefix + '_' + crypto.randomUUID().replace(/-/g, '');
-};
 
 const getProjectsDir = (): string => {
   return getStoragePaths().docs_dir;

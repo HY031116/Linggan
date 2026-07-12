@@ -16,13 +16,6 @@ const getDbPath = (): string => {
   return path.join(getDataPath(), 'linggan.db');
 };
 
-export const getDatabase = (): SqlJsDatabase => {
-  if (!db) {
-    throw new Error('数据库未初始化，请先调用 initDatabase()');
-  }
-  return db;
-};
-
 const writeDbAtomic = (dbPath: string, buffer: Buffer): void => {
   const dbDir = path.dirname(dbPath);
   if (!fs.existsSync(dbDir)) {
@@ -308,7 +301,6 @@ export const run = (sql: string, params: unknown[] = []): void => {
 
 export default {
   initDatabase,
-  getDatabase,
   closeDatabase,
   query,
   queryOne,

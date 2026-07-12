@@ -1,7 +1,7 @@
-import crypto from 'crypto';
 import { query, queryOne, run } from '../db.js';
 import { logger } from '../../utils/logger.js';
 import { LLMMessage } from '../../services/llm.js';
+import { generateId } from './id.js';
 
 export interface Conversation {
   id: string;
@@ -19,10 +19,6 @@ export interface Message {
   created_at: string;
   token_count: number;
 }
-
-const generateId = (prefix: string): string => {
-  return prefix + '_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
-};
 
 export const listConversations = (projectId: string | null): Conversation[] => {
   if (projectId === null) {
@@ -194,13 +190,6 @@ export const clearConversation = (conversationId: string): boolean => {
   }
 };
 
-export const updateConversationTitle = (conversationId: string, title: string): void => {
-  run('UPDATE conversations SET title = ?, updated_at = datetime("now") WHERE id = ?', [
-    title,
-    conversationId,
-  ]);
-};
-
 export default {
   listConversations,
   getConversationById,
@@ -213,5 +202,4 @@ export default {
   addMessage,
   deleteLastMessage,
   clearConversation,
-  updateConversationTitle,
 };

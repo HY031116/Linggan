@@ -1,4 +1,4 @@
-﻿import pino from 'pino';
+import pino from 'pino';
 import { getConfig } from '../config/index.js';
 
 // 获取日志配置
@@ -27,10 +27,5 @@ export const logger = pino({
     },
   },
 });
-
-// 创建带上下文的子日志
-export const createLogger = (context: Record<string, unknown>) => {
-  return logger.child(context);
-};
 
 export default logger;

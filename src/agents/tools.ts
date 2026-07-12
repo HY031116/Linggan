@@ -1,4 +1,4 @@
-import type { ToolDefinition, ToolCall } from '../services/llm.js';
+import type { ToolDefinition } from '../services/llm.js';
 import { type ZodSchema } from 'zod';
 
 export const READ_ONLY_TOOLS = [
@@ -72,10 +72,6 @@ const tools: Map<string, Tool> = new Map();
 
 export const registerTool = (tool: Tool): void => {
   tools.set(tool.definition.name, tool);
-};
-
-export const getTool = (name: string): Tool | undefined => {
-  return tools.get(name);
 };
 
 export const getAllTools = (): Tool[] => {
@@ -194,33 +190,9 @@ export const executeToolCall = async (
   }
 };
 
-export const parseToolCalls = (message: { tool_calls?: ToolCall[] }): AgentToolCall[] => {
-  if (!message.tool_calls || !Array.isArray(message.tool_calls)) {
-    return [];
-  }
-
-  const calls: AgentToolCall[] = [];
-  for (const tc of message.tool_calls) {
-    let args: Record<string, unknown> = {};
-    try {
-      args = tc.function.arguments ? JSON.parse(tc.function.arguments) : {};
-    } catch {
-      // use empty args
-    }
-    calls.push({
-      id: tc.id || `call_${Date.now()}_${Math.random().toString(36).slice(2)}`,
-      name: tc.function.name,
-      arguments: args,
-    });
-  }
-  return calls;
-};
-
 export default {
   registerTool,
-  getTool,
   getAllTools,
   toolsToFunctionSchema,
   executeToolCall,
-  parseToolCalls,
 };

@@ -515,18 +515,23 @@ async function acceptSelectionEdit() {
 
   setTimeout(async () => {
     if (result.success) {
-      showUndoToast(se.docId, result.data?.versionId);
+      // 在 closeSelectionEdit 置空字段前捕获所需值
+      const docId = se.docId;
+      const replacedText = se.streamingText;
+      showUndoToast(docId, result.data?.versionId);
       closeSelectionEdit();
       try {
-        const refreshed = await window.api.document.get(se.docId);
+        const refreshed = await window.api.document.get(docId);
         if (refreshed.success && refreshed.data) {
-          const idx = state.documents.findIndex(d => d.id === se.docId);
+          const idx = state.documents.findIndex(d => d.id === docId);
           if (idx >= 0) state.documents[idx] = refreshed.data;
         }
-      } catch (e) {}
+      } catch (e) {
+        console.error('刷新替换后文档失败:', e);
+      }
       renderDocPreview();
       renderDocTree();
-      highlightReplacedText(se.streamingText);
+      highlightReplacedText(replacedText);
     } else {
       toast(result.error || '替换失败', 'error');
       if (panel) panel.classList.remove('closing');

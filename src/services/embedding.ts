@@ -74,11 +74,8 @@ export const cosineSimilarity = (a: number[], b: number[]): number => {
   return dot;
 };
 
-export const isModelLoaded = (): boolean => pipeline !== null;
-
 export default {
   embed,
   embedBatch,
   cosineSimilarity,
-  isModelLoaded,
 };

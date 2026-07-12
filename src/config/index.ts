@@ -167,8 +167,4 @@ export const getConfig = (): Config => {
   return configInstance;
 };
 
-export const resetConfig = () => {
-  configInstance = null;
-};
-
 export default getConfig;

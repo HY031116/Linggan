@@ -1,4 +1,5 @@
 import type { IpcMain, WebContents } from 'electron';
+import { z } from 'zod';
 import { getLLMProvider, LLMMessage, isAbortError } from '../../services/llm.js';
 import {
   generateGDDStream,
@@ -18,6 +19,12 @@ import {
   getConversationById,
 } from '../services/conversation.js';
 import { getDocumentById, readDocumentContent, updateDocument } from '../services/document.js';
+import {
+  markdownToNormalizedText,
+  normalizeForSearch,
+  findSourceEnd,
+  findInNormalized,
+} from '../services/selection-edit-matcher.js';
 import {
   ConversationState,
   PermissionMode,
@@ -1130,365 +1137,6 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
 
   let selectionEditAbortController: AbortController | null = null;
 
-  function markdownToNormalizedText(markdown: string): { text: string; map: number[] } {
-    const result: string[] = [];
-    const map: number[] = [];
-    const len = markdown.length;
-    let i = 0;
-    let atLineStart = true;
-
-    const isSpace = (ch: string) => ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r';
-
-    const pushSpace = () => {
-      if (result.length > 0 && result[result.length - 1] !== ' ') {
-        result.push(' ');
-        map.push(i);
-      }
-    };
-
-    const skipWhitespace = () => {
-      while (i < len && isSpace(markdown[i])) {
-        if (markdown[i] === '\n' || markdown[i] === '\r') atLineStart = true;
-        i++;
-      }
-    };
-
-    while (i < len) {
-      const ch = markdown[i];
-
-      if (ch === '\n' || ch === '\r') {
-        atLineStart = true;
-        pushSpace();
-        i++;
-        while (i < len && isSpace(markdown[i])) {
-          if (markdown[i] === '\n' || markdown[i] === '\r') atLineStart = true;
-          i++;
-        }
-        continue;
-      }
-
-      if (atLineStart) {
-        if (ch === '#') {
-          while (i < len && markdown[i] === '#') i++;
-          if (i < len && markdown[i] === ' ') i++;
-          atLineStart = false;
-          continue;
-        }
-        if (
-          ch === '>' &&
-          (i + 1 >= len ||
-            markdown[i + 1] === ' ' ||
-            markdown[i + 1] === '\n' ||
-            markdown[i + 1] === '\r')
-        ) {
-          i++;
-          if (i < len && markdown[i] === ' ') i++;
-          continue;
-        }
-        if ((ch === '-' || ch === '*' || ch === '+') && i + 1 < len && markdown[i + 1] === ' ') {
-          i += 2;
-          atLineStart = false;
-          continue;
-        }
-        if (/[0-9]/.test(ch)) {
-          let j = i;
-          while (j < len && /[0-9]/.test(markdown[j])) j++;
-          if (j + 1 < len && markdown[j] === '.' && markdown[j + 1] === ' ') {
-            i = j + 2;
-            atLineStart = false;
-            continue;
-          }
-        }
-        if (ch === '-' && i + 2 < len) {
-          let j = i;
-          let dashCount = 0;
-          while (j < len && markdown[j] === '-') {
-            dashCount++;
-            j++;
-          }
-          while (j < len && markdown[j] === ' ') j++;
-          if (dashCount >= 3 && (j >= len || markdown[j] === '\n' || markdown[j] === '\r')) {
-            while (i < len && markdown[i] !== '\n' && markdown[i] !== '\r') i++;
-            if (i < len) i++;
-            atLineStart = true;
-            continue;
-          }
-        }
-      }
-
-      if (ch === ' ' || ch === '\t') {
-        pushSpace();
-        i++;
-        skipWhitespace();
-        continue;
-      }
-
-      if (ch === '`' && i + 2 < len && markdown.substring(i, i + 3) === '```') {
-        i += 3;
-        while (i < len && markdown[i] !== '\n' && markdown[i] !== '\r') i++;
-        if (i < len) i++;
-        atLineStart = true;
-        while (i < len) {
-          if (markdown[i] === '`' && i + 2 < len && markdown.substring(i, i + 3) === '```') {
-            i += 3;
-            while (i < len && markdown[i] !== '\n' && markdown[i] !== '\r') {
-              i++;
-            }
-            if (i < len) i++;
-            atLineStart = true;
-            break;
-          }
-          if (markdown[i] === '\n' || markdown[i] === '\r') {
-            pushSpace();
-            atLineStart = true;
-            i++;
-            continue;
-          }
-          if (markdown[i] === ' ' || markdown[i] === '\t') {
-            pushSpace();
-            i++;
-            while (i < len && (markdown[i] === ' ' || markdown[i] === '\t')) i++;
-            continue;
-          }
-          result.push(markdown[i]);
-          map.push(i);
-          atLineStart = false;
-          i++;
-        }
-        continue;
-      }
-
-      if (ch === '`') {
-        i++;
-        while (i < len && markdown[i] !== '`') {
-          if (markdown[i] === '\n' || markdown[i] === '\r') {
-            pushSpace();
-            atLineStart = true;
-            i++;
-            continue;
-          }
-          if (markdown[i] === ' ' || markdown[i] === '\t') {
-            pushSpace();
-            i++;
-            while (i < len && (markdown[i] === ' ' || markdown[i] === '\t')) i++;
-            continue;
-          }
-          result.push(markdown[i]);
-          map.push(i);
-          atLineStart = false;
-          i++;
-        }
-        if (i < len) i++;
-        continue;
-      }
-
-      if (ch === '!' && i + 1 < len && markdown[i + 1] === '[') {
-        i += 2;
-        while (i < len && markdown[i] !== ']') {
-          result.push(markdown[i]);
-          map.push(i);
-          atLineStart = false;
-          i++;
-        }
-        if (i < len) i++;
-        if (i < len && markdown[i] === '(') {
-          i++;
-          let depth = 1;
-          while (i < len && depth > 0) {
-            if (markdown[i] === '(') depth++;
-            else if (markdown[i] === ')') depth--;
-            i++;
-          }
-        }
-        continue;
-      }
-
-      if (ch === '[') {
-        i++;
-        while (i < len && markdown[i] !== ']') {
-          if (markdown[i] === '\n' || markdown[i] === '\r') {
-            pushSpace();
-            atLineStart = true;
-            i++;
-            continue;
-          }
-          if (markdown[i] === ' ' || markdown[i] === '\t') {
-            pushSpace();
-            i++;
-            while (i < len && (markdown[i] === ' ' || markdown[i] === '\t')) i++;
-            continue;
-          }
-          result.push(markdown[i]);
-          map.push(i);
-          atLineStart = false;
-          i++;
-        }
-        if (i < len) i++;
-        if (i < len && markdown[i] === '(') {
-          i++;
-          let depth = 1;
-          while (i < len && depth > 0) {
-            if (markdown[i] === '(') depth++;
-            else if (markdown[i] === ')') depth--;
-            i++;
-          }
-        }
-        continue;
-      }
-
-      if ((ch === '*' || ch === '_') && i + 1 < len && markdown[i + 1] === ch) {
-        i += 2;
-        continue;
-      }
-
-      if (ch === '*' || ch === '_') {
-        i++;
-        continue;
-      }
-
-      if (ch === '~' && i + 1 < len && markdown[i + 1] === '~') {
-        i += 2;
-        continue;
-      }
-
-      result.push(ch);
-      map.push(i);
-      atLineStart = false;
-      i++;
-    }
-
-    while (result.length > 0 && result[result.length - 1] === ' ') {
-      result.pop();
-      map.pop();
-    }
-
-    return { text: result.join(''), map };
-  }
-
-  function normalizeForSearch(text: string): string {
-    return text.replace(/\s+/g, ' ').trim();
-  }
-
-  function findSourceEnd(
-    content: string,
-    start: number,
-    oldText: string,
-    maxSearch: number,
-  ): number {
-    const oldNorm = normalizeForSearch(oldText);
-    const windowEnd = Math.min(content.length, start + maxSearch);
-    const segment = content.substring(start, windowEnd);
-    const segNorm = normalizeForSearch(segment);
-    const idx = segNorm.indexOf(oldNorm);
-    if (idx !== -1) {
-      let charCount = 0;
-      let srcIdx = start;
-      let normIdx = 0;
-      let inSpace = false;
-      while (srcIdx < windowEnd && normIdx < idx + oldNorm.length) {
-        const ch = content[srcIdx];
-        const isSp = ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r';
-        if (isSp) {
-          if (!inSpace) {
-            normIdx++;
-            inSpace = true;
-          }
-        } else {
-          normIdx++;
-          inSpace = false;
-        }
-        charCount++;
-        srcIdx++;
-      }
-      return start + charCount;
-    }
-    const directIdx = content.indexOf(oldText, start);
-    if (directIdx !== -1 && directIdx < start + maxSearch) {
-      return directIdx + oldText.length;
-    }
-    return Math.min(content.length, start + oldText.length + 5);
-  }
-
-  function findInNormalized(
-    normalized: string,
-    prefixNorm: string,
-    selectedNorm: string,
-    suffixNorm: string,
-  ): { start: number; end: number } | null {
-    const triAnchor = prefixNorm + selectedNorm + suffixNorm;
-    if (prefixNorm.length >= 3 && suffixNorm.length >= 3) {
-      const idx = normalized.indexOf(triAnchor);
-      if (idx !== -1) {
-        const start = idx + prefixNorm.length;
-        const end = start + selectedNorm.length;
-        return { start, end };
-      }
-    }
-
-    if (prefixNorm.length >= 5) {
-      const anchor = prefixNorm + selectedNorm;
-      const idx = normalized.indexOf(anchor);
-      if (idx !== -1) {
-        const start = idx + prefixNorm.length;
-        const end = start + selectedNorm.length;
-        return { start, end };
-      }
-    }
-
-    if (suffixNorm.length >= 5) {
-      const anchor = selectedNorm + suffixNorm;
-      const idx = normalized.indexOf(anchor);
-      if (idx !== -1) {
-        return { start: idx, end: idx + selectedNorm.length };
-      }
-    }
-
-    if (selectedNorm.length >= 2) {
-      const occurrences: number[] = [];
-      let searchIdx = 0;
-      while (occurrences.length < 3) {
-        const found = normalized.indexOf(selectedNorm, searchIdx);
-        if (found === -1) break;
-        occurrences.push(found);
-        searchIdx = found + selectedNorm.length;
-      }
-      if (occurrences.length === 1) {
-        return { start: occurrences[0], end: occurrences[0] + selectedNorm.length };
-      }
-      if (occurrences.length > 1 && (prefixNorm.length > 0 || suffixNorm.length > 0)) {
-        let best = -1;
-        let bestScore = -1;
-        for (const occ of occurrences) {
-          let score = 0;
-          if (prefixNorm.length > 0) {
-            const ctxStart = Math.max(0, occ - prefixNorm.length);
-            const before = normalized.substring(ctxStart, occ);
-            const prefixTail = prefixNorm.slice(-Math.min(prefixNorm.length, 15));
-            if (before.endsWith(prefixTail)) score += prefixTail.length;
-          }
-          if (suffixNorm.length > 0) {
-            const ctxEnd = Math.min(
-              normalized.length,
-              occ + selectedNorm.length + suffixNorm.length,
-            );
-            const after = normalized.substring(occ + selectedNorm.length, ctxEnd);
-            const suffixHead = suffixNorm.slice(0, Math.min(suffixNorm.length, 15));
-            if (after.startsWith(suffixHead)) score += suffixHead.length;
-          }
-          if (score > bestScore) {
-            bestScore = score;
-            best = occ;
-          }
-        }
-        if (best >= 0) {
-          return { start: best, end: best + selectedNorm.length };
-        }
-      }
-    }
-
-    return null;
-  }
-
   const SELECTION_EDIT_PROMPT = `你是游戏设计文档的编辑助手。用户选中了文档中的一段文本，并给出了修改意图。请根据意图改写选中的文本，只返回改写后的结果。
 
 规则：
@@ -1498,48 +1146,53 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
 4. 如果用户的意图不清晰，按最合理的理解执行
 5. 输出语言与原文一致`;
 
-  ipcMain.handle(
-    'chat:edit-selection',
-    async (
-      event,
-      {
-        docId,
-        selectedText,
-        prefix,
-        suffix,
-        instruction,
-      }: {
-        docId: string;
-        selectedText: string;
-        prefix: string;
-        suffix: string;
-        instruction: string;
-      },
-    ) => {
-      try {
-        const doc = getDocumentById(docId);
-        if (!doc) {
-          return { success: false, error: '文档不存在' };
-        }
+  // 选区编辑 IPC 入参 schema（AGENTS.md 强制规范：所有 IPC 入参必须 Zod 验证）
+  const editSelectionSchema = z.object({
+    docId: z.string().min(1),
+    selectedText: z.string().min(1),
+    prefix: z.string(),
+    suffix: z.string(),
+    instruction: z.string().min(1),
+  });
 
-        if (selectionEditAbortController) {
-          selectionEditAbortController.abort();
-        }
-        selectionEditAbortController = new AbortController();
+  const applySelectionEditSchema = z.object({
+    docId: z.string().min(1),
+    oldText: z.string().min(1),
+    prefix: z.string(),
+    suffix: z.string(),
+    newText: z.string().min(1),
+  });
 
-        const llm = getLLMProvider();
+  ipcMain.handle('chat:edit-selection', async (event, raw) => {
+    const parsed = editSelectionSchema.safeParse(raw);
+    if (!parsed.success) {
+      return { success: false, error: '参数校验失败', code: 'INVALID_PARAMS' };
+    }
+    const { docId, selectedText, prefix, suffix, instruction } = parsed.data;
+    try {
+      const doc = getDocumentById(docId);
+      if (!doc) {
+        return { success: false, error: '文档不存在' };
+      }
 
-        const contextParts: string[] = [];
-        if (prefix && prefix.trim()) {
-          contextParts.push(`前文：\n...${prefix.trim()}`);
-        }
-        if (suffix && suffix.trim()) {
-          contextParts.push(`后文：\n${suffix.trim()}...`);
-        }
-        const contextSection =
-          contextParts.length > 0 ? `\n上下文参考：\n${contextParts.join('\n')}\n` : '';
+      if (selectionEditAbortController) {
+        selectionEditAbortController.abort();
+      }
+      selectionEditAbortController = new AbortController();
 
-        const userPrompt = `文档标题：${doc.title}
+      const llm = getLLMProvider();
+
+      const contextParts: string[] = [];
+      if (prefix && prefix.trim()) {
+        contextParts.push(`前文：\n...${prefix.trim()}`);
+      }
+      if (suffix && suffix.trim()) {
+        contextParts.push(`后文：\n${suffix.trim()}...`);
+      }
+      const contextSection =
+        contextParts.length > 0 ? `\n上下文参考：\n${contextParts.join('\n')}\n` : '';
+
+      const userPrompt = `文档标题：${doc.title}
 ${contextSection}
 选中的原文：
 ---
@@ -1550,38 +1203,37 @@ ${selectedText}
 
 请返回改写后的文本（只返回改写结果，不要任何解释）：`;
 
-        const result = await llm.chatStream(
-          [
-            { role: 'system', content: SELECTION_EDIT_PROMPT },
-            { role: 'user', content: userPrompt },
-          ],
-          (token) => {
-            event.sender.send('chat:edit-selection:token', { token });
-          },
-          {
-            temperature: 0.5,
-            signal: selectionEditAbortController.signal,
-          },
-        );
+      const result = await llm.chatStream(
+        [
+          { role: 'system', content: SELECTION_EDIT_PROMPT },
+          { role: 'user', content: userPrompt },
+        ],
+        (token) => {
+          event.sender.send('chat:edit-selection:token', { token });
+        },
+        {
+          temperature: 0.5,
+          signal: selectionEditAbortController.signal,
+        },
+      );
 
-        selectionEditAbortController = null;
+      selectionEditAbortController = null;
 
-        const newText = result.content.trim();
-        event.sender.send('chat:edit-selection:done', { newText });
-        return { success: true };
-      } catch (error) {
-        selectionEditAbortController = null;
-        if (isAbortError(error)) {
-          event.sender.send('chat:edit-selection:error', { error: '已取消' });
-          return { success: false, error: '已取消', code: 'ABORTED' };
-        }
-        const errMsg = error instanceof Error ? error.message : String(error);
-        logger.error({ error }, '选区编辑生成失败');
-        event.sender.send('chat:edit-selection:error', { error: errMsg });
-        return { success: false, error: errMsg };
+      const newText = result.content.trim();
+      event.sender.send('chat:edit-selection:done', { newText });
+      return { success: true };
+    } catch (error) {
+      selectionEditAbortController = null;
+      if (isAbortError(error)) {
+        event.sender.send('chat:edit-selection:error', { error: '已取消' });
+        return { success: false, error: '已取消', code: 'ABORTED' };
       }
-    },
-  );
+      const errMsg = error instanceof Error ? error.message : String(error);
+      logger.error({ error }, '选区编辑生成失败');
+      event.sender.send('chat:edit-selection:error', { error: errMsg });
+      return { success: false, error: errMsg };
+    }
+  });
 
   ipcMain.handle('chat:edit-selection:cancel', async () => {
     if (selectionEditAbortController) {
@@ -1592,106 +1244,112 @@ ${selectedText}
     return { success: true };
   });
 
-  ipcMain.handle(
-    'chat:apply-selection-edit',
-    async (
-      _event,
-      {
-        docId,
-        oldText,
-        prefix,
-        suffix,
-        newText,
-      }: { docId: string; oldText: string; prefix: string; suffix: string; newText: string },
-    ) => {
-      try {
-        const doc = getDocumentById(docId);
-        if (!doc) {
-          return { success: false, error: '文档不存在' };
+  ipcMain.handle('chat:apply-selection-edit', async (_event, raw) => {
+    const parsed = applySelectionEditSchema.safeParse(raw);
+    if (!parsed.success) {
+      return { success: false, error: '参数校验失败', code: 'INVALID_PARAMS' };
+    }
+    const { docId, oldText, prefix, suffix, newText } = parsed.data;
+    try {
+      const doc = getDocumentById(docId);
+      if (!doc) {
+        return { success: false, error: '文档不存在' };
+      }
+
+      // 审计：选区编辑是用户主动行为，不违反 ask 模式对 Agent 的限制，
+      // 但记录日志以便追踪 ask 模式下的文档写入
+      const pid = getCurrentProjectId();
+      if (pid) {
+        const conv = getOrCreateConvState(null, pid, SYSTEM_PROMPT);
+        if (conv.permissionMode === 'ask') {
+          logger.warn(
+            { docId, projectId: pid },
+            'ask 模式下用户主动应用选区编辑（用户触发，非 Agent）',
+          );
+        }
+      }
+
+      const content = readDocumentContent(docId) || '';
+
+      const oldTextNorm = normalizeForSearch(oldText);
+      const prefixNorm = normalizeForSearch(prefix || '');
+      const suffixNorm = normalizeForSearch(suffix || '');
+
+      const { text: normalized, map } = markdownToNormalizedText(content);
+
+      const match = findInNormalized(normalized, prefixNorm, oldTextNorm, suffixNorm);
+
+      if (!match) {
+        const directIdx = content.indexOf(oldText);
+        if (directIdx !== -1) {
+          const hasOther = content.indexOf(oldText, directIdx + oldText.length) !== -1;
+          if (!hasOther) {
+            const newContent =
+              content.slice(0, directIdx) + newText + content.slice(directIdx + oldText.length);
+            const versionId = updateDocument(docId, doc.title, newContent, false, 'ai_edit');
+            logger.info({ docId, versionId, method: 'direct' }, '选区编辑已落盘（直接匹配）');
+            return {
+              success: true,
+              data: { versionId, documentId: docId, documentTitle: doc.title },
+            };
+          }
         }
 
-        const content = readDocumentContent(docId) || '';
-
-        const oldTextNorm = normalizeForSearch(oldText);
-        const prefixNorm = normalizeForSearch(prefix || '');
-        const suffixNorm = normalizeForSearch(suffix || '');
-
-        const { text: normalized, map } = markdownToNormalizedText(content);
-
-        const match = findInNormalized(normalized, prefixNorm, oldTextNorm, suffixNorm);
-
-        if (!match) {
-          const directIdx = content.indexOf(oldText);
-          if (directIdx !== -1) {
-            const hasOther = content.indexOf(oldText, directIdx + oldText.length) !== -1;
-            if (!hasOther) {
-              const newContent =
-                content.slice(0, directIdx) + newText + content.slice(directIdx + oldText.length);
+        const plainTextTry = normalized.indexOf(oldTextNorm);
+        if (plainTextTry !== -1) {
+          const sourceStart = map[plainTextTry];
+          if (sourceStart != null) {
+            const srcEnd = findSourceEnd(content, sourceStart, oldText, oldText.length + 30);
+            if (srcEnd > sourceStart) {
+              const newContent = content.slice(0, sourceStart) + newText + content.slice(srcEnd);
               const versionId = updateDocument(docId, doc.title, newContent, false, 'ai_edit');
-              logger.info({ docId, versionId, method: 'direct' }, '选区编辑已落盘（直接匹配）');
+              logger.info({ docId, versionId, method: 'fuzzy' }, '选区编辑已落盘（模糊匹配）');
               return {
                 success: true,
                 data: { versionId, documentId: docId, documentTitle: doc.title },
               };
             }
           }
-
-          const plainTextTry = normalized.indexOf(oldTextNorm);
-          if (plainTextTry !== -1) {
-            const sourceStart = map[plainTextTry];
-            if (sourceStart != null) {
-              const srcEnd = findSourceEnd(content, sourceStart, oldText, oldText.length + 30);
-              if (srcEnd > sourceStart) {
-                const newContent = content.slice(0, sourceStart) + newText + content.slice(srcEnd);
-                const versionId = updateDocument(docId, doc.title, newContent, false, 'ai_edit');
-                logger.info({ docId, versionId, method: 'fuzzy' }, '选区编辑已落盘（模糊匹配）');
-                return {
-                  success: true,
-                  data: { versionId, documentId: docId, documentTitle: doc.title },
-                };
-              }
-            }
-          }
-
-          return {
-            success: false,
-            error: '无法精确定位选中文本，请尝试缩小选区范围或切换到编辑模式手动修改。',
-            code: 'NOT_FOUND',
-          };
         }
-
-        const sourceStart = map[match.start];
-
-        if (sourceStart == null) {
-          return {
-            success: false,
-            error: '选区定位失败，请缩小选区范围重试。',
-            code: 'LOCATION_ERROR',
-          };
-        }
-
-        const actualEnd = findSourceEnd(content, sourceStart, oldText, oldText.length + 30);
-        const newContent = content.slice(0, sourceStart) + newText + content.slice(actualEnd);
-
-        const versionId = updateDocument(docId, doc.title, newContent, false, 'ai_edit');
-
-        logger.info({ docId, versionId, method: 'anchored' }, '选区编辑已落盘（锚点匹配）');
 
         return {
-          success: true,
-          data: {
-            versionId,
-            documentId: docId,
-            documentTitle: doc.title,
-          },
+          success: false,
+          error: '无法精确定位选中文本，请尝试缩小选区范围或切换到编辑模式手动修改。',
+          code: 'NOT_FOUND',
         };
-      } catch (error) {
-        const errMsg = error instanceof Error ? error.message : String(error);
-        logger.error({ error }, '选区编辑落盘失败');
-        return { success: false, error: errMsg };
       }
-    },
-  );
+
+      const sourceStart = map[match.start];
+
+      if (sourceStart == null) {
+        return {
+          success: false,
+          error: '选区定位失败，请缩小选区范围重试。',
+          code: 'LOCATION_ERROR',
+        };
+      }
+
+      const actualEnd = findSourceEnd(content, sourceStart, oldText, oldText.length + 30);
+      const newContent = content.slice(0, sourceStart) + newText + content.slice(actualEnd);
+
+      const versionId = updateDocument(docId, doc.title, newContent, false, 'ai_edit');
+
+      logger.info({ docId, versionId, method: 'anchored' }, '选区编辑已落盘（锚点匹配）');
+
+      return {
+        success: true,
+        data: {
+          versionId,
+          documentId: docId,
+          documentTitle: doc.title,
+        },
+      };
+    } catch (error) {
+      const errMsg = error instanceof Error ? error.message : String(error);
+      logger.error({ error }, '选区编辑落盘失败');
+      return { success: false, error: errMsg };
+    }
+  });
 };
 
 export default registerChatIpc;

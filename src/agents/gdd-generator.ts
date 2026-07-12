@@ -300,20 +300,6 @@ export const generateGDDStream = async (
   }
 };
 
-export const generateGDDQuick = async (
-  projectId: string,
-  userDescription: string,
-  templateId: string = 'mini',
-): Promise<{
-  success: boolean;
-  document?: any;
-  content?: string;
-  error?: string;
-  aborted?: boolean;
-}> => {
-  return generateGDDStream(projectId, userDescription, templateId, () => {});
-};
-
 export const generateGDDFromGuide = async (
   projectId: string,
   state: GuideState,
@@ -352,7 +338,6 @@ export const generateGDDFromGuide = async (
 };
 
 export default {
-  generateGDDQuick,
   generateGDDStream,
   initGuideState,
   processGuideAnswer,

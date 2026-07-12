@@ -344,16 +344,6 @@ export const runAgentStream = async (
   };
 };
 
-export const simpleChatStream = async (
-  messages: LLMMessage[],
-  onToken: (token: string) => void,
-  options: { model?: string; temperature?: number; max_tokens?: number; signal?: AbortSignal } = {},
-): Promise<{ content: string; finishReason: FinishReason }> => {
-  const llm = getLLMProvider();
-  return createSanitizedStream(llm, messages, onToken, options);
-};
-
 export default {
   runAgentStream,
-  simpleChatStream,
 };

@@ -1,9 +1,9 @@
-import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { query, queryOne, run } from '../db.js';
 import { logger } from '../../utils/logger.js';
 import { getStoragePaths } from '../../config/index.js';
+import { generateId } from './id.js';
 
 export interface Project {
   id: string;
@@ -13,10 +13,6 @@ export interface Project {
   updated_at: string;
   last_opened_at: string;
 }
-
-const generateId = (): string => {
-  return 'proj_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
-};
 
 export const getAllProjects = (): Project[] => {
   return query<Project>('SELECT * FROM projects ORDER BY last_opened_at DESC');
@@ -31,7 +27,7 @@ export const getProjectById = (id: string): Project | null => {
 };
 
 export const createProject = (name: string, description: string = ''): Project | null => {
-  const id = generateId();
+  const id = generateId('proj');
 
   try {
     run('INSERT INTO projects (id, name, description) VALUES (?, ?, ?)', [id, name, description]);

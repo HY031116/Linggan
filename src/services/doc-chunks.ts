@@ -210,21 +210,9 @@ export const semanticSearch = async (
   return scored.filter((r) => r.score > 0).slice(0, topK);
 };
 
-/**
- * 获取项目的已索引文档数（用于状态展示）
- */
-export const getIndexedDocCount = (projectId: string): number => {
-  const result = query<{ count: number }>(
-    'SELECT COUNT(DISTINCT doc_id) as count FROM doc_chunks WHERE project_id = ?',
-    [projectId],
-  );
-  return result[0]?.count || 0;
-};
-
 export default {
   splitIntoChunks,
   indexDocument,
   removeDocumentChunks,
   semanticSearch,
-  getIndexedDocCount,
 };
