@@ -1,0 +1,261 @@
+/**
+ * 技能管理模块（渲染进程）
+ *
+ * 功能：
+ * - 设置面板中的技能列表（列表/新建/编辑/删除/默认挂接开关）
+ * - 对话面板的技能快捷选择器（挂载/卸载对话级 skill）
+ * - 技能编辑器模态框
+ */
+
+// 编辑器状态
+let _editingSkillId = null;
+// 对话技能选择器临时状态
+let _skillPickerState = [];
+
+// ============================================================================
+// 设置面板：技能列表
+// ============================================================================
+
+async function loadSkillList() {
+  const container = $('skillList');
+  if (!container) return;
+  try {
+    const result = await window.api.skill.list();
+    if (!result || !result.success || !result.data) {
+      container.innerHTML = '<div class="form-hint">暂无技能</div>';
+      return;
+    }
+    const skills = result.data;
+    if (skills.length === 0) {
+      container.innerHTML = '<div class="form-hint">暂无技能。点击下方按钮新建，或将技能文件夹放入 data/skills/ 目录。</div>';
+      lucide.createIcons();
+      return;
+    }
+    container.innerHTML = skills.map(s => `
+      <div class="skill-list-item" data-skill-id="${s.id}" style="display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2);border-radius:var(--radius-md);background:var(--color-bg-secondary);">
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;align-items:center;gap:var(--space-1);flex-wrap:wrap;">
+            <span style="font-weight:500;font-size:13px;">${escapeHtml(s.name)}</span>
+            ${s.containsScripts ? '<span style="font-size:11px;color:var(--color-warning);display:inline-flex;align-items:center;gap:2px;"><i data-lucide="alert-triangle" class="icon-12"></i>含脚本</span>' : ''}
+            ${s.author ? '<span style="font-size:11px;color:var(--color-text-tertiary);">第三方</span>' : '<span style="font-size:11px;color:var(--color-text-tertiary);">自建</span>'}
+          </div>
+          <div style="font-size:12px;color:var(--color-text-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(s.description)}</div>
+        </div>
+        <label style="display:flex;align-items:center;gap:4px;cursor:pointer;font-size:11px;color:var(--color-text-tertiary);white-space:nowrap;" title="勾选后新对话自动挂载此技能">
+          <input type="checkbox" ${s.defaultAttached ? 'checked' : ''} onchange="toggleDefaultAttached('${s.id}', this.checked)">
+          默认挂载
+        </label>
+        <button class="btn-ghost btn-secondary-sm" onclick="editSkill('${s.id}')" title="编辑" style="padding:4px 6px;">
+          <i data-lucide="edit-3" class="icon-12"></i>
+        </button>
+        <button class="btn-ghost btn-secondary-sm" onclick="deleteSkillConfirm('${s.id}', '${escapeHtml(s.name)}')" title="删除" style="padding:4px 6px;color:var(--color-danger);">
+          <i data-lucide="trash-2" class="icon-12"></i>
+        </button>
+      </div>
+    `).join('');
+    lucide.createIcons();
+  } catch (error) {
+    container.innerHTML = '<div class="form-hint" style="color:var(--color-danger);">加载失败</div>';
+  }
+}
+
+async function toggleDefaultAttached(skillId, attached) {
+  try {
+    const result = await window.api.skill.setDefaultAttached(skillId, attached);
+    if (!result || !result.success) {
+      toast('操作失败', 'error');
+      loadSkillList();
+    }
+  } catch (error) {
+    toast('操作失败', 'error');
+    loadSkillList();
+  }
+}
+
+// ============================================================================
+// 技能编辑器
+// ============================================================================
+
+function openSkillEditor(skillId) {
+  _editingSkillId = skillId || null;
+  const modal = $('skillEditorModal');
+  const modeLabel = $('skillEditorMode');
+  const nameInput = $('skillName');
+  const descInput = $('skillDescription');
+  const contentInput = $('skillContent');
+
+  if (skillId) {
+    modeLabel.textContent = '编辑技能';
+    window.api.skill.get(skillId).then(result => {
+      if (result && result.success && result.data) {
+        const skill = result.data.meta;
+        nameInput.value = skill.name || '';
+        descInput.value = skill.description || '';
+        contentInput.value = result.data.content || '';
+      }
+    });
+  } else {
+    modeLabel.textContent = '新建技能';
+    nameInput.value = '';
+    descInput.value = '';
+    contentInput.value = '';
+  }
+  modal.classList.add('show');
+  setTimeout(() => nameInput.focus(), 50);
+}
+
+function closeSkillEditor() {
+  $('skillEditorModal').classList.remove('show');
+  _editingSkillId = null;
+}
+
+async function saveSkillFromEditor() {
+  const name = $('skillName').value.trim();
+  const description = $('skillDescription').value.trim();
+  const content = $('skillContent').value.trim();
+
+  if (!name) { toast('请填写技能名称', 'error'); return; }
+  if (!description) { toast('请填写描述', 'error'); return; }
+  if (!content) { toast('请填写指令正文', 'error'); return; }
+
+  try {
+    if (_editingSkillId) {
+      const result = await window.api.skill.update(_editingSkillId, { name, description, content });
+      if (result && result.success) {
+        toast('技能已更新', 'success');
+      } else {
+        toast('保存失败', 'error'); return;
+      }
+    } else {
+      const result = await window.api.skill.create({ name, description, content });
+      if (result && result.success) {
+        toast('技能已创建', 'success');
+      } else {
+        toast('创建失败', 'error'); return;
+      }
+    }
+    closeSkillEditor();
+    loadSkillList();
+  } catch (error) {
+    toast('操作失败', 'error');
+  }
+}
+
+async function editSkill(skillId) {
+  openSkillEditor(skillId);
+}
+
+async function deleteSkillConfirm(skillId, skillName) {
+  showConfirmModal(
+    `确定要删除技能「${skillName}」吗？此操作不可撤销。`,
+    async () => {
+      try {
+        const result = await window.api.skill.delete(skillId);
+        if (result && result.success) {
+          toast('技能已删除', 'success');
+          loadSkillList();
+        } else {
+          toast('删除失败', 'error');
+        }
+      } catch (error) {
+        toast('删除失败', 'error');
+      }
+    },
+    'danger',
+  );
+}
+
+// ============================================================================
+// 对话面板：技能快捷选择器
+// ============================================================================
+
+async function toggleConversationSkills() {
+  if (!state.currentConversationId) {
+    toast('请先开始一个对话', 'info');
+    return;
+  }
+  await openSkillPicker();
+}
+
+async function openSkillPicker() {
+  const modal = $('skillPickerModal');
+  const listContainer = $('skillPickerList');
+  try {
+    const result = await window.api.skill.list(state.currentConversationId);
+    if (!result || !result.success || !result.data) {
+      listContainer.innerHTML = '<div class="form-hint">暂无可用技能</div>';
+      modal.classList.add('show');
+      return;
+    }
+    const skills = result.data;
+    if (skills.length === 0) {
+      listContainer.innerHTML = '<div class="form-hint">暂无技能。请在设置中创建技能。</div>';
+    } else {
+      _skillPickerState = skills.map(s => ({ ...s, _active: !!s.activeInConv }));
+      listContainer.innerHTML = _skillPickerState.map((s, i) => `
+        <label style="display:flex;align-items:flex-start;gap:var(--space-2);padding:var(--space-2);border-radius:var(--radius-md);background:var(--color-bg-secondary);cursor:pointer;">
+          <input type="checkbox" ${s._active ? 'checked' : ''} onchange="_skillPickerState[${i}]._active = this.checked" style="margin-top:2px;">
+          <div style="flex:1;min-width:0;">
+            <div style="display:flex;align-items:center;gap:var(--space-1);flex-wrap:wrap;">
+              <span style="font-weight:500;font-size:13px;">${escapeHtml(s.name)}</span>
+              ${s.containsScripts ? '<span style="font-size:11px;color:var(--color-warning);">含脚本</span>' : ''}
+              ${s.defaultAttached ? '<span style="font-size:11px;color:var(--color-text-tertiary);">默认</span>' : ''}
+            </div>
+            <div style="font-size:12px;color:var(--color-text-tertiary);">${escapeHtml(s.description)}</div>
+          </div>
+        </label>
+      `).join('');
+    }
+  } catch (error) {
+    listContainer.innerHTML = '<div class="form-hint" style="color:var(--color-danger);">加载失败</div>';
+  }
+  modal.classList.add('show');
+}
+
+function closeSkillPicker() {
+  $('skillPickerModal').classList.remove('show');
+}
+
+async function applyConversationSkills() {
+  const skillIds = _skillPickerState.filter(s => s._active).map(s => s.id);
+  try {
+    const result = await window.api.skill.setConversationSkills(state.currentConversationId, skillIds);
+    if (result && result.success) {
+      toast(`已挂载 ${skillIds.length} 个技能`, 'success');
+      updateSkillBadge(skillIds.length);
+    } else {
+      toast('操作失败', 'error');
+    }
+  } catch (error) {
+    toast('操作失败', 'error');
+  }
+  closeSkillPicker();
+}
+
+function updateSkillBadge(count) {
+  const badge = $('skillBadge');
+  if (!badge) return;
+  if (count > 0) {
+    badge.style.display = '';
+    badge.textContent = String(count);
+  } else {
+    badge.style.display = 'none';
+  }
+}
+
+// 当对话切换时刷新 badge
+async function refreshSkillBadgeForConversation(conversationId) {
+  if (!conversationId) {
+    updateSkillBadge(0);
+    return;
+  }
+  try {
+    const result = await window.api.skill.list(conversationId);
+    if (result && result.success && result.data) {
+      const activeCount = result.data.filter(s => s.activeInConv).length;
+      updateSkillBadge(activeCount);
+    }
+  } catch (_) {
+    updateSkillBadge(0);
+  }
+}

@@ -200,6 +200,7 @@ async function selectConversation(conversationId) {
   renderAttachmentChips();
   renderConvList();
   updateChatHeader();
+  refreshSkillBadgeForConversation(conversationId);
 }
 
 

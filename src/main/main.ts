@@ -6,6 +6,7 @@ import { initDatabase, closeDatabase } from './db.js';
 import { registerIpcHandlers } from './ipc/index.js';
 import { loadConfig, setDataPath } from '../config/index.js';
 import { registerBuiltinTools } from '../agents/builtin-tools.js';
+import { initSkillRegistry } from '../agents/skills/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -124,6 +125,12 @@ app.whenReady().then(async () => {
     registerBuiltinTools();
   } catch (error) {
     logger.error({ error }, '内置工具注册失败');
+  }
+
+  try {
+    initSkillRegistry();
+  } catch (error) {
+    logger.error({ error }, 'skill registry 初始化失败');
   }
 
   createWindow();

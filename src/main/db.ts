@@ -173,12 +173,37 @@ const createTables = () => {
     )
   `);
 
+  // skill 元数据缓存（内容仍在文件，DB 仅缓存便于免读文件列出 + 存默认挂接态）
+  db.run(`
+    CREATE TABLE IF NOT EXISTS skills (
+      id                TEXT PRIMARY KEY,
+      name              TEXT NOT NULL,
+      description       TEXT NOT NULL,
+      contains_scripts  INTEGER NOT NULL DEFAULT 0,
+      default_attached  INTEGER NOT NULL DEFAULT 0,
+      file_mtime        INTEGER,
+      updated_at        INTEGER NOT NULL
+    )
+  `);
+
+  // 对话级挂接的 skill
+  db.run(`
+    CREATE TABLE IF NOT EXISTS conversation_skills (
+      conversation_id TEXT NOT NULL,
+      skill_id        TEXT NOT NULL,
+      PRIMARY KEY (conversation_id, skill_id),
+      FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
+      FOREIGN KEY (skill_id) REFERENCES skills(id) ON DELETE CASCADE
+    )
+  `);
+
   db.run(`CREATE INDEX IF NOT EXISTS idx_documents_project ON documents(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_chunks_doc ON doc_chunks(doc_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_chunks_project ON doc_chunks(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_versions_doc ON doc_versions(doc_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_conversation_skills_conv ON conversation_skills(conversation_id)`);
 
   migrateConversationsFK();
 

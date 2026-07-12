@@ -23,6 +23,8 @@ export interface ConversationState {
   lastCreatedDocId: string | null;
   lastUpdatedDocIds: string[];
   recentToolResults: Array<{ toolName: string; docId?: string; content: string }>;
+  /** 对话级挂接的 skill ID 列表 */
+  activeSkillIds: string[];
 }
 
 const conversations: Map<string, ConversationState> = new Map();
@@ -90,6 +92,7 @@ export const getOrCreateConvState = (
     lastCreatedDocId: null,
     lastUpdatedDocIds: [],
     recentToolResults: [],
+    activeSkillIds: [],
   };
   conversations.set(convData.conversation.id, state);
   return state;
@@ -113,6 +116,7 @@ export const createNewConvState = (
     lastCreatedDocId: null,
     lastUpdatedDocIds: [],
     recentToolResults: [],
+    activeSkillIds: [],
   };
   conversations.set(conv.id, state);
   return state;

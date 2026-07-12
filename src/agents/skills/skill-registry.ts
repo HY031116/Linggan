@@ -1,0 +1,207 @@
+/**
+ * Skill Registry — 内存注册表 + 默认挂接集管理
+ *
+ * 职责：
+ * - 管理默认挂接集（新对话自动挂接的 skill）
+ * - resolveForConversation：返回对话级 active skill 的完整内容
+ * - getContent：获取单个 skill 正文用于注入
+ */
+import type { Skill, SkillMeta } from './skill-types.js';
+import { scanSkills, loadSkillContent, writeSkillFile, deleteSkillDir, slugify, getSkillsDir } from './skill-loader.js';
+import { query, queryOne, run } from '../../main/db.js';
+import { logger } from '../../utils/logger.js';
+import fs from 'fs';
+
+/** 扩展 SkillMeta 类型，添加对话级标记 */
+export interface SkillMetaWithConv extends SkillMeta {
+  activeInConv?: boolean;
+}
+
+/** DB 查询原始行类型（snake_case 列名） */
+interface SkillDbRow {
+  id: string;
+  name: string;
+  description: string;
+  contains_scripts: number;
+  default_attached: number;
+  file_mtime: number | null;
+  updated_at: number;
+}
+
+/** 将 DB 行映射为 SkillMeta */
+const dbRowToMeta = (row: SkillDbRow): SkillMeta => ({
+  id: row.id,
+  name: row.name,
+  description: row.description,
+  containsScripts: !!row.contains_scripts,
+  defaultAttached: !!row.default_attached,
+  fileMtime: row.file_mtime ?? 0,
+  updatedAt: row.updated_at,
+});
+
+/** 获取全部 skill 列表（触发惰性增量扫描） */
+export const listSkills = (conversationId?: string): SkillMetaWithConv[] => {
+  const skills = scanSkills();
+  if (!conversationId) return skills;
+
+  // 标记当前对话已挂接的 skill
+  const activeIds = getConversationSkillIds(conversationId);
+  return skills.map((s) => ({ ...s, activeInConv: activeIds.includes(s.id) }));
+}
+
+/** 获取对话级挂接的 skill ID 列表 */
+export const getConversationSkillIds = (conversationId: string): string[] => {
+  const rows = query<{ skill_id: string }>(
+    'SELECT skill_id FROM conversation_skills WHERE conversation_id = ?',
+    [conversationId],
+  );
+  return rows.map((r) => r.skill_id);
+};
+
+/** 设置对话级挂接集 */
+export const setConversationSkills = (conversationId: string, skillIds: string[]): void => {
+  run('DELETE FROM conversation_skills WHERE conversation_id = ?', [conversationId]);
+  for (const skillId of skillIds) {
+    run(
+      'INSERT OR IGNORE INTO conversation_skills (conversation_id, skill_id) VALUES (?, ?)',
+      [conversationId, skillId],
+    );
+  }
+  logger.info({ conversationId, skillIds }, '对话 skill 挂接已更新');
+};
+
+/** 获取默认挂接集 */
+export const getDefaultAttachedSkillIds = (): string[] => {
+  const rows = query<{ id: string }>(
+    'SELECT id FROM skills WHERE default_attached = 1',
+  );
+  return rows.map((r) => r.id);
+};
+
+/** 设置/取消默认挂接 */
+export const setDefaultAttached = (skillId: string, attached: boolean): SkillMeta | null => {
+  run(
+    'UPDATE skills SET default_attached = ? WHERE id = ?',
+    [attached ? 1 : 0, skillId],
+  );
+  const row = queryOne<SkillDbRow>(
+    `SELECT id, name, description, contains_scripts, default_attached, file_mtime, updated_at
+     FROM skills WHERE id = ?`,
+    [skillId],
+  );
+  if (!row) return null;
+  return dbRowToMeta(row);
+};
+
+/**
+ * 获取对话的 active skill 完整内容列表
+ *
+ * 用于 agent.ts 注入 system prompt。
+ * 优先使用对话级挂接（activeSkillIds），若传入则为空则使用默认挂接集。
+ */
+export const resolveForConversation = (conversationId?: string, activeSkillIds?: string[]): Skill[] => {
+  let skillIds: string[];
+  if (activeSkillIds && activeSkillIds.length > 0) {
+    skillIds = activeSkillIds;
+  } else if (conversationId) {
+    skillIds = getConversationSkillIds(conversationId);
+  } else {
+    skillIds = getDefaultAttachedSkillIds();
+  }
+
+  const skills: Skill[] = [];
+  for (const skillId of skillIds) {
+    const skill = loadSkillContent(skillId);
+    if (skill) {
+      skills.push(skill);
+    } else {
+      logger.warn({ skillId }, 'skill 内容加载失败，可能文件已删除');
+    }
+  }
+  return skills;
+};
+
+/** 获取单个 skill 完整内容 */
+export const getSkillContent = (skillId: string): Skill | null => {
+  return loadSkillContent(skillId);
+};
+
+/** 创建新 skill */
+export const createSkill = (
+  name: string,
+  description: string,
+  content: string,
+  version?: string,
+  author?: string,
+  tags?: string[],
+): { id: string; meta: SkillMeta } => {
+  let skillId = slugify(name);
+  // ID 冲突时追加后缀
+  const existing = queryOne<{ id: string }>('SELECT id FROM skills WHERE id = ?', [skillId]);
+  if (existing) {
+    skillId = `${skillId}-${Date.now().toString(36)}`;
+  }
+
+  writeSkillFile(skillId, name, description, content, version, author, tags);
+
+  // 重新加载获取完整 meta
+  const meta = queryOne<SkillDbRow>(
+    `SELECT id, name, description, contains_scripts, default_attached, file_mtime, updated_at
+     FROM skills WHERE id = ?`,
+    [skillId],
+  );
+
+  return {
+    id: skillId,
+    meta: meta ? dbRowToMeta(meta) : {
+      id: skillId,
+      name,
+      description,
+      containsScripts: false,
+      defaultAttached: false,
+      fileMtime: 0,
+      updatedAt: Date.now(),
+    },
+  };
+};
+
+/** 更新 skill */
+export const updateSkill = (
+  skillId: string,
+  updates: { name?: string; description?: string; content?: string },
+): SkillMeta | null => {
+  const existing = getSkillContent(skillId);
+  if (!existing) return null;
+
+  writeSkillFile(
+    skillId,
+    updates.name ?? existing.name,
+    updates.description ?? existing.description,
+    updates.content ?? existing.content,
+    existing.version,
+    existing.author,
+    existing.tags,
+  );
+
+  const meta = queryOne<SkillDbRow>(
+    `SELECT id, name, description, contains_scripts, default_attached, file_mtime, updated_at
+     FROM skills WHERE id = ?`,
+    [skillId],
+  );
+  return meta ? dbRowToMeta(meta) : null;
+};
+
+/** 删除 skill */
+export const deleteSkill = (skillId: string): void => {
+  deleteSkillDir(skillId);
+  logger.info({ skillId }, 'skill 已删除');
+};
+
+/** 初始化（仅创建空目录，不预扫描） */
+export const initSkillRegistry = (): void => {
+  const skillsDir = getSkillsDir();
+  if (!fs.existsSync(skillsDir)) {
+    fs.mkdirSync(skillsDir, { recursive: true });
+  }
+  logger.info('skill registry 已初始化（惰性扫描模式）');
+};

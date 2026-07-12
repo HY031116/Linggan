@@ -26,13 +26,15 @@ const projectRoot = path.join(__dirname, '..');
 
 process.chdir(projectRoot);
 
-import { parseGddCommand } from '../src/main/ipc/chat.js';
+import { parseGddCommand } from '../src/main/ipc/chat-gdd.js';
 import { registerBuiltinTools } from '../src/agents/builtin-tools.js';
 import { getAllTools, toolsToFunctionSchema, resetTools, READ_ONLY_TOOLS, WRITE_TOOLS } from '../src/agents/tools.js';
-import { initDatabase, closeDatabase } from '../src/main/db.js';
+import { initDatabase, closeDatabase, query } from '../src/main/db.js';
 import { setDataPath } from '../src/config/index.js';
 import { createProject } from '../src/main/services/project.js';
+import { createConversation } from '../src/main/services/conversation.js';
 import { createDocument, getDocumentById, updateDocument, readDocumentContent, getDocumentVersions } from '../src/main/services/document.js';
+import { initSkillRegistry, listSkills, createSkill, getSkillContent, deleteSkill, setDefaultAttached, setConversationSkills, getConversationSkillIds, resolveForConversation } from '../src/agents/skills/skill-registry.js';
 
 type Assert = (cond: unknown, msg: string) => void;
 
@@ -213,6 +215,111 @@ const cases: Case[] = [
       const versionsAfter = getDocumentVersions(doc.id);
       assert(versionsAfter.length === 2, `重命名后应新增版本快照（共2个），实际${versionsAfter.length}`);
       assert(versionsAfter[0].reason === 'ai_edit', '新版本reason应为ai_edit');
+
+      closeDatabase();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    },
+  },
+  {
+    name: 'Skill 系统：创建 + 列表 + 内容加载',
+    run: async (assert) => {
+      const tmpDir = makeTempDataDir();
+      setDataPath(tmpDir);
+      await initDatabase();
+      initSkillRegistry();
+
+      // 初始无 skill
+      let skills = listSkills();
+      assert(skills.length === 0, `初始应无 skill，实际 ${skills.length} 个`);
+
+      // 创建 skill
+      const created = createSkill(
+        'Roguelike 品类包',
+        '生成/迭代 Roguelike 游戏的 GDD',
+        '# 指令\n当用户在生成 Roguelike GDD 时遵循以下约束：\n1. 房间循环包含探索—战斗—资源—回溯四阶段',
+      );
+      assert(created.id, 'createSkill 应返回 id');
+      assert(created.meta.name === 'Roguelike 品类包', 'skill 名称应正确');
+
+      // 列表应有 1 个
+      skills = listSkills();
+      assert(skills.length === 1, `创建后应有 1 个 skill，实际 ${skills.length}`);
+      assert(skills[0].id === created.id, '列表中的 skill id 应匹配');
+      assert(skills[0].containsScripts === false, '无脚本的 skill containsScripts 应为 false');
+
+      // 内容加载
+      const skill = getSkillContent(created.id);
+      assert(skill !== null, 'getSkillContent 应返回非 null');
+      assert(skill!.content.includes('房间循环'), '内容应包含指令正文');
+      assert(skill!.source === 'user-created', '无 author 的 skill 应标记为 user-created');
+
+      closeDatabase();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    },
+  },
+  {
+    name: 'Skill 系统：默认挂接 + 对话级挂接不变式',
+    run: async (assert) => {
+      const tmpDir = makeTempDataDir();
+      setDataPath(tmpDir);
+      await initDatabase();
+      initSkillRegistry();
+
+      // 创建两个 skill
+      const skillA = createSkill('技能A', '描述A', '# 指令A');
+      const skillB = createSkill('技能B', '描述B', '# 指令B');
+
+      // 设置 skillA 为默认挂接
+      const updated = setDefaultAttached(skillA.id, true);
+      assert(updated !== null, 'setDefaultAttached 应返回 meta');
+      assert(updated!.defaultAttached === true, 'skillA 的 defaultAttached 应为 true');
+
+      // 验证 DB 记录
+      const defaultIds = query<{ id: string }>('SELECT id FROM skills WHERE default_attached = 1');
+      assert(defaultIds.length === 1, `应有 1 个默认挂接 skill，实际 ${defaultIds.length}`);
+      assert(defaultIds[0].id === skillA.id, '默认挂接的 skill id 应为 skillA');
+
+      // 创建真实 conversation 以满足 conversation_skills 外键约束
+      const project = createProject('skill挂接测试');
+      const conv = createConversation(project.id, '测试对话');
+
+      // 对话级挂接
+      setConversationSkills(conv.id, [skillA.id, skillB.id]);
+      const convSkills = getConversationSkillIds(conv.id);
+      assert(convSkills.length === 2, `对话应挂接 2 个 skill，实际 ${convSkills.length}`);
+
+      // resolveForConversation 应返回正确内容
+      const resolved = resolveForConversation(conv.id, [skillA.id, skillB.id]);
+      assert(resolved.length === 2, `resolveForConversation 应返回 2 个 skill，实际 ${resolved.length}`);
+      assert(resolved[0].content.includes('指令A') || resolved[1].content.includes('指令A'), '应包含技能A内容');
+
+      // 无对话级挂接时使用默认挂接集
+      const defaultResolved = resolveForConversation(undefined, undefined);
+      assert(defaultResolved.length === 1, `无挂接时应返回默认挂接集（1个），实际 ${defaultResolved.length}`);
+      assert(defaultResolved[0].id === skillA.id, '默认挂接应为 skillA');
+
+      closeDatabase();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    },
+  },
+  {
+    name: 'Skill 系统：删除 + 惰性扫描一致性',
+    run: async (assert) => {
+      const tmpDir = makeTempDataDir();
+      setDataPath(tmpDir);
+      await initDatabase();
+      initSkillRegistry();
+
+      const created = createSkill('待删除技能', '描述', '# 内容');
+      assert(listSkills().length === 1, '创建后应有 1 个 skill');
+
+      deleteSkill(created.id);
+      const skills = listSkills();
+      assert(skills.length === 0, `删除后应有 0 个 skill，实际 ${skills.length}`);
+
+      // 验证 DB 中也已删除
+      const dbRows = query<{ id: string }>('SELECT id FROM skills');
+      assert(dbRows.length === 0, `DB 中应无 skill 记录，实际 ${dbRows.length} 条`);
 
       closeDatabase();
       fs.rmSync(tmpDir, { recursive: true, force: true });

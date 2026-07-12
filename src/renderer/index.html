@@ -165,6 +165,10 @@
               <button class="mode-lock-btn" id="modeLockBtn" onclick="toggleReadOnlyMode()" title="只读模式：AI只能回答问题，不能修改文档" aria-label="切换只读模式">
                 <i id="modeLockIcon" data-lucide="lock-open" class="icon-14"></i>
               </button>
+              <button class="mode-lock-btn" id="skillToggleBtn" onclick="toggleConversationSkills()" title="技能：挂载/卸载对话参考技能" aria-label="技能">
+                <i data-lucide="bookmark" class="icon-14"></i>
+                <span id="skillBadge" style="display:none;font-size:10px;background:var(--color-accent);color:var(--color-text-inverse);border-radius:8px;padding:0 5px;min-width:14px;text-align:center;line-height:14px;">0</span>
+              </button>
             </div>
             <div class="command-suggestions" id="commandSuggestions">
               <div class="command-suggestions-header">可用命令</div>
@@ -300,6 +304,15 @@
             打开数据文件夹
           </button>
         </div>
+        <div class="settings-section">
+          <h4 class="settings-section-title">技能管理</h4>
+          <div class="form-hint" style="margin-bottom:var(--space-3);">技能是一份可分享的 Markdown 指令文件，挂载到对话后作为 AI 的参考知识。你也可以将他人制作的技能文件夹放入 data/skills/ 目录即用。</div>
+          <div id="skillList" style="display:flex;flex-direction:column;gap:var(--space-2);"></div>
+          <button class="btn-secondary" style="width:100%;margin-top:var(--space-3);" onclick="openSkillEditor()">
+            <i aria-hidden="true" data-lucide="plus" class="icon-14"></i>
+            新建技能
+          </button>
+        </div>
       </div>
       <div class="modal-actions">
         <button class="btn-secondary" onclick="closeSettingsModal()">取消</button>
@@ -380,6 +393,51 @@
     </div>
   </div>
 
+  <div class="modal-overlay" id="skillEditorModal" role="dialog" aria-modal="true" aria-labelledby="skillEditorTitle">
+    <div class="modal modal--large">
+      <h3 class="modal-title modal-title--icon" id="skillEditorTitle">
+        <i aria-hidden="true" data-lucide="bookmark" class="icon-18"></i>
+        <span id="skillEditorMode">新建技能</span>
+      </h3>
+      <div class="settings-body">
+        <div class="form-group">
+          <label>技能名称</label>
+          <input type="text" id="skillName" placeholder="如：Roguelike 品类包" maxlength="200">
+        </div>
+        <div class="form-group">
+          <label>描述</label>
+          <input type="text" id="skillDescription" placeholder="一句话描述技能用途" maxlength="500">
+        </div>
+        <div class="form-group">
+          <label>指令正文（Markdown）</label>
+          <textarea id="skillContent" rows="12" placeholder="# 指令内容&#10;&#10;当用户生成或迭代 XX 类 GDD 时，遵循以下设计约束：&#10;1. ..." style="font-family:var(--font-mono, 'SF Mono', monospace);font-size:13px;line-height:1.6;resize:vertical;"></textarea>
+          <div class="form-hint">这段内容将作为 AI 的参考知识注入对话。建议不超过 2000 字。</div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closeSkillEditor()">取消</button>
+        <button class="btn-primary" onclick="saveSkillFromEditor()">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="skillPickerModal" role="dialog" aria-modal="true" aria-labelledby="skillPickerTitle">
+    <div class="modal">
+      <h3 class="modal-title modal-title--icon" id="skillPickerTitle">
+        <i aria-hidden="true" data-lucide="bookmark" class="icon-18"></i>
+        对话技能
+      </h3>
+      <div class="settings-body" style="max-height:400px;overflow-y:auto;">
+        <div class="form-hint" style="margin-bottom:var(--space-3);">勾选要挂载到当前对话的技能。挂载后技能内容将作为 AI 的参考知识。</div>
+        <div id="skillPickerList" style="display:flex;flex-direction:column;gap:var(--space-2);"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closeSkillPicker()">取消</button>
+        <button class="btn-primary" onclick="applyConversationSkills()">应用</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-container" id="toastContainer"></div>
 
   
@@ -391,6 +449,7 @@
   <script src="document.js"></script>
   <script src="chat.js"></script>
   <script src="selection-edit.js"></script>
+  <script src="skills.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

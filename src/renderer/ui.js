@@ -1,4 +1,4 @@
-﻿let modalFocusTrap = null;
+let modalFocusTrap = null;
 
 const focusStack = [];
 
@@ -945,7 +945,7 @@ function openNewProjectModal() { $('projectName').value = ''; $('projectDesc').v
 
 function closeNewProjectModal() { closeModal('newProjectModal'); }
 
-function openSettingsModal() { loadConfigForSettings(); openModal('settingsModal', 'cfgApiKey'); }
+function openSettingsModal() { loadConfigForSettings(); loadSkillList(); openModal('settingsModal', 'cfgApiKey'); }
 
 function closeSettingsModal() { closeModal('settingsModal'); }
 

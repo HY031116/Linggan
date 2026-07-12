@@ -135,4 +135,24 @@ contextBridge.exposeInMainWorld('api', {
     list: () => safeInvoke('template:list'),
     get: (id: string) => safeInvoke('template:get', { id }),
   },
+  skill: {
+    list: (conversationId?: string) => safeInvoke('skill:list', { conversationId }),
+    get: (id: string) => safeInvoke('skill:get', { id }),
+    create: (data: {
+      id?: string;
+      name: string;
+      description: string;
+      content: string;
+      version?: string;
+      author?: string;
+      tags?: string[];
+    }) => safeInvoke('skill:create', data),
+    update: (id: string, updates: { name?: string; description?: string; content?: string }) =>
+      safeInvoke('skill:update', { id, ...updates }),
+    delete: (id: string) => safeInvoke('skill:delete', { id }),
+    setDefaultAttached: (id: string, attached: boolean) =>
+      safeInvoke('skill:setDefaultAttached', { id, attached }),
+    setConversationSkills: (conversationId: string, skillIds: string[]) =>
+      safeInvoke('skill:setConversationSkills', { conversationId, skillIds }),
+  },
 });
