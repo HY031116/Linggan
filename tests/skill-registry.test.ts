@@ -1,0 +1,724 @@
+/**
+ * Skill Registry 单元测试
+ *
+ * 核心安全路径回归保护：
+ * - resolveForConversation 三级回退（activeSkillIds > conversationId > 默认挂接集）
+ * - setConversationSkills 同步 convStateUpdater（避免内存与 DB 漂移）
+ * - createSkill ID 冲突自动追加后缀
+ * - listSkills 标记 activeInConv（避免对话级挂接状态错乱）
+ * - setDefaultAttached 不污染其他字段
+ *
+ * 测试隔离策略：
+ * - mock skill-loader.ts（不触碰 fs，纯单元测试 registry 层逻辑）
+ * - mock db.js 的 query/queryOne/run 操作内存 Map
+ * - 通过 vi.hoisted 共享 mock 状态
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+// ============================================================================
+// 共享 mock 状态
+// ============================================================================
+const mocks = vi.hoisted(() => ({
+  // 内存 skills 表
+  skillRows: new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      description: string;
+      contains_scripts: number;
+      default_attached: number;
+      file_mtime: number;
+      updated_at: number;
+    }
+  >(),
+  // 内存 conversation_skills 表：conversationId → Set<skillId>
+  convSkills: new Map<string, Set<string>>(),
+  // skill-loader 的 mock 实现（每个测试可重置返回值）
+  loadSkillContentImpl: ((_id: string) => null) as (id: string) => unknown,
+  scanSkillsImpl: (() => []) as () => unknown[],
+  slugifyImpl: ((name: string) => name.toLowerCase().replace(/\s+/g, '-')) as (
+    name: string,
+  ) => string,
+  validateSkillIdImpl: ((_id: string) => undefined) as (id: string) => void,
+  writeSkillFileImpl: ((_id: string) => undefined) as (id: string) => void,
+  deleteSkillDirImpl: ((_id: string) => undefined) as (id: string) => void,
+  getSkillsDirImpl: (() => '/mock/skills') as () => string,
+}));
+
+// Mock logger
+vi.mock('../src/utils/logger.js', () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+
+// Mock skill-loader（registry 的依赖层）
+vi.mock('../src/agents/skills/skill-loader.js', () => ({
+  scanSkills: () => mocks.scanSkillsImpl(),
+  loadSkillContent: (id: string) => mocks.loadSkillContentImpl(id),
+  slugify: (name: string) => mocks.slugifyImpl(name),
+  validateSkillId: (id: string) => mocks.validateSkillIdImpl(id),
+  writeSkillFile: (id: string) => mocks.writeSkillFileImpl(id),
+  deleteSkillDir: (id: string) => mocks.deleteSkillDirImpl(id),
+  getSkillsDir: () => mocks.getSkillsDirImpl(),
+}));
+
+// Mock db.js — 内存表模拟 skills + conversation_skills 两表
+vi.mock('../src/main/db.js', () => ({
+  query: vi.fn((sql: string, params?: unknown[]) => {
+    // conversation_skills: 查对话挂接集
+    if (sql.startsWith('SELECT skill_id FROM conversation_skills WHERE conversation_id')) {
+      const convId = params?.[0] as string;
+      const set = mocks.convSkills.get(convId);
+      return set ? Array.from(set).map((skill_id) => ({ skill_id })) : [];
+    }
+    // 默认挂接集
+    if (sql.startsWith('SELECT id FROM skills WHERE default_attached = 1')) {
+      return Array.from(mocks.skillRows.values())
+        .filter((r) => r.default_attached === 1)
+        .map((r) => ({ id: r.id }));
+    }
+    // registry 列表查询（DB 行直接返回，由 listSkills 端映射）
+    if (sql.startsWith('SELECT id, name, description, contains_scripts')) {
+      return Array.from(mocks.skillRows.values());
+    }
+    return [];
+  }),
+  queryOne: vi.fn((sql: string, params?: unknown[]) => {
+    // createSkill: ID 是否存在
+    if (sql.startsWith('SELECT id FROM skills WHERE id =')) {
+      const id = params?.[0] as string;
+      return mocks.skillRows.has(id) ? { id } : undefined;
+    }
+    // setDefaultAttached / createSkill / updateSkill 返回完整 row
+    if (sql.startsWith('SELECT id, name, description, contains_scripts, default_attached, file_mtime, updated_at')) {
+      const id = params?.[0] as string;
+      return mocks.skillRows.get(id);
+    }
+    return undefined;
+  }),
+  run: vi.fn((sql: string, params?: unknown[]) => {
+    if (sql.startsWith('INSERT INTO skills')) {
+      const [id, name, description, contains_scripts, default_attached, file_mtime, updated_at] = params as [
+        string,
+        string,
+        string,
+        number,
+        number,
+        number,
+        number,
+      ];
+      mocks.skillRows.set(id, {
+        id,
+        name,
+        description,
+        contains_scripts,
+        default_attached,
+        file_mtime,
+        updated_at,
+      });
+    } else if (sql.startsWith('UPDATE skills SET default_attached')) {
+      const [attached, id] = params as [number, string];
+      const row = mocks.skillRows.get(id);
+      if (row) row.default_attached = attached;
+    } else if (sql.startsWith('DELETE FROM skills')) {
+      const id = params?.[0] as string;
+      mocks.skillRows.delete(id);
+    } else if (sql.startsWith('DELETE FROM conversation_skills WHERE conversation_id')) {
+      const convId = params?.[0] as string;
+      mocks.convSkills.delete(convId);
+    } else if (sql.startsWith('INSERT OR IGNORE INTO conversation_skills')) {
+      const [convId, skillId] = params as [string, string];
+      if (!mocks.convSkills.has(convId)) {
+        mocks.convSkills.set(convId, new Set());
+      }
+      mocks.convSkills.get(convId)!.add(skillId);
+    }
+  }),
+}));
+
+// 被测模块
+import {
+  listSkills,
+  getSkillContent,
+  createSkill,
+  updateSkill,
+  deleteSkill,
+  setDefaultAttached,
+  setConversationSkills,
+  getConversationSkillIds,
+  getDefaultAttachedSkillIds,
+  resolveForConversation,
+  registerConvStateUpdater,
+  initSkillRegistry,
+} from '../src/agents/skills/skill-registry.js';
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+beforeEach(() => {
+  mocks.skillRows.clear();
+  mocks.convSkills.clear();
+  // 重置 mock 实现为合理默认值
+  mocks.loadSkillContentImpl = () => null;
+  mocks.scanSkillsImpl = () =>
+    Array.from(mocks.skillRows.values()).map((r) => ({
+      id: r.id,
+      name: r.name,
+      description: r.description,
+      containsScripts: !!r.contains_scripts,
+      defaultAttached: !!r.default_attached,
+      fileMtime: r.file_mtime,
+      updatedAt: r.updated_at,
+    }));
+  mocks.slugifyImpl = (name: string) =>
+    name.toLowerCase().replace(/\s+/g, '-');
+  mocks.validateSkillIdImpl = () => undefined;
+  mocks.writeSkillFileImpl = () => undefined;
+  mocks.deleteSkillDirImpl = () => undefined;
+  mocks.getSkillsDirImpl = () => '/mock/skills';
+});
+
+/** 在内存 skills 表中放一条记录 */
+const seedSkill = (overrides: Partial<{
+  id: string;
+  name: string;
+  description: string;
+  contains_scripts: number;
+  default_attached: number;
+  file_mtime: number;
+  updated_at: number;
+}> = {}): void => {
+  const id = overrides.id ?? `skill-${mocks.skillRows.size + 1}`;
+  mocks.skillRows.set(id, {
+    id,
+    name: overrides.name ?? `Skill ${id}`,
+    description: overrides.description ?? `${id} 描述`,
+    contains_scripts: overrides.contains_scripts ?? 0,
+    default_attached: overrides.default_attached ?? 0,
+    file_mtime: overrides.file_mtime ?? 0,
+    updated_at: overrides.updated_at ?? Date.now(),
+  });
+};
+
+/** 配置 loadSkillContent mock 返回完整 Skill 对象 */
+const stubLoadSkillContent = (skills: Array<{
+  id: string;
+  name: string;
+  description: string;
+  content?: string;
+  source?: 'user-created' | 'third-party';
+}>): void => {
+  mocks.loadSkillContentImpl = (id: string) => {
+    const found = skills.find((s) => s.id === id);
+    if (!found) return null;
+    return {
+      id: found.id,
+      name: found.name,
+      description: found.description,
+      content: found.content ?? `${found.id} 正文`,
+      source: found.source ?? 'user-created',
+      containsScripts: false,
+      defaultAttached: false,
+      fileMtime: 0,
+      updatedAt: Date.now(),
+    };
+  };
+};
+
+// ============================================================================
+// setDefaultAttached — 默认挂接集管理
+// ============================================================================
+
+describe('setDefaultAttached', () => {
+  it('设置 default_attached=true 并返回更新后的 meta', () => {
+    seedSkill({ id: 'a', default_attached: 0 });
+
+    const meta = setDefaultAttached('a', true);
+
+    expect(meta).not.toBeNull();
+    expect(meta!.id).toBe('a');
+    expect(meta!.defaultAttached).toBe(true);
+    expect(mocks.skillRows.get('a')!.default_attached).toBe(1);
+  });
+
+  it('取消 default_attached=false 并返回更新后的 meta', () => {
+    seedSkill({ id: 'b', default_attached: 1 });
+
+    const meta = setDefaultAttached('b', false);
+
+    expect(meta).not.toBeNull();
+    expect(meta!.defaultAttached).toBe(false);
+    expect(mocks.skillRows.get('b')!.default_attached).toBe(0);
+  });
+
+  it('skill 不存在 → 返回 null', () => {
+    const meta = setDefaultAttached('never-exists', true);
+    expect(meta).toBeNull();
+  });
+
+  it('不污染其他字段（仅 default_attached 改变）', () => {
+    seedSkill({ id: 'c', name: 'Original', description: 'Desc', contains_scripts: 1 });
+
+    setDefaultAttached('c', true);
+    const row = mocks.skillRows.get('c')!;
+
+    expect(row.name).toBe('Original');
+    expect(row.description).toBe('Desc');
+    expect(row.contains_scripts).toBe(1);
+    expect(row.default_attached).toBe(1);
+  });
+});
+
+// ============================================================================
+// getDefaultAttachedSkillIds — 默认挂接集查询
+// ============================================================================
+
+describe('getDefaultAttachedSkillIds', () => {
+  it('返回所有 default_attached=1 的 skill id', () => {
+    seedSkill({ id: 'a', default_attached: 1 });
+    seedSkill({ id: 'b', default_attached: 0 });
+    seedSkill({ id: 'c', default_attached: 1 });
+
+    const result = getDefaultAttachedSkillIds();
+
+    expect(result.sort()).toEqual(['a', 'c']);
+  });
+
+  it('无默认挂接时返回空数组', () => {
+    seedSkill({ id: 'a', default_attached: 0 });
+    expect(getDefaultAttachedSkillIds()).toEqual([]);
+  });
+
+  it('表为空时返回空数组', () => {
+    expect(getDefaultAttachedSkillIds()).toEqual([]);
+  });
+});
+
+// ============================================================================
+// setConversationSkills — 对话级挂接管理
+// ============================================================================
+
+describe('setConversationSkills', () => {
+  it('写入 conversation_skills 表', () => {
+    seedSkill({ id: 's1' });
+    seedSkill({ id: 's2' });
+
+    setConversationSkills('conv-1', ['s1', 's2']);
+
+    expect(mocks.convSkills.get('conv-1')!.has('s1')).toBe(true);
+    expect(mocks.convSkills.get('conv-1')!.has('s2')).toBe(true);
+  });
+
+  it('先清空再写入（覆盖式更新）', () => {
+    // 预置旧数据
+    mocks.convSkills.set('conv-1', new Set(['old-skill']));
+
+    setConversationSkills('conv-1', ['new-skill']);
+
+    expect(mocks.convSkills.get('conv-1')!.has('old-skill')).toBe(false);
+    expect(mocks.convSkills.get('conv-1')!.has('new-skill')).toBe(true);
+  });
+
+  it('空数组 = 清空对话挂接', () => {
+    mocks.convSkills.set('conv-1', new Set(['s1', 's2']));
+
+    setConversationSkills('conv-1', []);
+
+    // DELETE 已执行，新 Set 不再写入
+    expect(mocks.convSkills.has('conv-1')).toBe(false);
+  });
+
+  it('调用 convStateUpdater 同步内存 ConversationState.activeSkillIds', () => {
+    const updater = vi.fn();
+    registerConvStateUpdater(updater);
+
+    seedSkill({ id: 's1' });
+    setConversationSkills('conv-1', ['s1']);
+
+    expect(updater).toHaveBeenCalledWith('conv-1', ['s1']);
+  });
+
+  it('validateSkillId 抛错时整体抛出（防御路径遍历）', () => {
+    mocks.validateSkillIdImpl = () => {
+      throw new Error('skill id 非法');
+    };
+
+    expect(() => setConversationSkills('conv-1', ['../etc'])).toThrow('skill id 非法');
+  });
+});
+
+// ============================================================================
+// getConversationSkillIds — 对话挂接集查询
+// ============================================================================
+
+describe('getConversationSkillIds', () => {
+  it('返回对话已挂接的 skill id 列表', () => {
+    mocks.convSkills.set('conv-1', new Set(['s1', 's2']));
+
+    const result = getConversationSkillIds('conv-1');
+    expect(result.sort()).toEqual(['s1', 's2']);
+  });
+
+  it('对话无挂接返回空数组', () => {
+    expect(getConversationSkillIds('empty-conv')).toEqual([]);
+  });
+});
+
+// ============================================================================
+// resolveForConversation — 三级回退（核心）
+// ============================================================================
+
+describe('resolveForConversation — 三级回退', () => {
+  beforeEach(() => {
+    stubLoadSkillContent([
+      { id: 'active-skill', name: 'Active', description: '对话挂接', content: 'A 内容' },
+      { id: 'default-skill', name: 'Default', description: '默认挂接', content: 'D 内容' },
+      { id: 'conv-only-skill', name: 'Conv', description: '对话级', content: 'C 内容' },
+    ]);
+  });
+
+  it('优先级 1：activeSkillIds 非空 → 使用 activeSkillIds', () => {
+    const result = resolveForConversation('conv-1', ['active-skill']);
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('active-skill');
+    expect(result[0].content).toBe('A 内容');
+  });
+
+  it('优先级 1：activeSkillIds 含多个 → 全部加载', () => {
+    const result = resolveForConversation('conv-1', [
+      'active-skill',
+      'default-skill',
+    ]);
+
+    expect(result).toHaveLength(2);
+    expect(result.map((s) => s.id).sort()).toEqual(['active-skill', 'default-skill']);
+  });
+
+  it('优先级 2：activeSkillIds 为空数组 + 传 conversationId → 使用 conversation_skills 表', () => {
+    mocks.convSkills.set('conv-1', new Set(['conv-only-skill']));
+
+    const result = resolveForConversation('conv-1', []);
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('conv-only-skill');
+  });
+
+  it('优先级 2：activeSkillIds 为 undefined + 传 conversationId → 使用 conversation_skills 表', () => {
+    mocks.convSkills.set('conv-1', new Set(['conv-only-skill']));
+
+    const result = resolveForConversation('conv-1');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('conv-only-skill');
+  });
+
+  it('优先级 3：activeSkillIds 为空 + 不传 conversationId → 使用默认挂接集', () => {
+    seedSkill({ id: 'default-skill', default_attached: 1 });
+    seedSkill({ id: 'non-default', default_attached: 0 });
+
+    const result = resolveForConversation();
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('default-skill');
+  });
+
+  it('传 conversationId 时即使无挂接也不回退到默认集（避免清空挂接后被默认集覆盖）', () => {
+    // conversation_skills 表无 conv-1 的记录
+    seedSkill({ id: 'default-skill', default_attached: 1 });
+
+    const result = resolveForConversation('conv-1', []);
+
+    // 指定 conversationId 后以该对话挂接集为准（空集），不再兜底默认集
+    expect(result).toEqual([]);
+  });
+
+  it('所有来源都为空 → 返回空数组', () => {
+    expect(resolveForConversation()).toEqual([]);
+    expect(resolveForConversation('conv-1')).toEqual([]);
+    expect(resolveForConversation('conv-1', [])).toEqual([]);
+  });
+
+  it('activeSkillIds 优先级高于 conversationId 与默认集（不会回退）', () => {
+    // 三层都有数据，应只用 activeSkillIds
+    mocks.convSkills.set('conv-1', new Set(['conv-only-skill']));
+    seedSkill({ id: 'default-skill', default_attached: 1 });
+
+    const result = resolveForConversation('conv-1', ['active-skill']);
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('active-skill');
+  });
+
+  it('loadSkillContent 返回 null（文件已删）→ 跳过该 skill 不报错', () => {
+    mocks.loadSkillContentImpl = (id: string) => (id === 'missing' ? null : {
+      id,
+      name: 'N',
+      description: 'D',
+      content: 'C',
+      source: 'user-created' as const,
+      containsScripts: false,
+      defaultAttached: false,
+      fileMtime: 0,
+      updatedAt: 0,
+    });
+
+    const result = resolveForConversation('conv-1', ['alive', 'missing']);
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('alive');
+  });
+});
+
+// ============================================================================
+// listSkills — 列表 + activeInConv 标记
+// ============================================================================
+
+describe('listSkills', () => {
+  it('不传 conversationId → 返回全部 skill（无 activeInConv 标记）', () => {
+    seedSkill({ id: 'a' });
+    seedSkill({ id: 'b' });
+
+    const result = listSkills();
+
+    expect(result).toHaveLength(2);
+    expect(result.every((s) => s.activeInConv === undefined)).toBe(true);
+  });
+
+  it('传 conversationId → 标记当前对话已挂接的 skill', () => {
+    seedSkill({ id: 'a' });
+    seedSkill({ id: 'b' });
+    seedSkill({ id: 'c' });
+    mocks.convSkills.set('conv-1', new Set(['a', 'c']));
+
+    const result = listSkills('conv-1');
+
+    const aRow = result.find((s) => s.id === 'a');
+    const bRow = result.find((s) => s.id === 'b');
+    const cRow = result.find((s) => s.id === 'c');
+    expect(aRow?.activeInConv).toBe(true);
+    expect(bRow?.activeInConv).toBe(false);
+    expect(cRow?.activeInConv).toBe(true);
+  });
+
+  it('无 skill 时返回空数组', () => {
+    expect(listSkills()).toEqual([]);
+    expect(listSkills('conv-1')).toEqual([]);
+  });
+});
+
+// ============================================================================
+// getSkillContent — 透传 loadSkillContent
+// ============================================================================
+
+describe('getSkillContent', () => {
+  it('透传 loadSkillContent 的返回值', () => {
+    stubLoadSkillContent([{ id: 'x', name: 'X', description: 'Desc', content: 'C' }]);
+
+    const result = getSkillContent('x');
+    expect(result).not.toBeNull();
+    expect(result!.id).toBe('x');
+    expect(result!.content).toBe('C');
+  });
+
+  it('loadSkillContent 返回 null → 透传 null', () => {
+    mocks.loadSkillContentImpl = () => null;
+    expect(getSkillContent('non-existent')).toBeNull();
+  });
+});
+
+// ============================================================================
+// createSkill — 新建 + ID 冲突处理
+// ============================================================================
+
+describe('createSkill', () => {
+  beforeEach(() => {
+    // writeSkillFile mock：写入后模拟 DB 写入（实际生产由 writeSkillFile 内部 run 完成）
+    mocks.writeSkillFileImpl = (_id: string) => {
+      // 模拟 writeSkillFile 内部的 INSERT INTO skills 调用
+      // 但这里 id 已由 createSkill 决定，参数顺序与生产代码一致
+    };
+    // 改写 writeSkillFileImpl 让它能调用 mocks 中的 DB mock
+    // 实际生产 writeSkillFile 内部会调用 run('INSERT INTO skills', [...])
+    // 由于这里 mock 了 skill-loader 整个模块，writeSkillFile 不会真正执行 DB 写入
+    // createSkill 内部 writeSkillFile 后会 queryOne 取 meta，所以测试需手动 seed
+  });
+
+  it('slugify name 生成 id', () => {
+    mocks.slugifyImpl = (name: string) => `slug-${name.toLowerCase()}`;
+    // writeSkillFile mock：模拟生产中的 DB UPSERT
+    mocks.writeSkillFileImpl = (id: string) => {
+      mocks.skillRows.set(id, {
+        id,
+        name: 'My Skill',
+        description: '描述',
+        contains_scripts: 0,
+        default_attached: 0,
+        file_mtime: 0,
+        updated_at: Date.now(),
+      });
+    };
+
+    const { id, meta } = createSkill('My Skill', '描述', '内容');
+
+    expect(id).toBe('slug-my skill');
+    expect(meta.id).toBe('slug-my skill');
+    expect(meta.name).toBe('My Skill');
+  });
+
+  it('ID 冲突时追加时间戳后缀', () => {
+    seedSkill({ id: 'taken-id' });
+    mocks.slugifyImpl = () => 'taken-id';
+    mocks.writeSkillFileImpl = (id: string) => {
+      mocks.skillRows.set(id, {
+        id,
+        name: 'X',
+        description: 'D',
+        contains_scripts: 0,
+        default_attached: 0,
+        file_mtime: 0,
+        updated_at: Date.now(),
+      });
+    };
+
+    const { id } = createSkill('X', 'D', 'C');
+
+    expect(id).not.toBe('taken-id');
+    expect(id.startsWith('taken-id-')).toBe(true);
+  });
+
+  it('ID 不冲突时不追加后缀', () => {
+    mocks.slugifyImpl = () => 'fresh-id';
+    mocks.writeSkillFileImpl = (id: string) => {
+      mocks.skillRows.set(id, {
+        id,
+        name: 'X',
+        description: 'D',
+        contains_scripts: 0,
+        default_attached: 0,
+        file_mtime: 0,
+        updated_at: Date.now(),
+      });
+    };
+
+    const { id } = createSkill('X', 'D', 'C');
+    expect(id).toBe('fresh-id');
+  });
+});
+
+// ============================================================================
+// updateSkill — 部分字段更新
+// ============================================================================
+
+describe('updateSkill', () => {
+  beforeEach(() => {
+    // getSkillContent mock：返回已有 skill
+    mocks.loadSkillContentImpl = (id: string) => {
+      const row = mocks.skillRows.get(id);
+      if (!row) return null;
+      return {
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        content: 'old content',
+        version: '1.0.0',
+        author: row.id === 'authored' ? 'HY' : undefined,
+        tags: ['t1'],
+        containsScripts: false,
+        defaultAttached: false,
+        fileMtime: 0,
+        updatedAt: 0,
+        source: 'user-created' as const,
+      };
+    };
+    // writeSkillFile mock：模拟更新 DB
+    mocks.writeSkillFileImpl = (id: string) => {
+      const row = mocks.skillRows.get(id);
+      if (row) {
+        row.updated_at = Date.now();
+      }
+    };
+  });
+
+  it('skill 不存在 → 返回 null', () => {
+    expect(updateSkill('never', { content: 'new' })).toBeNull();
+  });
+
+  it('更新 content 字段（保留其他字段）', () => {
+    seedSkill({ id: 'a', name: 'Name', description: 'Desc' });
+    // writeSkillFile 在生产中会调用 run('INSERT INTO skills', [id, name, desc, ...])
+    // mock 中需手动用新数据更新 row
+    mocks.writeSkillFileImpl = (_id: string) => {
+      const row = mocks.skillRows.get('a')!;
+      row.name = 'Name'; // 保留
+      row.description = 'Desc'; // 保留
+    };
+
+    const meta = updateSkill('a', { content: 'new content' });
+
+    expect(meta).not.toBeNull();
+    expect(meta!.id).toBe('a');
+    expect(meta!.name).toBe('Name');
+  });
+
+  it('更新 name 字段', () => {
+    seedSkill({ id: 'a', name: 'Old', description: 'D' });
+    mocks.writeSkillFileImpl = () => {
+      const row = mocks.skillRows.get('a')!;
+      row.name = 'New';
+    };
+
+    const meta = updateSkill('a', { name: 'New' });
+
+    expect(meta!.name).toBe('New');
+  });
+
+  it('同时更新多个字段', () => {
+    seedSkill({ id: 'a', name: 'Old', description: 'OldDesc' });
+    mocks.writeSkillFileImpl = () => {
+      const row = mocks.skillRows.get('a')!;
+      row.name = 'New';
+      row.description = 'NewDesc';
+    };
+
+    const meta = updateSkill('a', {
+      name: 'New',
+      description: 'NewDesc',
+      content: 'new content',
+    });
+
+    expect(meta!.name).toBe('New');
+    expect(meta!.description).toBe('NewDesc');
+  });
+});
+
+// ============================================================================
+// deleteSkill — 透传 deleteSkillDir
+// ============================================================================
+
+describe('deleteSkill', () => {
+  it('调用 deleteSkillDir（透传）', () => {
+    const spy = vi.fn();
+    mocks.deleteSkillDirImpl = spy;
+
+    deleteSkill('to-delete');
+
+    expect(spy).toHaveBeenCalledWith('to-delete');
+  });
+});
+
+// ============================================================================
+// initSkillRegistry — 初始化
+// ============================================================================
+
+describe('initSkillRegistry', () => {
+  it('调用 getSkillsDir 创建目录（不抛错）', () => {
+    // getSkillsDir 已 mock，fs 操作在 skill-loader 内（已被 mock）
+    // initSkillRegistry 实际调用 fs.existsSync + fs.mkdirSync
+    // 由于 skill-loader 整体被 mock，initSkillRegistry 内的 fs 调用不会执行
+    // 这里仅验证不抛错
+    expect(() => initSkillRegistry()).not.toThrow();
+  });
+});
