@@ -13,6 +13,7 @@ import {
 import { logger } from '../../utils/logger.js';
 import { toErrorMessage } from '../../utils/error.js';
 import { validateIpcInput } from './validate.js';
+import { pickDirectory } from './dialog-helper.js';
 import { removeProjectConversationStates } from './conversation-state.js';
 
 let currentProjectId: string | null = null;
@@ -57,11 +58,15 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
 
   ipcMain.handle('project:create', async (_event, raw) => {
     const result = validateIpcInput(
-      z.object({ name: z.string().min(1), description: z.string().optional() }),
+      z.object({
+        name: z.string().min(1),
+        description: z.string().optional(),
+        docsDir: z.string().optional(),
+      }),
       raw,
     );
     if (!result.success) return result;
-    const { name, description } = result.data;
+    const { name, description, docsDir } = result.data;
     try {
       if (!name || name.trim() === '') {
         return { success: false, error: '项目名称不能为空', code: 'VALIDATION_ERROR' };
@@ -70,11 +75,11 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
       if (existing) {
         return { success: false, error: '项目名称已存在', code: 'ALREADY_EXISTS' };
       }
-      const project = createProjectService(name.trim(), description || '');
-      if (!project) {
-        return { success: false, error: '创建项目失败' };
+      const createResult = createProjectService(name.trim(), description || '', docsDir || '');
+      if (!createResult.ok) {
+        return { success: false, error: createResult.error, code: createResult.code };
       }
-      return { success: true, data: project };
+      return { success: true, data: createResult.project };
     } catch (error) {
       logger.error({ error, name }, '创建项目失败');
       return { success: false, error: toErrorMessage(error) };
@@ -154,6 +159,32 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
       const project = getProjectById(currentProjectId);
       return { success: true, data: project };
     } catch (error) {
+      return { success: false, error: toErrorMessage(error) };
+    }
+  });
+
+  ipcMain.handle('project:pickDocsDir', async (_event, raw) => {
+    const result = validateIpcInput(
+      z
+        .object({
+          current: z.string().optional(),
+        })
+        .optional(),
+      raw,
+    );
+    if (!result.success) return result;
+    const current = result.data?.current;
+    try {
+      const picked = await pickDirectory(_event.sender, {
+        title: '选择项目文档存放位置',
+        current,
+      });
+      if (!picked.success) {
+        return { success: false, code: picked.code, error: picked.error };
+      }
+      return { success: true, data: { path: picked.data.path } };
+    } catch (error) {
+      logger.error({ error }, '选择项目文档目录失败');
       return { success: false, error: toErrorMessage(error) };
     }
   });

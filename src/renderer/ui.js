@@ -8,13 +8,13 @@ function aiAvatarHtml() {
   return `<div class="message-avatar ai" aria-label="AI">${AI_AVATAR_SVG}</div>`;
 }
 
-
 function getFocusableElements(container) {
-  return Array.from(container.querySelectorAll(
-    'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-  )).filter(el => !el.disabled && el.offsetParent !== null);
+  return Array.from(
+    container.querySelectorAll(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((el) => !el.disabled && el.offsetParent !== null);
 }
-
 
 function trapFocus(modalId) {
   const modal = $(modalId);
@@ -43,13 +43,11 @@ function trapFocus(modalId) {
   modalFocusTrap = { modal, handler };
 }
 
-
 function shouldAutoScroll(contentEl, threshold = 80) {
   if (!contentEl) return false;
   const distanceToBottom = contentEl.scrollHeight - contentEl.scrollTop - contentEl.clientHeight;
   return distanceToBottom <= threshold;
 }
-
 
 function releaseFocusTrap() {
   if (modalFocusTrap) {
@@ -57,7 +55,6 @@ function releaseFocusTrap() {
     modalFocusTrap = null;
   }
 }
-
 
 function trapFocusWithin(container) {
   if (!container) return;
@@ -79,14 +76,12 @@ function trapFocusWithin(container) {
   container.addEventListener('keydown', handler);
 }
 
-
 function releaseFocusWithin(container) {
   if (container && container._focusTrapHandler) {
     container.removeEventListener('keydown', container._focusTrapHandler);
     delete container._focusTrapHandler;
   }
 }
-
 
 function openModal(modalId, focusSelector) {
   focusStack.push(document.activeElement);
@@ -99,7 +94,6 @@ function openModal(modalId, focusSelector) {
   }
 }
 
-
 function closeModal(modalId) {
   const modal = $(modalId);
   if (modal) modal.classList.remove('show');
@@ -109,7 +103,6 @@ function closeModal(modalId) {
     lastFocusedElement.focus();
   }
 }
-
 
 function syncSidebarLayout(isInit) {
   const sidebar = $('sidebar');
@@ -130,19 +123,23 @@ function syncSidebarLayout(isInit) {
   if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(state.sidebarOpen));
 }
 
+async function minimizeWindow() {
+  await window.api.window.minimize();
+}
 
-async function minimizeWindow() { await window.api.window.minimize(); }
+async function maximizeWindow() {
+  await window.api.window.maximize();
+}
 
-async function maximizeWindow() { await window.api.window.maximize(); }
-
-async function closeWindow() { await window.api.window.close(); }
+async function closeWindow() {
+  await window.api.window.close();
+}
 
 function updateMaximizeIcon() {
   const icon = $('maximizeIcon');
   if (icon) icon.setAttribute('data-lucide', state.isMaximized ? 'copy' : 'square');
   lucide.createIcons();
 }
-
 
 function toggleSidebar() {
   const sidebar = $('sidebar');
@@ -162,7 +159,6 @@ function toggleSidebar() {
   if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(state.sidebarOpen));
 }
 
-
 function closeMobileSidebar() {
   if (window.innerWidth > 768) return;
   state.sidebarOpen = false;
@@ -174,7 +170,6 @@ function closeMobileSidebar() {
   if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
 }
 
-
 function setupGlobalClick() {
   document.addEventListener('click', (e) => {
     if (state.docActionsMenuOpen && !e.target.closest('.doc-actions-menu-wrapper')) {
@@ -184,34 +179,55 @@ function setupGlobalClick() {
   });
 }
 
-
 function setupGlobalKeyboard() {
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
       e.preventDefault();
       const sel = window.getSelection();
       const selText = sel ? sel.toString().trim() : '';
-      const hasDocSelection = selText.length >= 2 && sel.rangeCount > 0 && (() => {
-        const r = sel.getRangeAt(0);
-        const el = r.commonAncestorContainer.nodeType === 3
-          ? r.commonAncestorContainer.parentElement?.closest('.doc-preview-content')
-          : r.commonAncestorContainer.closest?.('.doc-preview-content');
-        return !!el && !state.editingDocId && !state.selectionEdit.active;
-      })();
+      const hasDocSelection =
+        selText.length >= 2 &&
+        sel.rangeCount > 0 &&
+        (() => {
+          const r = sel.getRangeAt(0);
+          const el =
+            r.commonAncestorContainer.nodeType === 3
+              ? r.commonAncestorContainer.parentElement?.closest('.doc-preview-content')
+              : r.commonAncestorContainer.closest?.('.doc-preview-content');
+          return !!el && !state.editingDocId && !state.selectionEdit.active;
+        })();
       if (hasDocSelection) {
         triggerSelectionEditFromShortcut();
         return;
       }
       const searchInput = $('docSearchInput') || $('mobileSearchInput');
-      if (searchInput) { searchInput.focus(); searchInput.select(); }
+      if (searchInput) {
+        searchInput.focus();
+        searchInput.select();
+      }
       return;
     }
     if (e.key === 'Escape') {
-      if (state.commandSuggestionsVisible) { hideCommandSuggestions(); return; }
-      if (state.selectionEdit.active) { closeSelectionEdit(); return; }
-      if (state.editingDocId) { cancelEditDoc(); return; }
-      if (state.searchQuery) { clearSearch(); return; }
-      if (state.tocVisible) { toggleToc(); return; }
+      if (state.commandSuggestionsVisible) {
+        hideCommandSuggestions();
+        return;
+      }
+      if (state.selectionEdit.active) {
+        closeSelectionEdit();
+        return;
+      }
+      if (state.editingDocId) {
+        cancelEditDoc();
+        return;
+      }
+      if (state.searchQuery) {
+        clearSearch();
+        return;
+      }
+      if (state.tocVisible) {
+        toggleToc();
+        return;
+      }
       closeTopModal();
       return;
     }
@@ -236,11 +252,14 @@ function setupGlobalKeyboard() {
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-      if (state.editingDocId) { e.preventDefault(); saveDocEdit(); return; }
+      if (state.editingDocId) {
+        e.preventDefault();
+        saveDocEdit();
+        return;
+      }
     }
   });
 }
-
 
 function handleSearch(query) {
   state.searchQuery = query.toLowerCase().trim();
@@ -253,7 +272,6 @@ function handleSearch(query) {
   renderDocTree();
 }
 
-
 function clearSearch() {
   state.searchQuery = '';
   const sideInput = $('docSearchInput');
@@ -265,7 +283,6 @@ function clearSearch() {
   renderDocTree();
 }
 
-
 async function checkLLMConfig() {
   try {
     const result = await window.api.config.get();
@@ -273,10 +290,11 @@ async function checkLLMConfig() {
       const cfg = result.data;
       state.hasLLMConfig = !!(cfg.llm?.api_key && cfg.llm?.api_key.trim());
     }
-  } catch (e) { reportError(e, '检查配置失败'); }
+  } catch (e) {
+    reportError(e, '检查配置失败');
+  }
   updateConfigWarning();
 }
-
 
 function updateConfigWarning() {
   const badge = $('configWarningBadge');
@@ -287,7 +305,6 @@ function updateConfigWarning() {
   if (sendBtn) sendBtn.disabled = !state.hasLLMConfig || !state.currentProjectId;
   updateEmptyState();
 }
-
 
 function updateEmptyState() {
   const emptyContent = $('emptyStateContent');
@@ -330,9 +347,9 @@ function updateEmptyState() {
       </div>
     `;
   } else {
-    const projectDocs = state.documents.filter(d => d.project_id === state.currentProjectId);
+    const projectDocs = state.documents.filter((d) => d.project_id === state.currentProjectId);
     if (projectDocs.length === 0) {
-      const projectName = state.projects.find(p => p.id === state.currentProjectId)?.name || '';
+      const projectName = state.projects.find((p) => p.id === state.currentProjectId)?.name || '';
       emptyContent.innerHTML = `
         <div class="welcome-mark">✧</div>
         <h2 class="welcome-title">${escapeHtml(projectName)}</h2>
@@ -361,9 +378,9 @@ function updateEmptyState() {
   if (sendBtn) sendBtn.disabled = !state.hasLLMConfig || !state.currentProjectId;
 }
 
-
-function toggleProjectDropdown() { $('projectDropdown').classList.toggle('show'); }
-
+function toggleProjectDropdown() {
+  $('projectDropdown').classList.toggle('show');
+}
 
 function renderProjectLists() {
   const dropdownList = $('dropdownProjectList');
@@ -377,21 +394,22 @@ function renderProjectLists() {
     return;
   }
 
-  dropdownList.innerHTML = state.projects.map(p => {
-    const active = p.id === state.currentProjectId;
-    const dotClass = active ? 'dot--active' : 'dot--inactive';
-    return `<div class="dropdown-project-item ${active ? 'active' : ''}" role="button" tabindex="0" onclick="selectProject('${p.id}'); toggleProjectDropdown();" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectProject('${p.id}');toggleProjectDropdown();}">
+  dropdownList.innerHTML = state.projects
+    .map((p) => {
+      const active = p.id === state.currentProjectId;
+      const dotClass = active ? 'dot--active' : 'dot--inactive';
+      return `<div class="dropdown-project-item ${active ? 'active' : ''}" role="button" tabindex="0" onclick="selectProject('${p.id}'); toggleProjectDropdown();" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectProject('${p.id}');toggleProjectDropdown();}">
       <span class="dot ${dotClass}"></span>
       <span>${escapeHtml(p.name)}</span>
     </div>`;
-  }).join('');
-  
-  const current = state.projects.find(p => p.id === state.currentProjectId);
+    })
+    .join('');
+
+  const current = state.projects.find((p) => p.id === state.currentProjectId);
   const name = current ? current.name : '选择项目';
   switcherName.textContent = name;
   if (chatProjectName) chatProjectName.textContent = current ? current.name : '未选择项目';
 }
-
 
 function renderDocTree() {
   const tree = $('docTree');
@@ -408,9 +426,9 @@ function renderDocTree() {
     return;
   }
 
-  let projectDocs = state.documents.filter(d => d.project_id === state.currentProjectId);
+  let projectDocs = state.documents.filter((d) => d.project_id === state.currentProjectId);
   if (state.searchQuery) {
-    projectDocs = projectDocs.filter(d => {
+    projectDocs = projectDocs.filter((d) => {
       const title = (d.title || '').toLowerCase();
       const content = (d.content || '').toLowerCase();
       return title.includes(state.searchQuery) || content.includes(state.searchQuery);
@@ -420,7 +438,9 @@ function renderDocTree() {
   if (projectDocs.length === 0) {
     const emptyText = state.searchQuery ? '没有找到匹配的文档' : '开始对话生成第一个文档';
     const emptyIcon = state.searchQuery ? 'search-x' : 'sparkles';
-    const ctaHtml = state.searchQuery ? '' : `
+    const ctaHtml = state.searchQuery
+      ? ''
+      : `
         <button class="btn-primary btn-sm" onclick="useQuickPrompt('帮我生成一份完整的游戏设计文档')" style="margin-top:var(--space-4);">
           <i aria-hidden="true" data-lucide="sparkles" class="icon-14"></i>
           <span>生成 GDD</span>
@@ -435,17 +455,22 @@ function renderDocTree() {
     return;
   }
 
-  tree.innerHTML = projectDocs.map((d) => {
-    const isActive = d.id === state.currentDocumentId;
-    const isStreaming = state.streamingDocId === d.id;
-    const isAttached = state.attachedDocs.includes(d.id);
-    const name = d.title || '文档';
-    const displayName = escapeHtml(name);
-    const attachIcon = isAttached ? 'paperclip' : 'plus';
-    const attachTitle = isAttached ? '从上下文移除' : '添加到上下文';
-    const attachAction = isAttached ? `detachDocFromContext('${d.id}')` : `attachDocToContext('${d.id}')`;
-    const attachedBadge = isAttached ? `<i aria-hidden="true" data-lucide="paperclip" class="icon-11" style="color:var(--color-text-tertiary);flex-shrink:0;"></i>` : '';
-    return `
+  tree.innerHTML = projectDocs
+    .map((d) => {
+      const isActive = d.id === state.currentDocumentId;
+      const isStreaming = state.streamingDocId === d.id;
+      const isAttached = state.attachedDocs.includes(d.id);
+      const name = d.title || '文档';
+      const displayName = escapeHtml(name);
+      const attachIcon = isAttached ? 'paperclip' : 'plus';
+      const attachTitle = isAttached ? '从上下文移除' : '添加到上下文';
+      const attachAction = isAttached
+        ? `detachDocFromContext('${d.id}')`
+        : `attachDocToContext('${d.id}')`;
+      const attachedBadge = isAttached
+        ? `<i aria-hidden="true" data-lucide="paperclip" class="icon-11" style="color:var(--color-text-tertiary);flex-shrink:0;"></i>`
+        : '';
+      return `
       <div class="doc-tree-item ${isActive ? 'active' : ''}" role="button" tabindex="0" onclick="selectDocument('${d.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectDocument('${d.id}');}">
         ${isStreaming ? '<span class="badge--streaming-dot icon-5" style="background:var(--color-accent);animation:pulse 1.5s infinite;border-radius:50%;flex-shrink:0;"></span>' : ''}
         <span class="doc-name">${displayName}</span>
@@ -454,20 +479,22 @@ function renderDocTree() {
           <i aria-hidden="true" data-lucide="${attachIcon}" class="icon-13"></i>
         </button>
       </div>`;
-  }).join('');
+    })
+    .join('');
   lucide.createIcons();
 }
-
 
 function renderProjectManager() {
   const list = $('projectManagerList');
   if (state.projects.length === 0) {
-    list.innerHTML = '<p style="text-align:center;color:var(--color-text-tertiary);padding:40px;">暂无项目</p>';
+    list.innerHTML =
+      '<p style="text-align:center;color:var(--color-text-tertiary);padding:40px;">暂无项目</p>';
     return;
   }
-  list.innerHTML = state.projects.map(p => {
-    const docCount = state.documents.filter(d => d.project_id === p.id).length;
-    return `
+  list.innerHTML = state.projects
+    .map((p) => {
+      const docCount = state.documents.filter((d) => d.project_id === p.id).length;
+      return `
       <div class="project-manager-item">
         <div class="project-manager-item-info">
           <div class="project-manager-item-name">
@@ -489,20 +516,24 @@ function renderProjectManager() {
           </button>
         </div>
       </div>`;
-  }).join('');
+    })
+    .join('');
   lucide.createIcons();
 }
 
+function openProjectManager() {
+  renderProjectManager();
+  openModal('projectManagerModal');
+}
 
-function openProjectManager() { renderProjectManager(); openModal('projectManagerModal'); }
-
-function closeProjectManager() { closeModal('projectManagerModal'); }
-
+function closeProjectManager() {
+  closeModal('projectManagerModal');
+}
 
 let editingProjectId = null;
 
 function openEditProjectModal(projectId) {
-  const project = state.projects.find(p => p.id === projectId);
+  const project = state.projects.find((p) => p.id === projectId);
   if (!project) return;
   editingProjectId = projectId;
   $('editProjectName').value = project.name;
@@ -511,20 +542,30 @@ function openEditProjectModal(projectId) {
   openModal('editProjectModal', 'editProjectName');
 }
 
-function closeEditProjectModal() { closeModal('editProjectModal'); editingProjectId = null; }
-
+function closeEditProjectModal() {
+  closeModal('editProjectModal');
+  editingProjectId = null;
+}
 
 async function saveProjectEdit() {
   if (!editingProjectId) return;
   const name = $('editProjectName').value.trim();
-  if (!name) { toast('项目名称不能为空', 'error'); return; }
+  if (!name) {
+    toast('项目名称不能为空', 'error');
+    return;
+  }
   const description = $('editProjectDesc').value.trim();
   try {
     const result = await window.api.project.update(editingProjectId, { name, description });
     if (result.success) {
-      const idx = state.projects.findIndex(p => p.id === editingProjectId);
+      const idx = state.projects.findIndex((p) => p.id === editingProjectId);
       if (idx >= 0) {
-        state.projects[idx] = { ...state.projects[idx], name, description, updated_at: new Date().toISOString() };
+        state.projects[idx] = {
+          ...state.projects[idx],
+          name,
+          description,
+          updated_at: new Date().toISOString(),
+        };
       }
       renderProjectLists();
       if (state.currentProjectId === editingProjectId) {
@@ -535,15 +576,15 @@ async function saveProjectEdit() {
     } else {
       toast('更新失败：' + result.error, 'error');
     }
-  } catch (e) { toast('更新失败：' + e.message, 'error'); }
+  } catch (e) {
+    toast('更新失败：' + e.message, 'error');
+  }
 }
-
 
 async function deleteProjectFromManager(projectId) {
   await deleteProject(projectId);
   renderProjectManager();
 }
-
 
 function showChatWelcome() {
   const messages = $('chatMessages');
@@ -566,7 +607,6 @@ function showChatWelcome() {
   lucide.createIcons();
 }
 
-
 function addChatMessage(role, content, sourceRefs = [], isError = false, retryText = null) {
   const messages = $('chatMessages');
   const empty = $('chatEmpty');
@@ -583,10 +623,14 @@ function addChatMessage(role, content, sourceRefs = [], isError = false, retryTe
         <div class="message-speaker">灵感 GDD</div>
         <div class="message-bubble" style="${isError ? 'border-left:3px solid var(--color-error);' : ''}">
           ${renderMarkdown(content)}
-          ${sourceRefs.length > 0 ? `
+          ${
+            sourceRefs.length > 0
+              ? `
             <div class="message-source-refs">
-              ${sourceRefs.map(ref => `<span class="source-ref"><i aria-hidden="true" data-lucide="file-text" class="icon-12"></i>${escapeHtml(ref)}</span>`).join('')}
-            </div>` : ''}
+              ${sourceRefs.map((ref) => `<span class="source-ref"><i aria-hidden="true" data-lucide="file-text" class="icon-12"></i>${escapeHtml(ref)}</span>`).join('')}
+            </div>`
+              : ''
+          }
         </div>
         <div class="message-meta">
           <span class="message-time">刚刚</span>
@@ -612,7 +656,11 @@ function addChatMessage(role, content, sourceRefs = [], isError = false, retryTe
   if (retryBtn && retryText) {
     retryBtn.addEventListener('click', () => {
       const prevUserMsg = div.previousElementSibling;
-      if (prevUserMsg && prevUserMsg.classList.contains('chat-message') && prevUserMsg.classList.contains('user')) {
+      if (
+        prevUserMsg &&
+        prevUserMsg.classList.contains('chat-message') &&
+        prevUserMsg.classList.contains('user')
+      ) {
         prevUserMsg.remove();
       }
       div.remove();
@@ -622,7 +670,6 @@ function addChatMessage(role, content, sourceRefs = [], isError = false, retryTe
   messages.scrollTop = messages.scrollHeight;
   lucide.createIcons();
 }
-
 
 async function copyMessage(btn) {
   const raw = btn.getAttribute('data-raw') || '';
@@ -645,7 +692,6 @@ async function copyMessage(btn) {
   }
 }
 
-
 function addTypingIndicator() {
   const messages = $('chatMessages');
   const div = document.createElement('div');
@@ -666,14 +712,12 @@ function addTypingIndicator() {
   messages.scrollTop = messages.scrollHeight;
 }
 
-
 function removeTypingIndicator() {
   const el = $('typingIndicator');
   if (el) el.remove();
   const sm = $('streamingMessage');
   if (sm) sm.remove();
 }
-
 
 function scheduleRender() {
   _rafDirty = true;
@@ -686,7 +730,6 @@ function scheduleRender() {
     flushRender();
   });
 }
-
 
 function flushRender() {
   const streamingMsg = $('streamingMessage');
@@ -701,7 +744,9 @@ function flushRender() {
   let thinkingHtml = '';
   if (!isStreamingDone && (hasSteps || !hasContent)) {
     const stepsHtmlRendered = hasSteps ? stepsHtml : '';
-    const waitingHtml = !hasSteps ? `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>` : '';
+    const waitingHtml = !hasSteps
+      ? `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>`
+      : '';
     thinkingHtml = `<div class="message-thinking" style="display:flex;">${stepsHtmlRendered}${waitingHtml}</div>`;
   } else {
     thinkingHtml = '<div class="message-thinking" style="display:none;"></div>';
@@ -728,13 +773,12 @@ function flushRender() {
   lucide.createIcons();
 }
 
-
 function buildToolStepsHtml() {
   if (toolSteps.length === 0) return '';
   if (isStreamingDone && toolSteps.length > 0) {
-    const doneCount = toolSteps.filter(s => s.done).length;
-    const hasCreate = toolSteps.some(s => s.tool === 'create_document');
-    const hasUpdate = toolSteps.some(s => ['update_document', 'edit_document'].includes(s.tool));
+    const doneCount = toolSteps.filter((s) => s.done).length;
+    const hasCreate = toolSteps.some((s) => s.tool === 'create_document');
+    const hasUpdate = toolSteps.some((s) => ['update_document', 'edit_document'].includes(s.tool));
     let summaryText = `已完成 ${doneCount} 个操作`;
     if (hasCreate && hasUpdate) summaryText = '已创建并更新文档';
     else if (hasCreate) summaryText = '已创建文档';
@@ -747,7 +791,6 @@ function buildToolStepsHtml() {
   }
   return `<div class="tool-steps">${toolSteps.map(renderSingleStep).join('')}</div>`;
 }
-
 
 function renderSingleStep(step) {
   const { label, target } = getToolLabel(step.tool, step.args, step.done);
@@ -762,11 +805,9 @@ function renderSingleStep(step) {
   return `<div class="tool-step${doneClass}"><span class="tool-step-icon">${statusIcon}</span><span class="tool-step-label">${escapeHtml(label)}</span>${targetHtml}</div>`;
 }
 
-
 function updateStreamingMessage(content, thinkingContent, isHtml) {
   scheduleRender();
 }
-
 
 function getToolLabel(toolName, args, isDone) {
   const labelMap = {
@@ -776,7 +817,7 @@ function getToolLabel(toolName, args, isDone) {
     get_current_project: isDone ? '获取了项目信息' : '获取项目信息中',
     create_document: isDone ? '创建了新文档' : '正在创建文档',
     edit_document: isDone ? '修改了文档' : '正在修改文档',
-    update_document: isDone ? '更新了文档内容' : '正在更新文档'
+    update_document: isDone ? '更新了文档内容' : '正在更新文档',
   };
   const label = labelMap[toolName] || toolName;
   let target = '';
@@ -784,22 +825,21 @@ function getToolLabel(toolName, args, isDone) {
     if (toolName === 'search_docs' && args.query) target = `"${truncateText(args.query, 25)}"`;
     else if (toolName === 'get_document') {
       if (args.doc_id) {
-        const doc = state.documents.find(d => d.id === args.doc_id);
+        const doc = state.documents.find((d) => d.id === args.doc_id);
         target = doc ? `《${truncateText(doc.title, 22)}》` : '';
       } else if (args.title) target = `《${truncateText(args.title, 22)}》`;
-    }
-    else if (toolName === 'create_document' && args.title) target = `《${truncateText(args.title, 25)}》`;
+    } else if (toolName === 'create_document' && args.title)
+      target = `《${truncateText(args.title, 25)}》`;
     else if (toolName === 'edit_document' || toolName === 'update_document') {
       if (args.title) target = `《${truncateText(args.title, 25)}》`;
       else if (args.doc_id) {
-        const doc = state.documents.find(d => d.id === args.doc_id);
+        const doc = state.documents.find((d) => d.id === args.doc_id);
         target = doc ? `《${truncateText(doc.title, 22)}》` : '';
       }
     }
   }
   return { label, target };
 }
-
 
 function finishStreamingMessage() {
   const streamingMsg = $('streamingMessage');
@@ -809,7 +849,10 @@ function finishStreamingMessage() {
     if (meta && !meta.querySelector('.copy-btn')) {
       const actions = document.createElement('div');
       actions.className = 'message-actions';
-      const raw = streamingMsg.getAttribute('data-raw') || streamingMsg.querySelector('.message-bubble')?.innerText || '';
+      const raw =
+        streamingMsg.getAttribute('data-raw') ||
+        streamingMsg.querySelector('.message-bubble')?.innerText ||
+        '';
       actions.innerHTML = `<button class="message-action-btn copy-btn"><i aria-hidden="true" data-lucide="copy" class="icon-12"></i><span>复制</span></button>`;
       meta.appendChild(actions);
       const copyBtn = actions.querySelector('.copy-btn');
@@ -824,12 +867,11 @@ function finishStreamingMessage() {
   }
 }
 
-
 function updateChatHeader() {
   const nameEl = $('chatProjectName');
   const sepEl = $('chatConvSeparator');
   const titleEl = $('chatConvTitle');
-  const project = state.projects.find(p => p.id === state.currentProjectId);
+  const project = state.projects.find((p) => p.id === state.currentProjectId);
   if (nameEl) nameEl.textContent = project ? project.name : '未选择项目';
   if (sepEl && titleEl) {
     if (state.currentConversationId && state.currentConversationTitle) {
@@ -843,7 +885,6 @@ function updateChatHeader() {
   }
 }
 
-
 function renderConvList() {
   const list = $('convList');
   if (!list) return;
@@ -855,14 +896,15 @@ function renderConvList() {
     list.innerHTML = `<div class="sidebar-empty" style="padding:var(--space-3) 0;"><p style="font-size:var(--text-xs);color:var(--color-text-tertiary);">点击 + 新建会话</p></div>`;
     return;
   }
-  list.innerHTML = state.conversations.map(c => {
-    const isActive = c.id === state.currentConversationId;
-    const title = escapeHtml(c.title || '新对话');
-    return `
+  list.innerHTML = state.conversations
+    .map((c) => {
+      const isActive = c.id === state.currentConversationId;
+      const title = escapeHtml(c.title || '新对话');
+      return `
       <div class="conv-item${isActive ? ' active' : ''}" data-id="${c.id}" role="button" tabindex="0" onclick="selectConversation('${c.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectConversation('${c.id}');}" title="${title}">
         <span class="conv-item__title">${title}</span>
         <div class="conv-item__actions">
-          <button class="conv-item__action-btn" onclick="event.stopPropagation(); showRenameConvInput('${c.id}', '${(c.title||'').replace(/'/g, "\\'")}')" title="重命名">
+          <button class="conv-item__action-btn" onclick="event.stopPropagation(); showRenameConvInput('${c.id}', '${(c.title || '').replace(/'/g, "\\'")}')" title="重命名">
             <i aria-hidden="true" data-lucide="pencil" class="icon-12"></i>
           </button>
           <button class="conv-item__action-btn conv-item__action-btn--danger" onclick="event.stopPropagation(); deleteConversation('${c.id}')" title="删除">
@@ -871,37 +913,42 @@ function renderConvList() {
         </div>
       </div>
     `;
-  }).join('');
+    })
+    .join('');
   lucide.createIcons({ root: list });
 }
-
 
 function renderDocEditCards(container, edits) {
   const existing = container.querySelector('.doc-edit-cards');
   if (existing) existing.remove();
   if (!edits || edits.length === 0) return;
 
-  const cardsHtml = edits.map((edit) => {
-    const isRename = edit.isOnlyRename;
-    const delta = edit.wordDelta || 0;
-    let deltaClass = 'doc-edit-card__delta--add';
-    let deltaText = '';
-    if (isRename) {
-      deltaClass = 'doc-edit-card__delta--rename';
-      deltaText = '重命名';
-    } else if (delta > 0) {
-      deltaText = `+${delta} 字`;
-    } else if (delta < 0) {
-      deltaClass = 'doc-edit-card__delta--del';
-      deltaText = `${delta} 字`;
-    } else {
-      deltaText = '内容调整';
-    }
-    const wordInfo = isRename ? '' : `${edit.oldWordCount} → ${edit.newWordCount}`;
-    const canUndo = edit.versionId && edit.versionId !== 'null' && edit.versionId !== null;
-    const canShowDiff = edit.oldTextPreview !== undefined && edit.newTextPreview !== undefined && (edit.oldTextPreview || edit.newTextPreview);
-    const summaryText = edit.editSummary || (isRename ? '重命名文档' : '修改文档');
-    const diffSection = canShowDiff ? `
+  const cardsHtml = edits
+    .map((edit) => {
+      const isRename = edit.isOnlyRename;
+      const delta = edit.wordDelta || 0;
+      let deltaClass = 'doc-edit-card__delta--add';
+      let deltaText = '';
+      if (isRename) {
+        deltaClass = 'doc-edit-card__delta--rename';
+        deltaText = '重命名';
+      } else if (delta > 0) {
+        deltaText = `+${delta} 字`;
+      } else if (delta < 0) {
+        deltaClass = 'doc-edit-card__delta--del';
+        deltaText = `${delta} 字`;
+      } else {
+        deltaText = '内容调整';
+      }
+      const wordInfo = isRename ? '' : `${edit.oldWordCount} → ${edit.newWordCount}`;
+      const canUndo = edit.versionId && edit.versionId !== 'null' && edit.versionId !== null;
+      const canShowDiff =
+        edit.oldTextPreview !== undefined &&
+        edit.newTextPreview !== undefined &&
+        (edit.oldTextPreview || edit.newTextPreview);
+      const summaryText = edit.editSummary || (isRename ? '重命名文档' : '修改文档');
+      const diffSection = canShowDiff
+        ? `
       <div class="doc-edit-diff">
         <div class="doc-edit-diff__row doc-edit-diff__row--del">
           <span class="doc-edit-diff__label">-</span>
@@ -911,8 +958,9 @@ function renderDocEditCards(container, edits) {
           <span class="doc-edit-diff__label">+</span>
           <span class="doc-edit-diff__text">${escapeHtml(edit.newTextPreview || '(空)')}</span>
         </div>
-      </div>` : '';
-    return `
+      </div>`
+        : '';
+      return `
       <div class="doc-edit-card" data-version-id="${edit.versionId || ''}" data-doc-id="${edit.docId}">
         <div class="doc-edit-card__header">
           <div class="doc-edit-card__title">
@@ -928,13 +976,18 @@ function renderDocEditCards(container, edits) {
           <button class="doc-edit-card__btn" onclick="selectDocument('${edit.docId}')">
             <i aria-hidden="true" data-lucide="eye" class="icon-12"></i>查看文档
           </button>
-          ${canUndo ? `<button class="doc-edit-card__btn doc-edit-card__btn--danger" onclick="undoDocEdit('${edit.versionId}', '${edit.docId}', this)">
+          ${
+            canUndo
+              ? `<button class="doc-edit-card__btn doc-edit-card__btn--danger" onclick="undoDocEdit('${edit.versionId}', '${edit.docId}', this)">
             <i aria-hidden="true" data-lucide="undo-2" class="icon-12"></i>撤销修改
-          </button>` : ''}
+          </button>`
+              : ''
+          }
         </div>
       </div>
     `;
-  }).join('');
+    })
+    .join('');
 
   const bubble = container.querySelector('.message-bubble');
   const refsEl = container.querySelector('.message-source-refs');
@@ -944,30 +997,59 @@ function renderDocEditCards(container, edits) {
   }
 }
 
+function openNewProjectModal() {
+  $('projectName').value = '';
+  $('projectDesc').value = '';
+  $('projectDocsDir').value = '';
+  openModal('newProjectModal', 'projectName');
+}
 
-function openNewProjectModal() { $('projectName').value = ''; $('projectDesc').value = ''; openModal('newProjectModal', 'projectName'); }
+function closeNewProjectModal() {
+  closeModal('newProjectModal');
+}
 
-function closeNewProjectModal() { closeModal('newProjectModal'); }
+async function pickProjectDocsDir() {
+  const current = $('projectDocsDir').value || '';
+  try {
+    const result = await window.api.project.pickDocsDir(current);
+    if (result.success && result.data?.path) {
+      $('projectDocsDir').value = result.data.path;
+    }
+  } catch (e) {
+    toast('选择目录失败：' + e.message, 'error');
+  }
+}
 
-function openSettingsModal() { loadConfigForSettings(); loadSkillList(); openModal('settingsModal', 'cfgApiKey'); }
+function openSettingsModal() {
+  loadConfigForSettings();
+  loadSkillList();
+  openModal('settingsModal', 'cfgApiKey');
+}
 
-function closeSettingsModal() { closeModal('settingsModal'); }
-
+function closeSettingsModal() {
+  closeModal('settingsModal');
+}
 
 async function createProject() {
   const name = $('projectName').value.trim();
   const desc = $('projectDesc').value.trim();
-  if (!name) { toast('请输入项目名称', 'error'); return; }
+  const docsDir = $('projectDocsDir').value.trim();
+  if (!name) {
+    toast('请输入项目名称', 'error');
+    return;
+  }
   try {
-    const result = await window.api.project.create(name, desc);
+    const result = await window.api.project.create(name, desc, docsDir);
     if (result.success) {
-      closeNewProjectModal(); toast('项目创建成功', 'success');
+      closeNewProjectModal();
+      toast('项目创建成功', 'success');
       await loadProjects();
       if (result.data?.id) await selectProject(result.data.id);
     } else toast('创建失败：' + result.error, 'error');
-  } catch (e) { toast('创建失败：' + e.message, 'error'); }
+  } catch (e) {
+    toast('创建失败：' + e.message, 'error');
+  }
 }
-
 
 async function loadConfigForSettings() {
   try {
@@ -981,9 +1063,10 @@ async function loadConfigForSettings() {
       $('cfgMaxTokens').value = cfg.llm?.max_tokens ?? 8000;
       $('cfgExportDir').value = cfg.app?.export_dir || '';
     }
-  } catch (e) { toast('获取配置失败', 'error'); }
+  } catch (e) {
+    toast('获取配置失败', 'error');
+  }
 }
-
 
 async function testLLMConnection() {
   const btn = $('testConnectionBtn');
@@ -1000,7 +1083,7 @@ async function testLLMConnection() {
     const llmConfig = {
       api_key: $('cfgApiKey').value.trim(),
       base_url: $('cfgBaseUrl').value.trim(),
-      model: $('cfgModel').value.trim()
+      model: $('cfgModel').value.trim(),
     };
 
     const result = await window.api.config.testConnection(llmConfig);
@@ -1012,14 +1095,20 @@ async function testLLMConnection() {
       lucide.createIcons();
     } else {
       resultEl.style.color = 'var(--color-error)';
-      const friendlyMsg = humanizeError(result.error).split('\n')[0].replace(/^[^\u4e00-\u9fa5a-zA-Z]+/, '').replace(/\*\*/g, '');
+      const friendlyMsg = humanizeError(result.error)
+        .split('\n')[0]
+        .replace(/^[^\u4e00-\u9fa5a-zA-Z]+/, '')
+        .replace(/\*\*/g, '');
       resultEl.innerHTML = `<i aria-hidden="true" data-lucide="x-circle" class="icon-14" style="vertical-align:-2px;margin-right:4px;"></i>${escapeHtml(friendlyMsg)}`;
       lucide.createIcons();
     }
   } catch (e) {
     resultEl.style.display = 'block';
     resultEl.style.color = 'var(--color-error)';
-    const friendlyMsg = humanizeError(e.message).split('\n')[0].replace(/^[^\u4e00-\u9fa5a-zA-Z]+/, '').replace(/\*\*/g, '');
+    const friendlyMsg = humanizeError(e.message)
+      .split('\n')[0]
+      .replace(/^[^\u4e00-\u9fa5a-zA-Z]+/, '')
+      .replace(/\*\*/g, '');
     resultEl.innerHTML = `<i aria-hidden="true" data-lucide="x-circle" class="icon-14" style="vertical-align:-2px;margin-right:4px;"></i>${escapeHtml(friendlyMsg)}`;
     lucide.createIcons();
   } finally {
@@ -1028,12 +1117,17 @@ async function testLLMConnection() {
   }
 }
 
-
 async function saveSettings() {
   const apiKey = $('cfgApiKey').value.trim();
   const exportDir = $('cfgExportDir').value.trim();
   const updates = {
-    llm: { base_url: $('cfgBaseUrl').value.trim(), api_key: apiKey, model: $('cfgModel').value.trim(), temperature: parseFloat($('cfgTemperature').value) || 0.7, max_tokens: parseInt($('cfgMaxTokens').value) || 8000 },
+    llm: {
+      base_url: $('cfgBaseUrl').value.trim(),
+      api_key: apiKey,
+      model: $('cfgModel').value.trim(),
+      temperature: parseFloat($('cfgTemperature').value) || 0.7,
+      max_tokens: parseInt($('cfgMaxTokens').value) || 8000,
+    },
     app: { export_dir: exportDir || null },
   };
   try {
@@ -1045,17 +1139,19 @@ async function saveSettings() {
       closeSettingsModal();
       updateEmptyState();
     } else toast('保存失败：' + result.error, 'error');
-  } catch (e) { toast('保存失败：' + e.message, 'error'); }
+  } catch (e) {
+    toast('保存失败：' + e.message, 'error');
+  }
 }
-
 
 async function openDataFolder() {
   try {
     const result = await window.api.app.openDataFolder();
     if (!result.success) toast('打开失败：' + result.error, 'error');
-  } catch (e) { toast('打开失败：' + e.message, 'error'); }
+  } catch (e) {
+    toast('打开失败：' + e.message, 'error');
+  }
 }
-
 
 async function pickExportDir() {
   try {
@@ -1066,7 +1162,9 @@ async function pickExportDir() {
     } else if (result.code !== 'CANCELLED') {
       toast('选择目录失败：' + (result.error || '未知错误'), 'error');
     }
-  } catch (e) { toast('选择目录失败：' + e.message, 'error'); }
+  } catch (e) {
+    toast('选择目录失败：' + e.message, 'error');
+  }
 }
 
 function resetExportDir() {
@@ -1074,25 +1172,37 @@ function resetExportDir() {
 }
 
 async function exportCurrentDoc() {
-  if (!state.currentDocumentId) { toast('暂无文档可导出', 'error'); return; }
+  if (!state.currentDocumentId) {
+    toast('暂无文档可导出', 'error');
+    return;
+  }
   try {
     const result = await window.api.document.export(state.currentDocumentId);
     if (result.success) toast('已导出到：' + result.data.path, 'success');
-    else if (result.code === 'CANCELLED') { /* 用户取消，不打扰 */ }
-    else toast('导出失败：' + result.error, 'error');
-  } catch (e) { toast('导出失败：' + e.message, 'error'); }
+    else if (result.code === 'CANCELLED') {
+      /* 用户取消，不打扰 */
+    } else toast('导出失败：' + result.error, 'error');
+  } catch (e) {
+    toast('导出失败：' + e.message, 'error');
+  }
 }
 
 async function exportProject(projectId) {
-  if (!projectId) { toast('请先选择项目', 'error'); return; }
+  if (!projectId) {
+    toast('请先选择项目', 'error');
+    return;
+  }
   try {
     const result = await window.api.document.exportProject(projectId);
-    if (result.success) toast(`已导出 ${result.data.count} 篇文档到：${result.data.dir}`, 'success');
-    else if (result.code === 'CANCELLED') { /* 用户取消，不打扰 */ }
-    else toast('导出失败：' + result.error, 'error');
-  } catch (e) { toast('导出失败：' + e.message, 'error'); }
+    if (result.success)
+      toast(`已导出 ${result.data.count} 篇文档到：${result.data.dir}`, 'success');
+    else if (result.code === 'CANCELLED') {
+      /* 用户取消，不打扰 */
+    } else toast('导出失败：' + result.error, 'error');
+  } catch (e) {
+    toast('导出失败：' + e.message, 'error');
+  }
 }
-
 
 function showConfirm(title, message, callback, options = {}) {
   $('confirmTitle').textContent = title;
@@ -1111,68 +1221,121 @@ function showConfirm(title, message, callback, options = {}) {
   lucide.createIcons();
 }
 
+function closeConfirmModal() {
+  closeModal('confirmModal');
+  state.confirmCallback = null;
+}
 
-function closeConfirmModal() { closeModal('confirmModal'); state.confirmCallback = null; }
-
-function handleConfirmOk() { const cb = state.confirmCallback; closeConfirmModal(); if (typeof cb === 'function') cb(); }
-
+function handleConfirmOk() {
+  const cb = state.confirmCallback;
+  closeConfirmModal();
+  if (typeof cb === 'function') cb();
+}
 
 async function deleteProject(projectId) {
-  const project = state.projects.find(p => p.id === projectId);
+  const project = state.projects.find((p) => p.id === projectId);
   if (!project) return;
   return new Promise((resolve) => {
-    showConfirm('删除项目', `确定要删除项目「${project.name}」吗？项目下的所有文档和对话都将被删除，此操作不可恢复。`, async () => {
-      try {
-        const result = await window.api.project.delete(projectId);
-        if (result.success) {
-          toast('项目已删除', 'success');
-          state.projects = state.projects.filter(p => p.id !== projectId);
-          state.documents = state.documents.filter(d => d.project_id !== projectId);
-          if (state.currentProjectId === projectId) {
-            state.currentProjectId = null; state.currentDocumentId = null;
-            state.attachedDocs = [];
-          }
-          renderProjectLists(); renderDocTree(); renderDocPreview(); renderAttachmentChips(); updateConfigWarning(); updateEmptyState();
-          if (state.projects.length === 0) {
-            const messages = $('chatMessages');
-            messages.innerHTML = `<div class="chat-empty-state" id="chatEmpty"><div class="empty-state-content" id="emptyStateContent"></div></div>`;
+    showConfirm(
+      '删除项目',
+      `确定要删除项目「${project.name}」吗？项目下的所有文档和对话都将被删除，此操作不可恢复。`,
+      async () => {
+        try {
+          const result = await window.api.project.delete(projectId);
+          if (result.success) {
+            toast('项目已删除', 'success');
+            state.projects = state.projects.filter((p) => p.id !== projectId);
+            state.documents = state.documents.filter((d) => d.project_id !== projectId);
+            if (state.currentProjectId === projectId) {
+              state.currentProjectId = null;
+              state.currentDocumentId = null;
+              state.attachedDocs = [];
+            }
+            renderProjectLists();
+            renderDocTree();
+            renderDocPreview();
+            renderAttachmentChips();
+            updateConfigWarning();
             updateEmptyState();
-          } else if (!state.currentProjectId) await selectProject(state.projects[0].id);
+            if (state.projects.length === 0) {
+              const messages = $('chatMessages');
+              messages.innerHTML = `<div class="chat-empty-state" id="chatEmpty"><div class="empty-state-content" id="emptyStateContent"></div></div>`;
+              updateEmptyState();
+            } else if (!state.currentProjectId) await selectProject(state.projects[0].id);
+            resolve();
+          } else {
+            toast('删除失败：' + result.error, 'error');
+            resolve();
+          }
+        } catch (e) {
+          toast('删除失败：' + e.message, 'error');
           resolve();
-        } else { toast('删除失败：' + result.error, 'error'); resolve(); }
-      } catch (e) { toast('删除失败：' + e.message, 'error'); resolve(); }
-    });
+        }
+      },
+    );
   });
 }
 
-
 async function clearCurrentConversation() {
-  if (!state.currentProjectId) { toast('请先选择项目', 'error'); return; }
+  if (!state.currentProjectId) {
+    toast('请先选择项目', 'error');
+    return;
+  }
   if (!state.currentConversationId) return;
   showConfirm('清空对话', '确定要清空当前对话的所有消息吗？此操作不可恢复。', async () => {
     try {
-      const result = await window.api.chat.clear(state.currentProjectId, state.currentConversationId);
-      if (result.success) { toast('对话已清空', 'success'); loadChatHistory(state.currentConversationId); }
-      else toast('清空失败：' + result.error, 'error');
-    } catch (e) { toast('清空失败：' + e.message, 'error'); }
+      const result = await window.api.chat.clear(
+        state.currentProjectId,
+        state.currentConversationId,
+      );
+      if (result.success) {
+        toast('对话已清空', 'success');
+        loadChatHistory(state.currentConversationId);
+      } else toast('清空失败：' + result.error, 'error');
+    } catch (e) {
+      toast('清空失败：' + e.message, 'error');
+    }
   });
 }
 
-
 function closeTopModal() {
-  if ($('confirmModal').classList.contains('show')) { closeConfirmModal(); return true; }
-  if ($('versionHistoryModal').classList.contains('show')) { closeVersionHistory(); return true; }
-  if ($('editProjectModal').classList.contains('show')) { closeEditProjectModal(); return true; }
-  if ($('projectManagerModal').classList.contains('show')) { closeProjectManager(); return true; }
-  if ($('settingsModal').classList.contains('show')) { closeSettingsModal(); return true; }
-  if ($('newProjectModal').classList.contains('show')) { closeNewProjectModal(); return true; }
+  if ($('confirmModal').classList.contains('show')) {
+    closeConfirmModal();
+    return true;
+  }
+  if ($('versionHistoryModal').classList.contains('show')) {
+    closeVersionHistory();
+    return true;
+  }
+  if ($('editProjectModal').classList.contains('show')) {
+    closeEditProjectModal();
+    return true;
+  }
+  if ($('projectManagerModal').classList.contains('show')) {
+    closeProjectManager();
+    return true;
+  }
+  if ($('settingsModal').classList.contains('show')) {
+    closeSettingsModal();
+    return true;
+  }
+  if ($('newProjectModal').classList.contains('show')) {
+    closeNewProjectModal();
+    return true;
+  }
   return false;
 }
 
-
 function setupModalBackdropClose() {
-  const modals = ['newProjectModal', 'settingsModal', 'versionHistoryModal', 'confirmModal', 'projectManagerModal', 'editProjectModal'];
-  modals.forEach(id => {
+  const modals = [
+    'newProjectModal',
+    'settingsModal',
+    'versionHistoryModal',
+    'confirmModal',
+    'projectManagerModal',
+    'editProjectModal',
+  ];
+  modals.forEach((id) => {
     const modal = $(id);
     if (modal) {
       modal.addEventListener('click', (e) => {
