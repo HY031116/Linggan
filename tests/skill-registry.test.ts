@@ -46,10 +46,16 @@ const mocks = vi.hoisted(() => ({
   getSkillsDirImpl: (() => '/mock/skills') as () => string,
 }));
 
-// Mock logger
+// Mock logger（P2-6：导出 mock 引用以便断言 warn 调用）
+const loggerMocks = vi.hoisted(() => ({
+  warn: vi.fn(),
+  info: vi.fn(),
+  error: vi.fn(),
+  debug: vi.fn(),
+}));
 vi.mock('../src/utils/logger.js', () => ({
-  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  logger: loggerMocks,
+  default: loggerMocks,
 }));
 
 // Mock skill-loader（registry 的依赖层）
@@ -160,6 +166,11 @@ import {
 beforeEach(() => {
   mocks.skillRows.clear();
   mocks.convSkills.clear();
+  // 清理 logger mock 调用记录（P2-6）
+  loggerMocks.warn.mockClear();
+  loggerMocks.info.mockClear();
+  loggerMocks.error.mockClear();
+  loggerMocks.debug.mockClear();
   // 重置 mock 实现为合理默认值
   mocks.loadSkillContentImpl = () => null;
   mocks.scanSkillsImpl = () =>
@@ -452,7 +463,7 @@ describe('resolveForConversation — 三级回退', () => {
     expect(result[0].id).toBe('active-skill');
   });
 
-  it('loadSkillContent 返回 null（文件已删）→ 跳过该 skill 不报错', () => {
+  it('loadSkillContent 返回 null（文件已删）→ 跳过该 skill 并 warn 日志', () => {
     mocks.loadSkillContentImpl = (id: string) => (id === 'missing' ? null : {
       id,
       name: 'N',
@@ -469,6 +480,12 @@ describe('resolveForConversation — 三级回退', () => {
 
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe('alive');
+    // P2-6：验证可观测性 — 文件缺失时应 warn 日志便于排查
+    expect(loggerMocks.warn).toHaveBeenCalledTimes(1);
+    expect(loggerMocks.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ skillId: 'missing' }),
+      expect.any(String),
+    );
   });
 });
 
@@ -507,6 +524,25 @@ describe('listSkills', () => {
     expect(listSkills()).toEqual([]);
     expect(listSkills('conv-1')).toEqual([]);
   });
+
+  it('触发惰性扫描（调用 scanSkills）', () => {
+    // P2-7：验证 listSkills 内部确实调用了 scanSkills（惰性扫描触发点）
+    const scanSpy = vi.fn(() => []);
+    mocks.scanSkillsImpl = scanSpy;
+
+    listSkills();
+
+    expect(scanSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('传 conversationId 也触发 scanSkills', () => {
+    const scanSpy = vi.fn(() => []);
+    mocks.scanSkillsImpl = scanSpy;
+
+    listSkills('conv-1');
+
+    expect(scanSpy).toHaveBeenCalledTimes(1);
+  });
 });
 
 // ============================================================================
@@ -531,24 +567,21 @@ describe('getSkillContent', () => {
 
 // ============================================================================
 // createSkill — 新建 + ID 冲突处理
+//
+// 重要假设（P0-2 注释）：
+// 由于 skill-loader 整体被 mock，writeSkillFile 不会真正执行 DB UPSERT。
+// 生产代码中 writeSkillFile 内部会调用 run('INSERT INTO skills', [...])，
+// createSkill 之后再 queryOne 取回 meta。
+// 这里通过 writeSkillFileImpl 副作用手动 seed skillRows 来模拟该 DB 写入。
+//
+// 风险：如果未来 writeSkillFile 不再调用 DB UPSERT（如改为只写文件），
+// 这些测试仍会通过但实际未验证真实行为。修改 writeSkillFile 时需同步检查此处。
 // ============================================================================
 
 describe('createSkill', () => {
-  beforeEach(() => {
-    // writeSkillFile mock：写入后模拟 DB 写入（实际生产由 writeSkillFile 内部 run 完成）
-    mocks.writeSkillFileImpl = (_id: string) => {
-      // 模拟 writeSkillFile 内部的 INSERT INTO skills 调用
-      // 但这里 id 已由 createSkill 决定，参数顺序与生产代码一致
-    };
-    // 改写 writeSkillFileImpl 让它能调用 mocks 中的 DB mock
-    // 实际生产 writeSkillFile 内部会调用 run('INSERT INTO skills', [...])
-    // 由于这里 mock 了 skill-loader 整个模块，writeSkillFile 不会真正执行 DB 写入
-    // createSkill 内部 writeSkillFile 后会 queryOne 取 meta，所以测试需手动 seed
-  });
-
   it('slugify name 生成 id', () => {
     mocks.slugifyImpl = (name: string) => `slug-${name.toLowerCase()}`;
-    // writeSkillFile mock：模拟生产中的 DB UPSERT
+    // writeSkillFile mock：模拟生产中 writeSkillFile 内部的 DB UPSERT 副作用
     mocks.writeSkillFileImpl = (id: string) => {
       mocks.skillRows.set(id, {
         id,
@@ -614,7 +647,7 @@ describe('createSkill', () => {
 
 describe('updateSkill', () => {
   beforeEach(() => {
-    // getSkillContent mock：返回已有 skill
+    // getSkillContent mock：返回已有 skill（updateSkill 内部先 getSkillContent 取旧值）
     mocks.loadSkillContentImpl = (id: string) => {
       const row = mocks.skillRows.get(id);
       if (!row) return null;
@@ -633,13 +666,7 @@ describe('updateSkill', () => {
         source: 'user-created' as const,
       };
     };
-    // writeSkillFile mock：模拟更新 DB
-    mocks.writeSkillFileImpl = (id: string) => {
-      const row = mocks.skillRows.get(id);
-      if (row) {
-        row.updated_at = Date.now();
-      }
-    };
+    // 注意：writeSkillFileImpl 在每个 it 内按需设置（不同用例需模拟不同字段更新）
   });
 
   it('skill 不存在 → 返回 null', () => {
@@ -648,8 +675,7 @@ describe('updateSkill', () => {
 
   it('更新 content 字段（保留其他字段）', () => {
     seedSkill({ id: 'a', name: 'Name', description: 'Desc' });
-    // writeSkillFile 在生产中会调用 run('INSERT INTO skills', [id, name, desc, ...])
-    // mock 中需手动用新数据更新 row
+    // writeSkillFile mock：模拟生产中 writeSkillFile 内部 DB UPSERT，保留 name/description
     mocks.writeSkillFileImpl = (_id: string) => {
       const row = mocks.skillRows.get('a')!;
       row.name = 'Name'; // 保留

@@ -52,18 +52,21 @@ vi.mock('../src/config/index.js', () => ({
 }));
 
 // Mock db.js — 内存表模拟 skills 表的 CRUD
+//
+// SQL 匹配策略（P0 修复）：
+// 不依赖字段顺序的 startsWith，改用正则匹配表名 + 关键特征词。
+// 这样即使生产代码调整 SELECT 字段顺序或添加新字段，mock 仍能正确分发。
+//   - query（全表查询，无 WHERE）：
+//     * scanSkills 开头：file_mtime/default_attached 字段 + 无 ORDER BY
+//     * scanSkills 末尾：含 `as` 别名 + ORDER BY（返回完整 meta）
+//   - queryOne（带 WHERE id = ? 的单行查询）：
+//     * 仅 SELECT id：createSkill 冲突检查
+//     * 仅 SELECT default_attached：loadSkillContent
+//     * 含 updated_at 等全字段：setDefaultAttached/createSkill/updateSkill 返回 meta
 vi.mock('../src/main/db.js', () => ({
   query: vi.fn((sql: string, _params?: unknown[]) => {
-    // scanSkills: 读取全部 skills 的 id/file_mtime/default_attached
-    if (sql.startsWith('SELECT id, file_mtime, default_attached')) {
-      return Array.from(mocks.skillRows.values()).map((r) => ({
-        id: r.id,
-        file_mtime: r.file_mtime,
-        default_attached: r.default_attached,
-      }));
-    }
-    // scanSkills 末尾：返回全部 skill meta（已映射列别名）
-    if (sql.startsWith('SELECT id, name, description, contains_scripts as containsScripts')) {
+    // scanSkills 末尾：返回全部 skill meta（含 `as` 别名 + ORDER BY，特征稳定）
+    if (/FROM\s+skills\s+ORDER\s+BY/i.test(sql)) {
       return Array.from(mocks.skillRows.values()).map((r) => ({
         id: r.id,
         name: r.name,
@@ -74,29 +77,37 @@ vi.mock('../src/main/db.js', () => ({
         updatedAt: r.updated_at,
       }));
     }
+    // scanSkills 开头：读 file_mtime/default_attached（全表扫描，无 WHERE/ORDER BY）
+    if (/FROM\s+skills\s*$/i.test(sql.trim()) || /FROM\s+skills\s*;/i.test(sql)) {
+      return Array.from(mocks.skillRows.values()).map((r) => ({
+        id: r.id,
+        file_mtime: r.file_mtime,
+        default_attached: r.default_attached,
+      }));
+    }
     return [];
   }),
   queryOne: vi.fn((sql: string, params?: unknown[]) => {
-    // createSkill: 检查 ID 是否已存在
-    if (sql.startsWith('SELECT id FROM skills WHERE id =')) {
+    // createSkill: 检查 ID 是否已存在（仅 SELECT id）
+    if (/SELECT\s+id\s+FROM\s+skills\s+WHERE\s+id\s*=/i.test(sql)) {
       const id = params?.[0] as string;
       return mocks.skillRows.has(id) ? { id } : undefined;
     }
-    // loadSkillContent / writeSkillFile 后的 SELECT default_attached
-    if (sql.startsWith('SELECT default_attached FROM skills WHERE id =')) {
+    // loadSkillContent: 仅查 default_attached
+    if (/SELECT\s+default_attached\s+FROM\s+skills\s+WHERE\s+id\s*=/i.test(sql)) {
       const id = params?.[0] as string;
       const row = mocks.skillRows.get(id);
       return row ? { default_attached: row.default_attached } : undefined;
     }
-    // setDefaultAttached / createSkill / updateSkill 返回完整 row
-    if (sql.startsWith('SELECT id, name, description, contains_scripts, default_attached, file_mtime, updated_at')) {
+    // setDefaultAttached / createSkill / updateSkill: 返回完整 row（含 updated_at 字段）
+    if (/FROM\s+skills\s+WHERE\s+id\s*=\s*\?/i.test(sql) && /updated_at/i.test(sql)) {
       const id = params?.[0] as string;
       return mocks.skillRows.get(id);
     }
     return undefined;
   }),
   run: vi.fn((sql: string, params?: unknown[]) => {
-    if (sql.startsWith('INSERT INTO skills')) {
+    if (/INSERT\s+INTO\s+skills/i.test(sql)) {
       const [id, name, description, contains_scripts, default_attached, file_mtime, updated_at] = params as [
         string,
         string,
@@ -115,11 +126,11 @@ vi.mock('../src/main/db.js', () => ({
         file_mtime,
         updated_at,
       });
-    } else if (sql.startsWith('UPDATE skills SET default_attached')) {
+    } else if (/UPDATE\s+skills\s+SET\s+default_attached/i.test(sql)) {
       const [attached, id] = params as [number, string];
       const row = mocks.skillRows.get(id);
       if (row) row.default_attached = attached;
-    } else if (sql.startsWith('DELETE FROM skills')) {
+    } else if (/DELETE\s+FROM\s+skills/i.test(sql)) {
       const id = params?.[0] as string;
       mocks.skillRows.delete(id);
     }
@@ -352,7 +363,7 @@ describe('scanSkills', () => {
     expect(mocks.skillRows.get('roguelike-pack')!.name).toBe('Roguelike Pack');
   });
 
-  it('mtime 不变 → 跳过解析（增量扫描核心）', () => {
+  it('mtime 不变 → 跳过 UPSERT（增量扫描核心）', () => {
     touchSkillMd(
       'stable-skill',
       '---\nname: Stable\ndescription: v1\n---\n\n内容',
@@ -362,7 +373,7 @@ describe('scanSkills', () => {
     scanSkills();
     const firstRunCallCount = vi.mocked(mockedRun).mock.calls.length;
 
-    // 第二次扫描：mtime 未变，不应再触发 INSERT/UPDATE
+    // 第二次扫描：mtime 未变，跳过 UPSERT（注意：SELECT 查询仍会执行，只跳过写操作）
     scanSkills();
 
     const secondRunCallCount = vi.mocked(mockedRun).mock.calls.length;
@@ -380,7 +391,8 @@ describe('scanSkills', () => {
 
     // 修改文件（mtime 改变）
     const filePath = path.join(getSkillsDir(), 'evolving-skill', 'SKILL.md');
-    // 加一点延时确保 mtime 戳不同（毫秒级）
+    // Windows mtime 分辨率：FAT32 约 2 秒，NTFS 约 100ns。
+    // 用 +5000ms 足够规避所有文件系统分辨率问题；切勿改小为 <2000ms 否则会 flaky。
     const future = new Date(Date.now() + 5000);
     fs.writeFileSync(filePath, '---\nname: v2\ndescription: 更新\n---\n\n新内容');
     fs.utimesSync(filePath, future, future);
