@@ -23,6 +23,7 @@ export interface RespondPayload {
   usedTools?: string[];
   isNewConversation?: boolean;
   truncated?: boolean;
+  projectUpdated?: boolean;
 }
 
 export interface DispatchCtx {

@@ -588,6 +588,9 @@ async function sendMessage(presetText) {
       renderDocTree();
       renderDocPreview();
     }
+    if (data.projectUpdated) {
+      await loadProjects();
+    }
     if (data.content && !hasError) {
       let finalContent = data.content;
       if (data.truncated && !finalContent.includes('输出已达到长度上限')) {

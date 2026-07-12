@@ -6,7 +6,7 @@ import {
   createDocument,
   updateDocument,
 } from '../main/services/document.js';
-import { getProjectById } from '../main/services/project.js';
+import { getProjectById, updateProject as updateProjectService, getProjectByName } from '../main/services/project.js';
 import { semanticSearch } from '../services/doc-chunks.js';
 import { logger } from '../utils/logger.js';
 import { toErrorMessage } from '../utils/error.js';
@@ -30,6 +30,7 @@ export const registerBuiltinTools = (): void => {
   registerCreateDocumentTool();
   registerEditDocumentTool();
   registerUpdateDocumentTool();
+  registerUpdateProjectTool();
 
   logger.info('内置工具已注册');
 };
@@ -670,6 +671,117 @@ const registerUpdateDocumentTool = (): void => {
         };
       } catch (error) {
         return handleToolError(error, 'update_document');
+      }
+    },
+  });
+};
+
+// 修改项目信息工具
+const registerUpdateProjectTool = (): void => {
+  registerTool({
+    definition: {
+      name: 'update_project',
+      description:
+        '修改当前项目的信息（项目名称或项目描述）。这是修改项目元数据的唯一途径，文档内容修改请使用 edit_document 或 update_document。在Ask模式下不可用（仅Edit模式可修改项目信息）。',
+      parameters: [
+        {
+          name: 'name',
+          type: 'string',
+          description: '新的项目名称。如果不想修改名称，不要传此参数。注意：项目名称不能与其它项目重复。',
+          required: false,
+        },
+        {
+          name: 'description',
+          type: 'string',
+          description: '新的项目描述。如果不想修改描述，不要传此参数。传入空字符串表示清空描述。',
+          required: false,
+        },
+      ],
+    },
+    paramSchema: z.object({
+      name: z.string().min(1, '项目名称不能为空').max(200, '项目名称过长').optional(),
+      description: z.string().max(2000, '项目描述过长').optional(),
+    }),
+    handler: async (args, context) => {
+      const newName = args.name as string | undefined;
+      const newDescription = args.description as string | undefined;
+
+      if (!context.projectId) {
+        return {
+          success: false,
+          content: '',
+          error: '没有选择项目，请先选择一个项目',
+        };
+      }
+
+      // 至少要有一个字段需要更新
+      if (newName === undefined && newDescription === undefined) {
+        return {
+          success: false,
+          content: '',
+          error: '请至少提供 name 或 description 中的一个参数',
+        };
+      }
+
+      try {
+        const existingProject = getProjectById(context.projectId);
+        if (!existingProject) {
+          return {
+            success: false,
+            content: '',
+            error: '找不到当前项目',
+          };
+        }
+
+        // 名称重复校验（与 IPC 层 project:create / project:update 行为一致）
+        if (newName !== undefined) {
+          const trimmedName = newName.trim();
+          if (!trimmedName) {
+            return {
+              success: false,
+              content: '',
+              error: '项目名称不能为空',
+            };
+          }
+          if (trimmedName !== existingProject.name) {
+            const conflict = getProjectByName(trimmedName);
+            if (conflict && conflict.id !== context.projectId) {
+              return {
+                success: false,
+                content: '',
+                error: '项目名称已存在',
+              };
+            }
+          }
+        }
+
+        const updates: { name?: string; description?: string } = {};
+        if (newName !== undefined) updates.name = newName.trim();
+        if (newDescription !== undefined) updates.description = newDescription;
+
+        const success = updateProjectService(context.projectId, updates);
+        if (!success) {
+          return {
+            success: false,
+            content: '',
+            error: '更新项目失败',
+          };
+        }
+
+        const updated = getProjectById(context.projectId);
+        const changedFields: string[] = [];
+        if (newName !== undefined) changedFields.push(`名称：${existingProject.name} → ${updated?.name}`);
+        if (newDescription !== undefined) {
+          changedFields.push('描述已更新');
+        }
+
+        return {
+          success: true,
+          content: `项目信息已修改：\n${changedFields.join('\n')}\n\n当前项目名称：${updated?.name}\n当前项目描述：${updated?.description || '暂无描述'}`,
+          projectId: context.projectId,
+        };
+      } catch (error) {
+        return handleToolError(error, 'update_project');
       }
     },
   });

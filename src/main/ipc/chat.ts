@@ -57,6 +57,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
   conv.lastUpdatedDocIds = [];
   const createdDocIds: string[] = [];
   const updatedDocIds: string[] = [];
+  let projectUpdated = false;
 
   try {
     const result = await runAgentStream(
@@ -166,6 +167,11 @@ const handleAgentStream: CommandHandler = async (ctx) => {
               });
             }
           }
+          if (status.phase === 'tool_call' && status.toolName === 'update_project') {
+            if (status.toolData?.success !== false) {
+              projectUpdated = true;
+            }
+          }
           sender.send('chat:thinking-update', {
             phase: status.phase,
             tool: status.toolName,
@@ -215,6 +221,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       toolCalls: result.toolCalls,
       usedTools: result.usedTools,
       truncated: result.finishReason === 'length',
+      projectUpdated: projectUpdated || undefined,
     });
   } catch (error) {
     if (isAbortError(error)) {

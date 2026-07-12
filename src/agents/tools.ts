@@ -12,6 +12,7 @@ export const WRITE_TOOLS = [
   'create_document',
   'edit_document',
   'update_document',
+  'update_project',
 ];
 
 export interface ToolParameter {
@@ -46,6 +47,7 @@ export interface ToolResult {
   error?: string;
   documentId?: string;
   documentTitle?: string;
+  projectId?: string;
   versionId?: string | null;
   oldWordCount?: number;
   newWordCount?: number;

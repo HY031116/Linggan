@@ -176,6 +176,7 @@ export const runAgentStream = async (
       const toolData: Record<string, unknown> = { name: tcName, arguments: tcArgs };
       if (result.documentId) toolData.documentId = result.documentId;
       if (result.documentTitle) toolData.documentTitle = result.documentTitle;
+      if (result.projectId) toolData.projectId = result.projectId;
       if (result.versionId) toolData.versionId = result.versionId;
       if (result.oldWordCount !== undefined) toolData.oldWordCount = result.oldWordCount;
       if (result.newWordCount !== undefined) toolData.newWordCount = result.newWordCount;
