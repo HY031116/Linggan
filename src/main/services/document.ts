@@ -4,6 +4,10 @@ import { query, queryOne, run } from '../db.js';
 import { logger } from '../../utils/logger.js';
 import { getStoragePaths } from '../../config/index.js';
 import { indexDocument, removeDocumentChunks } from '../../services/doc-chunks.js';
+import {
+  triggerSummaryExtraction,
+  removeSummary,
+} from '../../services/doc-summary.js';
 import { generateId } from './id.js';
 
 export interface Document {
@@ -81,6 +85,12 @@ export const createDocument = (
       );
     }
 
+    // 异步提取文档关键设定摘要（用于跨文档生成时一致性约束）
+    // 仅对非临时文档触发（临时文档 skipSnapshot=true 时跳过）
+    if (!skipSnapshot) {
+      triggerSummaryExtraction(id);
+    }
+
     return getDocumentById(id);
   } catch (error) {
     logger.error({ error, projectId, title }, '创建文档失败');
@@ -150,6 +160,13 @@ export const updateDocument = (
     indexDocument(id, doc.project_id, finalContent).catch((e) =>
       logger.error({ error: e, id }, '异步索引文档失败'),
     );
+  }
+
+  // 内容有变更时，异步重新提取摘要（用于跨文档一致性约束）
+  // 注意：不能用 versionId 作为判断条件，因为流式生成的最终 update 会 skipSnapshot=true
+  // 此时 versionId=null 但内容确实变了，仍需提取摘要
+  if (contentChanged) {
+    triggerSummaryExtraction(id, versionId);
   }
 
   return versionId || 'no_change';
@@ -226,6 +243,7 @@ export const deleteDocument = (id: string): boolean => {
 
   run('DELETE FROM documents WHERE id = ?', [id]);
   removeDocumentChunks(id);
+  removeSummary(id);
   logger.info({ id }, '文档已删除');
   return true;
 };

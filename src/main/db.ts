@@ -197,6 +197,20 @@ const createTables = () => {
     )
   `);
 
+  // 文档关键设定摘要（用于跨文档生成时一致性约束）
+  db.run(`
+    CREATE TABLE IF NOT EXISTS doc_summaries (
+      doc_id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      key_settings TEXT NOT NULL DEFAULT '[]',
+      extracted_from_version TEXT DEFAULT '',
+      updated_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    )
+  `);
+
   db.run(`CREATE INDEX IF NOT EXISTS idx_documents_project ON documents(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id)`);
@@ -204,6 +218,7 @@ const createTables = () => {
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_chunks_project ON doc_chunks(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_versions_doc ON doc_versions(doc_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_conversation_skills_conv ON conversation_skills(conversation_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_doc_summaries_project ON doc_summaries(project_id)`);
 
   migrateConversationsFK();
 

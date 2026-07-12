@@ -7,7 +7,6 @@ import {
 } from '../../agents/gdd-generator.js';
 import { isAbortError } from '../../services/llm.js';
 import { logger } from '../../utils/logger.js';
-import type { Document } from '../services/document.js';
 import {
   type CommandHandler,
   respond,
@@ -47,12 +46,7 @@ const streamGDDToDocument = async (
   templateId: string,
   sender: WebContents,
   signal?: AbortSignal,
-): Promise<{
-  success: boolean;
-  document?: Document | null;
-  error?: string;
-  aborted?: boolean;
-}> => {
+): Promise<Awaited<ReturnType<typeof generateGDDStream>>> => {
   let streamDocId: string | null = null;
   let accumulatedContent = '';
 
@@ -161,7 +155,13 @@ export const handleGddCommandStream: CommandHandler = async (ctx) => {
   conv.permissionMode = 'edit';
 
   const templateLabel = templateId === 'mini' ? '迷你版' : '标准版';
-  const doneContent = `✅ 已为你生成 ${templateLabel} GDD：**${result.document.title}**\n\n已自动切换到Edit模式并将新文档加入上下文，你可以直接在对话框中描述修改需求，我会帮你迭代文档。`;
+  let doneContent = `✅ 已为你生成 ${templateLabel} GDD：**${result.document.title}**\n\n已自动切换到Edit模式并将新文档加入上下文，你可以直接在对话框中描述修改需求，我会帮你迭代文档。`;
+
+  // 一致性校验冲突提示
+  if (result.conflictWarning) {
+    doneContent += `\n\n${result.conflictWarning}`;
+  }
+
   addMessage(conv, 'assistant', doneContent);
 
   return respond(sender, {
@@ -241,7 +241,13 @@ export const handleGuideModeStream: CommandHandler = async (ctx) => {
         conv.lastCreatedDocId = genResult.document.id;
         conv.attachedDocIds = [genResult.document.id];
 
-        const doneContent = `✅ 信息收集完成！已为你生成 GDD：**${genResult.document.title}**\n\n已自动切换到Edit模式并将新文档加入上下文，你可以直接描述修改需求继续迭代。`;
+        let doneContent = `✅ 信息收集完成！已为你生成 GDD：**${genResult.document.title}**\n\n已自动切换到Edit模式并将新文档加入上下文，你可以直接描述修改需求继续迭代。`;
+
+        // 一致性校验冲突提示
+        if (genResult.conflictWarning) {
+          doneContent += `\n\n${genResult.conflictWarning}`;
+        }
+
         addMessage(conv, 'assistant', doneContent);
         return respond(sender, {
           content: doneContent,

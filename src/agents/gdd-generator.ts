@@ -7,6 +7,12 @@ import {
   deleteDocument,
   type Document,
 } from '../main/services/document.js';
+import {
+  buildConstraintsContext,
+  validateConsistency,
+  formatConflictsForUser,
+  type ConsistencyConflict,
+} from '../services/doc-summary.js';
 import { logger } from '../utils/logger.js';
 import fs from 'fs';
 import path from 'path';
@@ -58,7 +64,11 @@ const buildTemplateOutline = (templateId: string): string => {
   return outline;
 };
 
-const buildGeneratePrompt = (templateId: string, userDescription: string): string => {
+const buildGeneratePrompt = (
+  templateId: string,
+  userDescription: string,
+  constraintsContext: string = '',
+): string => {
   const template = getTemplateById(templateId);
   const systemPromptTemplate = loadPrompt('gdd-generate-prompt.md');
   const outline = buildTemplateOutline(templateId);
@@ -69,6 +79,11 @@ const buildGeneratePrompt = (templateId: string, userDescription: string): strin
 
   if (template) {
     systemPrompt += `\n\n文档类型说明：${template.description}`;
+  }
+
+  // 注入项目级设计约束（用于跨文档一致性）
+  if (constraintsContext) {
+    systemPrompt += constraintsContext;
   }
 
   return systemPrompt;
@@ -209,6 +224,8 @@ export const generateGDDStream = async (
   content?: string;
   error?: string;
   aborted?: boolean;
+  conflicts?: ConsistencyConflict[];
+  conflictWarning?: string;
 }> => {
   logger.info({ projectId, templateId }, '开始流式生成 GDD');
 
@@ -222,7 +239,17 @@ export const generateGDDStream = async (
       return { success: false, error: `找不到模板: ${templateId}` };
     }
 
-    const systemPrompt = buildGeneratePrompt(templateId, userDescription);
+    // 构建项目级设计约束（用于跨文档一致性）
+    // 排除当前正在生成的文档（docId 此时为 null，无排除）
+    const constraintsContext = projectId
+      ? buildConstraintsContext(projectId, [])
+      : '';
+
+    if (constraintsContext) {
+      logger.info({ projectId, constraintsLength: constraintsContext.length }, '已注入项目设计约束');
+    }
+
+    const systemPrompt = buildGeneratePrompt(templateId, userDescription, constraintsContext);
 
     const messages: LLMMessage[] = [
       { role: 'system', content: systemPrompt },
@@ -260,25 +287,59 @@ export const generateGDDStream = async (
     const gameName = extractGameName(content);
     finalTitle = `${gameName} 游戏设计文档`;
 
+    let savedDocId: string | null = null;
+
     if (!docId) {
       const doc = createDocument(projectId, finalTitle, content, templateId);
       if (!doc) {
         return { success: false, error: '创建文档失败' };
       }
       docId = doc.id;
+      savedDocId = doc.id;
       filePath = doc.file_path || '';
     } else {
       updateDocument(docId, finalTitle, content, false, 'gdd_generate', true);
+      savedDocId = docId;
     }
 
     const doc = getDocumentById(docId);
 
     logger.info({ projectId, docId, title: finalTitle }, 'GDD 流式生成完成');
 
+    // 生成后一致性校验（兜底）
+    // 排除刚刚生成/更新的文档自身
+    let conflicts: ConsistencyConflict[] = [];
+    let conflictWarning = '';
+    if (projectId && savedDocId && content) {
+      try {
+        const validateResult = await validateConsistency(projectId, content, [savedDocId]);
+        if (validateResult) {
+          conflicts = validateResult.conflicts;
+          if (conflicts.length > 0) {
+            conflictWarning = formatConflictsForUser(conflicts);
+            logger.info(
+              {
+                projectId,
+                docId: savedDocId,
+                conflictCount: conflicts.length,
+                criticalCount: conflicts.filter((c) => c.severity === 'critical').length,
+              },
+              '一致性校验发现冲突',
+            );
+          }
+        }
+      } catch (error) {
+        // 校验失败不阻塞生成结果返回
+        logger.warn({ error, docId: savedDocId }, '一致性校验异常，跳过');
+      }
+    }
+
     return {
       success: true,
       document: doc,
       content,
+      conflicts,
+      conflictWarning,
     };
   } catch (error) {
     if (docId) {
@@ -307,13 +368,7 @@ export const generateGDDFromGuide = async (
   onToken: (token: string) => void,
   onDocumentCreated?: (doc: { id: string; title: string; filePath: string }) => void,
   signal?: AbortSignal,
-): Promise<{
-  success: boolean;
-  document?: Document | null;
-  content?: string;
-  error?: string;
-  aborted?: boolean;
-}> => {
+): Promise<Awaited<ReturnType<typeof generateGDDStream>>> => {
   const descriptionParts: string[] = [];
 
   if (state.initialDescription) {

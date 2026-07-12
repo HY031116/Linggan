@@ -2,13 +2,14 @@
  * 聊天上下文构建模块
  *
  * 从 chat.ts 抽取的 System Prompt 定义和上下文消息构建逻辑。
- * 负责构建 LLM 的系统提示词、注入动态上下文（权限模式、附件文档、当前文档、工具结果缓存）、
+ * 负责构建 LLM 的系统提示词、注入动态上下文（权限模式、项目设计约束、附件文档、当前文档、工具结果缓存）、
  * 以及历史消息滑动窗口截断（含孤立 tool 消息保护）。
  */
 
 import type { LLMMessage } from '../../services/llm.js';
 import type { ConversationState } from './conversation-state.js';
 import { getDocumentById, readDocumentContent } from '../services/document.js';
+import { buildConstraintsContext } from '../../services/doc-summary.js';
 import { logger } from '../../utils/logger.js';
 import { resolveForConversation } from '../../agents/skills/skill-registry.js';
 
@@ -115,6 +116,7 @@ const MAX_SKILL_CONTENT = 2000;
  * 动态注入：
  * - 当前日期（替换 {{CURRENT_DATE}}）
  * - 权限模式提示（ask/edit）
+ * - 项目设计约束清单（各文档关键设定摘要，用于跨文档一致性）
  * - 附件文档内容（每个最多 MAX_DOC_CONTEXT 字）
  * - 当前打开文档内容（最多 MAX_CURRENT_DOC_CONTEXT 字）
  * - 上一轮工具结果（排除已更新文档的过时结果）
@@ -146,6 +148,19 @@ export const buildContextMessages = (
         ? '\n\n当前处于**编辑模式**，你可以创建新文档和修改已有文档。用户期望你主动生成和改进内容。'
         : '\n\n当前处于**只读模式**，你只能搜索、阅读和回答问题，不能创建或修改文档。如果用户要求修改/生成文档，请礼貌告知当前是只读模式并提示用户点击输入框上方右侧的锁图标切换回编辑模式。';
     contextAdditions += modeHint;
+
+    // 注入项目级设计约束（用于跨文档一致性）
+    // 覆盖所有 agent 工具调用场景：edit_document / create_document / update_document
+    // 约束来源是各文档的关键设定摘要，由 doc-summary 服务异步维护
+    try {
+      const constraints = buildConstraintsContext(projectId);
+      if (constraints) {
+        contextAdditions += constraints;
+      }
+    } catch (error) {
+      // 约束注入失败不阻塞对话，降级为无约束
+      logger.warn({ error, projectId }, '项目设计约束注入失败，降级为无约束');
+    }
   }
 
   if (conv.attachedDocIds.length > 0) {
