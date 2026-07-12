@@ -267,7 +267,7 @@ async function checkLLMConfig() {
       const cfg = result.data;
       state.hasLLMConfig = !!(cfg.llm?.api_key && cfg.llm?.api_key.trim());
     }
-  } catch (e) { console.error('检查配置失败:', e); }
+  } catch (e) { reportError(e, '检查配置失败'); }
   updateConfigWarning();
 }
 

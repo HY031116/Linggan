@@ -121,7 +121,7 @@ async function loadProjects() {
       updateEmptyState();
       if (state.projects.length > 0 && !state.currentProjectId) await selectProject(state.projects[0].id);
     }
-  } catch (e) { console.error('加载项目失败:', e); }
+  } catch (e) { reportError(e, '加载项目失败'); }
 }
 
 
@@ -132,7 +132,7 @@ async function loadAllDocuments() {
       const result = await window.api.document.list(p.id);
       if (result.success) state.documents.push(...result.data);
       else toast('加载文档列表失败', 'error');
-    } catch (e) { console.error('加载文档失败:', e); toast('加载文档失败', 'error'); }
+    } catch (e) { reportError(e, '加载文档失败'); toast('加载文档失败', 'error'); }
   }
 }
 
@@ -146,7 +146,7 @@ async function loadConversations() {
     } else {
       state.conversations = [];
     }
-  } catch (e) { console.error('加载对话列表失败:', e); state.conversations = []; }
+  } catch (e) { reportError(e, '加载对话列表失败'); state.conversations = []; }
   renderConvList();
 }
 
@@ -177,7 +177,7 @@ async function loadChatHistory(conversationId) {
     renderConvList();
     updateChatHeader();
     lucide.createIcons();
-  } catch (e) { console.error('加载历史对话失败:', e); toast('加载历史对话失败', 'error'); }
+  } catch (e) { reportError(e, '加载历史对话失败'); toast('加载历史对话失败', 'error'); }
 }
 
 
@@ -223,7 +223,7 @@ async function newConversation() {
     } else {
       toast('创建新对话失败: ' + (result.error || ''), 'error');
     }
-  } catch (e) { console.error('创建新对话失败:', e); toast('创建新对话失败', 'error'); }
+  } catch (e) { reportError(e, '创建新对话失败'); toast('创建新对话失败', 'error'); }
 }
 
 
@@ -238,7 +238,7 @@ async function renameConversation(id, title) {
       renderConvList();
       updateChatHeader();
     }
-  } catch (e) { console.error('重命名对话失败:', e); }
+  } catch (e) { reportError(e, '重命名对话失败'); }
 }
 
 
@@ -304,7 +304,7 @@ async function deleteConversation(id) {
           }
         }
       }
-    } catch (e) { console.error('删除对话失败:', e); toast('删除对话失败', 'error'); }
+    } catch (e) { reportError(e, '删除对话失败'); toast('删除对话失败', 'error'); }
   }, { danger: true });
 }
 
@@ -335,7 +335,7 @@ async function selectProject(projectId) {
     } else {
       await newConversation();
     }
-  } catch (e) { console.error('切换项目失败:', e); toast('切换项目失败', 'error'); }
+  } catch (e) { reportError(e, '切换项目失败'); toast('切换项目失败', 'error'); }
   updateConfigWarning();
   updateEmptyState();
 }
@@ -647,7 +647,7 @@ async function sendMessage(presetText) {
             if (existingIdx >= 0) state.documents[existingIdx] = docResult.data;
             else state.documents.unshift(docResult.data);
           }
-        } catch (e) { console.error('加载新文档失败:', e); await loadAllDocuments(); }
+        } catch (e) { reportError(e, '加载新文档失败'); await loadAllDocuments(); }
         renderAttachmentChips();
         renderDocTree(); renderDocPreview();
         toast('GDD 文档已生成！', 'success');

@@ -541,7 +541,7 @@ async function acceptSelectionEdit() {
           if (idx >= 0) state.documents[idx] = refreshed.data;
         }
       } catch (e) {
-        console.error('刷新替换后文档失败:', e);
+        reportError(e, '刷新替换后文档失败');
       }
       renderDocPreview();
       renderDocTree();

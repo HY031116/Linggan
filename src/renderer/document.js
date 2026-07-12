@@ -39,7 +39,7 @@ function setupDocumentStreaming() {
           const docIdx = state.documents.findIndex(d => d.id === documentId);
           if (docIdx >= 0) state.documents[docIdx] = result.data;
         }
-      } catch (e) { console.error('恢复文档失败:', e); }
+      } catch (e) { reportError(e, '恢复文档失败'); }
       if (state.streamingDocId === documentId) { state.streamingDocId = null; state.streamingDocContent = ''; }
     }
     toast(`文档生成失败：${error || '未知错误'}`, 'error');
@@ -105,7 +105,7 @@ function setupDocumentStreaming() {
           if (idx >= 0) state.documents[idx] = result.data;
           else state.documents.push(result.data);
         }
-      } catch (e) { console.error('刷新AI修改后的文档失败:', e); }
+      } catch (e) { reportError(e, '刷新AI修改后的文档失败'); }
     }
     renderDocPreview();
     renderDocTree();
@@ -150,7 +150,7 @@ async function refreshDocs() {
       state.documents = [...currentDocs, ...result.data];
       renderDocTree();
     }
-  } catch (e) { console.error('刷新文档列表失败:', e); }
+  } catch (e) { reportError(e, '刷新文档列表失败'); }
 }
 
 
@@ -164,7 +164,7 @@ async function refreshDoc(docId) {
       renderDocPreview();
       renderDocTree();
     }
-  } catch (e) { console.error('刷新文档失败:', e); }
+  } catch (e) { reportError(e, '刷新文档失败'); }
 }
 
 
@@ -792,7 +792,7 @@ async function doSelectDocument(docId) {
       else state.documents.push(result.data);
       renderDocPreview();
     } else { toast('加载文档失败', 'error'); state.currentDocumentId = null; renderDocTree(); renderDocPreview(); renderAttachmentChips(); }
-  } catch (e) { console.error('加载文档失败:', e); toast('加载文档失败', 'error'); state.currentDocumentId = null; renderDocTree(); renderDocPreview(); renderAttachmentChips(); }
+  } catch (e) { reportError(e, '加载文档失败'); toast('加载文档失败', 'error'); state.currentDocumentId = null; renderDocTree(); renderDocPreview(); renderAttachmentChips(); }
 }
 
 
@@ -975,6 +975,6 @@ async function rollbackToSelectedVersion() {
   }, { danger: false });
 }
 
-window.addEventListener('error', (e) => console.error('全局错误:', e.error));
-window.addEventListener('unhandledrejection', (e) => console.error('未处理的 Promise 拒绝:', e.reason));
+window.addEventListener('error', (e) => reportError(e.error, '全局错误'));
+window.addEventListener('unhandledrejection', (e) => reportError(e.reason, '未处理的Promise拒绝'));
 
