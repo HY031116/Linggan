@@ -2,6 +2,12 @@
 
 const focusStack = [];
 
+const AI_AVATAR_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l3.5 6.5L22 12l-6.5 3.5L12 22l-3.5-6.5L2 12l6.5-3.5z"/></svg>`;
+
+function aiAvatarHtml() {
+  return `<div class="message-avatar ai" aria-label="AI">${AI_AVATAR_SVG}</div>`;
+}
+
 
 function getFocusableElements(container) {
   return Array.from(container.querySelectorAll(
@@ -542,7 +548,7 @@ function showChatWelcome() {
   if (empty) empty.style.display = 'none';
   messages.innerHTML = `
     <div class="chat-message assistant">
-      <div class="message-avatar ai"><img src="assets/ai-avatar.png" alt="AI"></div>
+      ${aiAvatarHtml()}
       <div class="message-content">
         <div class="message-bubble">
           <p>你好！我是灵感 GDD 助手，专注于游戏设计文档的生成与管理。</p>
@@ -568,7 +574,7 @@ function addChatMessage(role, content, sourceRefs = [], isError = false, retryTe
       ? `<button class="message-action-btn retry-btn"><i aria-hidden="true" data-lucide="refresh-cw" class="icon-12"></i><span>重试</span></button><button class="message-action-btn copy-btn"><i aria-hidden="true" data-lucide="copy" class="icon-12"></i><span>复制</span></button>`
       : `<button class="message-action-btn copy-btn"><i aria-hidden="true" data-lucide="copy" class="icon-12"></i><span>复制</span></button>`;
     div.innerHTML = `
-      <div class="message-avatar ai"><img src="assets/ai-avatar.png" alt="AI"></div>
+      ${aiAvatarHtml()}
       <div class="message-content">
         <div class="message-bubble" style="${isError ? 'border-left:3px solid var(--color-error);' : ''}">
           ${renderMarkdown(content)}
@@ -640,7 +646,7 @@ function addTypingIndicator() {
   div.className = 'chat-message assistant';
   div.id = 'streamingMessage';
   div.innerHTML = `
-    <div class="message-avatar ai"><img src="assets/ai-avatar.png" alt="AI"></div>
+    ${aiAvatarHtml()}
     <div class="message-content">
       <div class="message-thinking" style="display:flex;">
         <div class="thinking-indicator">
