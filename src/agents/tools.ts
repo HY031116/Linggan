@@ -6,6 +6,7 @@ export const READ_ONLY_TOOLS = [
   'get_document',
   'list_documents',
   'get_current_project',
+  'use_skill',
 ];
 export const WRITE_TOOLS = [
   ...READ_ONLY_TOOLS,
@@ -54,6 +55,10 @@ export interface ToolResult {
   wordDelta?: number;
   isOnlyRename?: boolean;
   newContent?: string;
+  /** use_skill 工具激活的 skill ID（供前端识别并更新挂接列表） */
+  activatedSkillId?: string;
+  /** use_skill 工具激活的 skill 名称（供前端展示） */
+  activatedSkillName?: string;
 }
 
 export interface Tool {

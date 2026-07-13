@@ -818,6 +818,7 @@ function getToolLabel(toolName, args, isDone) {
     create_document: isDone ? '创建了新文档' : '正在创建文档',
     edit_document: isDone ? '修改了文档' : '正在修改文档',
     update_document: isDone ? '更新了文档内容' : '正在更新文档',
+    use_skill: isDone ? '激活了技能' : '正在激活技能',
   };
   const label = labelMap[toolName] || toolName;
   let target = '';
@@ -836,6 +837,8 @@ function getToolLabel(toolName, args, isDone) {
         const doc = state.documents.find((d) => d.id === args.doc_id);
         target = doc ? `《${truncateText(doc.title, 22)}》` : '';
       }
+    } else if (toolName === 'use_skill' && args.id) {
+      target = `「${truncateText(args.id, 25)}」`;
     }
   }
   return { label, target };

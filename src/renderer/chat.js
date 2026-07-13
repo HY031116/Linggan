@@ -526,6 +526,14 @@ async function sendMessage(presetText) {
       } else {
         toolSteps.push({ id: stepId, tool: data.tool, args: data.data?.arguments, done: true, durationMs: 0 });
       }
+      // use_skill 工具调用完成后，刷新对话挂接技能 badge
+      if (data.tool === 'use_skill' && data.data?.success !== false && data.data?.activatedSkillId) {
+        if (typeof state !== 'undefined' && state.currentConversationId) {
+          if (typeof refreshSkillBadgeForConversation === 'function') {
+            refreshSkillBadgeForConversation(state.currentConversationId);
+          }
+        }
+      }
       if ((data.tool === 'update_document' || data.tool === 'edit_document') && data.data?.documentId && data.data.success !== false) {
         const args = data.data.arguments || {};
         const editSummary = args.edit_summary || (data.tool === 'edit_document' ? '文本替换' : (data.data.isOnlyRename ? '重命名' : '内容更新'));

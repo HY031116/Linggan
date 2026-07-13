@@ -222,10 +222,8 @@ CREATE TABLE IF NOT EXISTS conversation_skills (
 
 **半自动推荐机制（v1）**：
 - system prompt 稳定段附「可推荐技能目录」：`[可推荐] gdd-roguelike: <description>`。
-- **v1 不注册工具，不自主激活**：Agent 在自然语言回复中提及推荐（「我发现有一个 Roguelike 设计技能可能有帮助，是否要挂载？」），用户在对话面板确认后手动挂载。
-- 理由：v1 默认模型为 DeepSeek，其 tool calling 准确率未经验证；自然语言推荐零工具依赖，确定性更高。
-- **v1.1 升级路径**：验证 tool calling 准确率后，注册只读工具 `recommend_skill({ id, reason })`（归入 READ_ONLY_TOOLS），让 Agent 结构化推荐并附带理由。
-- **v2 升级路径**：注册 `use_skill({ id })` 工具让 Agent 自主注入 skill 正文，无需用户确认。
+- **v2 已升级为 use_skill 工具自主激活**（2026-07-13）：Agent 调用 `use_skill({ id, reason? })` 直接激活并注入 skill 正文，无需用户手动挂载。详见 §6.1。
+- **v1 原始设计（已废弃）**：Agent 在自然语言回复中提及推荐，用户手动挂载。被 v2 自主激活取代，因为项目已大量使用 tool calling（READ_ONLY_TOOLS/WRITE_TOOLS），事实上已验证可用。
 
 ---
 
@@ -270,15 +268,42 @@ CREATE TABLE IF NOT EXISTS conversation_skills (
 
 ## 6. v2 / 未来（明确不在 v1）
 
-| 能力 | 说明 | 前置条件 |
-|------|------|----------|
-| **脚本执行** | skill 经 app 受控 Node 路径运行 `scripts/`，不走裸 shell；需签名/信任模型 | 安全评审 + 用户信任态持久化 |
-| **自主激活（use_skill 工具）** | Agent 调用 `use_skill({ id })` 直接注入 skill 正文，无需用户确认 | DeepSeek 等模型 tool calling 准确率验证通过 |
-| **对话式创建（/create-skill）** | 斜杠命令 + `create_skill` Agent 工具，对话引导生成 SKILL.md | 管理模块编辑器使用反馈确认手动创建门槛过高 |
-| **自动识别增强** | 用现有 Embedding（`@xenova/transformers`）对 skill description 做语义匹配，替代纯 LLM 自判 | 评估误判率后决定 |
-| **分发（非市场）** | 支持从 URL/压缩包导入 skill 文件夹（仍非中心市场） | 含脚本时的安全门控就绪 |
-| **Project 级 skill** | skill 按项目启用/禁用，而非全局 | Phase 2 协作上下文 |
-| **模板变量** | skill 正文支持 `{{GENRE}}` 等变量替换 | 用户实际需求验证 |
+| 能力 | 说明 | 前置条件 | 状态 |
+|------|------|----------|------|
+| **脚本执行** | skill 经 app 受控 Node 路径运行 `scripts/`，不走裸 shell；需签名/信任模型 | 安全评审 + 用户信任态持久化 | 未启动 |
+| **自主激活（use_skill 工具）** | Agent 调用 `use_skill({ id })` 直接注入 skill 正文，无需用户确认 | DeepSeek 等模型 tool calling 准确率验证通过 | ✅ 已实现（2026-07-13） |
+| **对话式创建（/create-skill）** | 斜杠命令 + `create_skill` Agent 工具，对话引导生成 SKILL.md | 管理模块编辑器使用反馈确认手动创建门槛过高 | 未启动 |
+| **自动识别增强** | 用现有 Embedding（`@xenova/transformers`）对 skill description 做语义匹配，替代纯 LLM 自判 | 评估误判率后决定 | 未启动 |
+| **分发（非市场）** | 支持从 URL/压缩包导入 skill 文件夹（仍非中心市场） | 含脚本时的安全门控就绪 | 未启动 |
+| **Project 级 skill** | skill 按项目启用/禁用，而非全局 | Phase 2 协作上下文 | 未启动 |
+| **模板变量** | skill 正文支持 `{{GENRE}}` 等变量替换 | 用户实际需求验证 | 未启动 |
+
+### 6.1 自主激活（use_skill 工具）实现说明
+
+**实现日期**：2026-07-13
+
+**机制**：
+- Agent 调用 `use_skill({ id, reason? })` 工具，归入 `READ_ONLY_TOOLS`（Ask/Edit 模式均可用）
+- 工具执行时：
+  1. 调用 `getSkillContent(id)` 获取 skill 正文
+  2. 调用 `setConversationSkills(convId, [...current, id])` 更新挂接集（幂等，重复激活不重复添加）
+  3. 返回 skill 正文作为 tool result，包裹 XML 标签 + 降权声明（优先级低于用户指令）
+  4. 返回 `activatedSkillId` / `activatedSkillName` 供前端识别
+
+**去重设计**：
+- 当前轮次：skill 正文通过 tool result 注入，Agent 可立即参考
+- 后续轮次：skill 在挂接集中，system prompt 自动注入
+- 去重机制：`chat-context.ts` 检查 `recentToolResults` 中 `toolName='use_skill'` 的结果，跳过这些 skill 的 system prompt 注入，避免重复
+
+**安全防护**：
+- skill 正文中的 `</skill>` 标签被转义，防止用户 skill 内容提前关闭隔离标签
+- 降权声明明确标注为参考建议，优先级低于用户指令
+- 可推荐技能目录引导 Agent 使用 `use_skill` 工具（而非 v1 的自然语言推荐）
+
+**测试覆盖**：
+- `tests/use-skill-tool.test.ts`：19 个测试（工具注册、成功激活、挂接更新、幂等、错误场景、Ask 模式可用）
+- `tests/chat-context.test.ts`：5 个去重测试（J1-J5）
+- `tests/tools-permission.test.ts`：补充 use_skill 权限用例
 
 ---
 

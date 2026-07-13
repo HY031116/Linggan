@@ -21,8 +21,9 @@ vi.mock('../src/config/index.js', () => ({
 }));
 
 // Mock skill-registry（避免 resolveForConversation 访问未初始化的 DB）
+const mockResolveForConversation = vi.fn(() => []);
 vi.mock('../src/agents/skills/skill-registry.js', () => ({
-  resolveForConversation: vi.fn(() => []),
+  resolveForConversation: (...args: unknown[]) => mockResolveForConversation(...args),
   registerConvStateUpdater: vi.fn(),
   getDefaultAttachedSkillIds: vi.fn(() => []),
 }));
@@ -80,6 +81,8 @@ beforeEach(() => {
   mockGetConfig.mockReturnValue({
     llm: { context_window: 200, context_reserve_ratio: 0.3 },
   });
+  // 默认 resolveForConversation 返回空数组（无 skill 注入）
+  mockResolveForConversation.mockReturnValue([]);
 });
 
 describe('buildContextMessages — 基础', () => {
@@ -412,5 +415,122 @@ describe('buildContextMessages — 无 system 退化分支', () => {
       );
       expect(hasPair).toBe(true);
     }
+  });
+});
+
+// ============================================================================
+// use_skill 去重：recentToolResults 含 use_skill 时跳过 system prompt 注入
+// ============================================================================
+
+describe('buildContextMessages — use_skill 去重', () => {
+  const makeSkill = (id: string, name: string, content: string) => ({
+    id,
+    name,
+    description: `${name} 描述`,
+    content,
+    source: 'user-created' as const,
+    containsScripts: false,
+    defaultAttached: false,
+    fileMtime: 0,
+    updatedAt: 0,
+  });
+
+  it('J1: recentToolResults 含 use_skill 结果时，system prompt 不重复注入该 skill', () => {
+    // resolveForConversation 返回两个 skill（模拟挂接集中有两个）
+    mockResolveForConversation.mockReturnValue([
+      makeSkill('roguelike', 'Roguelike', 'Roguelike 正文'),
+      makeSkill('narrative', 'Narrative', 'Narrative 正文'),
+    ]);
+
+    const conv = makeConv({
+      activeSkillIds: ['roguelike', 'narrative'],
+      // roguelike 已通过 use_skill 工具注入当前轮次
+      recentToolResults: [
+        { toolName: 'use_skill', skillId: 'roguelike', content: '已激活技能' },
+      ],
+    });
+
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    // roguelike 应被跳过（已在 tool result 中）
+    expect(result[0].content).not.toContain('Roguelike 正文');
+    // narrative 应正常注入
+    expect(result[0].content).toContain('Narrative 正文');
+  });
+
+  it('J2: 无 use_skill 工具结果时，所有挂接 skill 正常注入', () => {
+    mockResolveForConversation.mockReturnValue([
+      makeSkill('roguelike', 'Roguelike', 'Roguelike 正文'),
+    ]);
+
+    const conv = makeConv({
+      activeSkillIds: ['roguelike'],
+      recentToolResults: [],
+    });
+
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+    expect(result[0].content).toContain('Roguelike 正文');
+  });
+
+  it('J3: use_skill 结果中的 skillId 为空时不影响注入', () => {
+    mockResolveForConversation.mockReturnValue([
+      makeSkill('roguelike', 'Roguelike', 'Roguelike 正文'),
+    ]);
+
+    const conv = makeConv({
+      activeSkillIds: ['roguelike'],
+      // skillId 缺失（异常情况），不应误判跳过
+      recentToolResults: [{ toolName: 'use_skill', content: '已激活技能' }],
+    });
+
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+    // skillId 缺失，不应被跳过
+    expect(result[0].content).toContain('Roguelike 正文');
+  });
+
+  it('J4: 可推荐目录排除已通过 use_skill 激活的 skill', () => {
+    // 第一次调用返回 active skills，第二次调用（无参）返回全部 skill 用于推荐目录
+    const activeSkills = [makeSkill('roguelike', 'Roguelike', 'Roguelike 正文')];
+    const allSkills = [
+      ...activeSkills,
+      makeSkill('narrative', 'Narrative', 'Narrative 正文'),
+      makeSkill('economy', 'Economy', 'Economy 正文'),
+    ];
+    mockResolveForConversation.mockImplementation((_convId?: string, _activeIds?: string[]) => {
+      // 无参调用（用于可推荐目录）返回全部
+      if (!_convId && !_activeIds) return allSkills;
+      // 有参调用返回 active
+      return activeSkills;
+    });
+
+    const conv = makeConv({
+      activeSkillIds: ['roguelike'],
+      // narrative 刚通过 use_skill 激活
+      recentToolResults: [
+        { toolName: 'use_skill', skillId: 'narrative', content: '已激活' },
+      ],
+    });
+
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    // 可推荐目录中应排除 roguelike（已挂接）和 narrative（刚激活）
+    // 仅剩 economy
+    expect(result[0].content).toContain('[可推荐] economy');
+    expect(result[0].content).not.toContain('[可推荐] roguelike');
+    expect(result[0].content).not.toContain('[可推荐] narrative');
+  });
+
+  it('J5: use_skill 激活后可推荐目录文案引导 Agent 使用 use_skill 工具', () => {
+    mockResolveForConversation.mockImplementation((_convId?: string, _activeIds?: string[]) => {
+      if (!_convId && !_activeIds) {
+        return [makeSkill('economy', 'Economy', 'Economy 正文')];
+      }
+      return [];
+    });
+
+    const conv = makeConv({ activeSkillIds: [] });
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    expect(result[0].content).toContain('use_skill 工具');
   });
 });

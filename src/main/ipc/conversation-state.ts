@@ -26,7 +26,7 @@ export interface ConversationState {
   abortController: AbortController | null;
   lastCreatedDocId: string | null;
   lastUpdatedDocIds: string[];
-  recentToolResults: Array<{ toolName: string; docId?: string; content: string }>;
+  recentToolResults: Array<{ toolName: string; docId?: string; skillId?: string; content: string }>;
   /** 对话级挂接的 skill ID 列表 */
   activeSkillIds: string[];
 }

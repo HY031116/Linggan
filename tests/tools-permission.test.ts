@@ -78,6 +78,13 @@ describe('executeToolCall — ask 模式（只读）', () => {
     expect(result.success).toBe(true);
   });
 
+  it('ask 模式允许执行只读工具（use_skill）', async () => {
+    // use_skill 归入 READ_ONLY_TOOLS，Ask/Edit 模式均可用
+    // 因为 skill 内容是参考建议，不修改文档
+    const result = await executeToolCall(makeToolCall('use_skill'), askCtx);
+    expect(result.success).toBe(true);
+  });
+
   it('ask 模式禁止执行写工具（create_document）', async () => {
     const result = await executeToolCall(makeToolCall('create_document'), askCtx);
     expect(result.success).toBe(false);
@@ -119,6 +126,11 @@ describe('executeToolCall — edit 模式（可写）', () => {
 
   it('edit 模式允许执行只读工具', async () => {
     const result = await executeToolCall(makeToolCall('search_docs'), editCtx);
+    expect(result.success).toBe(true);
+  });
+
+  it('edit 模式允许执行只读工具（use_skill）', async () => {
+    const result = await executeToolCall(makeToolCall('use_skill'), editCtx);
     expect(result.success).toBe(true);
   });
 
@@ -234,5 +246,9 @@ describe('READ_ONLY_TOOLS / WRITE_TOOLS 常量不变式', () => {
     expect(READ_ONLY_TOOLS).not.toContain('edit_document');
     expect(READ_ONLY_TOOLS).not.toContain('update_document');
     expect(READ_ONLY_TOOLS).not.toContain('update_project');
+  });
+
+  it('READ_ONLY_TOOLS 包含 use_skill（自主激活归只读）', () => {
+    expect(READ_ONLY_TOOLS).toContain('use_skill');
   });
 });

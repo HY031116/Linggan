@@ -164,7 +164,7 @@ export const runAgentStream = async (
         tcId: string;
         name: string;
         content: string;
-        cachedEntry: { toolName: string; docId?: string; content: string };
+        cachedEntry: { toolName: string; docId?: string; skillId?: string; content: string };
         toolData: Record<string, unknown>;
       }>
     >();
@@ -189,6 +189,8 @@ export const runAgentStream = async (
       if (result.wordDelta !== undefined) toolData.wordDelta = result.wordDelta;
       if (result.isOnlyRename !== undefined) toolData.isOnlyRename = result.isOnlyRename;
       if (result.newContent !== undefined) toolData.newContent = result.newContent;
+      if (result.activatedSkillId) toolData.activatedSkillId = result.activatedSkillId;
+      if (result.activatedSkillName) toolData.activatedSkillName = result.activatedSkillName;
       toolData.success = result.success;
       if (result.error) toolData.error = result.error;
       if (!result.documentId && WRITE_TOOL_NAMES.has(tcName)) {
@@ -224,7 +226,12 @@ export const runAgentStream = async (
         tcId,
         name: tcName,
         content: result.content,
-        cachedEntry: { toolName: tcName, docId: resultDocId, content: cachedContent },
+        cachedEntry: {
+          toolName: tcName,
+          docId: resultDocId,
+          skillId: result.activatedSkillId,
+          content: cachedContent,
+        },
         toolData,
       };
     };
