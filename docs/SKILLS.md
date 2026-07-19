@@ -223,7 +223,7 @@ CREATE TABLE IF NOT EXISTS conversation_skills (
 **半自动推荐机制（v1）**：
 - system prompt 稳定段附「可推荐技能目录」：`[可推荐] gdd-roguelike: <description>`。
 - **v2 已升级为 use_skill 工具自主激活**（2026-07-13）：Agent 调用 `use_skill({ id, reason? })` 直接激活并注入 skill 正文，无需用户手动挂载。详见 §6.1。
-- **v1 原始设计（已废弃）**：Agent 在自然语言回复中提及推荐，用户手动挂载。被 v2 自主激活取代，因为项目已大量使用 tool calling（READ_ONLY_TOOLS/WRITE_TOOLS），事实上已验证可用。
+- **v1 设计稿（未实现，被 v2 取代）**：原计划 Agent 在自然语言回复中提及推荐，用户手动挂载。因项目已大量使用 tool calling（READ_ONLY_TOOLS/WRITE_TOOLS），事实上已验证可用，直接跳到 v2 自主激活。
 
 ---
 

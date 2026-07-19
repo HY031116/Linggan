@@ -793,7 +793,7 @@ function buildToolStepsHtml() {
 }
 
 function renderSingleStep(step) {
-  const { label, target } = getToolLabel(step.tool, step.args, step.done);
+  const { label, target } = getToolLabel(step.tool, step.args, step.done, step.skillName);
   let statusIcon;
   if (step.done) {
     statusIcon = '<span class="check">✓</span>';
@@ -809,7 +809,7 @@ function updateStreamingMessage(content, thinkingContent, isHtml) {
   scheduleRender();
 }
 
-function getToolLabel(toolName, args, isDone) {
+function getToolLabel(toolName, args, isDone, skillName) {
   const labelMap = {
     search_docs: isDone ? '检索了相关文档' : '检索相关文档中',
     get_document: isDone ? '读取了文档' : '读取文档中',
@@ -837,8 +837,10 @@ function getToolLabel(toolName, args, isDone) {
         const doc = state.documents.find((d) => d.id === args.doc_id);
         target = doc ? `《${truncateText(doc.title, 22)}》` : '';
       }
-    } else if (toolName === 'use_skill' && args.id) {
-      target = `「${truncateText(args.id, 25)}」`;
+    } else if (toolName === 'use_skill') {
+      // 优先展示 skillName（工具完成后从结果获取），其次用 args.id
+      const display = skillName || args.id;
+      if (display) target = `「${truncateText(display, 25)}」`;
     }
   }
   return { label, target };

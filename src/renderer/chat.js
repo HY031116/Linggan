@@ -523,6 +523,10 @@ async function sendMessage(presetText) {
         toolSteps[existingIdx].done = true;
         toolSteps[existingIdx].args = data.data?.arguments;
         toolSteps[existingIdx].durationMs = performance.now() - (toolSteps[existingIdx].startTime || performance.now());
+        // use_skill 完成后存入 skillName 供前端展示（优先于 args.id）
+        if (data.tool === 'use_skill' && data.data?.activatedSkillName) {
+          toolSteps[existingIdx].skillName = data.data.activatedSkillName;
+        }
       } else {
         toolSteps.push({ id: stepId, tool: data.tool, args: data.data?.arguments, done: true, durationMs: 0 });
       }

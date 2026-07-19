@@ -212,6 +212,11 @@ export const buildContextMessages = (
   // skill 内容注入（XML 标签隔离 + 降权声明）
   // 去重：use_skill 工具刚激活的 skill 已通过 tool result 注入当前轮次，
   // 这里跳过这些 skill 避免重复注入。通过 recentToolResults 中的 toolName='use_skill' 识别。
+  //
+  // 局限性：recentToolResults 只保留最近一轮的工具结果。若第 N 轮调用 use_skill，
+  // 第 N+1 轮去重生效；第 N+2 轮若未再调用 use_skill，去重失效，skill 会被 system prompt
+  // 重复注入。这是可接受的——tool result 可能已被截断，重新注入确保 Agent 能参考，
+  // 且 skill 正文是参考建议，重复注入不会导致错误行为。
   const recentlyActivatedSkillIds = new Set(
     conv.recentToolResults
       .filter((r) => r.toolName === 'use_skill' && r.skillId)

@@ -815,7 +815,7 @@ const registerUseSkillTool = (): void => {
     definition: {
       name: 'use_skill',
       description:
-        '激活（挂载）一个技能（skill）到当前对话。技能是用户预设的可复用 Prompt 模板，激活后其内容会作为参考建议注入对话上下文。当你发现某个已有技能对当前任务有帮助时调用此工具。激活后技能内容会立即返回给你，并在后续对话中持续生效。',
+        '激活一个技能到当前对话，激活后内容立即返回并持续生效。当你发现某个已有技能对当前任务有帮助时调用。',
       parameters: [
         {
           name: 'id',
