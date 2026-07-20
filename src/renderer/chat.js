@@ -895,7 +895,8 @@ async function undoDocEdit(versionId, docId, btnEl) {
       const card = btnEl.closest('.doc-edit-card');
       if (card) {
         card.style.opacity = '0.5';
-        card.style.pointerEvents = 'none';
+        btnEl.disabled = true;
+        btnEl.style.pointerEvents = 'none';
         btnEl.innerHTML = '<i aria-hidden="true" data-lucide="check" class="icon-12"></i>已撤销';
       }
       await refreshDoc(docId);
