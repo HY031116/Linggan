@@ -108,6 +108,11 @@ let toolSteps = [];
 
 let docEdits = [];
 
+// ReAct Round 状态：每个 round = { thought: '', thoughtDone: false, toolIds: [] }
+// thinking_start 时 push 新 round；thinking_token 追加到当前 round.thought；
+// tool_start 时把 toolId 关联到当前 round；responding 时若 thought 非空且无 tools 则提升为最终回答
+let reactRounds = [];
+
 
 async function loadProjects() {
   try {
@@ -163,9 +168,10 @@ async function loadChatHistory(conversationId) {
     const result = await window.api.chat.history(state.currentProjectId, cid);
     const messages = $('chatMessages');
     messages.innerHTML = '';
+    historyRoundCounter = 0;
     state.currentConversationId = cid;
     if (result.success && result.data?.messages?.length > 0) {
-      result.data.messages.forEach(msg => addChatMessage(msg.role, msg.content));
+      result.data.messages.forEach(msg => addChatMessage(msg.role, msg.content, [], false, null, msg.tool_calls));
     } else {
       const projectDocs = state.documents.filter(d => d.project_id === state.currentProjectId);
       if (projectDocs.length === 0) updateEmptyState();
@@ -476,11 +482,14 @@ async function sendMessage(presetText) {
   hasError = false;
   toolSteps = [];
   docEdits = [];
+  reactRounds = [];
   addTypingIndicator();
   scheduleRender();
 
   let frontendDsmlHit = false;
   let dsmlPendingPrefix = '';
+  let thoughtDsmlHit = false;
+  let thoughtDsmlPendingPrefix = '';
   const offToken = window.api.chat.onStreamToken((data) => {
     if (data.content && !hasError && !frontendDsmlHit) {
       const testContent = fullResponse + dsmlPendingPrefix + data.content;
@@ -506,8 +515,61 @@ async function sendMessage(presetText) {
       scheduleRender();
     }
   });
+  const offThinkingToken = window.api.chat.onThinkingToken((data) => {
+    if (hasError) return;
+    if (reactRounds.length === 0) return;
+    if (thoughtDsmlHit) return; // DSML 已检出，后续 token 丢弃
+    const currentRound = reactRounds[reactRounds.length - 1];
+    const testContent = currentRound.thought + thoughtDsmlPendingPrefix + data.token;
+    thoughtDsmlPendingPrefix = '';
+    // 检查完整 DSML 标记
+    const dsmlMatch = RENDERER_DSML_PATTERN.exec(testContent);
+    if (dsmlMatch) {
+      thoughtDsmlHit = true;
+      currentRound.thought = testContent.substring(0, dsmlMatch.index);
+      console.warn('[DSML] thought 检测到DSML标记，已截断');
+      scheduleRender();
+      return;
+    }
+    // 检查尾部 DSML 前缀（跨 token 保护）
+    const prefixMatch = RENDERER_DSML_PREFIX.exec(testContent);
+    if (prefixMatch) {
+      currentRound.thought = testContent.substring(0, prefixMatch.index);
+      thoughtDsmlPendingPrefix = testContent.substring(prefixMatch.index);
+      scheduleRender();
+      return;
+    }
+    currentRound.thought = testContent;
+    scheduleRender();
+  });
   const offThinking = window.api.chat.onThinkingUpdate((data) => {
     if (hasError) return;
+
+    // ReAct Round 边界事件
+    if (data.phase === 'thinking_start') {
+      reactRounds.push({ thought: '', thoughtDone: false, toolIds: [] });
+      scheduleRender();
+      return;
+    }
+    if (data.phase === 'thinking_end') {
+      if (reactRounds.length > 0) {
+        reactRounds[reactRounds.length - 1].thoughtDone = true;
+      }
+      scheduleRender();
+      return;
+    }
+    if (data.phase === 'responding') {
+      // 边界处理：当前 round 有 thought 但无 tools → 模型直接回答了，把 thought 提升为最终回答
+      if (reactRounds.length > 0) {
+        const currentRound = reactRounds[reactRounds.length - 1];
+        if (currentRound.thought && currentRound.toolIds.length === 0) {
+          fullResponse = currentRound.thought;
+          reactRounds.pop();
+        }
+      }
+      scheduleRender();
+      return;
+    }
 
     const stepId = data.toolId || data.tool;
     if (data.phase === 'tool_start' && data.tool) {
@@ -516,6 +578,10 @@ async function sendMessage(presetText) {
         toolSteps.push({ id: stepId, tool: data.tool, args: data.data?.arguments, done: false, startTime: performance.now() });
       } else {
         toolSteps[existingIdx].args = data.data?.arguments;
+      }
+      // 关联到当前 ReAct Round
+      if (reactRounds.length > 0) {
+        reactRounds[reactRounds.length - 1].toolIds.push(stepId);
       }
     } else if (data.phase === 'tool_call' && data.tool) {
       const existingIdx = toolSteps.findIndex(s => s.id === stepId);
@@ -636,7 +702,7 @@ async function sendMessage(presetText) {
 
   try {
     const result = await window.api.chat.stream(sendText, state.currentProjectId, state.currentConversationId, state.currentDocumentId);
-    offToken(); offThinking(); offDone(); offError();
+    offToken(); offThinkingToken(); offThinking(); offDone(); offError();
     if (hasError) return;
 
     if (result.success) {

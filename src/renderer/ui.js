@@ -607,13 +607,36 @@ function showChatWelcome() {
   lucide.createIcons();
 }
 
-function addChatMessage(role, content, sourceRefs = [], isError = false, retryText = null) {
+let historyRoundCounter = 0;
+
+function addChatMessage(role, content, sourceRefs = [], isError = false, retryText = null, toolCalls = null) {
+  // tool 消息不直接渲染（作为工具步骤的数据源，历史回看时暂不重建工具步骤）
+  if (role === 'tool') return;
+
   const messages = $('chatMessages');
   const empty = $('chatEmpty');
   if (empty) empty.style.display = 'none';
   const div = document.createElement('div');
   div.className = `chat-message ${role}`;
   if (role === 'assistant') {
+    // 工具调用消息（assistant + tool_calls）：渲染为 thought-card（历史回看）
+    if (toolCalls && toolCalls.length > 0) {
+      if (!content) return; // 无思考文本，跳过（避免空 thought-card）
+      const round = { thought: content, thoughtDone: true };
+      const roundIndex = `history-${historyRoundCounter++}`;
+      const thoughtHtml = buildThoughtCardHtml(round, roundIndex);
+      div.innerHTML = `
+      ${aiAvatarHtml()}
+      <div class="message-content">
+        <div class="message-speaker">灵感 GDD</div>
+        <div class="message-thinking" style="display:flex;">${thoughtHtml}</div>
+      </div>`;
+      messages.appendChild(div);
+      messages.scrollTop = messages.scrollHeight;
+      lucide.createIcons();
+      return;
+    }
+
     const actionsHtml = isError
       ? `<button class="message-action-btn retry-btn"><i aria-hidden="true" data-lucide="refresh-cw" class="icon-12"></i><span>重试</span></button><button class="message-action-btn copy-btn"><i aria-hidden="true" data-lucide="copy" class="icon-12"></i><span>复制</span></button>`
       : `<button class="message-action-btn copy-btn"><i aria-hidden="true" data-lucide="copy" class="icon-12"></i><span>复制</span></button>`;
@@ -737,20 +760,8 @@ function flushRender() {
   const bubble = streamingMsg.querySelector('.message-bubble');
   const thinking = streamingMsg.querySelector('.message-thinking');
 
-  const stepsHtml = buildToolStepsHtml();
-  const hasSteps = toolSteps.length > 0;
+  const thinkingHtml = buildThinkingAreaHtml();
   const hasContent = fullResponse && fullResponse.length > 0;
-
-  let thinkingHtml = '';
-  if (!isStreamingDone && (hasSteps || !hasContent)) {
-    const stepsHtmlRendered = hasSteps ? stepsHtml : '';
-    const waitingHtml = !hasSteps
-      ? `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>`
-      : '';
-    thinkingHtml = `<div class="message-thinking" style="display:flex;">${stepsHtmlRendered}${waitingHtml}</div>`;
-  } else {
-    thinkingHtml = '<div class="message-thinking" style="display:none;"></div>';
-  }
 
   let contentInner = '';
   if (hasContent) {
@@ -760,8 +771,13 @@ function flushRender() {
     }
   }
 
+  // 重建 message-thinking 容器（thought-cards + tool-steps + 等待指示器）
+  const newThinkingHtml = `<div class="message-thinking" style="display:${thinkingHtml ? 'flex' : 'none'};">${thinkingHtml}</div>`;
   if (thinking) {
-    thinking.outerHTML = thinkingHtml;
+    thinking.outerHTML = newThinkingHtml;
+  } else {
+    // 首次渲染时 message-thinking 可能不存在，插入到 bubble 之前
+    bubble.insertAdjacentHTML('beforebegin', newThinkingHtml);
   }
   if (bubble) {
     bubble.innerHTML = contentInner;
@@ -773,12 +789,86 @@ function flushRender() {
   lucide.createIcons();
 }
 
-function buildToolStepsHtml() {
-  if (toolSteps.length === 0) return '';
-  if (isStreamingDone && toolSteps.length > 0) {
-    const doneCount = toolSteps.filter((s) => s.done).length;
-    const hasCreate = toolSteps.some((s) => s.tool === 'create_document');
-    const hasUpdate = toolSteps.some((s) => ['update_document', 'edit_document'].includes(s.tool));
+/**
+ * 构建 thinking 区域 HTML：遍历 reactRounds，交替渲染 thought-card + tool-steps
+ * 无 round 且无内容时显示等待指示器（跳点）
+ */
+function buildThinkingAreaHtml() {
+  let html = '';
+
+  for (let i = 0; i < reactRounds.length; i++) {
+    const round = reactRounds[i];
+    const isLastRound = i === reactRounds.length - 1;
+    const roundTools = toolSteps.filter((s) => round.toolIds.includes(s.id));
+
+    // thought-card（仅当有思考文本时渲染）
+    if (round.thought) {
+      html += buildThoughtCardHtml(round, i);
+    }
+
+    // 该 round 的工具步骤
+    if (roundTools.length > 0) {
+      const isCurrentStreaming = isLastRound && !isStreamingDone;
+      html += buildRoundToolStepsHtml(roundTools, isCurrentStreaming);
+    }
+  }
+
+  // 等待指示器：无 round、无内容、未完成时显示跳点
+  if (reactRounds.length === 0 && !isStreamingDone && !fullResponse) {
+    html += '<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>';
+  }
+
+  return html;
+}
+
+/**
+ * 构建 thought-card HTML
+ * 折叠状态从 DOM 读取（避免 flushRender 重建时丢失用户展开状态）
+ */
+function buildThoughtCardHtml(round, roundIndex) {
+  if (!round.thought) return '';
+
+  // 读取当前 DOM 的展开状态（限定在 streamingMessage 内，避免与历史消息的 thought-card 冲突）
+  const streamingMsg = $('streamingMessage');
+  const existingCard = streamingMsg?.querySelector(`.thought-card[data-round="${roundIndex}"]`);
+  const isExpanded = existingCard && !existingCard.classList.contains('collapsed');
+  const collapsedClass = isExpanded ? '' : 'collapsed';
+  const toggleText = isExpanded ? '收起 ▴' : '展开全部 ▾';
+
+  // 流式中纯文本（避免不完整 markdown 渲染出错），完成后 markdown 渲染
+  const bodyHtml = round.thoughtDone
+    ? renderMarkdown(round.thought)
+    : escapeHtml(round.thought) + '<span class="streaming-cursor"></span>';
+
+  return `<div class="thought-card ${collapsedClass}" data-round="${roundIndex}">
+      <div class="thought-card-header">
+        <i data-lucide="brain" class="icon-14"></i>
+        <span>思考</span>
+      </div>
+      <div class="thought-card-body">${bodyHtml}</div>
+      <span class="thought-card-toggle" onclick="toggleThoughtCard(this)">${toggleText}</span>
+    </div>`;
+}
+
+/** thought-card 展开/折叠切换（inline onclick 调用） */
+function toggleThoughtCard(toggleEl) {
+  const card = toggleEl.parentElement;
+  card.classList.toggle('collapsed');
+  toggleEl.textContent = card.classList.contains('collapsed') ? '展开全部 ▾' : '收起 ▴';
+}
+
+/**
+ * 构建单个 round 的工具步骤 HTML
+ * @param roundTools 该 round 的工具步骤数组
+ * @param isCurrentStreaming 是否为当前正在流式的 round
+ */
+function buildRoundToolStepsHtml(roundTools, isCurrentStreaming) {
+  if (roundTools.length === 0) return '';
+  // 完成后或历史 round：折叠为 summary
+  if (isStreamingDone || !isCurrentStreaming) {
+    const doneCount = roundTools.filter((s) => s.done).length;
+    const hasCreate = roundTools.some((s) => s.tool === 'create_document');
+    const hasUpdate = roundTools.some((s) => ['update_document', 'edit_document'].includes(s.tool));
     let summaryText = `已完成 ${doneCount} 个操作`;
     if (hasCreate && hasUpdate) summaryText = '已创建并更新文档';
     else if (hasCreate) summaryText = '已创建文档';
@@ -787,9 +877,10 @@ function buildToolStepsHtml() {
       <span class="check">✓</span>
       <span>${summaryText}</span>
       <span class="toggle-icon collapsed" style="margin-left:auto;font-size:10px;">▾</span>
-    </div><div class="tool-steps collapsed">${toolSteps.map(renderSingleStep).join('')}</div>`;
+    </div><div class="tool-steps collapsed">${roundTools.map(renderSingleStep).join('')}</div>`;
   }
-  return `<div class="tool-steps">${toolSteps.map(renderSingleStep).join('')}</div>`;
+  // 当前 round 流式中：展开显示
+  return `<div class="tool-steps">${roundTools.map(renderSingleStep).join('')}</div>`;
 }
 
 function renderSingleStep(step) {

@@ -65,6 +65,11 @@
   --color-note-old-bg: rgba(180, 80, 80, 0.06);
   --color-note-new-bg: rgba(107, 143, 78, 0.08);
 
+  /* Thought Card（ReAct 思考卡片）配色——延续暖棕系，但比消息气泡更淡 */
+  --color-thought-bg: rgba(74, 56, 36, 0.18);
+  --color-thought-bg-hover: rgba(74, 56, 36, 0.28);
+  --color-thought-border: rgba(180, 150, 100, 0.15);
+
   --font-display: 'Fraunces', 'Noto Serif SC', 'Songti SC', Georgia, serif;
   --font-body: 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
@@ -1236,6 +1241,79 @@ textarea {
   animation: msgFadeIn 0.2s ease-out;
   font-family: var(--font-mono);
 }
+
+/* ===== Thought Card（ReAct 思考卡片）===== */
+.thought-card {
+  background: var(--color-thought-bg);
+  border: 1px solid var(--color-thought-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  line-height: 1.6;
+  animation: thoughtIn 0.25s ease-out;
+  cursor: default;
+  transition: background 0.15s ease-out;
+  overflow: hidden;
+}
+.thought-card:hover {
+  background: var(--color-thought-bg-hover);
+}
+.thought-card-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+  font-size: 10px;
+  color: var(--color-accent);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.thought-card-header .icon-14 {
+  width: 14px;
+  height: 14px;
+}
+.thought-card-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  transition: max-height 0.3s ease-out, opacity 0.3s ease-out;
+}
+/* 折叠态：只显示首行（约 1.6em），渐隐遮罩 */
+.thought-card.collapsed .thought-card-body {
+  max-height: 1.6em;
+  overflow: hidden;
+  position: relative;
+}
+.thought-card.collapsed .thought-card-body::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 40px;
+  height: 1.6em;
+  background: linear-gradient(to right, transparent, var(--color-thought-bg));
+}
+.thought-card-toggle {
+  display: inline-block;
+  margin-top: var(--space-1);
+  font-size: 10px;
+  color: var(--color-text-tertiary);
+  opacity: 0.7;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s ease-out, opacity 0.15s ease-out;
+}
+.thought-card-toggle:hover {
+  color: var(--color-accent);
+  opacity: 1;
+}
+@keyframes thoughtIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+/* ===== End Thought Card ===== */
 .tool-steps {
   display: flex;
   flex-direction: column;

@@ -42,6 +42,12 @@ export interface AgentStreamOptions {
    * 调用方负责将其追加到对话状态与 DB。最终 assistant 文本消息由调用方自行持久化。
    */
   onPersistMessage?: (msg: LLMMessage) => void;
+  /**
+   * ReAct 循环中 LLM 调用产生的"思考文本"流式 token 回调。
+   * 触发时机：模型在 tool_calls 前输出的 content（即 thought）。
+   * 注意：最终回答轮次（无 tool_calls）的 content 不走此回调，仍走 onToken。
+   */
+  onThoughtToken?: (token: string) => void;
 }
 
 export interface AgentStreamResult {
@@ -54,7 +60,15 @@ export interface AgentStreamResult {
 }
 
 export type AgentStatusCallback = (status: {
-  phase: 'thinking' | 'tool_start' | 'tool_call' | 'responding' | 'done' | 'error';
+  phase:
+    | 'thinking'
+    | 'thinking_start'
+    | 'thinking_end'
+    | 'tool_start'
+    | 'tool_call'
+    | 'responding'
+    | 'done'
+    | 'error';
   toolName?: string;
   toolId?: string;
   toolResult?: string;
@@ -98,6 +112,7 @@ export const runAgentStream = async (
     signal,
     allowedTools: optionsAllowedTools,
     onPersistMessage,
+    onThoughtToken,
   } = options;
 
   const llm = getLLMProvider();
@@ -236,12 +251,34 @@ export const runAgentStream = async (
       };
     };
 
-    const streamResult = await llm.chatStream(agentMessages, () => {}, {
+    // 标记一个 ReAct Round 开始：前端据此创建新的 thought-card
+    onStatus?.({ phase: 'thinking_start' });
+    let roundThinkingEnded = false;
+    let thoughtEmitted = false; // 本轮是否已通过 onThoughtToken 推送过思考文本
+    const ensureThinkingEnd = () => {
+      if (!roundThinkingEnded) {
+        roundThinkingEnded = true;
+        onStatus?.({ phase: 'thinking_end' });
+      }
+    };
+
+    const thoughtTokenHandler = onThoughtToken
+      ? (token: string) => {
+          // thinking_end 后不再追加 thought token，避免 content 与 tool_calls 交错到达污染已完成的 thought
+          if (roundThinkingEnded) return;
+          thoughtEmitted = true;
+          onThoughtToken(token);
+        }
+      : undefined;
+
+    const streamResult = await llm.chatStream(agentMessages, thoughtTokenHandler || (() => {}), {
       model,
       temperature,
       tools,
       signal,
       onToolCallStart: ({ index, id, name }) => {
+        // 工具调用开始 = 思考结束（仅触发一次）
+        ensureThinkingEnd();
         toolDefs.set(index, { id, name });
         const startData: Record<string, unknown> = { name, arguments: {} };
         onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
@@ -258,6 +295,9 @@ export const runAgentStream = async (
         toolExecutions.set(index, execPromise);
       },
     });
+
+    // 流式完全结束：若未触发过 thinking_end（无工具调用情况），补发
+    ensureThinkingEnd();
 
     const streamContent = streamResult.content || '';
     const streamFinishReason = streamResult.finishReason;
@@ -294,7 +334,13 @@ export const runAgentStream = async (
       );
       onStatus?.({ phase: 'responding' });
 
-      if (streamContent) {
+      if (streamContent && thoughtEmitted) {
+        // thought 已通过 onThoughtToken 流式推送，前端收到 responding 后将其提升为最终回答
+        // 此处不再重复推 onToken，但仍需清理 DSML（与 emitContentAsStream 路径保持一致）
+        finalContent = stripDSML(streamContent);
+        finalFinishReason = streamFinishReason;
+      } else if (streamContent) {
+        // 无 thought 流式（onThoughtToken 未配置或本轮无 content token），正常推最终回答
         finalContent = emitContentAsStream(streamContent, onToken);
         finalFinishReason = streamFinishReason;
       } else {

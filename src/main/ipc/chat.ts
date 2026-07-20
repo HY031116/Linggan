@@ -86,6 +86,9 @@ const handleAgentStream: CommandHandler = async (ctx) => {
             toolCallId: msg.tool_call_id,
           });
         },
+        onThoughtToken: (token) => {
+          sender.send('chat:thinking-token', { token });
+        },
       },
       (status) => {
         if ((status.phase === 'tool_start' || status.phase === 'tool_call') && status.toolName) {
@@ -185,14 +188,16 @@ const handleAgentStream: CommandHandler = async (ctx) => {
               projectUpdated = true;
             }
           }
-          sender.send('chat:thinking-update', {
-            phase: status.phase,
-            tool: status.toolName,
-            toolId: status.toolId,
-            result: status.toolResult,
-            data: status.toolData,
-          });
         }
+        // 无条件转发所有 phase（包括 thinking_start/thinking_end/responding）
+        // 注意：thinking_start/thinking_end/responding 没有 toolName，必须在此 if 块外转发
+        sender.send('chat:thinking-update', {
+          phase: status.phase,
+          tool: status.toolName,
+          toolId: status.toolId,
+          result: status.toolResult,
+          data: status.toolData,
+        });
       },
     );
 

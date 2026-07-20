@@ -1714,3 +1714,462 @@ box-shadow: 0 1px 2px rgba(0,0,0,0.1);
 - 扣分项 1：未实测 560px 宽度是否足够容纳所有表单元素（特别是长 Base URL）
 - 扣分项 2：用户可能习惯了"保存按钮在右下角"的通用模式，按钮位置变更有轻微学习成本
 - 加分项：严格遵循 frontend-skill 和 frontend-design 的核心原则，内容分类从第一性原则推导而非沿用惯例
+
+---
+
+## 8. Agent 思考可见化（Thought Visibility）
+
+> 状态：设计定稿（2026-07-13）
+> 目标：让用户看见 Agent 在 ReAct 循环中每一次 LLM 调用产生的"思考文本"（content 字段），对齐 Codex / Claude Code 的可见性体验
+> 核心隐喻：**草稿纸边缘的铅笔旁白**——主回答是手稿正文，思考是侧边用更淡铅笔写的小字注释，工具调用是翻开参考书的动作
+
+### 8.1 Visual Thesis（视觉命题）
+
+> *"你在深夜写 GDD。手稿正文是钢笔写的、清晰的、占据页面中央。但页面边缘，你用更淡的铅笔写了一些旁白——'先查一下战斗系统的设计'、'这份文档好像过时了，需要重新读一遍'。这些旁白不是正文，是你思考过程的留痕。翻开参考书（工具调用）前，你会先在边缘写一句要做什么；合上书后，你会写一句发现了什么。读者要看正文时，旁白自动退到边缘，但伸手就能展开看到。"*
+
+拆解为三个维度：
+- **Mood（情绪）**：透明、不喧宾夺主——思考是"过程的留痕"，不是"结果的展示"。用户专注回答时几乎感觉不到它的存在；想看时一伸手就有
+- **Material（材质）**：铅笔旁白、淡灰色纸边、可折叠的便签——延续 Draft Desk 的暖棕系，但比正文更淡、更轻、更mono
+- **Energy（能量）**：克制的流式（打字机感），无脉冲、无闪烁——思考卡片出现是"淡入+轻微下沉"，展开是"纸张展开"的平滑感
+
+**为什么不做独立气泡？**
+- 思考不是回答，独立气泡会让对话区信息密度爆炸
+- Codex / Claude Code 都用"折叠卡片"而非独立气泡——思考是回答的"前奏"，应该视觉从属于回答
+- frontend-skill 原则："calm surface hierarchy"——主回答是前景，思考是中景，工具调用是背景
+
+### 8.2 核心事实（Facts）
+
+1. **thought 的物理来源**：OpenAI 兼容协议下，模型在 `tool_calls` 前输出的 `content` 字段
+2. **当前代码状态**：[agent.ts:232](file:///d:\My%20Project\SOLO\Linggan\src\agents\agent.ts#L232) 调用 `chatStream` 时 onToken 传空函数，**流式 token 被丢弃**；但 `streamResult.content`（完整字符串）已被读取并作为 assistant message 持久化
+3. **DB 现状**：thought 已经作为 assistant 消息的 `content` 存在 messages 表里（与 `tool_calls` 同条记录），**无需改 schema**
+4. **模型行为差异**：Claude 系几乎必输出 thought 且较长；DeepSeek-Chat 经常 content 为空直接 tool_calls；GPT-4o 偶尔有且短
+5. **ReAct 循环语义**：每次 LLM 调用都是一次独立思考——搜文档→读文档→编辑，每步之间都有一次 LLM 调用，每次调用都可能产出 thought
+
+### 8.3 信息架构（ReAct Round 模型）
+
+**关键决策**：把对话流重新组织为"ReAct Round"序列，每个 Round = 一次 LLM 调用 + 该轮的工具调用。
+
+```
+一次完整的 Agent 响应 = N 个 ReAct Round + 1 个 Final Answer
+
+Round 1: [Thought] → [Tool Call] → [Tool Result]
+Round 2: [Thought] → [Tool Call] → [Tool Result]
+Round 3: [Thought] → [Tool Call] → [Tool Result]
+Final:  [Answer Bubble]
+```
+
+**判定规则**：
+- LLM 调用后 `hasAnyTool=true`：本次 content 是 **thought**（进 thought 卡片）
+- LLM 调用后 `hasAnyTool=false`：本次 content 是 **最终回答**（进 message-bubble，不进 thought 卡片）
+- 空 content + 有 tool_calls：不渲染 thought 卡片（避免空"Thinking…"闪烁）
+
+### 8.4 线框图（Wireframes）
+
+#### 8.4.1 当前状态（问题）
+
+```
+┌─ 灵感 GDD ─────────────────────────────────────────────┐
+│ ● ● ●  ← 三个跳动点（无任何文字）                       │
+│                                                         │
+│ › 🔍 检索了相关文档  战斗系统设计                       │
+│ › 📄 读取了文档      战斗系统设计.md                    │
+│ ✓ 已完成 2 个操作 ▾  ← 完成后折叠                       │
+│                                                         │
+│ ┌─────────────────────────────────────────────────┐    │
+│ │ 根据你的战斗系统设计文档...                       │    │
+│ │ （最终回答）                                      │    │
+│ └─────────────────────────────────────────────────┘    │
+└─────────────────────────────────────────────────────────┘
+
+问题：思考过程完全不可见，用户只看到"跳点→工具→回答"
+```
+
+#### 8.4.2 目标状态·流式中（第一轮思考）
+
+```
+┌─ 灵感 GDD ─────────────────────────────────────────────┐
+│ ┌─────────────────────────────────────────────────┐    │
+│ │ 💭 让我先搜索一下战斗系统相关的文档，看看现      │    │
+│ │    有设计是什么样▍  ← 流式光标                    │    │
+│ │                                                  │    │
+│ │ ▾ 展开全部  ← 第二行起默认折叠                    │    │
+│ └─────────────────────────────────────────────────┘    │
+│                                                         │
+│ (工具调用还未开始，等待 LLM 输出 tool_calls)            │
+└─────────────────────────────────────────────────────────┘
+```
+
+#### 8.4.3 目标状态·流式中（工具执行中）
+
+```
+┌─ 灵感 GDD ─────────────────────────────────────────────┐
+│ ┌─────────────────────────────────────────────────┐    │
+│ │ 💭 让我先搜索一下战斗系统相关的文档，看看现      │    │
+│ │    有设计是什么样...                             │    │
+│ │                                                  │    │
+│ │ ▾ 展开全部                                       │    │
+│ └─────────────────────────────────────────────────┘    │
+│                                                         │
+│ 🔍 检索相关文档中  战斗系统设计  ◌  ← spinner          │
+└─────────────────────────────────────────────────────────┘
+
+注：thought 卡片停止流式，工具步骤出现；卡片仍可点击展开
+```
+
+#### 8.4.4 目标状态·多轮 ReAct（流式中，第二轮）
+
+```
+┌─ 灵感 GDD ─────────────────────────────────────────────┐
+│ ┌─ Round 1 ────────────────────────────────────────┐   │
+│ │ 💭 让我先搜索一下战斗系统相关的文档...            │   │
+│ │ ▾ 展开全部                                        │   │
+│ └──────────────────────────────────────────────────┘   │
+│ ✓ 检索了相关文档  战斗系统设计                          │
+│ ✓ 读取了文档      战斗系统设计.md                       │
+│                                                         │
+│ ┌─ Round 2 ────────────────────────────────────────┐   │
+│ │ 💭 这份文档的数值平衡部分有点过时，我需要查       │   │
+│ │    一下最新的经济系统文档来对齐...▍                │   │
+│ │ ▾ 展开全部                                        │   │
+│ └──────────────────────────────────────────────────┘   │
+│                                                         │
+│ 🔍 检索相关文档中  经济系统  ◌                         │
+└─────────────────────────────────────────────────────────┘
+```
+
+#### 8.4.5 目标状态·完成后（最终态）
+
+```
+┌─ 灵感 GDD ─────────────────────────────────────────────┐
+│ ┌─────────────────────────────────────────────────┐    │
+│ │ 💭 让我先搜索一下战斗系统相关的文档...            │    │
+│ │ ▾ 展开全部                                       │    │
+│ └─────────────────────────────────────────────────┘    │
+│ ✓ 已完成 2 个操作 ▾                                    │
+│   ✓ 检索了相关文档  战斗系统设计                        │
+│   ✓ 读取了文档      战斗系统设计.md                     │
+│                                                         │
+│ ┌─────────────────────────────────────────────────┐    │
+│ │ 💭 这份文档的数值平衡部分有点过时...               │    │
+│ │ ▾ 展开全部                                       │    │
+│ └─────────────────────────────────────────────────┘    │
+│ ✓ 已完成 1 个操作 ▾                                    │
+│   ✓ 检索了相关文档  经济系统                            │
+│                                                         │
+│ ┌─────────────────────────────────────────────────┐    │
+│ │ 根据你的战斗系统设计文档，我注意到数值平衡        │    │
+│ │ 部分...（最终回答）                               │    │
+│ └─────────────────────────────────────────────────┘    │
+└─────────────────────────────────────────────────────────┘
+```
+
+#### 8.4.6 历史回看（刷新后重新加载）
+
+```
+┌─ 灵感 GDD ─────────────────────────────────────────────┐
+│ ┌─────────────────────────────────────────────────┐    │
+│ │ 💭 让我先搜索一下战斗系统相关的文档...            │    │
+│ │ ▾ 展开全部                                       │    │
+│ └─────────────────────────────────────────────────┘    │
+│ ✓ 已完成 2 个操作 ▾                                    │
+│                                                         │
+│ ┌─────────────────────────────────────────────────┐    │
+│ │ 根据你的战斗系统设计文档...                       │    │
+│ └─────────────────────────────────────────────────┘    │
+└─────────────────────────────────────────────────────────┘
+
+注：历史回看时，所有 thought 卡片默认折叠（只显示首行预览）
+     用户点击可展开；不自动展开流式光标
+```
+
+### 8.5 交互流程（Interaction Flow）
+
+#### 阶段 1：思考开始（Thought Start）
+
+**触发**：LLM 开始输出 content token（非 tool_calls）
+
+- thought 卡片淡入（`msgFadeIn 0.2s ease-out`）
+- 卡片内文本流式追加，光标 `.streaming-cursor` 闪烁
+- 卡片高度自适应，**首行完整显示，第二行起折叠到"▾ 展开全部"**
+- 折叠态显示首行 + "▾ 展开全部" 链接
+
+#### 阶段 2：思考中（Thought Streaming）
+
+**触发**：content token 持续到达
+
+- 文本持续追加到当前 thought 缓冲区
+- 如果当前是折叠态，首行预览动态更新（截断到首行）
+- 如果用户已手动展开，新文本平滑追加到底部，自动滚动到最新
+
+#### 阶段 3：思考结束 + 工具开始（Thought End + Tool Start）
+
+**触发**：`onToolCallStart` 事件，或流式结束且 `hasAnyTool=true`
+
+- thought 卡片停止流式（移除光标）
+- 工具步骤出现（复用现有 `.tool-steps` 组件）
+- thought 卡片保持当前展开/折叠状态（不强制收起）
+
+#### 阶段 4：下一轮思考（Next Round）
+
+**触发**：新一轮 LLM 调用开始输出 content
+
+- 上一轮的工具步骤自动折叠为"✓ 已完成 N 个操作 ▾"（复用现有逻辑）
+- 新的 thought 卡片在新一轮位置淡入
+- 上一轮 thought 卡片保持原状态
+
+#### 阶段 5：最终回答（Final Answer）
+
+**触发**：LLM 调用后 `hasAnyTool=false`
+
+- content 流式到 `.message-bubble`（最终回答区）
+- **不创建 thought 卡片**——本次 content 是回答本身
+- 所有 thought 卡片和工具步骤保持可见，可折叠
+
+#### 阶段 6：完成（Done）
+
+**触发**：`stream-done` 事件
+
+- 所有流式光标移除
+- 工具步骤折叠为 summary 形式（复用现有逻辑）
+- thought 卡片**保持当前展开/折叠状态**（不强制折叠）
+- 历史回看时，thought 卡片默认折叠
+
+### 8.6 视觉规范（Visual Spec）
+
+#### 8.6.1 新增 CSS 变量
+
+```css
+:root {
+  /* Thought 卡片配色（延续暖棕系，但更淡） */
+  --color-thought-bg: rgba(74, 56, 36, 0.18);       /* 比消息气泡更淡的暖棕 */
+  --color-thought-bg-hover: rgba(74, 56, 36, 0.28);
+  --color-thought-text: var(--color-text-tertiary);  /* 复用三级文本色 */
+  --color-thought-border: rgba(180, 150, 100, 0.15); /* 极淡黄铜边 */
+  --color-thought-icon: var(--color-accent);         /* 黄铜图标 */
+  --color-thought-toggle: var(--color-text-tertiary); /* 复用三级文本色，用 opacity 降权 */
+
+  /* 间距 */
+  --space-thought-padding: var(--space-2) var(--space-3);
+  --radius-thought: var(--radius-sm);                /* 4px，比气泡略小 */
+}
+```
+
+#### 8.6.2 Thought 卡片样式
+
+```css
+.thought-card {
+  background: var(--color-thought-bg);
+  border: 1px solid var(--color-thought-border);
+  border-radius: var(--radius-thought);
+  padding: var(--space-thought-padding);
+  margin-bottom: var(--space-2);
+  font-family: var(--font-mono);          /* 思考是"草稿旁白"，用 mono */
+  font-size: var(--text-xs);              /* 比正文小（12px vs 14px） */
+  color: var(--color-thought-text);
+  line-height: 1.6;
+  animation: thoughtIn 0.25s ease-out;
+  cursor: default;
+  transition: background 0.15s ease-out;
+}
+
+.thought-card:hover {
+  background: var(--color-thought-bg-hover);
+}
+
+.thought-card-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+  font-size: 10px;
+  color: var(--color-thought-icon);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.thought-card-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 折叠态：只显示首行 */
+.thought-card.collapsed .thought-card-body {
+  max-height: 1.6em;          /* 一行高度 */
+  overflow: hidden;
+  position: relative;
+}
+
+.thought-card.collapsed .thought-card-body::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 40px;
+  height: 1.6em;
+  background: linear-gradient(to right, transparent, var(--color-thought-bg));
+}
+
+.thought-card-toggle {
+  display: inline-block;
+  margin-top: var(--space-1);
+  font-size: 10px;
+  color: var(--color-thought-toggle);
+  opacity: 0.7;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s ease-out, opacity 0.15s ease-out;
+}
+
+.thought-card-toggle:hover {
+  color: var(--color-accent);
+  opacity: 1;
+}
+
+@keyframes thoughtIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+```
+
+#### 8.6.3 DOM 结构
+
+```html
+<div class="chat-message assistant">
+  <div class="ai-avatar">...</div>
+  <div class="message-content">
+    <div class="message-speaker">灵感 GDD</div>
+
+    <!-- Round 1 -->
+    <div class="thought-card collapsed" data-round="1">
+      <div class="thought-card-header">
+        <i data-lucide="brain" class="icon-14"></i>
+        <span>思考</span>
+      </div>
+      <div class="thought-card-body">我先搜索一下战斗系统相关的文档...</div>
+      <span class="thought-card-toggle">展开全部 ▾</span>
+    </div>
+    <div class="tool-steps-summary">✓ 已完成 2 个操作 ▾</div>
+    <div class="tool-steps collapsed">...</div>
+
+    <!-- Round 2 -->
+    <div class="thought-card collapsed" data-round="2">...</div>
+    <div class="tool-steps-summary">✓ 已完成 1 个操作 ▾</div>
+    <div class="tool-steps collapsed">...</div>
+
+    <!-- Final Answer -->
+    <div class="message-bubble">
+      根据你的战斗系统设计文档...
+    </div>
+  </div>
+</div>
+```
+
+### 8.7 动效清单（Motion Checklist）
+
+| 元素 | 触发 | 动效 | 时长 | 缓动 |
+|---|---|---|---|---|
+| thought-card 出现 | 首个 token 到达 | `thoughtIn`（淡入+下沉 4px） | 0.25s | ease-out |
+| thought-card 文本流式 | token 持续到达 | 无动画，直接追加 | - | - |
+| streaming-cursor | 流式中 | 复用现有闪烁 | 1s | ease-in-out |
+| thought-card 展开 | 点击 toggle | max-height transition + opacity | 0.3s | ease-out |
+| thought-card 折叠 | 点击 toggle | max-height transition | 0.2s | ease-in-out |
+| tool-steps 折叠为 summary | 下一轮 thought 开始 | 复用现有 `toolStepIn` | 0.2s | ease-out |
+| thought-card hover | 鼠标悬停 | background 变化 | 0.15s | ease-out |
+
+**动效铁律**：
+- thought 不脉动、不闪烁、不弹跳——它是"安静的过程留痕"
+- 流式光标复用现有 `.streaming-cursor`，不新造
+- 展开动画用 `max-height` 而非 `height`（避免内容测量开销）
+
+### 8.8 历史回看渲染规则
+
+加载对话消息时，对 assistant 消息按如下规则渲染：
+
+| 消息特征 | 渲染方式 |
+|---|---|
+| `role=assistant` + 有 `tool_calls` + 有 `content` | 渲染为 thought-card（默认折叠）+ tool-steps-summary |
+| `role=assistant` + 有 `tool_calls` + 无 `content` | 仅渲染 tool-steps-summary（不显示空 thought-card） |
+| `role=assistant` + 无 `tool_calls` + 有 `content` | 渲染为 message-bubble（最终回答） |
+| `role=assistant` + 无 `tool_calls` + 无 `content` | 不渲染（异常情况，理论不应出现） |
+| `role=tool` | 不直接渲染，作为 tool-steps 的数据源 |
+
+**ReAct Round 分组规则**：
+- 遍历消息序列，遇到 `assistant + tool_calls` 开始一个新 Round
+- 紧随其后的 `tool` 消息归属该 Round
+- 遇到下一个 `assistant + tool_calls` 或 `assistant + 无 tool_calls` 结束当前 Round
+
+### 8.9 拒绝的设计方案（反模式）
+
+#### ❌ 方案 A：独立气泡（Separate Bubble）
+
+```
+┌─ 💭 思考 ─────────┐
+│ 让我先搜索...      │
+└────────────────────┘
+┌─ 🔧 工具 ─────────┐
+│ 检索相关文档       │
+└────────────────────┘
+┌─ 灵感 GDD ────────┐
+│ 最终回答           │
+└────────────────────┘
+```
+
+**拒绝理由**：信息密度爆炸，3+ 轮 ReAct 时对话区被淹没；思考与回答视觉同级，违反"过程从属于结果"的语义
+
+#### ❌ 方案 B：内联到工具步骤（Inline in Tool Step）
+
+```
+› 💭 让我先搜索... → 🔍 检索了相关文档
+```
+
+**拒绝理由**：thought 是"工具调用前"的思考，强行内联会破坏时序语义；thought 可能很长（多行），工具步骤是单行的，视觉冲突
+
+#### ❌ 方案 C：始终展开（Always Expanded）
+
+**拒绝理由**：3 轮 ReAct × 每轮 thought 200 字 = 600 字思考文本，挤压最终回答的视觉空间；用户大部分时候只关心结果
+
+#### ❌ 方案 D：独立"思考"流式通道（Separate Streaming Channel）
+
+**拒绝理由**：thought 本质就是 LLM 的 content 输出，没必要造新通道；复用 `chat:stream-token` 即可，只需用 phase 区分
+
+### 8.10 边界情况处理
+
+| 情况 | 处理 |
+|---|---|
+| 模型不输出 thought（DeepSeek 常见） | 不渲染 thought-card，直接显示 tool-steps |
+| thought 超过 500 字 | 折叠态只显示首行，展开后完整显示，无截断 |
+| thought 包含代码块 | 折叠态不渲染代码块（只显示纯文本首行），展开后用 marked.js 渲染 |
+| thought 包含 markdown 语法 | 展开态用 marked.js 渲染，折叠态纯文本 |
+| 用户中断生成（abort） | 已显示的 thought-card 保留，添加"已中断"标记 |
+| 多轮 ReAct 中某轮无 thought | 该轮不显示 thought-card，只显示 tool-steps |
+| 历史回看时 | 所有 thought-card 默认折叠；用户点击展开 |
+
+### 8.11 实施检查清单
+
+- [ ] 后端：[agent.ts:232](file:///d:\My%20Project\SOLO\Linggan\src\agents\agent.ts#L232) 的空 onToken 换成真正的流式回调
+- [ ] 后端：新增 `chat:thinking-token` IPC 通道（或复用 `stream-token` + phase 字段）
+- [ ] 后端：agent.ts 在每次 LLM 调用前后 emit `thinking-start` / `thinking-end` 事件，标记 ReAct Round 边界
+- [ ] 前端：chat.js 新增 `thoughtBuffer` 和 `reactRounds` 状态
+- [ ] 前端：ui.js 新增 `buildThoughtCardHtml()` 渲染函数
+- [ ] 前端：实现 thought-card 的折叠/展开交互（点击 toggle）
+- [ ] 前端：实现多轮 ReAct 的 Round 分组渲染
+- [ ] 前端：历史回看时按 8.8 规则渲染消息
+- [ ] CSS：新增 `.thought-card` 及其变体样式
+- [ ] CSS：新增 `thoughtIn` 动画 keyframe
+- [ ] 测试：补充 agent thought 流式回调的单元测试
+- [ ] 测试：补充历史回看渲染的单元测试
+- [ ] 文档：更新 ARCHITECTURE.md §流式事件通道，补充 `thinking-token` 等新通道
+- [ ] 文档：更新 API.md，补充 `window.api.chat.onThinkingToken()` 等 API
+
+### 8.12 置信度与未决事项
+
+**置信度**：85/100
+- 扣分项 1：未实测 thought-card 在 3+ 轮 ReAct 时的视觉密度（可能需要在 4 轮以上自动折叠历史 Round）
+- 扣分项 2：DeepSeek 不输出 thought 时，"直接显示 tool-steps"的过渡可能略显突兀（无思考前奏）
+- 扣分项 3：历史回看的 Round 分组逻辑较复杂，可能与现有消息加载逻辑冲突，需要实测
+- 加分项：复用现有 tool-steps 组件和 stream-token 通道，改动面收敛在 agent.ts + chat.js + ui.js + styles.css 四个文件
+
+**未决事项**：
+1. 是否需要"复制 thought"功能？（建议 v1 不做，保持极简）
+2. 是否需要 thought 的字号调节？（建议不做，固定 `--text-xs`）
+3. 4+ 轮 ReAct 时是否自动折叠历史 Round 的 thought？（建议观察实际使用后再定）

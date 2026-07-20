@@ -289,7 +289,6 @@ export class LLMProvider {
         let sseBuffer = '';
         let fullContent = '';
         let finishReason: FinishReason = null;
-        let enteredToolCallMode = false;
         const toolCallDeltas: Map<
           number,
           { id?: string; name?: string; arguments: string; started: boolean; ready: boolean }
@@ -338,15 +337,13 @@ export class LLMProvider {
             const parsed = JSON.parse(dataStr);
             const choice = parsed.choices?.[0];
             if (!choice) return;
-            if (choice.delta?.content && !enteredToolCallMode) {
+            if (choice.delta?.content) {
               fullContent += choice.delta.content;
               onToken(choice.delta.content);
             }
             if (choice.delta?.tool_calls && Array.isArray(choice.delta.tool_calls)) {
-              if (!enteredToolCallMode) {
-                enteredToolCallMode = true;
-                fullContent = '';
-              }
+              // 不再清空 fullContent：content（思考文本）与 tool_calls 可交错到达，
+              // thought 应完整保留给上层渲染
               for (const tcDelta of choice.delta.tool_calls) {
                 const idx = tcDelta.index ?? 0;
                 let existing = toolCallDeltas.get(idx);
@@ -445,7 +442,8 @@ export class LLMProvider {
         }
 
         const hasToolCalls = tool_calls.length > 0;
-        const finalContent = hasToolCalls ? '' : fullContent;
+        // thought 与 tool_calls 可共存：有工具调用时，content 是思考文本，不再强制清空
+        const finalContent = fullContent;
         if (!finalContent && finishReason !== 'length' && !hasToolCalls) {
           throw new Error('流式响应为空');
         }
