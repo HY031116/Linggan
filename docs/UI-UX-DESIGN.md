@@ -2070,7 +2070,8 @@ Final:  [Answer Bubble]
 |---|---|---|---|---|
 | thought-card 出现 | 首个 token 到达 | `thoughtIn`（淡入+下沉 4px） | 0.25s | ease-out |
 | thought-card 文本流式 | token 持续到达 | 无动画，直接追加 | - | - |
-| streaming-cursor | 流式中 | 复用现有闪烁 | 1s | ease-in-out |
+| streaming-cursor（message-bubble 内） | 流式中 | 复用现有闪烁 | 1s | ease-in-out |
+| streaming-cursor（thought-card / reasoning-card 内） | 流式中 | **静态显示（animation: none）** | - | - |
 | thought-card 展开 | 点击 toggle | max-height transition + opacity | 0.3s | ease-out |
 | thought-card 折叠 | 点击 toggle | max-height transition | 0.2s | ease-in-out |
 | tool-steps 折叠为 summary | 下一轮 thought 开始 | 复用现有 `toolStepIn` | 0.2s | ease-out |
@@ -2079,6 +2080,7 @@ Final:  [Answer Bubble]
 **动效铁律**：
 - thought 不脉动、不闪烁、不弹跳——它是"安静的过程留痕"
 - 流式光标复用现有 `.streaming-cursor`，不新造
+- **thought-card / reasoning-card 内的 cursor 关闭 blink 动画**：`flushRender` 每次 token 到达都通过 `outerHTML` 重建 thinking 区域 DOM，导致 animation 反复重置，cursor 无法完成正常的 0→500→1000ms 闪烁周期，视觉上表现为异常闪烁或持续高亮。thought 文本增长本身就是"正在思考"的指示，此处 cursor 改为静态显示
 - 展开动画用 `max-height` 而非 `height`（避免内容测量开销）
 
 ### 8.8 历史回看渲染规则

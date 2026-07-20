@@ -1550,6 +1550,15 @@ textarea {
   animation: blink-cursor 1s step-end infinite;
 }
 
+/* thought-card / reasoning-card 内的 cursor 不参与 blink 动画：
+   flushRender 每次 thought-token 到达都重建 thinking 区域 DOM，
+   导致动画重置，cursor 永远处于 opacity:1 状态，视觉上"一直闪烁"。
+   thought 文本在增长本身就是"正在思考"的指示，cursor 在此处改为静态显示。 */
+.thought-card .streaming-cursor,
+.reasoning-card .streaming-cursor {
+  animation: none;
+}
+
 .continue-btn {
   display: inline-flex;
   align-items: center;
