@@ -1,4 +1,4 @@
-﻿const formatTime = (timestamp) => {
+const formatTime = (timestamp) => {
   if (!timestamp) return '';
   const d = new Date(timestamp);
   const now = new Date();
@@ -82,12 +82,27 @@ const sanitizeDsml = (text) => {
 };
 
 
+// DOMPurify hook：恢复项目自生成的可信按钮 onclick（代码块复制按钮）
+// LLM 输出中的恶意 onclick 仍会被默认规则移除
+if (window.DOMPurify) {
+  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+    if (node.classList?.contains('code-copy-btn')) {
+      node.setAttribute('onclick', 'copyCodeBlock(this)');
+    }
+  });
+}
+
+
 const renderMarkdown = (text) => {
   if (!text) return '';
   try {
     const cleanText = sanitizeDsml(text);
     let html = marked.parse(cleanText);
     html = addHeadingAnchors(html);
+    // 防 XSS：LLM 输出可能含 <img onerror> / <svg onload> 等，DOMPurify 统一清理
+    if (window.DOMPurify) {
+      html = DOMPurify.sanitize(html, { ADD_ATTR: ['target'] });
+    }
     return html;
   } catch (e) {
     return '<p>' + escapeHtml(sanitizeDsml(text)) + '</p>';
