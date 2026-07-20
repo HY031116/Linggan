@@ -70,6 +70,12 @@
   --color-thought-bg-hover: rgba(74, 56, 36, 0.28);
   --color-thought-border: rgba(180, 150, 100, 0.15);
 
+  /* Reasoning Card（推理模型原生思考链）配色——冷紫蓝系，与暖棕 thought-card 区分 */
+  --color-reasoning-bg: rgba(99, 102, 241, 0.10);
+  --color-reasoning-bg-hover: rgba(99, 102, 241, 0.18);
+  --color-reasoning-border: rgba(129, 140, 248, 0.20);
+  --color-reasoning-accent: #818cf8;
+
   --font-display: 'Fraunces', 'Noto Serif SC', 'Songti SC', Georgia, serif;
   --font-body: 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
@@ -1314,6 +1320,74 @@ textarea {
   to   { opacity: 1; transform: translateY(0); }
 }
 /* ===== End Thought Card ===== */
+
+/* ===== Reasoning Card（推理模型原生思考链）===== */
+.reasoning-card {
+  background: var(--color-reasoning-bg);
+  border: 1px solid var(--color-reasoning-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  line-height: 1.6;
+  animation: thoughtIn 0.25s ease-out;
+  cursor: default;
+  transition: background 0.15s ease-out;
+  overflow: hidden;
+}
+.reasoning-card:hover {
+  background: var(--color-reasoning-bg-hover);
+}
+.reasoning-card-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+  font-size: 10px;
+  color: var(--color-reasoning-accent);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.reasoning-card-header .icon-14 {
+  width: 14px;
+  height: 14px;
+}
+.reasoning-card-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  transition: max-height 0.3s ease-out, opacity 0.3s ease-out;
+}
+.reasoning-card.collapsed .reasoning-card-body {
+  max-height: 1.6em;
+  overflow: hidden;
+  position: relative;
+}
+.reasoning-card.collapsed .reasoning-card-body::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 40px;
+  height: 1.6em;
+  background: linear-gradient(to right, transparent, var(--color-reasoning-bg));
+}
+.reasoning-card-toggle {
+  display: inline-block;
+  margin-top: var(--space-1);
+  font-size: 10px;
+  color: var(--color-text-tertiary);
+  opacity: 0.7;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s ease-out, opacity 0.15s ease-out;
+}
+.reasoning-card-toggle:hover {
+  color: var(--color-reasoning-accent);
+  opacity: 1;
+}
+/* ===== End Reasoning Card ===== */
 .tool-steps {
   display: flex;
   flex-direction: column;
@@ -1606,6 +1680,103 @@ textarea {
 .doc-edit-card__delta--del {
   background: var(--color-error-strong-bg);
   color: var(--color-error-strong);
+}
+.doc-edit-diff {
+  margin-top: var(--space-2);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+}
+.doc-edit-diff__row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  font-family: var(--font-mono);
+}
+.doc-edit-diff__row--del {
+  background: var(--color-error-bg);
+  border-left: 3px solid var(--color-error);
+}
+.doc-edit-diff__row--add {
+  background: var(--color-success-bg);
+  border-left: 3px solid var(--color-success);
+}
+.doc-edit-diff__label {
+  flex-shrink: 0;
+  width: 14px;
+  font-weight: var(--font-medium);
+  color: var(--color-text-tertiary);
+}
+.doc-edit-diff__row--del .doc-edit-diff__label {
+  color: var(--color-error-strong);
+}
+.doc-edit-diff__row--add .doc-edit-diff__label {
+  color: var(--color-success-strong);
+}
+.doc-edit-diff__text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+.doc-edit-diff__text--rendered {
+  font-family: var(--font-body);
+  white-space: normal;
+  max-height: 160px;
+  overflow: hidden;
+  position: relative;
+}
+.doc-edit-diff__text--rendered.is-truncated::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 28px;
+  background: linear-gradient(to bottom, transparent, var(--color-success-bg));
+  pointer-events: none;
+}
+.doc-edit-diff__text--rendered :first-child {
+  margin-top: 0;
+}
+.doc-edit-diff__text--rendered :last-child {
+  margin-bottom: 0;
+}
+.doc-edit-diff__hint {
+  padding: 4px var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  background: var(--color-success-bg);
+  border-top: 1px solid var(--color-border);
+  text-align: center;
+}
+.doc-edit-diff__text--rendered p {
+  margin: 4px 0;
+}
+.doc-edit-diff__text--rendered h1,
+.doc-edit-diff__text--rendered h2,
+.doc-edit-diff__text--rendered h3,
+.doc-edit-diff__text--rendered h4 {
+  font-size: var(--text-sm);
+  margin: 4px 0;
+}
+.doc-edit-diff__text--rendered ul,
+.doc-edit-diff__text--rendered ol {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+.doc-edit-diff__text--rendered li {
+  margin: 2px 0;
+}
+.doc-edit-diff__text--rendered code {
+  font-size: var(--text-xs);
+}
+.doc-edit-diff__text--rendered pre {
+  margin: 4px 0;
+  padding: var(--space-2);
 }
 
 .message-actions {

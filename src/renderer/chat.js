@@ -100,6 +100,9 @@ let isStreamingDone = false;
 
 let fullResponse = '';
 
+// 推理模型原生思考链（reasoning_content 字段），独立于 ReAct thought（content 字段）
+let reasoningContent = '';
+
 let gddDocumentId = null;
 
 let hasError = false;
@@ -483,6 +486,7 @@ async function sendMessage(presetText) {
   toolSteps = [];
   docEdits = [];
   reactRounds = [];
+  reasoningContent = '';
   addTypingIndicator();
   scheduleRender();
 
@@ -542,6 +546,13 @@ async function sendMessage(presetText) {
     currentRound.thought = testContent;
     scheduleRender();
   });
+  // 推理模型原生思考链（reasoning_content 字段）：独立于 ReAct thought，直接累积
+  const offReasoningToken = window.api.chat.onReasoningToken((data) => {
+    if (hasError) return;
+    if (!data.token) return;
+    reasoningContent += data.token;
+    scheduleRender();
+  });
   const offThinking = window.api.chat.onThinkingUpdate((data) => {
     if (hasError) return;
 
@@ -565,6 +576,9 @@ async function sendMessage(presetText) {
         if (currentRound.thought && currentRound.toolIds.length === 0) {
           fullResponse = currentRound.thought;
           reactRounds.pop();
+          // thought 已提升为最终回答，agent 不再推 stream-token（见 agent.ts:337-341）
+          // 立即标记流式完成，避免 message-bubble 末尾出现短暂 cursor（m2 修复）
+          isStreamingDone = true;
         }
       }
       scheduleRender();
@@ -609,12 +623,15 @@ async function sendMessage(presetText) {
         const editSummary = args.edit_summary || (data.tool === 'edit_document' ? '文本替换' : (data.data.isOnlyRename ? '重命名' : '内容更新'));
         let oldTextPreview = '';
         let newTextPreview = '';
+        let newTextTruncated = false;
         if (data.tool === 'edit_document') {
           const oldT = args.old_text || '';
           const newT = args.new_text || '';
           const maxPreview = 120;
           oldTextPreview = oldT.length > maxPreview ? oldT.substring(0, maxPreview) + '…' : oldT;
-          newTextPreview = newT.length > maxPreview ? newT.substring(0, maxPreview) + '…' : newT;
+          // 新文本不截断源码，交给 renderMarkdown 完整解析，避免截断破坏 markdown 语法
+          newTextPreview = newT;
+          newTextTruncated = newT.length > maxPreview;
         }
         docEdits.push({
           docId: data.data.documentId,
@@ -628,6 +645,7 @@ async function sendMessage(presetText) {
           editSummary,
           oldTextPreview,
           newTextPreview,
+          newTextTruncated,
         });
       }
     }
@@ -702,7 +720,7 @@ async function sendMessage(presetText) {
 
   try {
     const result = await window.api.chat.stream(sendText, state.currentProjectId, state.currentConversationId, state.currentDocumentId);
-    offToken(); offThinkingToken(); offThinking(); offDone(); offError();
+    offToken(); offThinkingToken(); offReasoningToken(); offThinking(); offDone(); offError();
     if (hasError) return;
 
     if (result.success) {

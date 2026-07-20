@@ -89,6 +89,9 @@ const handleAgentStream: CommandHandler = async (ctx) => {
         onThoughtToken: (token) => {
           sender.send('chat:thinking-token', { token });
         },
+        onReasoningToken: (token) => {
+          sender.send('chat:reasoning-token', { token });
+        },
       },
       (status) => {
         if ((status.phase === 'tool_start' || status.phase === 'tool_call') && status.toolName) {

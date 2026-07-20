@@ -619,17 +619,34 @@ function addChatMessage(role, content, sourceRefs = [], isError = false, retryTe
   const div = document.createElement('div');
   div.className = `chat-message ${role}`;
   if (role === 'assistant') {
-    // 工具调用消息（assistant + tool_calls）：渲染为 thought-card（历史回看）
+    // 工具调用消息（assistant + tool_calls）：渲染为 thought-card + tool-steps-summary（历史回看）
     if (toolCalls && toolCalls.length > 0) {
-      if (!content) return; // 无思考文本，跳过（避免空 thought-card）
-      const round = { thought: content, thoughtDone: true };
       const roundIndex = `history-${historyRoundCounter++}`;
-      const thoughtHtml = buildThoughtCardHtml(round, roundIndex);
+      // thought-card 仅当有思考文本时渲染
+      const thoughtHtml = content
+        ? buildThoughtCardHtml({ thought: content, thoughtDone: true }, roundIndex)
+        : '';
+      // 从 tool_calls 重建工具步骤（不依赖 tool 消息，因 tool_calls 本身含工具名+参数）
+      const historyToolSteps = toolCalls.map((tc, idx) => {
+        let args = {};
+        try {
+          args = tc.function?.arguments ? JSON.parse(tc.function.arguments) : {};
+        } catch (_) { /* 兼容历史脏数据 */ }
+        return {
+          id: `${roundIndex}-${idx}`,
+          tool: tc.function?.name || '',
+          args,
+          done: true,
+        };
+      });
+      const toolStepsHtml = buildRoundToolStepsHtml(historyToolSteps, false);
+      const thinkingHtml = thoughtHtml + toolStepsHtml;
+      if (!thinkingHtml) return; // 既无 thought 也无 tool 步骤，跳过
       div.innerHTML = `
       ${aiAvatarHtml()}
       <div class="message-content">
         <div class="message-speaker">灵感 GDD</div>
-        <div class="message-thinking" style="display:flex;">${thoughtHtml}</div>
+        <div class="message-thinking" style="display:flex;">${thinkingHtml}</div>
       </div>`;
       messages.appendChild(div);
       messages.scrollTop = messages.scrollHeight;
@@ -790,11 +807,16 @@ function flushRender() {
 }
 
 /**
- * 构建 thinking 区域 HTML：遍历 reactRounds，交替渲染 thought-card + tool-steps
+ * 构建 thinking 区域 HTML：reasoning-card（如有）+ 遍历 reactRounds 交替渲染 thought-card + tool-steps
  * 无 round 且无内容时显示等待指示器（跳点）
  */
 function buildThinkingAreaHtml() {
   let html = '';
+
+  // 推理模型原生思考链（reasoning_content）：优先显示在所有 ReAct Round 之前
+  if (reasoningContent) {
+    html += buildReasoningCardHtml();
+  }
 
   for (let i = 0; i < reactRounds.length; i++) {
     const round = reactRounds[i];
@@ -814,11 +836,41 @@ function buildThinkingAreaHtml() {
   }
 
   // 等待指示器：无 round、无内容、未完成时显示跳点
-  if (reactRounds.length === 0 && !isStreamingDone && !fullResponse) {
+  if (reactRounds.length === 0 && !reasoningContent && !isStreamingDone && !fullResponse) {
     html += '<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>';
   }
 
   return html;
+}
+
+/**
+ * 构建 reasoning-card HTML（推理模型原生思考链）
+ * 与 thought-card 视觉区分：冷紫蓝色调 + flask-conical 图标
+ * 折叠状态从 DOM 读取（避免 flushRender 重建时丢失用户展开状态）
+ */
+function buildReasoningCardHtml() {
+  if (!reasoningContent) return '';
+
+  // 读取当前 DOM 的展开状态（限定在 streamingMessage 内）
+  const streamingMsg = $('streamingMessage');
+  const existingCard = streamingMsg?.querySelector('.reasoning-card');
+  const isExpanded = existingCard && !existingCard.classList.contains('collapsed');
+  const collapsedClass = isExpanded ? '' : 'collapsed';
+  const toggleText = isExpanded ? '收起 ▴' : '展开全部 ▾';
+
+  // 流式中纯文本 + cursor，完成后 markdown 渲染
+  const bodyHtml = isStreamingDone
+    ? renderMarkdown(reasoningContent)
+    : escapeHtml(reasoningContent) + '<span class="streaming-cursor"></span>';
+
+  return `<div class="reasoning-card ${collapsedClass}">
+      <div class="reasoning-card-header">
+        <i aria-hidden="true" data-lucide="flask-conical" class="icon-14"></i>
+        <span>深度推理</span>
+      </div>
+      <div class="reasoning-card-body">${bodyHtml}</div>
+      <span class="reasoning-card-toggle" onclick="this.closest('.reasoning-card').classList.toggle('collapsed');this.textContent = this.closest('.reasoning-card').classList.contains('collapsed') ? '展开全部 ▾' : '收起 ▴';">${toggleText}</span>
+    </div>`;
 }
 
 /**
@@ -1052,8 +1104,9 @@ function renderDocEditCards(container, edits) {
         </div>
         <div class="doc-edit-diff__row doc-edit-diff__row--add">
           <span class="doc-edit-diff__label">+</span>
-          <span class="doc-edit-diff__text">${escapeHtml(edit.newTextPreview || '(空)')}</span>
+          <div class="doc-edit-diff__text doc-edit-diff__text--rendered markdown-body${edit.newTextTruncated ? ' is-truncated' : ''}">${edit.newTextPreview ? renderMarkdown(edit.newTextPreview) : '<p>(空)</p>'}</div>
         </div>
+        ${edit.newTextTruncated ? '<div class="doc-edit-diff__hint">内容较长已截断，查看文档看完整</div>' : ''}
       </div>`
         : '';
       return `

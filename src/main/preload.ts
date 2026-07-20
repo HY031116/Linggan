@@ -110,6 +110,8 @@ contextBridge.exposeInMainWorld('api', {
     onThinkingUpdate: (callback: (data: unknown) => void) =>
       safeOn('chat:thinking-update', callback),
     onThinkingToken: (callback: (data: unknown) => void) => safeOn('chat:thinking-token', callback),
+    onReasoningToken: (callback: (data: unknown) => void) =>
+      safeOn('chat:reasoning-token', callback),
     onModeChanged: (callback: (data: unknown) => void) => safeOn('chat:mode-changed', callback),
     onEditSelectionToken: (callback: (data: unknown) => void) =>
       safeOn('chat:edit-selection:token', callback),

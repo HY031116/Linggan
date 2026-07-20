@@ -20,7 +20,13 @@ const createSanitizedStream = (
   llm: ReturnType<typeof getLLMProvider>,
   messages: LLMMessage[],
   onToken: (token: string) => void,
-  options: { model?: string; temperature?: number; max_tokens?: number; signal?: AbortSignal },
+  options: {
+    model?: string;
+    temperature?: number;
+    max_tokens?: number;
+    signal?: AbortSignal;
+    onReasoningToken?: (token: string) => void;
+  },
 ) => {
   return llm.chatStream(messages, onToken, options).then((result) => {
     const stripped = stripDSML(result.content || '');
@@ -48,6 +54,12 @@ export interface AgentStreamOptions {
    * 注意：最终回答轮次（无 tool_calls）的 content 不走此回调，仍走 onToken。
    */
   onThoughtToken?: (token: string) => void;
+  /**
+   * 推理模型（如 DeepSeek-R1、Claude thinking）原生思考链流式回调。
+   * 触发时机：delta.reasoning_content 字段到达时。
+   * 与 onThoughtToken（content 字段）独立，渲染为 reasoning-card 而非 thought-card。
+   */
+  onReasoningToken?: (token: string) => void;
 }
 
 export interface AgentStreamResult {
@@ -113,6 +125,7 @@ export const runAgentStream = async (
     allowedTools: optionsAllowedTools,
     onPersistMessage,
     onThoughtToken,
+    onReasoningToken,
   } = options;
 
   const llm = getLLMProvider();
@@ -155,6 +168,7 @@ export const runAgentStream = async (
         model,
         temperature,
         signal,
+        onReasoningToken,
       });
       finalContent = res.content;
       finalFinishReason = res.finishReason;
@@ -276,6 +290,7 @@ export const runAgentStream = async (
       temperature,
       tools,
       signal,
+      onReasoningToken,
       onToolCallStart: ({ index, id, name }) => {
         // 工具调用开始 = 思考结束（仅触发一次）
         ensureThinkingEnd();
@@ -349,6 +364,7 @@ export const runAgentStream = async (
           model,
           temperature,
           signal,
+          onReasoningToken,
         });
         finalContent = res.content;
         finalFinishReason = res.finishReason;
@@ -382,6 +398,7 @@ export const runAgentStream = async (
       model,
       temperature,
       signal,
+      onReasoningToken,
     });
     finalContent = res.content;
     finalFinishReason = res.finishReason;

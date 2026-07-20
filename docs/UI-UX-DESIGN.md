@@ -2146,30 +2146,89 @@ Final:  [Answer Bubble]
 
 ### 8.11 实施检查清单
 
-- [ ] 后端：[agent.ts:232](file:///d:\My%20Project\SOLO\Linggan\src\agents\agent.ts#L232) 的空 onToken 换成真正的流式回调
-- [ ] 后端：新增 `chat:thinking-token` IPC 通道（或复用 `stream-token` + phase 字段）
-- [ ] 后端：agent.ts 在每次 LLM 调用前后 emit `thinking-start` / `thinking-end` 事件，标记 ReAct Round 边界
-- [ ] 前端：chat.js 新增 `thoughtBuffer` 和 `reactRounds` 状态
-- [ ] 前端：ui.js 新增 `buildThoughtCardHtml()` 渲染函数
-- [ ] 前端：实现 thought-card 的折叠/展开交互（点击 toggle）
-- [ ] 前端：实现多轮 ReAct 的 Round 分组渲染
-- [ ] 前端：历史回看时按 8.8 规则渲染消息
-- [ ] CSS：新增 `.thought-card` 及其变体样式
-- [ ] CSS：新增 `thoughtIn` 动画 keyframe
-- [ ] 测试：补充 agent thought 流式回调的单元测试
+- [x] 后端：[agent.ts](file:///d:\My%20Project\SOLO\Linggan\src\agents\agent.ts) 的空 onToken 换成真正的流式回调（thoughtTokenHandler）
+- [x] 后端：新增 `chat:thinking-token` IPC 通道（[preload.ts](file:///d:\My%20Project\SOLO\Linggan\src\main\preload.ts) 暴露 `onThinkingToken`）
+- [x] 后端：agent.ts 在每次 LLM 调用前后 emit `thinking_start` / `thinking_end` 事件，标记 ReAct Round 边界
+- [x] 后端：[chat.ts](file:///d:\My%20Project\SOLO\Linggan\src\main\ipc\chat.ts) 无条件转发所有 phase（thinking_start/thinking_end/responding），避免被 tool_start/tool_call if 块吞掉
+- [x] 前端：chat.js 新增 `reactRounds` 状态与 `onThinkingToken` 监听
+- [x] 前端：ui.js 新增 `buildThoughtCardHtml()` 渲染函数
+- [x] 前端：实现 thought-card 的折叠/展开交互（点击 toggle）
+- [x] 前端：实现多轮 ReAct 的 Round 分组渲染
+- [x] 前端：历史回看时按 8.8 规则渲染消息（含 tool-steps-summary 重建）
+- [x] 前端：responding 阶段 thought 提升为最终回答时，立即标记 `isStreamingDone=true`，避免 message-bubble 末尾短暂 cursor（m2 修复）
+- [x] CSS：新增 `.thought-card` 及其变体样式
+- [x] CSS：新增 `thoughtIn` 动画 keyframe
+- [x] 测试：补充 agent thought 流式回调的单元测试（[agent-thought-stream.test.ts](file:///d:\My%20Project\SOLO\Linggan\tests\agent-thought-stream.test.ts) 5 用例）
 - [ ] 测试：补充历史回看渲染的单元测试
 - [ ] 文档：更新 ARCHITECTURE.md §流式事件通道，补充 `thinking-token` 等新通道
 - [ ] 文档：更新 API.md，补充 `window.api.chat.onThinkingToken()` 等 API
 
-### 8.12 置信度与未决事项
+### 8.12 B 范式：推理模型原生思考链（reasoning-card）
 
-**置信度**：85/100
+#### 8.12.1 范式区分
+
+| 范式 | 字段 | 触发模型 | 渲染组件 | 视觉色调 |
+|---|---|---|---|---|
+| A 范式（ReAct thought） | `delta.content`（tool_calls 前） | DeepSeek-Chat、GPT-4o 等普通模型 | thought-card | 暖棕系（`--color-thought-bg`） |
+| B 范式（原生推理） | `delta.reasoning_content` | DeepSeek-R1、Claude thinking 等推理模型 | reasoning-card | 冷紫蓝系（`--color-reasoning-bg`） |
+
+**关键事实**：两种范式互斥不冲突——同一轮 LLM 调用中，`reasoning_content` 与 `content` 可并行到达。前者是模型的"内部独白"（不进入 fullContent），后者是"对外输出"（进入 fullContent 或 thought）。
+
+#### 8.12.2 全链路数据流
+
+```
+llm.ts chatStream
+  └─ delta.reasoning_content → onReasoningToken callback
+agent.ts runAgentStream
+  └─ onReasoningToken 透传到所有 chatStream / createSanitizedStream 调用点
+chat.ts handleAgentStream
+  └─ sender.send('chat:reasoning-token', { token })
+preload.ts
+  └─ window.api.chat.onReasoningToken(callback) → safeOn('chat:reasoning-token')
+chat.js
+  └─ onReasoningToken: reasoningContent += data.token; scheduleRender()
+ui.js buildThinkingAreaHtml
+  └─ if (reasoningContent) html += buildReasoningCardHtml()
+```
+
+#### 8.12.3 视觉规范
+
+- **图标**：`flask-conical`（烧瓶，语义=实验/推理，与 thought-card 的 `brain` 区分）
+- **标题**：「深度推理」（与 thought-card 的「思考」区分）
+- **配色**：冷紫蓝系，`--color-reasoning-bg: rgba(99, 102, 241, 0.10)`，比 thought-card 更淡（推理链通常更长，避免视觉压迫）
+- **折叠机制**：与 thought-card 一致（默认折叠首行，点击展开全部）
+- **流式 cursor**：流式中在 body 末尾显示 `<span class="streaming-cursor">`，`isStreamingDone` 后切换为 markdown 渲染
+- **位置**：在 thinking 区域最顶部，所有 ReAct Round 之前（reasoning 是更底层的思考）
+
+#### 8.12.4 边界情况
+
+| 情况 | 处理 |
+|---|---|
+| 普通模型（无 reasoning_content） | reasoningContent 为空，不渲染 reasoning-card |
+| 推理模型 + ReAct 工具调用 | reasoning-card 在最顶部，下方依次是每轮的 thought-card + tool-steps |
+| 推理模型无工具直接回答 | reasoning-card + message-bubble（无 thought-card） |
+| reasoning_content 超长（R1 可达数千字） | 折叠态只显示首行，展开后完整显示 |
+| 历史回看 | 当前不持久化 reasoning_content（v1 决策），历史对话不显示 reasoning-card |
+
+#### 8.12.5 拒绝的设计方案
+
+- ❌ **复用 thought-card 渲染 reasoning**：会丢失视觉区分，用户无法判断是 ReAct thought 还是原生推理
+- ❌ **把 reasoning_content 存入 assistant.content**：会污染最终回答，且 reasoning 应独立持久化（v2 再做）
+- ❌ **reasoning-card 放在 message-bubble 之后**：违反时序语义，推理发生在回答之前
+
+### 8.13 置信度与未决事项
+
+**置信度**：88/100
 - 扣分项 1：未实测 thought-card 在 3+ 轮 ReAct 时的视觉密度（可能需要在 4 轮以上自动折叠历史 Round）
 - 扣分项 2：DeepSeek 不输出 thought 时，"直接显示 tool-steps"的过渡可能略显突兀（无思考前奏）
-- 扣分项 3：历史回看的 Round 分组逻辑较复杂，可能与现有消息加载逻辑冲突，需要实测
-- 加分项：复用现有 tool-steps 组件和 stream-token 通道，改动面收敛在 agent.ts + chat.js + ui.js + styles.css 四个文件
+- 扣分项 3：历史回看的 tool-steps-summary 从 tool_calls 重建，无法显示工具执行结果的成功/失败（只显示"已完成"）
+- 加分项 1：复用现有 tool-steps 组件和 stream-token 通道，改动面收敛在 agent.ts + chat.js + ui.js + styles.css 四个文件
+- 加分项 2：B 范式 reasoning-card 全链路透传完成，与 A 范式 thought-card 视觉区分清晰
+- 加分项 3：m2 光标闪烁通过 responding 时设置 isStreamingDone=true 简洁修复，无需新标志位
 
 **未决事项**：
 1. 是否需要"复制 thought"功能？（建议 v1 不做，保持极简）
 2. 是否需要 thought 的字号调节？（建议不做，固定 `--text-xs`）
 3. 4+ 轮 ReAct 时是否自动折叠历史 Round 的 thought？（建议观察实际使用后再定）
+4. reasoning_content 是否需要持久化以支持历史回看？（v1 不做，v2 评估）
+5. 历史回看是否需要显示工具执行结果的成功/失败状态？（需关联 tool 消息，v2 评估）

@@ -75,6 +75,12 @@ export interface LLMOptions {
     name: string;
     arguments: Record<string, unknown>;
   }) => void;
+  /**
+   * 推理模型（如 DeepSeek-R1、Claude thinking）原生思考链流式回调。
+   * 触发时机：delta.reasoning_content 字段到达时。
+   * 与 onToken（content）独立，不会进入 fullContent。
+   */
+  onReasoningToken?: (token: string) => void;
 }
 
 export type FinishReason = 'stop' | 'length' | 'content_filter' | 'tool_calls' | null;
@@ -237,6 +243,7 @@ export class LLMProvider {
       signal,
       onToolCallStart,
       onToolCallReady,
+      onReasoningToken,
     } = options;
 
     const url = `${this.config.base_url}/chat/completions`;
@@ -340,6 +347,11 @@ export class LLMProvider {
             if (choice.delta?.content) {
               fullContent += choice.delta.content;
               onToken(choice.delta.content);
+            }
+            // 推理模型原生思考链（DeepSeek-R1 reasoning_content / Claude thinking）
+            // 独立于 content，不进入 fullContent，由上层单独渲染为 reasoning-card
+            if (choice.delta?.reasoning_content) {
+              onReasoningToken?.(choice.delta.reasoning_content);
             }
             if (choice.delta?.tool_calls && Array.isArray(choice.delta.tool_calls)) {
               // 不再清空 fullContent：content（思考文本）与 tool_calls 可交错到达，
