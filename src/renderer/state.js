@@ -6,6 +6,7 @@ const state = {
   conversations: [],
   currentDocumentId: null,
   documents: [],
+  documentsSyncStatus: [],
   isLoading: false,
   permissionMode: 'edit',
   attachedDocs: [],

@@ -470,10 +470,15 @@ function renderDocTree() {
       const attachedBadge = isAttached
         ? `<i aria-hidden="true" data-lucide="paperclip" class="icon-11" style="color:var(--color-text-tertiary);flex-shrink:0;"></i>`
         : '';
+      const syncBadge = (state.documentsSyncStatus || []).find(s => s.doc_id === d.id);
+      const syncBadgeHtml = syncBadge
+        ? `<span class="doc-sync-badge" title="${syncBadge.pending_changes.length} 项 KeySettings 待同步" onclick="event.stopPropagation(); openKeySettingsDrawer('sync')">${syncBadge.pending_changes.length}</span>`
+        : '';
       return `
       <div class="doc-tree-item ${isActive ? 'active' : ''}" role="button" tabindex="0" onclick="selectDocument('${d.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectDocument('${d.id}');}">
         ${isStreaming ? '<span class="badge--streaming-dot icon-5" style="background:var(--color-accent);animation:pulse 1.5s infinite;border-radius:50%;flex-shrink:0;"></span>' : ''}
         <span class="doc-name">${displayName}</span>
+        ${syncBadgeHtml}
         ${attachedBadge}
         <button class="doc-tree-attach-btn" onclick="event.stopPropagation();${attachAction}" title="${attachTitle}">
           <i aria-hidden="true" data-lucide="${attachIcon}" class="icon-13"></i>

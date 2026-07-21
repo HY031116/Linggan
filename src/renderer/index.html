@@ -868,6 +868,34 @@
 
     <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
 
+    <div class="ks-drawer-overlay" id="ksDrawerOverlay" onclick="closeKeySettingsDrawer()"></div>
+    <aside class="ks-drawer" id="ksDrawer" aria-hidden="true">
+      <header class="ks-drawer-header">
+        <div class="ks-drawer-title">
+          <i data-lucide="key-round" class="icon-18"></i>
+          <h2>KeySettings 一致性中心</h2>
+        </div>
+        <button class="ks-drawer-close" onclick="closeKeySettingsDrawer()" aria-label="关闭">
+          <i data-lucide="x" class="icon-18"></i>
+        </button>
+      </header>
+      <div class="ks-tabs">
+        <button class="ks-tab active" data-tab="pending" onclick="switchKeySettingsTab('pending')">
+          <i data-lucide="circle-dot" class="icon-14"></i>
+          待审核 <span class="ks-tab-count" id="ksPendingCount">0</span>
+        </button>
+        <button class="ks-tab" data-tab="verified" onclick="switchKeySettingsTab('verified')">
+          <i data-lucide="check-circle-2" class="icon-14"></i>
+          已确认 <span class="ks-tab-count" id="ksVerifiedCount">0</span>
+        </button>
+        <button class="ks-tab" data-tab="sync" onclick="switchKeySettingsTab('sync')">
+          <i data-lucide="refresh-cw" class="icon-14"></i>
+          待同步 <span class="ks-tab-count" id="ksSyncCount">0</span>
+        </button>
+      </div>
+      <div class="ks-drawer-body" id="ksDrawerBody"></div>
+    </aside>
+
     <script src="state.js"></script>
     <script src="utils.js"></script>
     <script src="error-reporter.js"></script>
@@ -876,6 +904,7 @@
     <script src="chat.js"></script>
     <script src="selection-edit.js"></script>
     <script src="skills.js"></script>
+    <script src="key-settings.js"></script>
     <script src="main.js"></script>
   </body>
 </html>
