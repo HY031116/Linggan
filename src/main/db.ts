@@ -219,6 +219,42 @@ const createTables = () => {
     )
   `);
 
+  // 项目级硬约束数值表（用户审核入库，区别于 doc_summaries 的 LLM 自治摘要）
+  // concept 作为项目内归并键（同一概念只有一个权威值），UNIQUE 约束保证
+  db.run(`
+    CREATE TABLE IF NOT EXISTS key_settings (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      key TEXT NOT NULL,
+      concept TEXT NOT NULL,
+      value TEXT NOT NULL,
+      value_type TEXT DEFAULT 'string',
+      unit TEXT DEFAULT '',
+      source_doc_id TEXT NOT NULL,
+      source_section TEXT DEFAULT '',
+      source_quote TEXT DEFAULT '',
+      verified_by_user INTEGER NOT NULL DEFAULT 0,
+      verified_at TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+      FOREIGN KEY (source_doc_id) REFERENCES documents(id) ON DELETE CASCADE,
+      UNIQUE(project_id, concept)
+    )
+  `);
+
+  // 文档待同步状态（主文档数值更新后，子文档打"待同步"标记）
+  db.run(`
+    CREATE TABLE IF NOT EXISTS document_sync_status (
+      doc_id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      pending_changes TEXT NOT NULL DEFAULT '[]',
+      pending_since TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    )
+  `);
+
   db.run(`CREATE INDEX IF NOT EXISTS idx_documents_project ON documents(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id)`);
@@ -229,6 +265,11 @@ const createTables = () => {
     `CREATE INDEX IF NOT EXISTS idx_conversation_skills_conv ON conversation_skills(conversation_id)`,
   );
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_summaries_project ON doc_summaries(project_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_key_settings_project ON key_settings(project_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_key_settings_source ON key_settings(source_doc_id)`);
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_document_sync_status_project ON document_sync_status(project_id)`,
+  );
 
   migrateConversationsFK();
 
