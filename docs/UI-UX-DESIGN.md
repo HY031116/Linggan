@@ -2081,6 +2081,7 @@ Final:  [Answer Bubble]
 - thought 不脉动、不闪烁、不弹跳——它是"安静的过程留痕"
 - 流式光标复用现有 `.streaming-cursor`，不新造
 - **thought-card / reasoning-card 内的 cursor 关闭 blink 动画**：`flushRender` 每次 token 到达都通过 `outerHTML` 重建 thinking 区域 DOM，导致 animation 反复重置，cursor 无法完成正常的 0→500→1000ms 闪烁周期，视觉上表现为异常闪烁或持续高亮。thought 文本增长本身就是"正在思考"的指示，此处 cursor 改为静态显示
+- **流式期间禁用所有一次性入场动画**：`#streamingMessage` 内的 `.message-thinking` / `.thought-card` / `.reasoning-card` / `.tool-step` 均禁用 `animation`。原因同上——`outerHTML` 重建会重置 `thoughtIn` / `msgFadeIn` / `toolStepIn`（0.2-0.25s）动画，token 间隔 < 动画时长时持续闪烁。stream-done 移除 id 后，历史回看时动画正常播放
 - 展开动画用 `max-height` 而非 `height`（避免内容测量开销）
 
 ### 8.8 历史回看渲染规则
