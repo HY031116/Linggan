@@ -14,6 +14,8 @@ import path from 'path';
 import { getLLMProvider, LLMMessage, isAbortError } from './llm.js';
 import { query, queryOne, run } from '../main/db.js';
 import { getDocumentById, getProjectDocuments } from '../main/services/document.js';
+// 注意：key-settings.ts 不 import doc-summary.ts，无循环依赖
+import { scanExactConflicts, type ExactMatchConflict } from './key-settings.js';
 import { logger } from '../utils/logger.js';
 
 export interface KeySetting {
@@ -350,6 +352,13 @@ export const buildConstraintsContext = (
 /**
  * 一致性校验：检查新生成的文档内容与项目已有约束是否冲突
  *
+ * 校验策略：
+ * 1. LLM 语义校验（主路径）：基于 buildConstraintsContext 构建的软约束清单
+ * 2. 精确匹配兜底（scanExactConflicts）：基于已审核的 KeySettings（硬约束）
+ *    用形状正则检测"形似但数值漂移"的字符串，弥补 LLM 可能漏判的数值差异
+ *
+ * 合并去重：以 concept 为键，LLM 已识别的冲突优先，兜底冲突仅作为补充
+ *
  * 失败时返回 null（不阻塞生成流程）
  */
 export const validateConsistency = async (
@@ -382,6 +391,7 @@ export const validateConsistency = async (
     .replace('{{existing_constraints}}', constraintsText)
     .replace('{{new_document_content}}', truncatedNew);
 
+  let llmResult: { conflicts: ConsistencyConflict[]; confidence: number } | null = null;
   try {
     const llm = getLLMProvider();
     const messages: LLMMessage[] = [
@@ -401,12 +411,7 @@ export const validateConsistency = async (
       logger.warn('一致性校验：JSON 解析失败');
       return null;
     }
-
-    logger.info(
-      { conflictCount: parsed.conflicts.length, confidence: parsed.confidence },
-      '一致性校验完成',
-    );
-    return parsed;
+    llmResult = parsed;
   } catch (error) {
     if (isAbortError(error)) {
       logger.info('一致性校验被取消');
@@ -415,6 +420,60 @@ export const validateConsistency = async (
     logger.error({ error }, '一致性校验失败');
     return null;
   }
+
+  // 精确匹配兜底：扫描已审核 KeySettings 的形状漂移
+  // LLM 可能漏判"1.5 → 1.3"这类数值漂移，正则匹配更可靠
+  let exactConflicts: ExactMatchConflict[] = [];
+  try {
+    exactConflicts = scanExactConflicts(projectId, newContent, excludeDocIds);
+  } catch (error) {
+    logger.warn({ error }, '精确匹配兜底扫描失败，跳过');
+  }
+
+  // 获取文档标题映射，用于构造 ConsistencyConflict.existing_doc
+  const docs = getProjectDocuments(projectId);
+  const titleMap = new Map<string, string>();
+  for (const d of docs) titleMap.set(d.id, d.title);
+
+  // 合并去重：LLM 已识别的 concept 不再追加兜底冲突
+  // LLM 的 ConsistencyConflict 没有 concept 字段，但 description 通常会提及 key
+  // 简化策略：用 expected_value 字符串包含匹配作为去重键
+  const llmExistingValues = new Set(
+    llmResult.conflicts.map((c) => c.existing_setting).filter(Boolean),
+  );
+
+  const mergedConflicts = [...llmResult.conflicts];
+  for (const ec of exactConflicts) {
+    // 若 LLM 已识别该 expected_value，跳过
+    if (llmExistingValues.has(ec.expected_value)) continue;
+    // 若 LLM 结果中已包含 found_in_new_content 字符串，也跳过
+    const foundAlready = llmResult.conflicts.some(
+      (c) => c.new_content && c.new_content.includes(ec.found_in_new_content),
+    );
+    if (foundAlready) continue;
+
+    const docTitle = titleMap.get(ec.source_doc_id) || `文档${ec.source_doc_id.substring(0, 8)}`;
+    mergedConflicts.push({
+      severity: 'critical', // 硬约束漂移视为 critical
+      existing_doc: docTitle,
+      existing_setting: ec.expected_value,
+      new_content: ec.found_in_new_content,
+      description: `【硬约束漂移】${ec.key}（${ec.concept}）的权威值为「${ec.expected_value}」，但新文档中出现「${ec.found_in_new_content}」。上下文：${ec.context_snippet}`,
+      suggestion: `请改回「${ec.expected_value}」，或在 KeySettings 抽屉中更新权威值后再同步。`,
+    });
+  }
+
+  logger.info(
+    {
+      llmConflictCount: llmResult.conflicts.length,
+      exactConflictCount: exactConflicts.length,
+      mergedCount: mergedConflicts.length,
+      confidence: llmResult.confidence,
+    },
+    '一致性校验完成（含精确匹配兜底）',
+  );
+
+  return { conflicts: mergedConflicts, confidence: llmResult.confidence };
 };
 
 /**

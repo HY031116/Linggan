@@ -10,6 +10,7 @@ import { type LLMMessage, estimateMessagesTokens } from '../../services/llm.js';
 import type { ConversationState } from './conversation-state.js';
 import { getDocumentById, readDocumentContent } from '../services/document.js';
 import { buildConstraintsContext } from '../../services/doc-summary.js';
+import { buildHardKeySettingsContext } from '../../services/key-settings.js';
 import { logger } from '../../utils/logger.js';
 import { resolveForConversation } from '../../agents/skills/skill-registry.js';
 import { getConfig } from '../../config/index.js';
@@ -146,9 +147,8 @@ export const buildContextMessages = (
         : '\n\n当前处于**只读模式**，你只能搜索、阅读和回答问题，不能创建或修改文档。如果用户要求修改/生成文档，请礼貌告知当前是只读模式并提示用户点击输入框上方右侧的锁图标切换回编辑模式。';
     contextAdditions += modeHint;
 
-    // 注入项目级设计约束（用于跨文档一致性）
+    // 注入项目级设计约束（软约束：各文档关键设定摘要，由 doc-summary 服务异步维护）
     // 覆盖所有 agent 工具调用场景：edit_document / create_document / update_document
-    // 约束来源是各文档的关键设定摘要，由 doc-summary 服务异步维护
     try {
       const constraints = buildConstraintsContext(projectId);
       if (constraints) {
@@ -157,6 +157,19 @@ export const buildContextMessages = (
     } catch (error) {
       // 约束注入失败不阻塞对话，降级为无约束
       logger.warn({ error, projectId }, '项目设计约束注入失败，降级为无约束');
+    }
+
+    // 注入项目级硬约束清单（KeySettings，仅 verified_by_user=1 的设定）
+    // 与上面的软约束并列但措辞更强：要求 LLM 必须原样使用这些数值/公式，不得修改或近似。
+    // 排除当前正在编辑/查看/附件中的文档，避免自引用（同一文档的设定不应作为约束回灌给自身）。
+    try {
+      const excludeDocIds = [...(documentId ? [documentId] : []), ...conv.attachedDocIds];
+      const hardConstraints = buildHardKeySettingsContext(projectId, excludeDocIds);
+      if (hardConstraints) {
+        contextAdditions += hardConstraints;
+      }
+    } catch (error) {
+      logger.warn({ error, projectId }, '硬约束清单注入失败，降级为无硬约束');
     }
   }
 

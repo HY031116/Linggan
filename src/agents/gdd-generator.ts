@@ -13,6 +13,7 @@ import {
   formatConflictsForUser,
   type ConsistencyConflict,
 } from '../services/doc-summary.js';
+import { triggerKeySettingsExtraction } from '../services/key-settings.js';
 import { logger } from '../utils/logger.js';
 import fs from 'fs';
 import path from 'path';
@@ -333,6 +334,14 @@ export const generateGDDStream = async (
         // 校验失败不阻塞生成结果返回
         logger.warn({ error, docId: savedDocId }, '一致性校验异常，跳过');
       }
+    }
+
+    // 异步触发 KeySettings 提取（不阻塞主流程）
+    // 提取完成后通过 IPC 事件 'key-settings:extracted' 推送给前端，
+    // 前端收到后弹出审核抽屉。triggerKeySettingsExtraction 内部已 catch 异常。
+    if (savedDocId) {
+      triggerKeySettingsExtraction(savedDocId);
+      logger.info({ docId: savedDocId }, '已异步触发 KeySettings 提取');
     }
 
     return {

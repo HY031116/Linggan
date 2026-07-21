@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import type { WebContents } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { logger } from '../utils/logger.js';
@@ -19,6 +20,22 @@ if (isDev) {
 setDataPath(dataRoot);
 
 let mainWindow: BrowserWindow | null = null;
+
+/**
+ * 获取主窗口的 webContents，供 IPC 模块延迟访问。
+ *
+ * 背景说明：
+ * - registerIpcHandlers() 在 app.whenReady() 内、createWindow() 之前调用，
+ *   IPC 注册时 mainWindow 尚未创建，无法直接拿到 webContents。
+ * - 但 IPC 处理器是延迟触发的（用户操作时才调用），届时窗口已存在。
+ * - 因此 IPC 模块通过此 getter 在事件触发时按需取 webContents，避免在
+ *   注册期硬传入一个会变成 null 的引用。
+ *
+ * @returns 主窗口的 webContents，若窗口尚未创建或已关闭则返回 null
+ */
+export const getMainWebContents = (): WebContents | null => {
+  return mainWindow?.webContents ?? null;
+};
 
 process.on('uncaughtException', (error) => {
   logger.error({ err: error }, '主进程未捕获异常');

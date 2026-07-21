@@ -5,6 +5,7 @@ import { logger } from '../../utils/logger.js';
 import { getStoragePaths } from '../../config/index.js';
 import { indexDocument, removeDocumentChunks } from '../../services/doc-chunks.js';
 import { triggerSummaryExtraction, removeSummary } from '../../services/doc-summary.js';
+import { diffKeySettingsOnDocumentUpdate } from '../../services/key-settings.js';
 import { generateId } from './id.js';
 import { getProjectById } from './project.js';
 
@@ -169,6 +170,19 @@ export const updateDocument = (
   // 此时 versionId=null 但内容确实变了，仍需提取摘要
   if (contentChanged) {
     triggerSummaryExtraction(id, versionId);
+  }
+
+  // 内容变更时，diff KeySettings 标记子文档待同步
+  // 触发条件：contentChanged，与摘要提取同条件
+  // 影响：将旧值在新内容中消失的设定，写入 document_sync_status 表
+  // 前端通过 onSyncStatusChanged 事件感知并显示待同步徽标
+  if (contentChanged) {
+    try {
+      diffKeySettingsOnDocumentUpdate(id, oldContent, finalContent);
+    } catch (error) {
+      // diff 失败不影响文档更新主流程
+      logger.warn({ error, id }, 'KeySettings diff 标记待同步失败');
+    }
   }
 
   return versionId || 'no_change';

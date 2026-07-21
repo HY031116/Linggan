@@ -409,11 +409,43 @@ export const extractKeySettings = async (docId: string): Promise<KeySetting[]> =
 
 /**
  * 异步触发提取（不阻塞主流程）
+ *
+ * 提取完成后向渲染进程推送 'key-settings:extracted' 事件。
+ * GDD 生成流程直接调用此函数，前端订阅事件后自动弹出审核抽屉。
+ *
+ * 事件推送与 IPC 层 key-settings:extract 通道共享同一事件名，
+ * 保证了「手动触发」与「GDD 自动触发」的前端处理路径一致。
  */
 export const triggerKeySettingsExtraction = (docId: string): void => {
-  extractKeySettings(docId).catch((e) =>
-    logger.error({ error: e, docId }, '异步 KeySettings 提取异常'),
-  );
+  extractKeySettings(docId)
+    .then((candidates) => {
+      const doc = getDocumentById(docId);
+      emitToRenderer('key-settings:extracted', {
+        docId,
+        projectId: doc?.project_id ?? '',
+        candidateCount: candidates.length,
+        candidates,
+      });
+    })
+    .catch((e) => logger.error({ error: e, docId }, '异步 KeySettings 提取异常'));
+};
+
+/**
+ * 推送事件到渲染进程；窗口未就绪时安全跳过。
+ *
+ * 这里直接依赖 main 模块的 getter，是为了让 GDD 流程的非 IPC 调用方
+ * 也能推送事件。service 层已依赖 main/db 和 main/services/document，
+ * 此处再依赖 main/main 在架构上保持一致。
+ */
+const emitToRenderer = (channel: string, payload: unknown): void => {
+  // 延迟 require 避免循环依赖（main.ts 不会在加载本模块时被立即求值）
+  void import('../main/main.js')
+    .then(({ getMainWebContents }) => {
+      const wc = getMainWebContents();
+      if (!wc || wc.isDestroyed()) return;
+      wc.send(channel, payload);
+    })
+    .catch((e) => logger.warn({ error: e, channel }, '推送事件到渲染进程失败'));
 };
 
 // ===================== 硬约束注入 =====================
@@ -638,6 +670,7 @@ export interface ExactMatchConflict {
   expected_value: string;
   found_in_new_content: string;
   context_snippet: string; // 出现位置前后 50 字
+  source_doc_id: string;
 }
 
 export const scanExactConflicts = (
@@ -673,6 +706,7 @@ export const scanExactConflicts = (
             expected_value: s.value,
             found_in_new_content: found,
             context_snippet: newContent.substring(ctxStart, ctxEnd),
+            source_doc_id: s.source_doc_id,
           });
         }
       }

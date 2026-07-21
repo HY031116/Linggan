@@ -6,6 +6,7 @@ import { registerConversationIpc } from './conversation.js';
 import { registerConfigIpc } from './config.js';
 import { registerTemplateIpc } from './template.js';
 import { registerSkillIpc } from './skill.js';
+import { registerKeySettingsIpc } from './key-settings.js';
 import { logger } from '../../utils/logger.js';
 
 export const registerIpcHandlers = () => {
@@ -16,6 +17,7 @@ export const registerIpcHandlers = () => {
   registerConfigIpc(ipcMain);
   registerTemplateIpc(ipcMain);
   registerSkillIpc(ipcMain);
+  registerKeySettingsIpc(ipcMain);
   logger.info('IPC 处理器已注册');
 };
 

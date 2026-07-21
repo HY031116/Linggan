@@ -159,4 +159,29 @@ contextBridge.exposeInMainWorld('api', {
     setConversationSkills: (conversationId: string, skillIds: string[]) =>
       safeInvoke('skill:setConversationSkills', { conversationId, skillIds }),
   },
+  keySettings: {
+    list: (projectId: string, filters?: { verifiedOnly?: boolean; sourceDocId?: string }) =>
+      safeInvoke('key-settings:list', { projectId, ...filters }),
+    get: (id: string) => safeInvoke('key-settings:get', { id }),
+    verify: (id: string) => safeInvoke('key-settings:verify', { id }),
+    reject: (id: string) => safeInvoke('key-settings:reject', { id }),
+    updateAndVerify: (
+      id: string,
+      patch: {
+        key?: string;
+        value?: string;
+        value_type?: 'number' | 'formula' | 'enum' | 'string';
+        unit?: string;
+      },
+    ) => safeInvoke('key-settings:update-and-verify', { id, ...patch }),
+    extract: (docId: string) => safeInvoke('key-settings:extract', { docId }),
+    removeByDoc: (docId: string) => safeInvoke('key-settings:remove-by-doc', { docId }),
+    syncStatusGet: (docId: string) => safeInvoke('key-settings:sync-status:get', { docId }),
+    syncStatusList: (projectId: string) =>
+      safeInvoke('key-settings:sync-status:list', { projectId }),
+    syncStatusClear: (docId: string) => safeInvoke('key-settings:sync-status:clear', { docId }),
+    onExtracted: (callback: (data: unknown) => void) => safeOn('key-settings:extracted', callback),
+    onSyncStatusChanged: (callback: (data: unknown) => void) =>
+      safeOn('key-settings:sync-status-changed', callback),
+  },
 });
