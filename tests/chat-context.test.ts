@@ -506,11 +506,14 @@ describe('buildContextMessages — Skills 自适应注入', () => {
     expect(result[0].content).toContain('[可推荐] s6');
   });
 
-  it('J4: 直接注入模式下可推荐 skill 仍以目录形式附加', () => {
-    // 1 个挂接 skill（1000 字）+ 1 个可推荐 skill
+  it('J4: 直接注入模式下可推荐 skill 仍以目录形式附加（含 sourceLabel）', () => {
+    // 1 个挂接 skill（1000 字）+ 1 个第三方可推荐 skill
     mockResolveForConversation.mockReturnValue([
       makeSkill('active1', '挂接技能', 'A'.repeat(1000)),
-      makeSkill('rec1', '推荐技能', 'B'.repeat(1000)),
+      {
+        ...makeSkill('rec1', '推荐技能', 'B'.repeat(1000)),
+        source: 'third-party' as const,
+      },
     ]);
 
     const conv = makeConv({
@@ -522,12 +525,13 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
     // 挂接 skill 直接注入正文
     expect(result[0].content).toContain('A'.repeat(100));
-    // 可推荐 skill 以目录形式
+    // 可推荐 skill 以目录形式（S2 修复：格式与懒加载模式一致，包含 sourceLabel）
     expect(result[0].content).toContain('[可推荐] rec1');
+    expect(result[0].content).toContain('third-party');
     expect(result[0].content).toContain('use_skill');
   });
 
-  it('J5: 无挂接 skills 时不注入正文也不注入目录', () => {
+  it('J5: 无挂接 skills 但有可推荐 skills 时仍以目录形式注入', () => {
     mockResolveForConversation.mockReturnValue([
       makeSkill('rec1', '推荐技能', 'B'.repeat(1000)),
     ]);
@@ -539,6 +543,18 @@ describe('buildContextMessages — Skills 自适应注入', () => {
     // 但只有可推荐 skill 时应注入目录
     expect(result[0].content).toContain('可用技能目录');
     expect(result[0].content).toContain('[可推荐] rec1');
+  });
+
+  it('J5b: 完全无 skills 时不注入任何 skills 相关内容', () => {
+    // S1 修复：原 J5 测试名与断言矛盾，真实意图被丢失
+    // 补充：完全无 skills 时（allSkills.length === 0）不进入任何分支
+    mockResolveForConversation.mockReturnValue([]);
+
+    const conv = makeConv({ activeSkillIds: [], recentToolResults: [] });
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    expect(result[0].content).not.toContain('可用技能目录');
+    expect(result[0].content).not.toContain('参考技能');
   });
 
   it('J6: 阈值边界——总正文恰好 4000 字走直接注入', () => {
@@ -560,6 +576,52 @@ describe('buildContextMessages — Skills 自适应注入', () => {
     // 恰好 4000 字应走直接注入
     expect(result[0].content).toContain('参考技能');
     expect(result[0].content).toContain('A'.repeat(100));
+  });
+
+  it('J6b: 阈值边界——5 个 skill × 800 字 = 4000 字走直接注入', () => {
+    // B1 建议：覆盖不同 skill 数量 × 不同单量的组合
+    mockResolveForConversation.mockReturnValue([
+      makeSkill('s1', '技能1', 'A'.repeat(800)),
+      makeSkill('s2', '技能2', 'B'.repeat(800)),
+      makeSkill('s3', '技能3', 'C'.repeat(800)),
+      makeSkill('s4', '技能4', 'D'.repeat(800)),
+      makeSkill('s5', '技能5', 'E'.repeat(800)),
+    ]);
+
+    const conv = makeConv({
+      activeSkillIds: ['s1', 's2', 's3', 's4', 's5'],
+      recentToolResults: [],
+    });
+
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    // 5×800=4000 字应走直接注入
+    expect(result[0].content).toContain('参考技能');
+    expect(result[0].content).toContain('A'.repeat(80));
+  });
+
+  it('J6c: 单个 skill 正文 > 2000 字不截断（S3 修复）', () => {
+    // S3 修复：直接注入模式下不再截断单个 skill
+    // 用户挂接 1 个 3000 字 skill，总量 3000 ≤ 4000 走直接注入
+    // 原行为会截断到 2000 字静默丢失 1000 字——修复后应完整注入
+    const longContent = '详细内容'.repeat(750); // 3000 字
+    mockResolveForConversation.mockReturnValue([
+      makeSkill('long1', '长技能', longContent),
+    ]);
+
+    const conv = makeConv({
+      activeSkillIds: ['long1'],
+      recentToolResults: [],
+    });
+
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    // 应走直接注入
+    expect(result[0].content).toContain('参考技能');
+    // 不应包含截断提示
+    expect(result[0].content).not.toContain('已截断');
+    // 应完整包含 skill 正文（尾部内容应在）
+    expect(result[0].content).toContain('详细内容');
   });
 
   it('J7: 第三方 skill 在直接注入模式下标注 source', () => {

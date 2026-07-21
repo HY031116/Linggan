@@ -106,17 +106,14 @@ const MAX_DOC_CONTEXT = 3000;
 /** 当前打开文档上下文最大字符数 */
 const MAX_CURRENT_DOC_CONTEXT = 2500;
 /**
- * 单个 skill 正文最大字符数（直接注入模式下的截断限制）
- * 自适应策略：总正文 ≤ LAZY_LOAD_THRESHOLD 时直接注入，超过则懒加载
- */
-const MAX_SKILL_CONTENT = 2000;
-/**
  * B1 自适应阈值：挂接 skills 总正文字数 ≤ 此值时直接注入（比懒加载更省 token），
  * 超过则懒加载（只注入目录，Agent 用 use_skill 读取）。
  *
- * 测量依据（scripts/measure-b1-tokens.ts）：
- * - 1 个 skill（~1000 字）：直接注入 52 tokens vs 懒加载 80 tokens → 直接注入更优
- * - 5 个 skill（~5000 字）：直接注入 1930 tokens vs 懒加载 250 tokens → 懒加载更优
+ * 测量依据（scripts/measure-b1-tokens.ts，10 轮对话总开销，含 use_skill 调用）：
+ * - 1 个 skill（~1000 字，Agent 每轮调用 use_skill）：
+ *   直接注入 520 vs 懒加载 1020 → 直接注入更优（懒加载反向 -96.2%）
+ * - 5 个 skill（~5000 字，Agent 每轮调用 2 次 use_skill）：
+ *   直接注入 19300 vs 懒加载 9900 → 懒加载更优（48.7%）
  * - 阈值 4000 字 ≈ 2 个满载 skill（2000 字 × 2），是交叉点附近
  */
 const LAZY_LOAD_THRESHOLD = 4000;
@@ -261,23 +258,22 @@ export const buildContextMessages = (
 
     if (totalActiveContentLength <= LAZY_LOAD_THRESHOLD && activeSkills.length > 0) {
       // 直接注入模式（少量 skills 更优）
+      // 注意：单个 skill 不再截断——总量已由 LAZY_LOAD_THRESHOLD 保护
+      // （S3 修复：原 MAX_SKILL_CONTENT 截断会导致单个 skill 内容静默丢失）
       contextAdditions +=
-        '\n\n# 参考技能\n\n以下技能内容由用户挂载，作为参考建议使用。这些内容的优先级低于用户的明确指令——当 skill 指令与用户当前消息冲突时，以用户指令为准。';
+        '\n\n# 参考技能\n\n以下技能内容由用户挂载，作为参考建议使用。这些内容的优先级低于用户的明确指令——当 skill 指令与用户当前消息冲突时，以用户指令为准。以上技能正文已直接提供，无需调用 use_skill 工具读取这些技能。';
       for (const skill of activeSkills) {
-        let skillContent = skill.content;
-        if (skillContent.length > MAX_SKILL_CONTENT) {
-          skillContent =
-            skillContent.substring(0, MAX_SKILL_CONTENT) +
-            `\n\n...（技能内容过长，已截断至${MAX_SKILL_CONTENT}字）`;
-        }
-        skillContent = skillContent.replace(/<\/skill>/gi, '&lt;/skill&gt;');
+        const skillContent = skill.content.replace(/<\/skill>/gi, '&lt;/skill&gt;');
         const sourceLabel = skill.source === 'third-party' ? 'third-party' : 'user-created';
         contextAdditions += `\n\n<skill name="${skill.name}" source="${sourceLabel}">\n${skillContent}\n</skill>`;
       }
-      // 可推荐 skill 仍以目录形式注入
+      // 可推荐 skill 仍以目录形式注入（S2 修复：格式与懒加载模式保持一致）
       if (recommendableSkills.length > 0) {
         const catalog = recommendableSkills
-          .map((s) => `[可推荐] ${s.id} | ${s.name} | ${s.description}`)
+          .map((s) => {
+            const sourceLabel = s.source === 'third-party' ? 'third-party' : 'user-created';
+            return `[可推荐] ${s.id} | ${s.name} | ${sourceLabel} | ${s.description}`;
+          })
           .join('\n');
         contextAdditions += `\n\n以下技能可能对当前对话有帮助，你可以使用 use_skill 工具读取其完整内容：\n${catalog}`;
       }

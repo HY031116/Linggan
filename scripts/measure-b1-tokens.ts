@@ -88,21 +88,14 @@ const scenarios: Array<{
   turns: number; // 对话轮数
 }> = [
   {
-    name: '场景1：1 个挂接 skill（轻度使用）',
-    active: [{ id: 'roguelike', name: 'Roguelike设计', description: 'Roguelike 关卡与数值设计', content: 'A'.repeat(1000) }],
-    recommendable: [],
-    useSkillCallsPerTurn: 0, // Agent 不调用（懒加载无开销）
-    turns: 10,
-  },
-  {
-    name: '场景2：1 个挂接 skill（Agent 每轮调用）',
+    name: '场景1：1 个挂接 skill（Agent 每轮调用）',
     active: [{ id: 'roguelike', name: 'Roguelike设计', description: 'Roguelike 关卡与数值设计', content: 'A'.repeat(1000) }],
     recommendable: [],
     useSkillCallsPerTurn: 1, // Agent 每轮调用（D2 反向效果场景）
     turns: 10,
   },
   {
-    name: '场景3：5 个挂接 + 5 个可推荐',
+    name: '场景2：5 个挂接 + 5 个可推荐',
     active: Array.from({ length: 5 }, (_, i) => ({
       id: `skill_${i}`,
       name: `技能${i}`,
@@ -119,7 +112,7 @@ const scenarios: Array<{
     turns: 10,
   },
   {
-    name: '场景4：10 个挂接 skill（重度使用）',
+    name: '场景3：10 个挂接 skill（重度使用）',
     active: Array.from({ length: 10 }, (_, i) => ({
       id: `skill_${i}`,
       name: `技能${i}`,
@@ -131,7 +124,7 @@ const scenarios: Array<{
     turns: 10,
   },
   {
-    name: '场景5：10 个挂接 + 10 个可推荐（极端）',
+    name: '场景4：10 个挂接 + 10 个可推荐（极端）',
     active: Array.from({ length: 10 }, (_, i) => ({
       id: `skill_${i}`,
       name: `技能${i}`,
