@@ -450,16 +450,16 @@ const cases: Case[] = [
       const msgs = buildContextMessages(state, project.id, null);
       const sysContent = msgs[0].content ?? '';
 
-      // B1 懒加载改造后：skill 正文不再注入 system prompt，只注入目录（name + description）
-      // 原 XML 转义测试不再适用——因为正文不注入，不会有 </skill> 标签泄漏
-      // 新断言：验证 skill 只以目录形式注入，正文不在 system prompt 中
-      const skillContentInPrompt = sysContent.includes('正常内容');
-      assert(!skillContentInPrompt, 'B1 懒加载：skill 正文不应出现在 system prompt 中');
+      // B1 自适应策略：skill 正文很短（< 50 字 ≤ 4000 字阈值），走直接注入模式
+      // 直接注入模式下 </skill> 标签应被转义，防止提前关闭隔离标签
+      assert(sysContent.includes('正常内容'), 'B1 直接注入：skill 正文应在 system prompt 中');
 
-      // 验证 skill 目录存在（name + description）
-      assert(sysContent.includes('注入测试'), 'skill 目录应包含 skill name');
-      assert(sysContent.includes('描述'), 'skill 目录应包含 skill description');
-      assert(sysContent.includes('use_skill'), '目录应引导 Agent 使用 use_skill 工具');
+      // 验证 </skill> 被转义，不会提前关闭标签
+      const countRaw = (sysContent.match(/<\/skill>/g) || []).length;
+      const countEscaped = (sysContent.match(/&lt;\/skill&gt;/g) || []).length;
+      assert(countEscaped >= 1, 'skill 内容中的 </skill> 应被转义为 &lt;/skill&gt;');
+      // 系统中真实的 </skill> 闭合标签应等于 skill 数量（每个 skill 一个闭合标签）
+      assert(countRaw === 1, `系统中应只有 1 个真实的 </skill> 闭合标签，实际 ${countRaw} 个`);
 
       closeDatabase();
       fs.rmSync(tmpDir, { recursive: true, force: true });

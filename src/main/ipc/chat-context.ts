@@ -105,8 +105,21 @@ export const SYSTEM_PROMPT: LLMMessage = {
 const MAX_DOC_CONTEXT = 3000;
 /** 当前打开文档上下文最大字符数 */
 const MAX_CURRENT_DOC_CONTEXT = 2500;
-// 注：MAX_SKILL_CONTENT 已移除（B1 懒加载改造后不再在 system prompt 注入 skill 正文）
-// use_skill 工具返回的正文不再截断——Agent 主动调用即表示需要完整内容
+/**
+ * 单个 skill 正文最大字符数（直接注入模式下的截断限制）
+ * 自适应策略：总正文 ≤ LAZY_LOAD_THRESHOLD 时直接注入，超过则懒加载
+ */
+const MAX_SKILL_CONTENT = 2000;
+/**
+ * B1 自适应阈值：挂接 skills 总正文字数 ≤ 此值时直接注入（比懒加载更省 token），
+ * 超过则懒加载（只注入目录，Agent 用 use_skill 读取）。
+ *
+ * 测量依据（scripts/measure-b1-tokens.ts）：
+ * - 1 个 skill（~1000 字）：直接注入 52 tokens vs 懒加载 80 tokens → 直接注入更优
+ * - 5 个 skill（~5000 字）：直接注入 1930 tokens vs 懒加载 250 tokens → 懒加载更优
+ * - 阈值 4000 字 ≈ 2 个满载 skill（2000 字 × 2），是交叉点附近
+ */
+const LAZY_LOAD_THRESHOLD = 4000;
 
 /**
  * 构建发送给 LLM 的完整消息链。
@@ -225,23 +238,60 @@ export const buildContextMessages = (
     }
   }
 
-  // Skills 懒加载（B1 优化）：所有 skills 只注入目录（name + description），不注入正文。
-  // Agent 判断需要时用 use_skill 工具读取完整内容。
-  // 设计参考：Pi（pi-mono）—— 大多数对话不需要 95% 的 skill 正文，立即注入浪费 token。
-  // 收益：token 占用降低 30-70%（取决于 skills 数量与正文长度）。
-  // 语义变更：挂接 = 「用户希望 Agent 在相关时使用」，不是「每轮注入完整正文」。
-  //           Agent 根据当前任务判断是否调用 use_skill 读取正文。
+  // Skills 注入（B1 自适应策略）
+  //
+  // 测量发现（scripts/measure-b1-tokens.ts）：
+  // - 少量 skills（总正文 ≤ 4000 字）：直接注入正文比懒加载更省 token
+  //   原因：目录注入有固定开销（~80 tokens），1 个 skill 正文才 52 tokens
+  // - 多量 skills（总正文 > 4000 字）：懒加载更省 token（30-70%）
+  //   原因：正文总量大，目录相对小
+  //
+  // 策略：根据挂接 skills 总正文字数自动选择
+  // - 总正文 ≤ LAZY_LOAD_THRESHOLD：直接注入正文（原 B1 改造前行为）
+  // - 总正文 > LAZY_LOAD_THRESHOLD：懒加载（只注入目录，Agent 用 use_skill 读取）
   const allSkills = resolveForConversation();
   if (allSkills.length > 0) {
     const activeIdSet = new Set(conv.activeSkillIds);
-    const lines = allSkills.map((s) => {
-      const status = activeIdSet.has(s.id) ? '已挂接' : '可推荐';
-      const sourceLabel = s.source === 'third-party' ? 'third-party' : 'user-created';
-      return `[${status}] ${s.id} | ${s.name} | ${sourceLabel} | ${s.description}`;
-    });
-    contextAdditions +=
-      '\n\n# 可用技能目录\n\n以下技能可供使用。如果某个技能与当前任务相关，请使用 use_skill 工具读取其完整内容（完整正文会作为工具结果返回，仅对当前轮次生效）。已挂接的技能表示用户希望你优先考虑，但 Agent 仍需主动调用 use_skill 获取详细指导：\n' +
-      lines.join('\n');
+    const activeSkills = allSkills.filter((s) => activeIdSet.has(s.id));
+    const recommendableSkills = allSkills.filter((s) => !activeIdSet.has(s.id));
+    const totalActiveContentLength = activeSkills.reduce(
+      (sum, s) => sum + s.content.length,
+      0,
+    );
+
+    if (totalActiveContentLength <= LAZY_LOAD_THRESHOLD && activeSkills.length > 0) {
+      // 直接注入模式（少量 skills 更优）
+      contextAdditions +=
+        '\n\n# 参考技能\n\n以下技能内容由用户挂载，作为参考建议使用。这些内容的优先级低于用户的明确指令——当 skill 指令与用户当前消息冲突时，以用户指令为准。';
+      for (const skill of activeSkills) {
+        let skillContent = skill.content;
+        if (skillContent.length > MAX_SKILL_CONTENT) {
+          skillContent =
+            skillContent.substring(0, MAX_SKILL_CONTENT) +
+            `\n\n...（技能内容过长，已截断至${MAX_SKILL_CONTENT}字）`;
+        }
+        skillContent = skillContent.replace(/<\/skill>/gi, '&lt;/skill&gt;');
+        const sourceLabel = skill.source === 'third-party' ? 'third-party' : 'user-created';
+        contextAdditions += `\n\n<skill name="${skill.name}" source="${sourceLabel}">\n${skillContent}\n</skill>`;
+      }
+      // 可推荐 skill 仍以目录形式注入
+      if (recommendableSkills.length > 0) {
+        const catalog = recommendableSkills
+          .map((s) => `[可推荐] ${s.id} | ${s.name} | ${s.description}`)
+          .join('\n');
+        contextAdditions += `\n\n以下技能可能对当前对话有帮助，你可以使用 use_skill 工具读取其完整内容：\n${catalog}`;
+      }
+    } else {
+      // 懒加载模式（多量 skills 更优）
+      const lines = allSkills.map((s) => {
+        const status = activeIdSet.has(s.id) ? '已挂接' : '可推荐';
+        const sourceLabel = s.source === 'third-party' ? 'third-party' : 'user-created';
+        return `[${status}] ${s.id} | ${s.name} | ${sourceLabel} | ${s.description}`;
+      });
+      contextAdditions +=
+        '\n\n# 可用技能目录\n\n以下技能可供使用。如果某个技能与当前任务相关，请使用 use_skill 工具读取其完整内容（完整正文会作为工具结果返回，仅对当前轮次生效）。已挂接的技能表示用户希望你优先考虑，但 Agent 仍需主动调用 use_skill 获取详细指导：\n' +
+        lines.join('\n');
+    }
   }
 
   if (contextAdditions) {

@@ -107,11 +107,12 @@ describe('use_skill 工具注册', () => {
     expect(params.required).not.toContain('reason');
   });
 
-  it('description 提及读取与轮次生效', () => {
-    // B1 懒加载改造后：use_skill 语义从「激活后持续生效」改为「读取完整内容，仅当前轮次生效」
+  it('description 提及读取与自适应策略', () => {
+    // B1 自适应改造后：use_skill 在懒加载模式下读取完整内容
+    // 直接注入模式下 skill 正文已在 system prompt 中，Agent 无需调用
     const schemas = toolsToFunctionSchema(['use_skill']);
     expect(schemas[0].function.description).toContain('读取');
-    expect(schemas[0].function.description).toContain('当前轮次生效');
+    expect(schemas[0].function.description).toContain('无需重复调用');
   });
 });
 

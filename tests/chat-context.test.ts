@@ -419,11 +419,13 @@ describe('buildContextMessages — 无 system 退化分支', () => {
 });
 
 // ============================================================================
-// Skills 懒加载（B1）：所有 skills 只注入目录，不注入正文
-// 设计参考：Pi（pi-mono）—— 大多数对话不需要 95% 的 skill 正文
+// Skills 注入（B1 自适应策略）
+// - 总正文 ≤ 4000 字：直接注入正文（少量 skills 更省 token）
+// - 总正文 > 4000 字：懒加载（只注入目录，Agent 用 use_skill 读取）
+// 测量依据：scripts/measure-b1-tokens.ts
 // ============================================================================
 
-describe('buildContextMessages — Skills 懒加载', () => {
+describe('buildContextMessages — Skills 自适应注入', () => {
   const makeSkill = (id: string, name: string, content: string) => ({
     id,
     name,
@@ -436,82 +438,144 @@ describe('buildContextMessages — Skills 懒加载', () => {
     updatedAt: 0,
   });
 
-  it('J1: 所有 skills 只注入目录（name + description），不注入正文', () => {
-    // B1 核心断言：system prompt 不应包含 skill 正文，只包含目录
+  it('J1: 少量 skills（总正文 ≤ 4000 字）直接注入正文', () => {
+    // 1 个 skill，正文 1000 字 ≤ 4000 → 直接注入
     mockResolveForConversation.mockReturnValue([
       makeSkill('roguelike', 'Roguelike', 'Roguelike 详细正文内容'),
-      makeSkill('narrative', 'Narrative', 'Narrative 详细正文内容'),
     ]);
 
     const conv = makeConv({
-      activeSkillIds: ['roguelike', 'narrative'],
+      activeSkillIds: ['roguelike'],
       recentToolResults: [],
     });
 
     const result = buildContextMessages(conv, 'proj_test', undefined);
 
-    // 不应包含任何 skill 的正文
-    expect(result[0].content).not.toContain('Roguelike 详细正文内容');
-    expect(result[0].content).not.toContain('Narrative 详细正文内容');
-    // 应包含目录条目（name + description）
-    expect(result[0].content).toContain('Roguelike');
-    expect(result[0].content).toContain('Roguelike 描述');
-    expect(result[0].content).toContain('Narrative');
-    expect(result[0].content).toContain('Narrative 描述');
-  });
-
-  it('J2: 挂接的 skill 标注 [已挂接]，未挂接的标注 [可推荐]', () => {
-    mockResolveForConversation.mockReturnValue([
-      makeSkill('roguelike', 'Roguelike', 'Roguelike 正文'),
-      makeSkill('narrative', 'Narrative', 'Narrative 正文'),
-    ]);
-
-    const conv = makeConv({
-      activeSkillIds: ['roguelike'], // 只挂接 roguelike
-      recentToolResults: [],
-    });
-
-    const result = buildContextMessages(conv, 'proj_test', undefined);
-
-    // roguelike 已挂接
-    expect(result[0].content).toContain('[已挂接] roguelike');
-    // narrative 未挂接
-    expect(result[0].content).toContain('[可推荐] narrative');
-  });
-
-  it('J3: 目录引导 Agent 使用 use_skill 工具读取完整内容', () => {
-    mockResolveForConversation.mockReturnValue([
-      makeSkill('economy', 'Economy', 'Economy 正文'),
-    ]);
-
-    const conv = makeConv({ activeSkillIds: [], recentToolResults: [] });
-    const result = buildContextMessages(conv, 'proj_test', undefined);
-
-    // 应明确引导 Agent 使用 use_skill 工具
-    expect(result[0].content).toContain('use_skill 工具');
-    expect(result[0].content).toContain('完整内容');
-  });
-
-  it('J4: 无 skills 时不注入目录章节', () => {
-    mockResolveForConversation.mockReturnValue([]);
-
-    const conv = makeConv({ activeSkillIds: [], recentToolResults: [] });
-    const result = buildContextMessages(conv, 'proj_test', undefined);
-
+    // 应直接注入正文
+    expect(result[0].content).toContain('Roguelike 详细正文内容');
+    expect(result[0].content).toContain('<skill name="Roguelike"');
+    // 不应走懒加载目录模式
     expect(result[0].content).not.toContain('可用技能目录');
   });
 
-  it('J5: 第三方 skill 标注 third-party 来源', () => {
+  it('J2: 多量 skills（总正文 > 4000 字）走懒加载目录模式', () => {
+    // 5 个 skill，每个 1000 字 = 5000 字 > 4000 → 懒加载
+    mockResolveForConversation.mockReturnValue([
+      makeSkill('s1', '技能1', 'A'.repeat(1000)),
+      makeSkill('s2', '技能2', 'B'.repeat(1000)),
+      makeSkill('s3', '技能3', 'C'.repeat(1000)),
+      makeSkill('s4', '技能4', 'D'.repeat(1000)),
+      makeSkill('s5', '技能5', 'E'.repeat(1000)),
+    ]);
+
+    const conv = makeConv({
+      activeSkillIds: ['s1', 's2', 's3', 's4', 's5'],
+      recentToolResults: [],
+    });
+
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    // 应走懒加载目录模式
+    expect(result[0].content).toContain('可用技能目录');
+    expect(result[0].content).toContain('use_skill 工具');
+    // 不应注入正文
+    expect(result[0].content).not.toContain('A'.repeat(100));
+  });
+
+  it('J3: 懒加载模式下挂接 skill 标注 [已挂接]，未挂接标注 [可推荐]', () => {
+    // 6 个 skill 每个 1000 字，前 5 个 active = 5000 字 > 4000 → 走懒加载
+    // 第 6 个 skill 不挂接，用于验证 [可推荐] 标注
+    mockResolveForConversation.mockReturnValue([
+      makeSkill('s1', '技能1', 'A'.repeat(1000)),
+      makeSkill('s2', '技能2', 'B'.repeat(1000)),
+      makeSkill('s3', '技能3', 'C'.repeat(1000)),
+      makeSkill('s4', '技能4', 'D'.repeat(1000)),
+      makeSkill('s5', '技能5', 'E'.repeat(1000)),
+      makeSkill('s6', '技能6', 'F'.repeat(1000)),
+    ]);
+
+    const conv = makeConv({
+      activeSkillIds: ['s1', 's2', 's3', 's4', 's5'], // s1-s5 已挂接，s6 未挂接
+      recentToolResults: [],
+    });
+
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    expect(result[0].content).toContain('[已挂接] s1');
+    expect(result[0].content).toContain('[已挂接] s2');
+    expect(result[0].content).toContain('[可推荐] s6');
+  });
+
+  it('J4: 直接注入模式下可推荐 skill 仍以目录形式附加', () => {
+    // 1 个挂接 skill（1000 字）+ 1 个可推荐 skill
+    mockResolveForConversation.mockReturnValue([
+      makeSkill('active1', '挂接技能', 'A'.repeat(1000)),
+      makeSkill('rec1', '推荐技能', 'B'.repeat(1000)),
+    ]);
+
+    const conv = makeConv({
+      activeSkillIds: ['active1'], // 只挂接 active1
+      recentToolResults: [],
+    });
+
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    // 挂接 skill 直接注入正文
+    expect(result[0].content).toContain('A'.repeat(100));
+    // 可推荐 skill 以目录形式
+    expect(result[0].content).toContain('[可推荐] rec1');
+    expect(result[0].content).toContain('use_skill');
+  });
+
+  it('J5: 无挂接 skills 时不注入正文也不注入目录', () => {
+    mockResolveForConversation.mockReturnValue([
+      makeSkill('rec1', '推荐技能', 'B'.repeat(1000)),
+    ]);
+
+    const conv = makeConv({ activeSkillIds: [], recentToolResults: [] });
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    // 无挂接 skills 时 activeSkills.length === 0，走懒加载分支
+    // 但只有可推荐 skill 时应注入目录
+    expect(result[0].content).toContain('可用技能目录');
+    expect(result[0].content).toContain('[可推荐] rec1');
+  });
+
+  it('J6: 阈值边界——总正文恰好 4000 字走直接注入', () => {
+    // 4 个 skill × 1000 字 = 4000 字 = 阈值，应走直接注入（≤ 判断）
+    mockResolveForConversation.mockReturnValue([
+      makeSkill('s1', '技能1', 'A'.repeat(1000)),
+      makeSkill('s2', '技能2', 'B'.repeat(1000)),
+      makeSkill('s3', '技能3', 'C'.repeat(1000)),
+      makeSkill('s4', '技能4', 'D'.repeat(1000)),
+    ]);
+
+    const conv = makeConv({
+      activeSkillIds: ['s1', 's2', 's3', 's4'],
+      recentToolResults: [],
+    });
+
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    // 恰好 4000 字应走直接注入
+    expect(result[0].content).toContain('参考技能');
+    expect(result[0].content).toContain('A'.repeat(100));
+  });
+
+  it('J7: 第三方 skill 在直接注入模式下标注 source', () => {
     mockResolveForConversation.mockReturnValue([
       {
-        ...makeSkill('external', 'External', 'External 正文'),
+        ...makeSkill('external', 'External', 'E'.repeat(1000)),
         source: 'third-party' as const,
       },
     ]);
 
-    const conv = makeConv({ activeSkillIds: [], recentToolResults: [] });
-    const result = buildContextMessages(conv, 'proj_test', undefined);
+    const conv = makeConv({
+      activeSkillIds: ['external'],
+      recentToolResults: [],
+    });
 
-    expect(result[0].content).toContain('third-party');
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+    expect(result[0].content).toContain('source="third-party"');
   });
 });

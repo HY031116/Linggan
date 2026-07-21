@@ -800,12 +800,15 @@ const registerUpdateProjectTool = (): void => {
 };
 
 /**
- * use_skill 工具（v2 自主激活能力 + B1 懒加载改造）
+ * use_skill 工具（v2 自主激活能力 + B1 自适应懒加载）
  *
  * Agent 在对话中调用此工具读取某个 skill 的完整内容：
  * 1. 当前轮次：skill 正文作为 tool result 返回，Agent 可立即参考使用
- * 2. 后续轮次：skill 被加入对话挂接集，system prompt 目录中标注 [已挂接]，提醒 Agent 持续可用
- *    （注意：B1 改造后不再每轮注入完整正文，Agent 如需正文需重新调用 use_skill）
+ * 2. 后续轮次：skill 被加入对话挂接集
+ *
+ * B1 自适应策略：
+ * - 少量 skills（总正文 ≤ 4000 字）：已直接注入 system prompt，Agent 无需调用 use_skill
+ * - 多量 skills（总正文 > 4000 字）：system prompt 只含目录，Agent 需调用 use_skill 读取正文
  *
  * 权限：归入 READ_ONLY_TOOLS，Ask/Edit 模式均可用（skill 内容是参考建议，不修改文档）
  *
@@ -816,12 +819,12 @@ const registerUseSkillTool = (): void => {
     definition: {
       name: 'use_skill',
       description:
-        '读取一个技能的完整内容。当你需要参考技能的详细指导时调用。每次调用返回完整正文，仅对当前轮次生效——后续轮次如需再次参考，请重新调用。调用后技能会被标记为已挂接，提醒你持续可用。',
+        '读取一个技能的完整内容。当系统提示的「可用技能目录」中某个技能与当前任务相关时调用。若 skill 正文已在「参考技能」章节中直接提供，则无需重复调用。调用后完整正文作为工具结果返回。',
       parameters: [
         {
           name: 'id',
           type: 'string',
-          description: '要读取的技能 ID（可在系统提示的"可用技能目录"中查看）',
+          description: '要读取的技能 ID（可在系统提示的「可用技能目录」中查看）',
           required: true,
         },
         {
