@@ -1559,6 +1559,17 @@ textarea {
   animation: none;
 }
 
+/* streamingMessage 内的 thought-card / reasoning-card 禁用 thoughtIn 入场动画：
+   flushRender 每次 token 到达都通过 outerHTML 重建 thinking 区域 DOM，
+   导致 thoughtIn 动画反复重置（opacity:0→1 + translateY(-4px)→0），
+   token 间隔 < 0.25s 时动画无法跑完，视觉上表现为持续闪烁。
+   stream-done 后 streamingMessage.removeAttribute('id')，转为历史消息，
+   此时 thoughtIn 动画正常播放（一次性入场）。历史回看同理。 */
+#streamingMessage .thought-card,
+#streamingMessage .reasoning-card {
+  animation: none;
+}
+
 .continue-btn {
   display: inline-flex;
   align-items: center;
