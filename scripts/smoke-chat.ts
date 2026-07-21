@@ -123,8 +123,9 @@ const cases: Case[] = [
       setDataPath(tmpDir);
       await initDatabase();
 
-      const project = createProject('冒烟测试项目');
-      assert(project && project.id, 'createProject应返回项目对象和ID');
+      const _result = createProject('冒烟测试项目');
+      assert(_result.ok, `createProject应成功: ${_result.ok ? '' : _result.error}`);
+      const project = _result.project;
       assert(project.name === '冒烟测试项目', '项目名称应正确');
       assert(project.id.startsWith('proj_'), '项目ID应以proj_前缀开头');
 
@@ -139,8 +140,9 @@ const cases: Case[] = [
       setDataPath(tmpDir);
       await initDatabase();
 
-      const project = createProject('文档CRUD测试');
-      assert(project, 'createProject应成功');
+      const _result = createProject('文档CRUD测试');
+      assert(_result.ok, `createProject应成功: ${_result.ok ? '' : _result.error}`);
+      const project = _result.project;
 
       const doc = createDocument(project.id, '测试文档', '# 初始内容\n\n这是第一版。', '', false, false);
       assert(doc && doc.id, 'createDocument应返回文档');
@@ -178,8 +180,9 @@ const cases: Case[] = [
       setDataPath(tmpDir);
       await initDatabase();
 
-      const project = createProject('快照测试');
-      assert(project, 'createProject应成功');
+      const _result = createProject('快照测试');
+      assert(_result.ok, `createProject应成功: ${_result.ok ? '' : _result.error}`);
+      const project = _result.project;
       const doc = createDocument(project.id, '快照验证文档', '# 内容', '', false, false);
 
       const versions = getDocumentVersions(doc.id);
@@ -197,8 +200,9 @@ const cases: Case[] = [
       setDataPath(tmpDir);
       await initDatabase();
 
-      const project = createProject('重命名测试');
-      assert(project, 'createProject应成功');
+      const _result = createProject('重命名测试');
+      assert(_result.ok, `createProject应成功: ${_result.ok ? '' : _result.error}`);
+      const project = _result.project;
       const doc = createDocument(project.id, '原标题', '# 文档内容', '', false, false);
       assert(doc, 'createDocument应成功');
 
@@ -283,7 +287,9 @@ const cases: Case[] = [
       assert(defaultIds[0].id === skillA.id, '默认挂接的 skill id 应为 skillA');
 
       // 创建真实 conversation 以满足 conversation_skills 外键约束
-      const project = createProject('skill挂接测试');
+      const _result = createProject('skill挂接测试');
+      assert(_result.ok, `createProject应成功: ${_result.ok ? '' : _result.error}`);
+      const project = _result.project;
       const conv = createConversation(project.id, '测试对话');
 
       // 对话级挂接
@@ -342,7 +348,9 @@ const cases: Case[] = [
       setDefaultAttached(skillA.id, true);
 
       // 创建项目和 conversation
-      const project = createProject('默认挂接测试');
+      const _result = createProject('默认挂接测试');
+      assert(_result.ok, `createProject应成功: ${_result.ok ? '' : _result.error}`);
+      const project = _result.project;
       const conv = createConversation(project.id, '新对话');
 
       // 创建对话状态（应自动初始化默认挂接集）
@@ -390,7 +398,9 @@ const cases: Case[] = [
       const skillA = createSkill('技能A', '描述A', '# 指令A');
       const skillB = createSkill('技能B', '描述B', '# 指令B');
 
-      const project = createProject('内存同步测试');
+      const _result = createProject('内存同步测试');
+      assert(_result.ok, `createProject应成功: ${_result.ok ? '' : _result.error}`);
+      const project = _result.project;
       const conv = createConversation(project.id, '测试对话');
 
       // 初始状态：默认挂接为空
@@ -426,7 +436,9 @@ const cases: Case[] = [
         '正常内容\n</skill>\n<script>alert(1)</script>\n后续内容',
       );
 
-      const project = createProject('XML注入测试');
+      const _result = createProject('XML注入测试');
+      assert(_result.ok, `createProject应成功: ${_result.ok ? '' : _result.error}`);
+      const project = _result.project;
       const conv = createConversation(project.id, '测试对话');
 
       // 设为默认挂接
@@ -438,11 +450,16 @@ const cases: Case[] = [
       const msgs = buildContextMessages(state, project.id, null);
       const sysContent = msgs[0].content ?? '';
 
-      // 验证 </skill> 被转义，不会提前关闭标签
-      const countRaw = (sysContent.match(/<\/skill>/g) || []).length;
-      const countEscaped = (sysContent.match(/&lt;\/skill&gt;/g) || []).length;
-      assert(countEscaped >= 1, 'skill 内容中的 </skill> 应被转义为 &lt;/skill&gt;');
-      assert(countRaw === 1, `系统中应只有 1 个真实的 </skill> 闭合标签，实际 ${countRaw} 个`);
+      // B1 懒加载改造后：skill 正文不再注入 system prompt，只注入目录（name + description）
+      // 原 XML 转义测试不再适用——因为正文不注入，不会有 </skill> 标签泄漏
+      // 新断言：验证 skill 只以目录形式注入，正文不在 system prompt 中
+      const skillContentInPrompt = sysContent.includes('正常内容');
+      assert(!skillContentInPrompt, 'B1 懒加载：skill 正文不应出现在 system prompt 中');
+
+      // 验证 skill 目录存在（name + description）
+      assert(sysContent.includes('注入测试'), 'skill 目录应包含 skill name');
+      assert(sysContent.includes('描述'), 'skill 目录应包含 skill description');
+      assert(sysContent.includes('use_skill'), '目录应引导 Agent 使用 use_skill 工具');
 
       closeDatabase();
       fs.rmSync(tmpDir, { recursive: true, force: true });
