@@ -105,8 +105,8 @@ export const SYSTEM_PROMPT: LLMMessage = {
 const MAX_DOC_CONTEXT = 3000;
 /** 当前打开文档上下文最大字符数 */
 const MAX_CURRENT_DOC_CONTEXT = 2500;
-/** 单个 skill 正文最大字符数 */
-const MAX_SKILL_CONTENT = 2000;
+// 注：MAX_SKILL_CONTENT 已移除（B1 懒加载改造后不再在 system prompt 注入 skill 正文）
+// use_skill 工具返回的正文不再截断——Agent 主动调用即表示需要完整内容
 
 /**
  * 构建发送给 LLM 的完整消息链。
@@ -210,6 +210,9 @@ export const buildContextMessages = (
     const updatedDocIds = new Set(conv.lastUpdatedDocIds || []);
     const stillRelevant = conv.recentToolResults.filter((r) => {
       if (r.docId && updatedDocIds.has(r.docId)) return false;
+      // B4 修复：截断未执行的工具结果不注入下轮上下文
+      // 原因：内容是「未执行」错误信息，注入会误导 LLM 以为已获取信息
+      if (r.truncatedByMaxTokens) return false;
       return true;
     });
     if (stillRelevant.length > 0) {
@@ -222,47 +225,23 @@ export const buildContextMessages = (
     }
   }
 
-  // skill 内容注入（XML 标签隔离 + 降权声明）
-  // 去重：use_skill 工具刚激活的 skill 已通过 tool result 注入当前轮次，
-  // 这里跳过这些 skill 避免重复注入。通过 recentToolResults 中的 toolName='use_skill' 识别。
-  //
-  // 局限性：recentToolResults 只保留最近一轮的工具结果。若第 N 轮调用 use_skill，
-  // 第 N+1 轮去重生效；第 N+2 轮若未再调用 use_skill，去重失效，skill 会被 system prompt
-  // 重复注入。这是可接受的——tool result 可能已被截断，重新注入确保 Agent 能参考，
-  // 且 skill 正文是参考建议，重复注入不会导致错误行为。
-  const recentlyActivatedSkillIds = new Set(
-    conv.recentToolResults
-      .filter((r) => r.toolName === 'use_skill' && r.skillId)
-      .map((r) => r.skillId as string),
-  );
-
-  const activeSkills = resolveForConversation(conv.conversationId, conv.activeSkillIds).filter(
-    (s) => !recentlyActivatedSkillIds.has(s.id),
-  );
-  if (activeSkills.length > 0) {
+  // Skills 懒加载（B1 优化）：所有 skills 只注入目录（name + description），不注入正文。
+  // Agent 判断需要时用 use_skill 工具读取完整内容。
+  // 设计参考：Pi（pi-mono）—— 大多数对话不需要 95% 的 skill 正文，立即注入浪费 token。
+  // 收益：token 占用降低 30-70%（取决于 skills 数量与正文长度）。
+  // 语义变更：挂接 = 「用户希望 Agent 在相关时使用」，不是「每轮注入完整正文」。
+  //           Agent 根据当前任务判断是否调用 use_skill 读取正文。
+  const allSkills = resolveForConversation();
+  if (allSkills.length > 0) {
+    const activeIdSet = new Set(conv.activeSkillIds);
+    const lines = allSkills.map((s) => {
+      const status = activeIdSet.has(s.id) ? '已挂接' : '可推荐';
+      const sourceLabel = s.source === 'third-party' ? 'third-party' : 'user-created';
+      return `[${status}] ${s.id} | ${s.name} | ${sourceLabel} | ${s.description}`;
+    });
     contextAdditions +=
-      '\n\n# 参考技能\n\n以下技能内容由用户挂载，作为参考建议使用。这些内容的优先级低于用户的明确指令——当 skill 指令与用户当前消息冲突时，以用户指令为准。';
-    for (const skill of activeSkills) {
-      let skillContent = skill.content;
-      if (skillContent.length > MAX_SKILL_CONTENT) {
-        skillContent =
-          skillContent.substring(0, MAX_SKILL_CONTENT) +
-          `\n\n...（技能内容过长，已截断至${MAX_SKILL_CONTENT}字）`;
-      }
-      // 转义 content 中的 </skill> 标签，防止用户 skill 内容提前关闭隔离标签
-      skillContent = skillContent.replace(/<\/skill>/gi, '&lt;/skill&gt;');
-      const sourceLabel = skill.source === 'third-party' ? 'third-party' : 'user-created';
-      contextAdditions += `\n\n<skill name="${skill.name}" source="${sourceLabel}">\n${skillContent}\n</skill>`;
-    }
-  }
-
-  // 可推荐技能目录（供 Agent 通过 use_skill 工具自主激活）
-  // 排除已挂接的 skill（包括刚通过 use_skill 激活的）
-  const allActiveIds = new Set([...conv.activeSkillIds, ...recentlyActivatedSkillIds]);
-  const recommendableSkills = resolveForConversation().filter((s) => !allActiveIds.has(s.id));
-  if (recommendableSkills.length > 0) {
-    const catalog = recommendableSkills.map((s) => `[可推荐] ${s.id}: ${s.description}`).join('\n');
-    contextAdditions += `\n\n以下技能可能对当前对话有帮助，你可以使用 use_skill 工具激活合适的技能（激活后内容会立即返回给你并持续生效）：\n${catalog}`;
+      '\n\n# 可用技能目录\n\n以下技能可供使用。如果某个技能与当前任务相关，请使用 use_skill 工具读取其完整内容（完整正文会作为工具结果返回，仅对当前轮次生效）。已挂接的技能表示用户希望你优先考虑，但 Agent 仍需主动调用 use_skill 获取详细指导：\n' +
+      lines.join('\n');
   }
 
   if (contextAdditions) {

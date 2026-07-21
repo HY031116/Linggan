@@ -26,7 +26,14 @@ export interface ConversationState {
   abortController: AbortController | null;
   lastCreatedDocId: string | null;
   lastUpdatedDocIds: string[];
-  recentToolResults: Array<{ toolName: string; docId?: string; skillId?: string; content: string }>;
+  recentToolResults: Array<{
+    toolName: string;
+    docId?: string;
+    skillId?: string;
+    content: string;
+    /** B4: 标记为 max_tokens 截断未执行的结果，chat-context.ts 据此跳过下轮注入 */
+    truncatedByMaxTokens?: boolean;
+  }>;
   /** 对话级挂接的 skill ID 列表 */
   activeSkillIds: string[];
 }

@@ -23,6 +23,8 @@ vi.mock('../src/agents/tools.js', () => ({
     { type: 'function', function: { name: 'search_docs', description: 'search', parameters: { type: 'object', properties: {} } } },
   ],
   executeToolCall: mockExecuteToolCall,
+  // B5: mock getTool 返回 undefined（默认 parallel 执行模式）
+  getTool: () => undefined,
   READ_ONLY_TOOLS: new Set(['search_docs']),
   WRITE_TOOLS: new Set(),
 }));
@@ -276,5 +278,115 @@ describe('runAgentStream — ReAct thought 流式回调', () => {
     expect(persistedMessages[0].role).toBe('assistant');
     expect(persistedMessages[0].tool_calls).toBeDefined();
     expect(result.content).toBe('最终回答');
+  });
+
+  it('T6: finishReason === "length" 时工具调用不执行，返回错误结果让 LLM 重试', async () => {
+    // B4 安全保护：max_tokens 截断时，tool_call arguments 可能不完整（即使 JSON 解析成功），
+    // 不应执行工具，而是为每个 tool_call 生成错误结果，让 LLM 重新发起完整调用。
+    let callCount = 0;
+    mockChatStream.mockImplementation(async (msgs, onToken, opts) => {
+      callCount++;
+      if (callCount === 1) {
+        // 第一轮：max_tokens 截断 + 有 tool_calls（模拟 edit_document 带 doc_id，验证 S1 修复）
+        onToken('我修改文档');
+        opts.onToolCallStart?.({ index: 0, id: 'call_trunc', name: 'edit_document' });
+        opts.onToolCallReady?.({
+          index: 0,
+          id: 'call_trunc',
+          name: 'edit_document',
+          arguments: { doc_id: 'doc_abc', old_text: '可能被截断' },
+        });
+        return {
+          content: '我修改文档',
+          tool_calls: [
+            {
+              id: 'call_trunc',
+              type: 'function' as const,
+              function: {
+                name: 'edit_document',
+                arguments: '{"doc_id":"doc_abc","old_text":"可能被截断"}',
+              },
+            },
+          ],
+          finishReason: 'length' as const,
+        };
+      }
+      // 第二轮：LLM 看到错误结果后重新发起，正常返回
+      return simulateStream(onToken, opts, '重试后的最终回答', []);
+    });
+
+    mockExecuteToolCall.mockResolvedValue({
+      content: '不应被调用',
+      toolName: 'edit_document',
+    });
+
+    const phases: Array<{ phase: string; toolName?: string; toolData?: Record<string, unknown> }> = [];
+    const persistedMessages: LLMMessage[] = [];
+    const result = await runAgentStream(
+      [{ role: 'user', content: 'hi' }],
+      makeContext(),
+      () => {},
+      {
+        maxIterations: 5,
+        onPersistMessage: (msg) => persistedMessages.push(msg),
+      },
+      (status) => phases.push(status),
+    );
+
+    // 关键断言：executeToolCall 绝不应被调用（工具未执行）
+    expect(mockExecuteToolCall).not.toHaveBeenCalled();
+
+    // 应触发 tool_call 事件，但带 success=false + error 标记
+    const toolCallEvents = phases.filter((p) => p.phase === 'tool_call');
+    expect(toolCallEvents.length).toBe(1);
+    expect(toolCallEvents[0].toolData?.success).toBe(false);
+    expect(toolCallEvents[0].toolData?.error).toBe('truncated_by_max_tokens');
+
+    // S1 修复验证：toolData 应包含 documentId，让前端能清理 ai-updating 状态
+    expect(toolCallEvents[0].toolData?.documentId).toBe('doc_abc');
+
+    // 应持久化 assistant + tool 错误结果（保持跨轮次上下文完整）
+    const persistedTool = persistedMessages.find((m) => m.role === 'tool');
+    expect(persistedTool).toBeDefined();
+    expect(persistedTool?.tool_call_id).toBe('call_trunc');
+    expect(persistedTool?.content).toContain('未执行');
+    expect(persistedTool?.content).toContain('max_tokens');
+
+    // LLM 应看到错误结果后重试，最终正常回答
+    expect(result.content).toBe('重试后的最终回答');
+
+    // I4 修复验证：toolResults 应标记 truncatedByMaxTokens，让 chat-context.ts 下轮过滤掉
+    expect(result.toolResults.length).toBeGreaterThan(0);
+    const truncatedEntry = result.toolResults[0];
+    expect(truncatedEntry.truncatedByMaxTokens).toBe(true);
+  });
+
+  it('T7: finishReason === "length" 但无 tool_calls 时走正常回答路径', async () => {
+    // B4 边界用例：max_tokens 截断但 LLM 没有发起任何工具调用（纯文本截断）
+    // 此时应走「无工具调用」分支，不应触发截断保护逻辑
+    mockChatStream.mockImplementation(async (msgs, onToken, opts) => {
+      onToken('这是被 max_tokens 截断的回答');
+      return {
+        content: '这是被 max_tokens 截断的回答',
+        tool_calls: [],
+        finishReason: 'length' as const,
+      };
+    });
+
+    const phases: string[] = [];
+    const result = await runAgentStream(
+      [{ role: 'user', content: 'hi' }],
+      makeContext(),
+      () => {},
+      { maxIterations: 3 },
+      (status) => phases.push(status.phase),
+    );
+
+    // 无 tool_calls 时不应进入截断保护分支
+    // 应直接走 responding 路径
+    expect(phases).toContain('responding');
+    expect(phases).not.toContain('tool_call');
+    expect(mockExecuteToolCall).not.toHaveBeenCalled();
+    expect(result.content).toBe('这是被 max_tokens 截断的回答');
   });
 });

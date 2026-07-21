@@ -2,6 +2,7 @@ import { getLLMProvider, LLMMessage, FinishReason } from '../services/llm.js';
 import {
   toolsToFunctionSchema,
   executeToolCall,
+  getTool,
   AgentContext,
   READ_ONLY_TOOLS,
   WRITE_TOOLS,
@@ -187,16 +188,6 @@ export const runAgentStream = async (
       number,
       { id: string; name: string; arguments?: Record<string, unknown> }
     >();
-    const toolExecutions = new Map<
-      number,
-      Promise<{
-        tcId: string;
-        name: string;
-        content: string;
-        cachedEntry: { toolName: string; docId?: string; skillId?: string; content: string };
-        toolData: Record<string, unknown>;
-      }>
-    >();
 
     const executeSingleTool = async (
       tcId: string,
@@ -301,13 +292,13 @@ export const runAgentStream = async (
         usedTools.push(name);
       },
       onToolCallReady: ({ index, id, name, arguments: tcArgs }) => {
+        // 安全保护：不在此处立即启动工具执行。
+        // 原因：max_tokens 截断时 tool_call arguments 可能不完整，立即执行会用截断参数触发危险操作（如 edit_document 匹配错位置）。
+        // 改为只收集 toolDefs，等流式完全结束后根据 finishReason 统一决定执行还是失败。
         const def = toolDefs.get(index);
         if (def) def.arguments = tcArgs;
-        if (toolExecutions.has(index)) return;
         const startData: Record<string, unknown> = { name, arguments: tcArgs };
         onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
-        const execPromise = executeSingleTool(id, name, tcArgs);
-        toolExecutions.set(index, execPromise);
       },
     });
 
@@ -372,9 +363,98 @@ export const runAgentStream = async (
       break;
     }
 
-    // 延迟持久化：先执行所有工具，全部成功后再一起持久化 assistant+tool 消息。
-    // 这样若工具执行失败或被中断，不会留下孤立的 assistant tool_calls（会导致下一轮 API 400）。
-    const allResults = await Promise.all(orderedIndices.map((idx) => toolExecutions.get(idx)!));
+    // 流式已结束，finishReason 已知。根据 finishReason 决定是否执行工具。
+    // 安全保护：finishReason === 'length' 表示 LLM 输出被 max_tokens 截断，
+    // 此时所有 tool_call 的 arguments 可能不完整（即使 JSON 解析成功也可能是截断的完整片段），
+    // 不应执行任何工具，而是为每个 tool_call 生成错误结果，让 LLM 重新发起完整调用。
+    if (streamFinishReason === 'length' && orderedIndices.length > 0) {
+      logger.warn(
+        { toolCallCount: orderedIndices.length, finishReason: streamFinishReason },
+        'LLM 输出因 max_tokens 截断，所有工具调用参数可能不完整，跳过执行并返回错误结果',
+      );
+      const truncatedResults = orderedIndices.map((idx) => {
+        const def = toolDefs.get(idx)!;
+        const errorContent = `工具调用 "${def.name}" 未执行：LLM 输出达到 max_tokens 限制，参数可能被截断。请重新发起工具调用并提供完整参数。`;
+        const toolData: Record<string, unknown> = {
+          name: def.name,
+          arguments: def.arguments || {},
+          success: false,
+          error: 'truncated_by_max_tokens',
+        };
+        // S1 修复：从截断的参数中提取 doc_id，让前端能清理 ai-updating 状态
+        // 没有则前端不做额外清理（如 search_docs 这类只读工具本就不触发 ai-updating）
+        const argsDocId = def.arguments?.doc_id as string | undefined;
+        if (argsDocId) {
+          toolData.documentId = argsDocId;
+        }
+        // 通知前端工具执行失败（替代正常的 tool_call 事件）
+        onStatus?.({
+          phase: 'tool_call',
+          toolName: def.name,
+          toolId: def.id,
+          toolResult: errorContent,
+          toolData,
+        });
+        return {
+          tcId: def.id,
+          name: def.name,
+          content: errorContent,
+          cachedEntry: {
+            toolName: def.name,
+            docId: argsDocId, // 保留 docId 以便前端和上下文识别
+            content: errorContent,
+            // 标记为截断未执行，让 chat-context.ts 过滤掉不注入下轮上下文
+            truncatedByMaxTokens: true,
+          },
+          toolData,
+        };
+      });
+      // 持久化 assistant + tool 消息（保持跨轮次上下文完整）
+      onPersistMessage?.(assistantMsg);
+      for (const r of truncatedResults) {
+        const toolMsg: LLMMessage = {
+          role: 'tool',
+          tool_call_id: r.tcId,
+          content: r.content,
+        };
+        agentMessages.push(toolMsg);
+        onPersistMessage?.(toolMsg);
+        toolResults.push(r.cachedEntry);
+      }
+      // 继续 ReAct 循环，让 LLM 看到错误结果后重新发起完整工具调用
+      continue;
+    }
+
+    // 正常路径：启动并执行所有工具
+    // B5: 根据工具的 executionMode 决定并行/串行
+    // - 若任一工具声明 sequential，则整轮串行执行（简化实现，避免混合调度复杂度）
+    // - 否则全部并行执行（保持当前行为）
+    // 设计参考：Pi（pi-mono）的 toolExecution: 'sequential' | 'parallel' + 工具级覆盖
+    const hasSequential = orderedIndices.some((idx) => {
+      const def = toolDefs.get(idx)!;
+      return getTool(def.name)?.executionMode === 'sequential';
+    });
+
+    let allResults: Awaited<ReturnType<typeof executeSingleTool>>[];
+    if (hasSequential) {
+      logger.debug(
+        { toolCount: orderedIndices.length },
+        '检测到 sequential 工具，整轮按顺序串行执行',
+      );
+      allResults = [];
+      for (const idx of orderedIndices) {
+        const def = toolDefs.get(idx)!;
+        const result = await executeSingleTool(def.id, def.name, def.arguments || {});
+        allResults.push(result);
+      }
+    } else {
+      // 并行执行（保持当前行为）
+      const execPromises = orderedIndices.map((idx) => {
+        const def = toolDefs.get(idx)!;
+        return executeSingleTool(def.id, def.name, def.arguments || {});
+      });
+      allResults = await Promise.all(execPromises);
+    }
 
     // 所有工具结果就绪，原子化持久化整组消息
     onPersistMessage?.(assistantMsg);

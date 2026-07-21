@@ -107,10 +107,11 @@ describe('use_skill 工具注册', () => {
     expect(params.required).not.toContain('reason');
   });
 
-  it('description 提及激活与持续生效', () => {
+  it('description 提及读取与轮次生效', () => {
+    // B1 懒加载改造后：use_skill 语义从「激活后持续生效」改为「读取完整内容，仅当前轮次生效」
     const schemas = toolsToFunctionSchema(['use_skill']);
-    expect(schemas[0].function.description).toContain('激活');
-    expect(schemas[0].function.description).toContain('持续生效');
+    expect(schemas[0].function.description).toContain('读取');
+    expect(schemas[0].function.description).toContain('当前轮次生效');
   });
 });
 

@@ -419,10 +419,11 @@ describe('buildContextMessages — 无 system 退化分支', () => {
 });
 
 // ============================================================================
-// use_skill 去重：recentToolResults 含 use_skill 时跳过 system prompt 注入
+// Skills 懒加载（B1）：所有 skills 只注入目录，不注入正文
+// 设计参考：Pi（pi-mono）—— 大多数对话不需要 95% 的 skill 正文
 // ============================================================================
 
-describe('buildContextMessages — use_skill 去重', () => {
+describe('buildContextMessages — Skills 懒加载', () => {
   const makeSkill = (id: string, name: string, content: string) => ({
     id,
     name,
@@ -435,102 +436,82 @@ describe('buildContextMessages — use_skill 去重', () => {
     updatedAt: 0,
   });
 
-  it('J1: recentToolResults 含 use_skill 结果时，system prompt 不重复注入该 skill', () => {
-    // resolveForConversation 返回两个 skill（模拟挂接集中有两个）
+  it('J1: 所有 skills 只注入目录（name + description），不注入正文', () => {
+    // B1 核心断言：system prompt 不应包含 skill 正文，只包含目录
     mockResolveForConversation.mockReturnValue([
-      makeSkill('roguelike', 'Roguelike', 'Roguelike 正文'),
-      makeSkill('narrative', 'Narrative', 'Narrative 正文'),
+      makeSkill('roguelike', 'Roguelike', 'Roguelike 详细正文内容'),
+      makeSkill('narrative', 'Narrative', 'Narrative 详细正文内容'),
     ]);
 
     const conv = makeConv({
       activeSkillIds: ['roguelike', 'narrative'],
-      // roguelike 已通过 use_skill 工具注入当前轮次
-      recentToolResults: [
-        { toolName: 'use_skill', skillId: 'roguelike', content: '已激活技能' },
-      ],
-    });
-
-    const result = buildContextMessages(conv, 'proj_test', undefined);
-
-    // roguelike 应被跳过（已在 tool result 中）
-    expect(result[0].content).not.toContain('Roguelike 正文');
-    // narrative 应正常注入
-    expect(result[0].content).toContain('Narrative 正文');
-  });
-
-  it('J2: 无 use_skill 工具结果时，所有挂接 skill 正常注入', () => {
-    mockResolveForConversation.mockReturnValue([
-      makeSkill('roguelike', 'Roguelike', 'Roguelike 正文'),
-    ]);
-
-    const conv = makeConv({
-      activeSkillIds: ['roguelike'],
       recentToolResults: [],
     });
 
     const result = buildContextMessages(conv, 'proj_test', undefined);
-    expect(result[0].content).toContain('Roguelike 正文');
+
+    // 不应包含任何 skill 的正文
+    expect(result[0].content).not.toContain('Roguelike 详细正文内容');
+    expect(result[0].content).not.toContain('Narrative 详细正文内容');
+    // 应包含目录条目（name + description）
+    expect(result[0].content).toContain('Roguelike');
+    expect(result[0].content).toContain('Roguelike 描述');
+    expect(result[0].content).toContain('Narrative');
+    expect(result[0].content).toContain('Narrative 描述');
   });
 
-  it('J3: use_skill 结果中的 skillId 为空时不影响注入', () => {
+  it('J2: 挂接的 skill 标注 [已挂接]，未挂接的标注 [可推荐]', () => {
     mockResolveForConversation.mockReturnValue([
       makeSkill('roguelike', 'Roguelike', 'Roguelike 正文'),
+      makeSkill('narrative', 'Narrative', 'Narrative 正文'),
     ]);
 
     const conv = makeConv({
-      activeSkillIds: ['roguelike'],
-      // skillId 缺失（异常情况），不应误判跳过
-      recentToolResults: [{ toolName: 'use_skill', content: '已激活技能' }],
+      activeSkillIds: ['roguelike'], // 只挂接 roguelike
+      recentToolResults: [],
     });
 
     const result = buildContextMessages(conv, 'proj_test', undefined);
-    // skillId 缺失，不应被跳过
-    expect(result[0].content).toContain('Roguelike 正文');
+
+    // roguelike 已挂接
+    expect(result[0].content).toContain('[已挂接] roguelike');
+    // narrative 未挂接
+    expect(result[0].content).toContain('[可推荐] narrative');
   });
 
-  it('J4: 可推荐目录排除已通过 use_skill 激活的 skill', () => {
-    // 第一次调用返回 active skills，第二次调用（无参）返回全部 skill 用于推荐目录
-    const activeSkills = [makeSkill('roguelike', 'Roguelike', 'Roguelike 正文')];
-    const allSkills = [
-      ...activeSkills,
-      makeSkill('narrative', 'Narrative', 'Narrative 正文'),
+  it('J3: 目录引导 Agent 使用 use_skill 工具读取完整内容', () => {
+    mockResolveForConversation.mockReturnValue([
       makeSkill('economy', 'Economy', 'Economy 正文'),
-    ];
-    mockResolveForConversation.mockImplementation((_convId?: string, _activeIds?: string[]) => {
-      // 无参调用（用于可推荐目录）返回全部
-      if (!_convId && !_activeIds) return allSkills;
-      // 有参调用返回 active
-      return activeSkills;
-    });
+    ]);
 
-    const conv = makeConv({
-      activeSkillIds: ['roguelike'],
-      // narrative 刚通过 use_skill 激活
-      recentToolResults: [
-        { toolName: 'use_skill', skillId: 'narrative', content: '已激活' },
-      ],
-    });
-
+    const conv = makeConv({ activeSkillIds: [], recentToolResults: [] });
     const result = buildContextMessages(conv, 'proj_test', undefined);
 
-    // 可推荐目录中应排除 roguelike（已挂接）和 narrative（刚激活）
-    // 仅剩 economy
-    expect(result[0].content).toContain('[可推荐] economy');
-    expect(result[0].content).not.toContain('[可推荐] roguelike');
-    expect(result[0].content).not.toContain('[可推荐] narrative');
+    // 应明确引导 Agent 使用 use_skill 工具
+    expect(result[0].content).toContain('use_skill 工具');
+    expect(result[0].content).toContain('完整内容');
   });
 
-  it('J5: use_skill 激活后可推荐目录文案引导 Agent 使用 use_skill 工具', () => {
-    mockResolveForConversation.mockImplementation((_convId?: string, _activeIds?: string[]) => {
-      if (!_convId && !_activeIds) {
-        return [makeSkill('economy', 'Economy', 'Economy 正文')];
-      }
-      return [];
-    });
+  it('J4: 无 skills 时不注入目录章节', () => {
+    mockResolveForConversation.mockReturnValue([]);
 
-    const conv = makeConv({ activeSkillIds: [] });
+    const conv = makeConv({ activeSkillIds: [], recentToolResults: [] });
     const result = buildContextMessages(conv, 'proj_test', undefined);
 
-    expect(result[0].content).toContain('use_skill 工具');
+    expect(result[0].content).not.toContain('可用技能目录');
+  });
+
+  it('J5: 第三方 skill 标注 third-party 来源', () => {
+    mockResolveForConversation.mockReturnValue([
+      {
+        ...makeSkill('external', 'External', 'External 正文'),
+        source: 'third-party' as const,
+      },
+    ]);
+
+    const conv = makeConv({ activeSkillIds: [], recentToolResults: [] });
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    expect(result[0].content).toContain('third-party');
   });
 });

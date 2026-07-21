@@ -65,6 +65,15 @@ export interface Tool {
   definition: AgentToolDefinition;
   handler: ToolHandler;
   paramSchema?: ZodSchema;
+  /**
+   * 工具执行模式（B5 借鉴 Pi 设计）：
+   * - 'parallel'（默认）：与其他工具并行执行，适合无副作用的读工具
+   * - 'sequential'：按 LLM 输出顺序串行执行，适合有副作用的写工具（如多个 edit_document 编辑同一文档）
+   *
+   * 注意：当前实现下，若一轮内所有工具都是 parallel 则整体并行；若有任一工具声明 sequential，
+   * 则整轮工具按顺序串行执行（简化实现，避免混合并行的复杂调度）。
+   */
+  executionMode?: 'sequential' | 'parallel';
 }
 
 export interface AgentContext {
@@ -83,6 +92,13 @@ export const registerTool = (tool: Tool): void => {
 
 export const getAllTools = (): Tool[] => {
   return Array.from(tools.values());
+};
+
+/**
+ * 获取单个工具（B5：用于查询 executionMode 等元信息）
+ */
+export const getTool = (name: string): Tool | undefined => {
+  return tools.get(name);
 };
 
 export const resetTools = (): void => {
