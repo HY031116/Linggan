@@ -1551,28 +1551,20 @@ textarea {
 }
 
 /* thought-card / reasoning-card 内的 cursor 不参与 blink 动画：
-   flushRender 每次 thought-token 到达都重建 thinking 区域 DOM，
-   导致动画重置，cursor 永远处于 opacity:1 状态，视觉上"一直闪烁"。
+   flushRender 增量更新时 cursor 随 body innerHTML 重建，
+   blink-cursor 动画重置导致视觉异常。
    thought 文本在增长本身就是"正在思考"的指示，cursor 在此处改为静态显示。 */
 .thought-card .streaming-cursor,
 .reasoning-card .streaming-cursor {
   animation: none;
 }
 
-/* streamingMessage 内的 thought-card / reasoning-card / message-thinking / tool-step
-   禁用一次性入场动画：
-   flushRender 每次 token 到达都通过 outerHTML 重建 thinking 区域 DOM，
-   导致动画反复重置（thoughtIn / msgFadeIn / toolStepIn，0.2-0.25s），
-   token 间隔 < 动画时长时无法跑完，视觉上表现为持续闪烁。
-   stream-done 后 streamingMessage.removeAttribute('id')，转为历史消息，
-   此时动画正常播放（一次性入场）。历史回看同理。
-   注意：不要用 #streamingMessage * 通配，否则会关掉 .spinner 的 spin 动画。 */
-#streamingMessage .message-thinking,
-#streamingMessage .thought-card,
-#streamingMessage .reasoning-card,
-#streamingMessage .tool-step {
-  animation: none;
-}
+/* 注：流式期间禁用入场动画的 #streamingMessage 选择器规则已移除。
+   flushRender 已重构为增量更新（按 data-round 定位现有元素，只更新 body 文本），
+   .message-thinking / .thought-card / .reasoning-card / .tool-step 只在首次创建时
+   播放入场动画（msgFadeIn / thoughtIn / toolStepIn），后续 token 到达不重建 DOM，
+   动画自然不重置。stream-done 后无重建，无动画触发。
+   历史回看（addChatMessage 创建的元素）动画正常播放。 */
 
 .continue-btn {
   display: inline-flex;

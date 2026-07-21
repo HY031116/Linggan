@@ -644,7 +644,7 @@ function addChatMessage(role, content, sourceRefs = [], isError = false, retryTe
           done: true,
         };
       });
-      const toolStepsHtml = buildRoundToolStepsHtml(historyToolSteps, false);
+      const toolStepsHtml = buildRoundToolStepsHtml(historyToolSteps, false, roundIndex);
       const thinkingHtml = thoughtHtml + toolStepsHtml;
       if (!thinkingHtml) return; // 既无 thought 也无 tool 步骤，跳过
       div.innerHTML = `
@@ -780,26 +780,32 @@ function flushRender() {
   const streamingMsg = $('streamingMessage');
   if (!streamingMsg) return;
   const bubble = streamingMsg.querySelector('.message-bubble');
-  const thinking = streamingMsg.querySelector('.message-thinking');
+  let thinking = streamingMsg.querySelector('.message-thinking');
 
-  const thinkingHtml = buildThinkingAreaHtml();
+  // 首次创建 .message-thinking 容器（addTypingIndicator 已创建，此处防御性兜底）
+  if (!thinking) {
+    bubble.insertAdjacentHTML('beforebegin', '<div class="message-thinking" style="display:flex;"></div>');
+    thinking = streamingMsg.querySelector('.message-thinking');
+  }
+
+  // 增量同步各部分：只更新需要变化的节点，不整体重建 DOM
+  // 这保证了入场动画（msgFadeIn / thoughtIn / toolStepIn）只在首次创建时播放
+  syncReasoningCard(thinking);
+  syncReactRounds(thinking);
+  syncThinkingIndicator(thinking);
+
+  // thinking 容器显示状态
+  const hasThinkingContent = reasoningContent || reactRounds.length > 0;
+  thinking.style.display = hasThinkingContent ? 'flex' : 'none';
+
+  // message-bubble 内容（保持原样重建，bubble 是简单容器无入场动画）
   const hasContent = fullResponse && fullResponse.length > 0;
-
   let contentInner = '';
   if (hasContent) {
     contentInner = renderMarkdown(fullResponse);
     if (!isStreamingDone) {
       contentInner += '<span class="streaming-cursor"></span>';
     }
-  }
-
-  // 重建 message-thinking 容器（thought-cards + tool-steps + 等待指示器）
-  const newThinkingHtml = `<div class="message-thinking" style="display:${thinkingHtml ? 'flex' : 'none'};">${thinkingHtml}</div>`;
-  if (thinking) {
-    thinking.outerHTML = newThinkingHtml;
-  } else {
-    // 首次渲染时 message-thinking 可能不存在，插入到 bubble 之前
-    bubble.insertAdjacentHTML('beforebegin', newThinkingHtml);
   }
   if (bubble) {
     bubble.innerHTML = contentInner;
@@ -812,40 +818,183 @@ function flushRender() {
 }
 
 /**
- * 构建 thinking 区域 HTML：reasoning-card（如有）+ 遍历 reactRounds 交替渲染 thought-card + tool-steps
- * 无 round 且无内容时显示等待指示器（跳点）
+ * 增量同步 reasoning-card：首次创建时播放 thoughtIn 动画，后续只更新 body 文本
+ * 折叠状态自然保持（不重建 DOM，class 不丢）
  */
-function buildThinkingAreaHtml() {
-  let html = '';
+function syncReasoningCard(thinking) {
+  const card = thinking.querySelector(':scope > .reasoning-card');
 
-  // 推理模型原生思考链（reasoning_content）：优先显示在所有 ReAct Round 之前
-  if (reasoningContent) {
-    html += buildReasoningCardHtml();
+  if (!reasoningContent) {
+    if (card) card.remove();
+    return;
   }
 
-  for (let i = 0; i < reactRounds.length; i++) {
-    const round = reactRounds[i];
-    const isLastRound = i === reactRounds.length - 1;
-    const roundTools = toolSteps.filter((s) => round.toolIds.includes(s.id));
+  if (!card) {
+    // 首次创建：插入到 thinking 最前面（reasoning-card 优先显示）
+    thinking.insertAdjacentHTML('afterbegin', buildReasoningCardHtml());
+    return;
+  }
 
-    // thought-card（仅当有思考文本时渲染）
-    if (round.thought) {
-      html += buildThoughtCardHtml(round, i);
+  // 已存在：只更新 body 内容（保留折叠状态、不重置动画）
+  const body = card.querySelector('.reasoning-card-body');
+  const bodyHtml = isStreamingDone
+    ? renderMarkdown(reasoningContent)
+    : escapeHtml(reasoningContent) + '<span class="streaming-cursor"></span>';
+  body.innerHTML = bodyHtml;
+}
+
+/**
+ * 增量同步所有 ReAct Rounds 的 thought-card 和 tool-steps
+ * 按 data-round 定位现有元素，新 round 才创建 DOM，老 round 只更新内容
+ */
+function syncReactRounds(thinking) {
+  // 移除多余的 thought-card / tool-steps（防御性，正常不会发生）
+  const allCards = thinking.querySelectorAll(':scope > .thought-card');
+  if (allCards.length > reactRounds.length) {
+    for (let i = reactRounds.length; i < allCards.length; i++) {
+      const card = allCards[i];
+      const round = parseInt(card.dataset.round || '0', 10);
+      card.remove();
+      const steps = thinking.querySelector(`:scope > .tool-steps[data-round="${round}"]`);
+      if (steps) steps.remove();
+      const summary = thinking.querySelector(`:scope > .tool-steps-summary[data-round="${round}"]`);
+      if (summary) summary.remove();
     }
+  }
 
-    // 该 round 的工具步骤
-    if (roundTools.length > 0) {
-      const isCurrentStreaming = isLastRound && !isStreamingDone;
-      html += buildRoundToolStepsHtml(roundTools, isCurrentStreaming);
+  reactRounds.forEach((round, i) => {
+    syncThoughtCard(thinking, round, i);
+    syncToolSteps(thinking, round, i);
+  });
+}
+
+/**
+ * 增量同步单个 thought-card
+ */
+function syncThoughtCard(thinking, round, roundIndex) {
+  const card = thinking.querySelector(`:scope > .thought-card[data-round="${roundIndex}"]`);
+
+  if (!round.thought) {
+    if (card) card.remove();
+    return;
+  }
+
+  if (!card) {
+    // 新建：播放 thoughtIn 入场动画
+    const html = buildThoughtCardHtml(round, roundIndex);
+    if (html) thinking.insertAdjacentHTML('beforeend', html);
+  } else {
+    // 已存在：只更新 body
+    const body = card.querySelector('.thought-card-body');
+    const bodyHtml = round.thoughtDone
+      ? renderMarkdown(round.thought)
+      : escapeHtml(round.thought) + '<span class="streaming-cursor"></span>';
+    body.innerHTML = bodyHtml;
+  }
+}
+
+/**
+ * 增量同步单个 round 的 tool-steps
+ * 历史轮（summary 模式）：不更新内容（已固定），避免 toolStepIn 动画重置
+ * 当前轮（展开模式）：按 step.id 增量同步，新 step 播放 toolStepIn，老 step 只更新 done 状态
+ */
+function syncToolSteps(thinking, round, roundIndex) {
+  const roundTools = toolSteps.filter((s) => round.toolIds.includes(s.id));
+  const stepsEl = thinking.querySelector(`:scope > .tool-steps[data-round="${roundIndex}"]`);
+  const summaryEl = thinking.querySelector(`:scope > .tool-steps-summary[data-round="${roundIndex}"]`);
+
+  if (roundTools.length === 0) {
+    if (stepsEl) stepsEl.remove();
+    if (summaryEl) summaryEl.remove();
+    return;
+  }
+
+  const isLastRound = roundIndex === reactRounds.length - 1;
+  const isCurrentStreaming = isLastRound && !isStreamingDone;
+  const shouldUseSummary = isStreamingDone || !isCurrentStreaming;
+
+  if (shouldUseSummary) {
+    // summary 模式（历史轮或 stream-done 后）
+    if (!summaryEl) {
+      // 从展开转为 summary（或新建）
+      if (stepsEl) stepsEl.remove();
+      const html = buildRoundToolStepsHtml(roundTools, isCurrentStreaming, roundIndex);
+      if (html) thinking.insertAdjacentHTML('beforeend', html);
+    }
+    // summary 模式下不更新内容（已固定，避免动画重置）
+  } else {
+    // 展开模式（当前轮流式中）：按 step.id 增量同步
+    if (!stepsEl) {
+      // 新建
+      if (summaryEl) summaryEl.remove();
+      const html = buildRoundToolStepsHtml(roundTools, isCurrentStreaming, roundIndex);
+      if (html) thinking.insertAdjacentHTML('beforeend', html);
+    } else {
+      // 按 step.id 增量同步：新 step 创建播放 toolStepIn，老 step 只更新 done 状态
+      syncToolStepItems(stepsEl, roundTools);
     }
   }
+}
 
-  // 等待指示器：无 round、无内容、未完成时显示跳点
-  if (reactRounds.length === 0 && !reasoningContent && !isStreamingDone && !fullResponse) {
-    html += '<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>';
+/**
+ * 按 step.id 增量同步 tool-step 子元素
+ * 新 step 创建时播放 toolStepIn，已存在 step 只更新 done 状态和 icon，不重建 DOM
+ */
+function syncToolStepItems(stepsEl, roundTools) {
+  const existingMap = new Map(
+    Array.from(stepsEl.children).map((el) => [el.dataset.stepId, el])
+  );
+
+  // 按 roundTools 顺序同步
+  let cursor = null;
+  for (const step of roundTools) {
+    let el = existingMap.get(step.id);
+    if (!el) {
+      // 新建 step（播放 toolStepIn）
+      const wrapper = document.createElement('div');
+      wrapper.innerHTML = renderSingleStep(step);
+      el = wrapper.firstElementChild;
+      if (cursor) cursor.after(el);
+      else stepsEl.prepend(el);
+    } else {
+      // 已存在：只更新 done 状态相关的 class 和 icon，不重建 DOM（避免动画重置）
+      const doneClass = step.done ? ' tool-step--done' : '';
+      el.className = `tool-step${doneClass}`;
+      const iconEl = el.querySelector('.tool-step-icon');
+      if (iconEl) {
+        iconEl.innerHTML = step.done ? '<span class="check">✓</span>' : '<span class="spinner"></span>';
+      }
+      // 如果位置不对（cursor 后面不是它），调整顺序
+      const expectedNext = cursor ? cursor.nextElementSibling : stepsEl.firstElementChild;
+      if (el !== expectedNext) {
+        if (cursor) cursor.after(el);
+        else stepsEl.prepend(el);
+      }
+    }
+    cursor = el;
+    existingMap.delete(step.id);
   }
 
-  return html;
+  // 移除多余 step（roundTools 中已不存在的）
+  for (const el of existingMap.values()) {
+    el.remove();
+  }
+}
+
+/**
+ * 增量同步等待指示器（跳点）
+ */
+function syncThinkingIndicator(thinking) {
+  const indicator = thinking.querySelector(':scope > .thinking-indicator');
+  const shouldShow = reactRounds.length === 0 && !reasoningContent && !isStreamingDone && !fullResponse;
+
+  if (shouldShow) {
+    if (!indicator) {
+      thinking.insertAdjacentHTML('beforeend', '<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>');
+    }
+  } else {
+    if (indicator) indicator.remove();
+  }
 }
 
 /**
@@ -918,8 +1067,9 @@ function toggleThoughtCard(toggleEl) {
  * 构建单个 round 的工具步骤 HTML
  * @param roundTools 该 round 的工具步骤数组
  * @param isCurrentStreaming 是否为当前正在流式的 round
+ * @param roundIndex round 索引（用于增量更新时定位）
  */
-function buildRoundToolStepsHtml(roundTools, isCurrentStreaming) {
+function buildRoundToolStepsHtml(roundTools, isCurrentStreaming, roundIndex) {
   if (roundTools.length === 0) return '';
   // 完成后或历史 round：折叠为 summary
   if (isStreamingDone || !isCurrentStreaming) {
@@ -930,14 +1080,14 @@ function buildRoundToolStepsHtml(roundTools, isCurrentStreaming) {
     if (hasCreate && hasUpdate) summaryText = '已创建并更新文档';
     else if (hasCreate) summaryText = '已创建文档';
     else if (hasUpdate) summaryText = '已更新文档';
-    return `<div class="tool-steps-summary" role="button" tabindex="0" onclick="this.nextElementSibling.classList.toggle('collapsed');this.querySelector('.toggle-icon').classList.toggle('collapsed');" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.nextElementSibling.classList.toggle('collapsed');this.querySelector('.toggle-icon').classList.toggle('collapsed');}">
+    return `<div class="tool-steps-summary" data-round="${roundIndex}" role="button" tabindex="0" onclick="this.nextElementSibling.classList.toggle('collapsed');this.querySelector('.toggle-icon').classList.toggle('collapsed');" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.nextElementSibling.classList.toggle('collapsed');this.querySelector('.toggle-icon').classList.toggle('collapsed');}">
       <span class="check">✓</span>
       <span>${summaryText}</span>
       <span class="toggle-icon collapsed" style="margin-left:auto;font-size:10px;">▾</span>
-    </div><div class="tool-steps collapsed">${roundTools.map(renderSingleStep).join('')}</div>`;
+    </div><div class="tool-steps collapsed" data-round="${roundIndex}">${roundTools.map(renderSingleStep).join('')}</div>`;
   }
   // 当前 round 流式中：展开显示
-  return `<div class="tool-steps">${roundTools.map(renderSingleStep).join('')}</div>`;
+  return `<div class="tool-steps" data-round="${roundIndex}">${roundTools.map(renderSingleStep).join('')}</div>`;
 }
 
 function renderSingleStep(step) {
@@ -950,7 +1100,7 @@ function renderSingleStep(step) {
   }
   const targetHtml = target ? `<span class="tool-step-target">${escapeHtml(target)}</span>` : '';
   const doneClass = step.done ? ' tool-step--done' : '';
-  return `<div class="tool-step${doneClass}"><span class="tool-step-icon">${statusIcon}</span><span class="tool-step-label">${escapeHtml(label)}</span>${targetHtml}</div>`;
+  return `<div class="tool-step${doneClass}" data-step-id="${escapeHtml(step.id)}"><span class="tool-step-icon">${statusIcon}</span><span class="tool-step-label">${escapeHtml(label)}</span>${targetHtml}</div>`;
 }
 
 function updateStreamingMessage(content, thinkingContent, isHtml) {

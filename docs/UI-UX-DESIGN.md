@@ -2080,8 +2080,8 @@ Final:  [Answer Bubble]
 **动效铁律**：
 - thought 不脉动、不闪烁、不弹跳——它是"安静的过程留痕"
 - 流式光标复用现有 `.streaming-cursor`，不新造
-- **thought-card / reasoning-card 内的 cursor 关闭 blink 动画**：`flushRender` 每次 token 到达都通过 `outerHTML` 重建 thinking 区域 DOM，导致 animation 反复重置，cursor 无法完成正常的 0→500→1000ms 闪烁周期，视觉上表现为异常闪烁或持续高亮。thought 文本增长本身就是"正在思考"的指示，此处 cursor 改为静态显示
-- **流式期间禁用所有一次性入场动画**：`#streamingMessage` 内的 `.message-thinking` / `.thought-card` / `.reasoning-card` / `.tool-step` 均禁用 `animation`。原因同上——`outerHTML` 重建会重置 `thoughtIn` / `msgFadeIn` / `toolStepIn`（0.2-0.25s）动画，token 间隔 < 动画时长时持续闪烁。stream-done 移除 id 后，历史回看时动画正常播放
+- **thought-card / reasoning-card 内的 cursor 关闭 blink 动画**：cursor 随 body innerHTML 重建，blink-cursor 动画重置导致视觉异常。thought 文本增长本身就是"正在思考"的指示，此处 cursor 改为静态显示
+- **入场动画只在首次创建时播放**：`flushRender` 已重构为增量更新（按 `data-round` 定位现有元素，只更新 body 文本，不整体重建 DOM）。`.message-thinking` / `.thought-card` / `.reasoning-card` / `.tool-step` 只在首次创建时播放 `msgFadeIn` / `thoughtIn` / `toolStepIn`，后续 token 到达不重建 DOM，动画自然不重置。stream-done 后无重建无动画触发。历史回看（`addChatMessage` 创建的元素）动画正常播放
 - 展开动画用 `max-height` 而非 `height`（避免内容测量开销）
 
 ### 8.8 历史回看渲染规则
