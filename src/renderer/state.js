@@ -7,6 +7,8 @@ const state = {
   currentDocumentId: null,
   documents: [],
   documentsSyncStatus: [],
+  // Map<docId, DocumentSyncStatus>，由 refreshSyncStatuses 维护，renderDocTree O(1) 查找
+  documentsSyncStatusMap: {},
   isLoading: false,
   permissionMode: 'edit',
   attachedDocs: [],

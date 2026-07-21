@@ -1,55 +1,126 @@
 // KeySettings 一致性中心 抽屉 UI
-// 依赖：state.js / utils.js（toast/escapeHtml/showConfirm） / document.js（selectDocument） / ui.js（renderDocTree）
+// 依赖：state.js / utils.js（toast/escapeHtml/escapeHtmlAttr/showConfirm） / document.js（selectDocument） / ui.js（renderDocTree）
+//
+// 安全规范（AGENTS.md）：
+// - 所有用户可见字符串插入 HTML 文本上下文用 escapeHtml
+// - 所有用户可控字符串插入 HTML 属性上下文（title/value/onclick 内字符串）用 escapeHtmlAttr
+// - 动态绑定的点击事件改用 addEventListener + dataset，避免内联 onclick 拼接字符串被注入
 
-const KS_UNREVIEWED_KEY = 'ks_unreviewed_count';
-const KS_UNREVIEWED_THRESHOLD = 3;
+const KS_UNREVIEWED_KEY_PREFIX = 'ks_unreviewed_count';
+const KS_UNREVIEWED_THRESHOLD = 3; // 用户决策：累计 3 次生成未审核弹一次确认窗
 
 let ksCurrentTab = 'pending';
 let ksAllSettings = [];
 let ksSyncStatuses = [];
 let ksDrawerOpen = false;
+// 保存 safeOn 返回的 unsubscribe，便于未来热重载/多窗口场景清理（m6）
+let ksUnsubExtracted = null;
+let ksUnsubSyncChanged = null;
+
+
+/**
+ * 构造按项目隔离的 localStorage key（M1：跨项目计数隔离）
+ */
+function buildUnreviewedKey(projectId) {
+  return projectId ? `${KS_UNREVIEWED_KEY_PREFIX}:${projectId}` : KS_UNREVIEWED_KEY_PREFIX;
+}
+
+
+/**
+ * 读取当前项目的未审核累计计数
+ */
+function readUnreviewedCount(projectId) {
+  try {
+    const raw = localStorage.getItem(buildUnreviewedKey(projectId));
+    return parseInt(raw || '0', 10) || 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+
+/**
+ * 写入计数（容错）
+ */
+function writeUnreviewedCount(projectId, count) {
+  try {
+    localStorage.setItem(buildUnreviewedKey(projectId), String(count));
+  } catch (_) {}
+}
+
+
+/**
+ * 重置当前项目的未审核计数
+ * 在用户实际审核后调用（M1：审核后重置，避免"已审核"仍被累计）
+ */
+function resetUnreviewedCount(projectId) {
+  try {
+    localStorage.removeItem(buildUnreviewedKey(projectId));
+  } catch (_) {}
+}
 
 
 function setupKeySettings() {
   if (window.api?.keySettings?.onExtracted) {
-    window.api.keySettings.onExtracted((data) => {
+    ksUnsubExtracted = window.api.keySettings.onExtracted((data) => {
       const payload = data || {};
+      // M2：校验项目归属，避免跨项目误弹窗
+      if (payload.projectId && state.currentProjectId && payload.projectId !== state.currentProjectId) {
+        return;
+      }
       const candidateCount = Number(payload.candidateCount) || 0;
       const docId = payload.docId;
-      const doc = (state.documents || []).find((d) => d.id === docId);
-      const docName = doc ? doc.title || '文档' : '文档';
+      // 优先用后端 payload 中的 docTitle（m12：避免 state.documents 尚未刷新时找不到 doc）
+      const docName = payload.docTitle
+        || ((state.documents || []).find((d) => d.id === docId)?.title)
+        || '文档';
       if (candidateCount > 0) {
         toast(`已从《${docName}》提取 ${candidateCount} 项 KeySettings 候选`, 'info', 4000);
         checkUnreviewedThreshold(candidateCount);
+      } else {
+        // M1：候选数 = 0 表示文档已稳定，重置计数
+        resetUnreviewedCount(state.currentProjectId);
       }
     });
   }
   if (window.api?.keySettings?.onSyncStatusChanged) {
-    window.api.keySettings.onSyncStatusChanged(() => {
+    ksUnsubSyncChanged = window.api.keySettings.onSyncStatusChanged(() => {
       refreshSyncStatuses();
     });
   }
-  document.addEventListener(
-    'keydown',
-    (e) => {
-      if (e.key === 'Escape' && ksDrawerOpen) {
-        e.stopPropagation();
-        closeKeySettingsDrawer();
-      }
-    },
-    true,
-  );
+  // M5：改用冒泡阶段 + preventDefault，避免 stopPropagation 影响其他模块的 Esc 处理
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && ksDrawerOpen) {
+      e.preventDefault();
+      closeKeySettingsDrawer();
+    }
+  });
 }
 
 
+/**
+ * 打开抽屉
+ * M2：先 open + 显示 loading，再异步 fetch + render，避免用户点击后无反馈
+ * M6：打开前关闭其他面板（selection-edit / 模态框），避免层叠
+ */
 async function openKeySettingsDrawer(tab) {
   if (!state.currentProjectId) {
     toast('请先选择项目', 'error');
     return;
   }
+  // M6：关闭其他面板
+  if (state.selectionEdit?.active && typeof closeSelectionEdit === 'function') {
+    closeSelectionEdit();
+  }
+  // 关闭 confirm 模态框（若打开）
+  if (typeof closeConfirmModal === 'function') {
+    closeConfirmModal();
+  }
+
   ksCurrentTab = tab || 'pending';
-  await Promise.all([fetchKeySettings(), fetchSyncStatuses()]);
-  renderKeySettingsDrawer();
+  ksDrawerOpen = true;
+
+  // 先打开抽屉 + 显示 loading
   const drawer = $('ksDrawer');
   const overlay = $('ksDrawerOverlay');
   if (drawer) {
@@ -57,10 +128,22 @@ async function openKeySettingsDrawer(tab) {
     drawer.setAttribute('aria-hidden', 'false');
   }
   if (overlay) overlay.classList.add('open');
-  ksDrawerOpen = true;
+  const body = $('ksDrawerBody');
+  if (body) {
+    body.innerHTML = `<div class="ks-empty"><i data-lucide="loader-2" class="icon-32" style="animation:spin 1s linear infinite;"></i><p>加载中...</p></div>`;
+    if (window.lucide) lucide.createIcons({ root: body });
+  }
+
+  // 再异步 fetch + render
+  await Promise.all([fetchKeySettings(), fetchSyncStatuses()]);
+  renderKeySettingsDrawer();
 }
 
 
+/**
+ * 关闭抽屉
+ * M3：清理编辑表单，但保留 ksCurrentTab（用户体验：下次打开记住上次 Tab）
+ */
 function closeKeySettingsDrawer() {
   const drawer = $('ksDrawer');
   const overlay = $('ksDrawerOverlay');
@@ -69,6 +152,8 @@ function closeKeySettingsDrawer() {
     drawer.setAttribute('aria-hidden', 'true');
   }
   if (overlay) overlay.classList.remove('open');
+  // M3：清理所有展开的编辑表单
+  document.querySelectorAll('.ks-edit-form').forEach((f) => f.remove());
   ksDrawerOpen = false;
 }
 
@@ -83,9 +168,14 @@ async function fetchKeySettings() {
       verifiedOnly: false,
     });
     if (result.success) ksAllSettings = result.data || [];
-    else ksAllSettings = [];
-  } catch (_) {
+    else {
+      ksAllSettings = [];
+      // m1：失败时给用户反馈
+      toast('加载 KeySettings 失败', 'error');
+    }
+  } catch (e) {
     ksAllSettings = [];
+    toast('加载 KeySettings 失败：' + (e.message || String(e)), 'error');
   }
 }
 
@@ -94,6 +184,7 @@ async function fetchSyncStatuses() {
   if (!state.currentProjectId) {
     ksSyncStatuses = [];
     state.documentsSyncStatus = [];
+    state.documentsSyncStatusMap = {};
     return;
   }
   try {
@@ -101,13 +192,21 @@ async function fetchSyncStatuses() {
     if (result.success) {
       ksSyncStatuses = result.data || [];
       state.documentsSyncStatus = ksSyncStatuses;
+      // m3：构建 Map 缓存，renderDocTree O(1) 查找
+      const map = {};
+      for (const s of ksSyncStatuses) map[s.doc_id] = s;
+      state.documentsSyncStatusMap = map;
     } else {
       ksSyncStatuses = [];
       state.documentsSyncStatus = [];
+      state.documentsSyncStatusMap = {};
+      toast('加载同步状态失败', 'error');
     }
-  } catch (_) {
+  } catch (e) {
     ksSyncStatuses = [];
     state.documentsSyncStatus = [];
+    state.documentsSyncStatusMap = {};
+    toast('加载同步状态失败：' + (e.message || String(e)), 'error');
   }
 }
 
@@ -116,8 +215,14 @@ function switchKeySettingsTab(tab) {
   ksCurrentTab = tab;
   const tabs = document.querySelectorAll('.ks-tab');
   tabs.forEach((t) => {
-    t.classList.toggle('active', t.getAttribute('data-tab') === tab);
+    const isActive = t.getAttribute('data-tab') === tab;
+    t.classList.toggle('active', isActive);
+    // M8：同步 aria-selected
+    t.setAttribute('aria-selected', isActive ? 'true' : 'false');
   });
+  // M8：更新 tabpanel 的 aria-labelledby
+  const body = $('ksDrawerBody');
+  if (body) body.setAttribute('aria-labelledby', `ks-tab-${tab}`);
   renderKeySettingsDrawerBody();
 }
 
@@ -134,7 +239,9 @@ function renderKeySettingsDrawer() {
   if (syncEl) syncEl.textContent = String(syncCount);
   const tabs = document.querySelectorAll('.ks-tab');
   tabs.forEach((t) => {
-    t.classList.toggle('active', t.getAttribute('data-tab') === ksCurrentTab);
+    const isActive = t.getAttribute('data-tab') === ksCurrentTab;
+    t.classList.toggle('active', isActive);
+    t.setAttribute('aria-selected', isActive ? 'true' : 'false');
   });
   renderKeySettingsDrawerBody();
 }
@@ -155,6 +262,8 @@ function renderKeySettingsDrawerBody() {
   }
   body.innerHTML = html;
   if (window.lucide) lucide.createIcons({ root: body });
+  // C1：所有动态生成的交互元素绑定事件，避免内联 onclick
+  bindKeySettingItemEvents(body);
 }
 
 
@@ -167,47 +276,53 @@ function renderItemsList(items, verified) {
 }
 
 
+/**
+ * 渲染单个 KeySetting 卡片
+ * C1：所有属性上下文用 escapeHtmlAttr，所有文本上下文用 escapeHtml
+ * C1：不使用内联 onclick，事件在 bindKeySettingItemEvents 中绑定
+ */
 function renderKeySettingItem(item) {
   const verified = !!item.verified_by_user;
   const sourceDoc = (state.documents || []).find((d) => d.id === item.source_doc_id);
   const sourceDocTitle = sourceDoc ? sourceDoc.title || '未命名文档' : '未知文档';
-  const quoteAttr = escapeHtml(JSON.stringify(item.source_quote || ''));
-  const typeClass = `ks-item-type--${item.value_type || 'string'}`;
+  const typeClass = `ks-item-type--${escapeHtml(item.value_type || 'string')}`;
+  // M10：统一用模板字符串 + escapeHtml
   const sectionPart = item.source_section
-    ? ' &gt; ' + escapeHtml(item.source_section)
+    ? ` &gt; ${escapeHtml(item.source_section)}`
     : '';
   const actionsHtml = verified
     ? `<div class="ks-item-actions">
-        <button class="btn-ghost btn-sm" onclick="updateAndVerifyKeySetting('${escapeHtml(item.id)}')">
+        <button class="btn-ghost btn-sm" data-action="update" data-id="${escapeHtmlAttr(item.id)}">
           <i data-lucide="edit-3" class="icon-12"></i>更新值
         </button>
       </div>`
     : `<div class="ks-item-actions">
-        <button class="btn-primary btn-sm" onclick="verifyKeySetting('${escapeHtml(item.id)}')">
+        <button class="btn-primary btn-sm" data-action="verify" data-id="${escapeHtmlAttr(item.id)}">
           <i data-lucide="check" class="icon-12"></i>通过
         </button>
-        <button class="btn-secondary btn-sm" onclick="updateAndVerifyKeySetting('${escapeHtml(item.id)}')">
+        <button class="btn-secondary btn-sm" data-action="update" data-id="${escapeHtmlAttr(item.id)}">
           <i data-lucide="edit-3" class="icon-12"></i>修改并通过
         </button>
-        <button class="btn-ghost btn-sm" onclick="rejectKeySetting('${escapeHtml(item.id)}')">
+        <button class="btn-ghost btn-sm" data-action="reject" data-id="${escapeHtmlAttr(item.id)}">
           <i data-lucide="x" class="icon-12"></i>拒绝
         </button>
       </div>`;
+  // C1：quote 区域用 data-* 属性携带参数，不用内联 onclick
   const quoteHtml = item.source_quote
-    ? `<div class="ks-item-quote" onclick="jumpToQuote('${escapeHtml(item.source_doc_id)}', ${quoteAttr})" title="点击在原文中定位">
+    ? `<div class="ks-item-quote" data-action="jump" data-doc-id="${escapeHtmlAttr(item.source_doc_id)}" data-quote="${escapeHtmlAttr(item.source_quote)}" title="点击在原文中定位" tabindex="0" role="button">
          <i data-lucide="quote" class="icon-12"></i>
          <span>${escapeHtml(item.source_quote)}</span>
        </div>`
     : '';
   return `
-<div class="ks-item ks-item--${verified ? 'verified' : 'pending'}" data-id="${escapeHtml(item.id)}">
+<div class="ks-item ks-item--${verified ? 'verified' : 'pending'}" data-id="${escapeHtmlAttr(item.id)}">
   <div class="ks-item-row">
     <span class="ks-item-key">${escapeHtml(item.key || '')}</span>
-    <span class="ks-item-value">${escapeHtml(item.value || '')}${item.unit ? '<span class="ks-item-unit">' + escapeHtml(item.unit) + '</span>' : ''}</span>
+    <span class="ks-item-value">${escapeHtml(item.value || '')}${item.unit ? `<span class="ks-item-unit">${escapeHtml(item.unit)}</span>` : ''}</span>
   </div>
   <div class="ks-item-meta">
     <span class="ks-item-type ${typeClass}">${escapeHtml(item.value_type || 'string')}</span>
-    <span class="ks-item-concept" title="${escapeHtml(item.concept || '')}">${escapeHtml(item.concept || '')}</span>
+    <span class="ks-item-concept" title="${escapeHtmlAttr(item.concept || '')}">${escapeHtml(item.concept || '')}</span>
   </div>
   ${quoteHtml}
   <div class="ks-item-source">
@@ -219,6 +334,43 @@ function renderKeySettingItem(item) {
 }
 
 
+/**
+ * C1：为抽屉内所有交互元素绑定事件，避免内联 onclick 拼接字符串被注入
+ */
+function bindKeySettingItemEvents(root) {
+  if (!root) return;
+  // verify / reject / update 按钮
+  root.querySelectorAll('[data-action="verify"]').forEach((btn) => {
+    btn.addEventListener('click', () => verifyKeySetting(btn.dataset.id));
+  });
+  root.querySelectorAll('[data-action="reject"]').forEach((btn) => {
+    btn.addEventListener('click', () => rejectKeySetting(btn.dataset.id));
+  });
+  root.querySelectorAll('[data-action="update"]').forEach((btn) => {
+    btn.addEventListener('click', () => updateAndVerifyKeySetting(btn.dataset.id));
+  });
+  // quote 跳转（支持键盘 Enter）
+  root.querySelectorAll('[data-action="jump"]').forEach((el) => {
+    el.addEventListener('click', () => jumpToQuote(el.dataset.docId, el.dataset.quote));
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        jumpToQuote(el.dataset.docId, el.dataset.quote);
+      }
+    });
+  });
+  // sync tab 的按钮
+  root.querySelectorAll('[data-action="select-doc"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (typeof selectDocument === 'function') selectDocument(btn.dataset.docId);
+    });
+  });
+  root.querySelectorAll('[data-action="clear-sync"]').forEach((btn) => {
+    btn.addEventListener('click', () => clearDocSyncStatus(btn.dataset.docId));
+  });
+}
+
+
 function renderSyncTab() {
   if (!ksSyncStatuses || ksSyncStatuses.length === 0) {
     return `<div class="ks-empty"><i data-lucide="check-circle-2" class="icon-32"></i><p>所有文档均已同步</p></div>`;
@@ -227,6 +379,7 @@ function renderSyncTab() {
     .map((s) => {
       const doc = (state.documents || []).find((d) => d.id === s.doc_id);
       const docTitle = doc ? doc.title || '未命名文档' : '未知文档';
+      const docDeleted = !doc;
       const changes = s.pending_changes || [];
       const changesHtml = changes
         .map((c) => `
@@ -239,6 +392,15 @@ function renderSyncTab() {
           </span>
         </div>`)
         .join('');
+      // M7：文档已删除时显示"文档已删除"提示 + 清理按钮，不显示"查看文档"
+      const docDeletedBanner = docDeleted
+        ? `<div class="ks-sync-warning"><i data-lucide="alert-triangle" class="icon-12"></i>文档已删除，可清理残留状态</div>`
+        : '';
+      const viewDocBtn = docDeleted
+        ? ''
+        : `<button class="btn-secondary btn-sm" data-action="select-doc" data-doc-id="${escapeHtmlAttr(s.doc_id)}">
+             <i data-lucide="external-link" class="icon-12"></i>查看文档
+           </button>`;
       return `
 <div class="ks-sync-item">
   <div class="ks-sync-item-header">
@@ -246,13 +408,12 @@ function renderSyncTab() {
     <span class="ks-sync-doc-name">${escapeHtml(docTitle)}</span>
     <span class="ks-sync-count">${changes.length} 项变更</span>
   </div>
+  ${docDeletedBanner}
   <div class="ks-sync-changes">${changesHtml}</div>
   <div class="ks-sync-actions">
-    <button class="btn-secondary btn-sm" onclick="selectDocument('${escapeHtml(s.doc_id)}')">
-      <i data-lucide="external-link" class="icon-12"></i>查看文档
-    </button>
-    <button class="btn-ghost btn-sm" onclick="clearDocSyncStatus('${escapeHtml(s.doc_id)}')">
-      <i data-lucide="check" class="icon-12"></i>标记已同步
+    ${viewDocBtn}
+    <button class="btn-ghost btn-sm" data-action="clear-sync" data-doc-id="${escapeHtmlAttr(s.doc_id)}">
+      <i data-lucide="check" class="icon-12"></i>${docDeleted ? '清理残留' : '标记已同步'}
     </button>
   </div>
 </div>`;
@@ -266,6 +427,8 @@ async function verifyKeySetting(id) {
     const result = await window.api.keySettings.verify(id);
     if (result.success) {
       toast('已通过该 KeySetting', 'success');
+      // M1：审核动作成功后重置未审核计数
+      resetUnreviewedCount(state.currentProjectId);
       await fetchKeySettings();
       renderKeySettingsDrawer();
     } else {
@@ -286,6 +449,8 @@ function rejectKeySetting(id) {
         const result = await window.api.keySettings.reject(id);
         if (result.success) {
           toast('已拒绝该 KeySetting', 'success');
+          // M1：审核动作成功后重置未审核计数
+          resetUnreviewedCount(state.currentProjectId);
           await fetchKeySettings();
           renderKeySettingsDrawer();
         } else {
@@ -306,12 +471,8 @@ function updateAndVerifyKeySetting(id) {
     toast('未找到该 KeySetting', 'error');
     return;
   }
-  let itemEl = null;
-  try {
-    itemEl = document.querySelector(`.ks-item[data-id="${CSS.escape(id)}"]`);
-  } catch (_) {
-    itemEl = document.querySelector(`.ks-item[data-id="${id}"]`);
-  }
+  // m11：id 是 ks_<uuid>，不会含特殊字符，直接用 CSS.escape
+  const itemEl = document.querySelector(`.ks-item[data-id="${CSS.escape(id)}"]`);
   if (!itemEl) {
     toast('无法定位编辑区域', 'error');
     return;
@@ -323,49 +484,51 @@ function updateAndVerifyKeySetting(id) {
   }
   const form = document.createElement('div');
   form.className = 'ks-edit-form';
+  // C1：input value 用 escapeHtmlAttr 转义
+  const keyVal = escapeHtmlAttr(item.key || '');
+  const valueVal = escapeHtmlAttr(item.value || '');
+  const unitVal = escapeHtmlAttr(item.unit || '');
+  const typeOptions = ['number', 'formula', 'enum', 'string']
+    .map((t) => `<option value="${t}" ${item.value_type === t ? 'selected' : ''}>${escapeHtml(t)}</option>`)
+    .join('');
   form.innerHTML = `
     <div class="ks-edit-row">
       <label>显示名（可选）</label>
-      <input type="text" class="ks-edit-key" value="${escapeHtml(item.key || '')}" />
+      <input type="text" class="ks-edit-key" value="${keyVal}" />
     </div>
     <div class="ks-edit-row">
       <label>数值（必填）</label>
-      <input type="text" class="ks-edit-value" value="${escapeHtml(item.value || '')}" />
+      <input type="text" class="ks-edit-value" value="${valueVal}" />
     </div>
     <div class="ks-edit-row ks-edit-row-inline">
       <div class="ks-edit-field">
         <label>类型</label>
-        <select class="ks-edit-type">
-          <option value="number" ${item.value_type === 'number' ? 'selected' : ''}>number</option>
-          <option value="formula" ${item.value_type === 'formula' ? 'selected' : ''}>formula</option>
-          <option value="enum" ${item.value_type === 'enum' ? 'selected' : ''}>enum</option>
-          <option value="string" ${item.value_type === 'string' ? 'selected' : ''}>string</option>
-        </select>
+        <select class="ks-edit-type">${typeOptions}</select>
       </div>
       <div class="ks-edit-field">
         <label>单位（可选）</label>
-        <input type="text" class="ks-edit-unit" value="${escapeHtml(item.unit || '')}" />
+        <input type="text" class="ks-edit-unit" value="${unitVal}" />
       </div>
     </div>
     <div class="ks-edit-actions">
-      <button class="btn-secondary btn-sm" onclick="this.closest('.ks-edit-form').remove()">取消</button>
-      <button class="btn-primary btn-sm" onclick="submitKeySettingEdit('${escapeHtml(id)}')">提交并通过</button>
+      <button class="btn-secondary btn-sm" data-action="cancel-edit">取消</button>
+      <button class="btn-primary btn-sm" data-action="submit-edit" data-id="${escapeHtmlAttr(id)}">提交并通过</button>
     </div>
   `;
   itemEl.appendChild(form);
   if (window.lucide) lucide.createIcons({ root: form });
+  // C1：表单按钮用 addEventListener
+  const cancelBtn = form.querySelector('[data-action="cancel-edit"]');
+  if (cancelBtn) cancelBtn.addEventListener('click', () => form.remove());
+  const submitBtn = form.querySelector('[data-action="submit-edit"]');
+  if (submitBtn) submitBtn.addEventListener('click', () => submitKeySettingEdit(id));
   const valueInput = form.querySelector('.ks-edit-value');
   if (valueInput) valueInput.focus();
 }
 
 
 async function submitKeySettingEdit(id) {
-  let form = null;
-  try {
-    form = document.querySelector(`.ks-item[data-id="${CSS.escape(id)}"] .ks-edit-form`);
-  } catch (_) {
-    form = document.querySelector(`.ks-item[data-id="${id}"] .ks-edit-form`);
-  }
+  const form = document.querySelector(`.ks-item[data-id="${CSS.escape(id)}"] .ks-edit-form`);
   if (!form) return;
   const keyVal = form.querySelector('.ks-edit-key')?.value?.trim() || '';
   const value = form.querySelector('.ks-edit-value')?.value?.trim() || '';
@@ -381,6 +544,8 @@ async function submitKeySettingEdit(id) {
     const result = await window.api.keySettings.updateAndVerify(id, patch);
     if (result.success) {
       toast('已更新并通过', 'success');
+      // M1：审核动作成功后重置未审核计数
+      resetUnreviewedCount(state.currentProjectId);
       await fetchKeySettings();
       renderKeySettingsDrawer();
     } else {
@@ -392,6 +557,11 @@ async function submitKeySettingEdit(id) {
 }
 
 
+/**
+ * 跳转到原文位置并高亮
+ * M4：findTextNodeInRange 改用跨节点 TreeWalker 累加 textContent 匹配
+ * M8：等待 selectDocument 完成后用 requestAnimationFrame 等下一帧
+ */
 async function jumpToQuote(docId, quote) {
   closeKeySettingsDrawer();
   if (!docId) {
@@ -406,7 +576,8 @@ async function jumpToQuote(docId, quote) {
       return;
     }
   }
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  // m8：等下一帧，确保 renderDocPreview 已渲染 DOM
+  await new Promise((resolve) => requestAnimationFrame(resolve));
   const contentEl = document.querySelector('.doc-preview-content');
   if (!contentEl || !quote) {
     toast('未能在文档中定位原文', 'info');
@@ -417,58 +588,111 @@ async function jumpToQuote(docId, quote) {
     toast('未能在文档中定位原文', 'info');
     return;
   }
+  highlightRange(found.startNode, found.startOffset, found.endNode, found.endOffset);
+}
+
+
+/**
+ * M4：跨节点 TreeWalker 累加 textContent 匹配 quote
+ * 返回 { startNode, startOffset, endNode, endOffset } 或 null
+ *
+ * 算法：
+ * 1. 遍历所有文本节点，累加 textContent 到全局字符串
+ * 2. 在全局字符串中查找 quote
+ * 3. 反向定位 quote 起止对应的 (node, offset)
+ */
+function findTextNodeInRange(root, quote) {
+  if (!root || !quote) return null;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+  const nodes = [];
+  let parts = [];
+  let node;
+  while ((node = walker.nextNode())) {
+    const text = node.textContent || '';
+    if (text.length === 0) continue;
+    nodes.push({ node, text });
+    parts.push(text);
+  }
+  const whole = parts.join('');
+  const idx = whole.indexOf(quote);
+  if (idx === -1) return null;
+
+  // 反向定位起止 (node, offset)
+  let cursor = 0;
+  let startNode = null, startOffset = 0;
+  let endNode = null, endOffset = 0;
+  const end = idx + quote.length;
+
+  for (const { node, text } of nodes) {
+    const nodeEnd = cursor + text.length;
+    if (startNode === null && idx < nodeEnd) {
+      startNode = node;
+      startOffset = idx - cursor;
+    }
+    if (endNode === null && end <= nodeEnd) {
+      endNode = node;
+      endOffset = end - cursor;
+      break;
+    }
+    cursor = nodeEnd;
+  }
+  if (!startNode || !endNode) return null;
+  return { startNode, startOffset, endNode, endOffset };
+}
+
+
+/**
+ * 高亮一段 Range 并 2s 后移除
+ * M4：surroundContents 跨节点会抛异常，改用 extractContents + appendChild + insertBefore
+ */
+function highlightRange(startNode, startOffset, endNode, endOffset) {
   try {
     const range = document.createRange();
-    range.setStart(found.node, found.offset);
-    range.setEnd(found.node, found.offset + quote.length);
+    range.setStart(startNode, startOffset);
+    range.setEnd(endNode, endOffset);
     const mark = document.createElement('mark');
     mark.className = 'ks-highlight';
-    range.surroundContents(mark);
+    // surroundContents 跨节点会抛异常；extractContents + appendChild 安全
+    const fragment = range.extractContents();
+    mark.appendChild(fragment);
+    range.insertNode(mark);
     mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
     setTimeout(() => {
       const parent = mark.parentNode;
       if (!parent) return;
       while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
       parent.removeChild(mark);
-      try {
-        parent.normalize();
-      } catch (_) {}
+      try { parent.normalize(); } catch (_) {}
     }, 2000);
   } catch (_) {
     try {
-      found.node.parentElement?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      startNode.parentElement?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } catch (_) {}
   }
 }
 
 
-function findTextNodeInRange(root, quote) {
-  if (!root || !quote) return null;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
-  let node;
-  while ((node = walker.nextNode())) {
-    const text = node.textContent || '';
-    if (text.trim().length === 0) continue;
-    const idx = text.indexOf(quote);
-    if (idx !== -1) {
-      return { node, offset: idx };
-    }
-  }
-  return null;
-}
-
-
+/**
+ * 刷新同步状态：fetch + 更新 state + 重新渲染 docTree
+ * m5：当前规模可接受全量刷新；payload 增量信息未利用（cleared 字段），保持简单
+ */
 async function refreshSyncStatuses() {
   if (!state.currentProjectId) {
     state.documentsSyncStatus = [];
+    state.documentsSyncStatusMap = {};
     ksSyncStatuses = [];
     return;
   }
   try {
     const result = await window.api.keySettings.syncStatusList(state.currentProjectId);
     if (result.success) {
-      state.documentsSyncStatus = result.data || [];
-      ksSyncStatuses = state.documentsSyncStatus;
+      const data = result.data || [];
+      state.documentsSyncStatus = data;
+      ksSyncStatuses = data;
+      // m3：构建 Map 缓存
+      const map = {};
+      for (const s of data) map[s.doc_id] = s;
+      state.documentsSyncStatusMap = map;
       if (typeof renderDocTree === 'function') renderDocTree();
       if (ksDrawerOpen) {
         const syncEl = $('ksSyncCount');
@@ -477,7 +701,7 @@ async function refreshSyncStatuses() {
       }
     }
   } catch (_) {
-    // 静默失败
+    // 静默失败，避免频繁 toast 干扰
   }
 }
 
@@ -488,7 +712,8 @@ async function clearDocSyncStatus(docId) {
     const result = await window.api.keySettings.syncStatusClear(docId);
     if (result.success) {
       toast('已标记为同步', 'success');
-      await Promise.all([fetchSyncStatuses(), refreshSyncStatuses()]);
+      // C2：只调用 refreshSyncStatuses（它内部已 fetch + renderDocTree + 更新抽屉）
+      await refreshSyncStatuses();
       if (ksDrawerOpen) renderKeySettingsDrawer();
     } else {
       toast('操作失败：' + (result.error || '未知错误'), 'error');
@@ -499,19 +724,19 @@ async function clearDocSyncStatus(docId) {
 }
 
 
+/**
+ * 检查未审核累计阈值，达到 3 次时弹确认窗
+ * M1：
+ * - 按项目隔离计数（buildUnreviewedKey）
+ * - 审核动作成功后调用 resetUnreviewedCount 重置
+ * - candidateCount === 0 时重置（文档已稳定）
+ */
 function checkUnreviewedThreshold(candidateCount) {
   if (!candidateCount || candidateCount <= 0) return;
-  let count = 0;
-  try {
-    const raw = localStorage.getItem(KS_UNREVIEWED_KEY);
-    count = parseInt(raw || '0', 10) || 0;
-  } catch (_) {
-    count = 0;
-  }
+  const projectId = state.currentProjectId;
+  let count = readUnreviewedCount(projectId);
   count += 1;
-  try {
-    localStorage.setItem(KS_UNREVIEWED_KEY, String(count));
-  } catch (_) {}
+  writeUnreviewedCount(projectId, count);
   if (count >= KS_UNREVIEWED_THRESHOLD) {
     showConfirm(
       '是否审核 KeySettings？',
@@ -519,9 +744,8 @@ function checkUnreviewedThreshold(candidateCount) {
       () => openKeySettingsDrawer('pending'),
       { danger: false },
     );
-    try {
-      localStorage.removeItem(KS_UNREVIEWED_KEY);
-    } catch (_) {}
+    // 弹窗后重置计数（无论用户选择审核还是忽略，都不再连续弹）
+    resetUnreviewedCount(projectId);
   }
 }
 

@@ -16,6 +16,20 @@ const escapeHtml = (text) => {
 };
 
 
+// HTML 属性上下文转义：在 escapeHtml 基础上额外转义 " 和 '
+// 用于 title="..."、value="..."、onclick="..." 等属性值
+// 与 src/utils/escape.ts 中 escapeHtmlAttr 保持逻辑一致（前端 JS 不参与 TS 编译）
+const escapeHtmlAttr = (text) => {
+  const str = text == null ? '' : String(text);
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+};
+
+
 const toast = (message, type = 'info', duration = 3000) => {
   const container = $('toastContainer');
   const el = document.createElement('div');

@@ -4927,6 +4927,31 @@ textarea {
   letter-spacing: 0.3px;
   flex-shrink: 0;
 }
+.ks-item-type--number {
+  background: var(--color-info-bg);
+  color: var(--color-info);
+}
+.ks-item-type--formula {
+  background: var(--color-accent-bg);
+  color: var(--color-accent);
+}
+.ks-item-type--enum {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+.ks-item-type--string {
+  background: var(--color-info-bg);
+  color: var(--color-text-secondary);
+}
+/* a11y：[aria-selected="true"] 与 .active 等效，便于键盘导航与屏幕阅读器 */
+.ks-tab[aria-selected="true"] {
+  color: var(--color-accent);
+  border-bottom-color: var(--color-accent);
+}
+.ks-tab[aria-selected="true"] .ks-tab-count {
+  background: var(--color-accent-bg-strong);
+  color: var(--color-accent);
+}
 .ks-item-concept {
   color: var(--color-text-tertiary);
   font-family: var(--font-mono);

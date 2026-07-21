@@ -470,9 +470,9 @@ function renderDocTree() {
       const attachedBadge = isAttached
         ? `<i aria-hidden="true" data-lucide="paperclip" class="icon-11" style="color:var(--color-text-tertiary);flex-shrink:0;"></i>`
         : '';
-      const syncBadge = (state.documentsSyncStatus || []).find(s => s.doc_id === d.id);
+      const syncBadge = state.documentsSyncStatusMap ? state.documentsSyncStatusMap[d.id] : null;
       const syncBadgeHtml = syncBadge
-        ? `<span class="doc-sync-badge" title="${syncBadge.pending_changes.length} 项 KeySettings 待同步" onclick="event.stopPropagation(); openKeySettingsDrawer('sync')">${syncBadge.pending_changes.length}</span>`
+        ? `<span class="doc-sync-badge" title="${escapeHtmlAttr(syncBadge.pending_changes.length + ' 项 KeySettings 待同步')}" onclick="event.stopPropagation(); openKeySettingsDrawer('sync')">${syncBadge.pending_changes.length}</span>`
         : '';
       return `
       <div class="doc-tree-item ${isActive ? 'active' : ''}" role="button" tabindex="0" onclick="selectDocument('${d.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectDocument('${d.id}');}">

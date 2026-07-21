@@ -799,6 +799,7 @@ async function doSelectDocument(docId) {
     } else { toast('加载文档失败', 'error'); state.currentDocumentId = null; renderDocTree(); renderDocPreview(); renderAttachmentChips(); }
   } catch (e) { reportError(e, '加载文档失败'); toast('加载文档失败', 'error'); state.currentDocumentId = null; renderDocTree(); renderDocPreview(); renderAttachmentChips(); }
   if (typeof refreshSyncStatuses === 'function') {
+    // 不 await，避免阻塞 selectDocument 调用方；refreshSyncStatuses 内部异步刷新徽标
     refreshSyncStatuses();
   }
 }

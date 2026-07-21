@@ -869,31 +869,31 @@
     <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
 
     <div class="ks-drawer-overlay" id="ksDrawerOverlay" onclick="closeKeySettingsDrawer()"></div>
-    <aside class="ks-drawer" id="ksDrawer" aria-hidden="true">
+    <aside class="ks-drawer" id="ksDrawer" role="dialog" aria-modal="true" aria-labelledby="ksDrawerTitle" aria-hidden="true">
       <header class="ks-drawer-header">
-        <div class="ks-drawer-title">
+        <div class="ks-drawer-title" id="ksDrawerTitle">
           <i data-lucide="key-round" class="icon-18"></i>
           <h2>KeySettings 一致性中心</h2>
         </div>
-        <button class="ks-drawer-close" onclick="closeKeySettingsDrawer()" aria-label="关闭">
+        <button class="ks-drawer-close" onclick="closeKeySettingsDrawer()" aria-label="关闭抽屉">
           <i data-lucide="x" class="icon-18"></i>
         </button>
       </header>
-      <div class="ks-tabs">
-        <button class="ks-tab active" data-tab="pending" onclick="switchKeySettingsTab('pending')">
+      <div class="ks-tabs" role="tablist" aria-label="KeySettings 分类">
+        <button class="ks-tab active" role="tab" id="ks-tab-pending" data-tab="pending" aria-selected="true" aria-controls="ksDrawerBody" onclick="switchKeySettingsTab('pending')">
           <i data-lucide="circle-dot" class="icon-14"></i>
           待审核 <span class="ks-tab-count" id="ksPendingCount">0</span>
         </button>
-        <button class="ks-tab" data-tab="verified" onclick="switchKeySettingsTab('verified')">
+        <button class="ks-tab" role="tab" id="ks-tab-verified" data-tab="verified" aria-selected="false" aria-controls="ksDrawerBody" onclick="switchKeySettingsTab('verified')">
           <i data-lucide="check-circle-2" class="icon-14"></i>
           已确认 <span class="ks-tab-count" id="ksVerifiedCount">0</span>
         </button>
-        <button class="ks-tab" data-tab="sync" onclick="switchKeySettingsTab('sync')">
+        <button class="ks-tab" role="tab" id="ks-tab-sync" data-tab="sync" aria-selected="false" aria-controls="ksDrawerBody" onclick="switchKeySettingsTab('sync')">
           <i data-lucide="refresh-cw" class="icon-14"></i>
           待同步 <span class="ks-tab-count" id="ksSyncCount">0</span>
         </button>
       </div>
-      <div class="ks-drawer-body" id="ksDrawerBody"></div>
+      <div class="ks-drawer-body" id="ksDrawerBody" role="tabpanel" aria-labelledby="ks-tab-pending"></div>
     </aside>
 
     <script src="state.js"></script>
