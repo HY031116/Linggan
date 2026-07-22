@@ -119,7 +119,7 @@ export const runAgentStream = async (
   onStatus?: AgentStatusCallback,
 ): Promise<AgentStreamResult> => {
   const {
-    maxIterations = 5,
+    maxIterations = 10,
     model,
     temperature,
     signal,
@@ -234,7 +234,7 @@ export const runAgentStream = async (
         if (extracted.docId) resultDocId = extracted.docId;
       }
 
-      const MAX_TOOL_RESULT_CACHE = 4000;
+      const MAX_TOOL_RESULT_CACHE = 8000;
       let cachedContent = result.content;
       if (cachedContent.length > MAX_TOOL_RESULT_CACHE) {
         cachedContent =

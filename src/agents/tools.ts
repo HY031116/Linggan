@@ -7,6 +7,7 @@ export const READ_ONLY_TOOLS = [
   'list_documents',
   'get_current_project',
   'use_skill',
+  'check_consistency',
 ];
 export const WRITE_TOOLS = [
   ...READ_ONLY_TOOLS,

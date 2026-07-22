@@ -85,6 +85,12 @@ describe('executeToolCall — ask 模式（只读）', () => {
     expect(result.success).toBe(true);
   });
 
+  it('ask 模式允许执行只读工具（check_consistency）', async () => {
+    // check_consistency 归入 READ_ONLY_TOOLS，Ask/Edit 模式均可用（只读检查，不修改文档）
+    const result = await executeToolCall(makeToolCall('check_consistency'), askCtx);
+    expect(result.success).toBe(true);
+  });
+
   it('ask 模式禁止执行写工具（create_document）', async () => {
     const result = await executeToolCall(makeToolCall('create_document'), askCtx);
     expect(result.success).toBe(false);
@@ -250,5 +256,9 @@ describe('READ_ONLY_TOOLS / WRITE_TOOLS 常量不变式', () => {
 
   it('READ_ONLY_TOOLS 包含 use_skill（自主激活归只读）', () => {
     expect(READ_ONLY_TOOLS).toContain('use_skill');
+  });
+
+  it('READ_ONLY_TOOLS 包含 check_consistency（一致性自检归只读）', () => {
+    expect(READ_ONLY_TOOLS).toContain('check_consistency');
   });
 });

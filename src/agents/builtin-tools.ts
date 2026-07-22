@@ -12,6 +12,8 @@ import {
   getProjectByName,
 } from '../main/services/project.js';
 import { semanticSearch } from '../services/doc-chunks.js';
+import { scanExactConflicts } from '../services/key-settings.js';
+import { buildConstraintsContext } from '../services/doc-summary.js';
 import { logger } from '../utils/logger.js';
 import { toErrorMessage } from '../utils/error.js';
 import { z } from 'zod';
@@ -41,6 +43,7 @@ export const registerBuiltinTools = (): void => {
   registerUpdateDocumentTool();
   registerUpdateProjectTool();
   registerUseSkillTool();
+  registerCheckConsistencyTool();
 
   logger.info('内置工具已注册');
 };
@@ -133,7 +136,13 @@ const registerGetDocumentTool = (): void => {
         {
           name: 'max_length',
           type: 'number',
-          description: '最大读取字符数，默认3000，超出会截断',
+          description: '最大读取字符数，默认8000，超出会截断。超长文档请配合offset分页读取',
+          required: false,
+        },
+        {
+          name: 'offset',
+          type: 'number',
+          description: '从文档内容的第几个字符开始读取（0-based），用于分页读取超长文档。默认0',
           required: false,
         },
       ],
@@ -141,12 +150,14 @@ const registerGetDocumentTool = (): void => {
     paramSchema: z.object({
       doc_id: z.string().min(1, '文档ID不能为空'),
       section: z.string().optional(),
-      max_length: z.number().int().min(100).max(20000).optional().default(3000),
+      max_length: z.number().int().min(100).max(20000).optional().default(8000),
+      offset: z.number().int().min(0).optional().default(0),
     }),
     handler: async (args, context) => {
       const docId = args.doc_id as string;
       const section = args.section as string | undefined;
-      const maxLen = (args.max_length as number) || 3000;
+      const maxLen = (args.max_length as number) ?? 8000;
+      const offset = (args.offset as number) ?? 0;
 
       try {
         const doc = getDocumentById(docId);
@@ -198,10 +209,24 @@ const registerGetDocumentTool = (): void => {
           }
         }
 
-        if (content.length > maxLen) {
-          content =
-            content.substring(0, maxLen) +
-            `\n\n...（内容过长，已截断。完整文档共${content.length}字）`;
+        // 分页截断：offset 作用于 section 过滤后的内容
+        const totalLen = content.length;
+        if (totalLen === 0) {
+          // 空内容（section 未匹配或文档为空），保持原样输出
+        } else if (offset >= totalLen) {
+          // offset 超出范围：给 LLM 明确提示，避免空内容导致困惑或反复重试
+          content = `offset=${offset} 已超出文档/章节长度（共 ${totalLen} 字）。请使用 offset=0 重新读取，或检查文档是否已被修改。`;
+        } else {
+          const start = offset;
+          content = content.substring(start);
+          if (content.length > maxLen) {
+            const end = start + maxLen;
+            content =
+              content.substring(0, maxLen) +
+              `\n\n...（已分页截断：当前显示第 ${start}-${end} 字，本章节/文档共 ${totalLen} 字。如需继续读取后续内容，请用 offset=${end} 再次调用本工具）`;
+          } else if (start > 0) {
+            content = `[分页读取：从第 ${start} 字开始，本章节/文档共 ${totalLen} 字]\n\n${content}`;
+          }
         }
 
         return {
@@ -892,6 +917,146 @@ const registerUseSkillTool = (): void => {
         };
       } catch (error) {
         return handleToolError(error, 'use_skill');
+      }
+    },
+  });
+};
+
+/**
+ * check_consistency 工具：主动一致性自检
+ *
+ * 复用 key-settings 的 scanExactConflicts（硬约束数值冲突扫描）+ doc-summary 的 buildConstraintsContext（软约束摘要）。
+ * 设计动机：agent 用 edit_document/update_document 改文档后，原先只在 GDD 生成时触发一致性校验，
+ * 改动后无法自检是否引入跨文档矛盾。此工具补齐"能改也能审"的闭环。
+ *
+ * 权限：归入 READ_ONLY_TOOLS，Ask/Edit 模式均可用（只读检查，不修改文档）。
+ * 建议调用时机：重要内容修改后、生成新文档后、跨文档引用调整后。
+ *
+ * executionMode: 'sequential'——与同轮写工具串行执行，保证读到的是 edit_document/update_document 写入后的最新内容。
+ * 若走默认 parallel，同轮并行调用 edit_document + check_consistency 时后者会读到旧内容，返回假阴性。
+ */
+const registerCheckConsistencyTool = (): void => {
+  registerTool({
+    definition: {
+      name: 'check_consistency',
+      description:
+        '检查指定文档与项目内其他文档的已审核硬约束是否一致。扫描文档内容，找出违反已审核设定值的地方（如必须出现的数值/枚举值缺失或被改动）。用于修改文档后主动自检，或生成新文档后验证一致性。Ask/Edit模式均可用（只读检查）。',
+      parameters: [
+        {
+          name: 'doc_id',
+          type: 'string',
+          description: '要检查的文档ID',
+          required: true,
+        },
+        {
+          name: 'section',
+          type: 'string',
+          description: '只检查包含此关键词的章节（匹配## 标题），不填则检查全文',
+          required: false,
+        },
+      ],
+    },
+    paramSchema: z.object({
+      doc_id: z.string().min(1, '文档ID不能为空'),
+      section: z.string().optional(),
+    }),
+    executionMode: 'sequential',
+    handler: async (args, context) => {
+      const docId = args.doc_id as string;
+      const section = args.section as string | undefined;
+
+      if (!context.projectId) {
+        return {
+          success: false,
+          content: '',
+          error: '没有选择项目，请先选择一个项目',
+        };
+      }
+
+      try {
+        const doc = getDocumentById(docId);
+        if (!doc) {
+          return {
+            success: false,
+            content: '',
+            error: `找不到文档: ${docId}`,
+          };
+        }
+        if (doc.project_id !== context.projectId) {
+          return {
+            success: false,
+            content: '',
+            error: '无权检查其他项目的文档',
+          };
+        }
+
+        let content = readDocumentContent(docId) || '文档内容为空';
+
+        // 章节过滤（逻辑与 get_document 一致，不抽取以避免过早抽象）
+        if (section && section.trim()) {
+          const lines = content.split('\n');
+          const matchingLines: string[] = [];
+          let inSection = false;
+          let sectionLevel = 0;
+          for (const line of lines) {
+            const headerMatch = line.match(/^(#{1,4})\s+(.+)/);
+            if (headerMatch) {
+              const level = headerMatch[1].length;
+              const title = headerMatch[2];
+              if (title.includes(section)) {
+                inSection = true;
+                sectionLevel = level;
+                matchingLines.push(line);
+                continue;
+              }
+              if (inSection && level <= sectionLevel) {
+                break;
+              }
+            }
+            if (inSection) {
+              matchingLines.push(line);
+            }
+          }
+          if (matchingLines.length > 0) {
+            content = matchingLines.join('\n');
+          }
+        }
+
+        // 硬约束冲突扫描：排除文档自身的来源约束，避免自引用
+        const conflicts = scanExactConflicts(context.projectId, content, [docId]);
+
+        if (conflicts.length > 0) {
+          let report = `发现 ${conflicts.length} 处硬约束冲突（文档「${doc.title}」与项目已审核设定不一致）：\n\n`;
+          conflicts.forEach((c, i) => {
+            report += `【冲突 ${i + 1}】概念：${c.concept}（${c.key}）\n`;
+            report += `  应为：${c.expected_value}\n`;
+            report += `  实际发现：${c.found_in_new_content || '（未找到匹配值）'}\n`;
+            report += `  上下文：${c.context_snippet}\n`;
+            report += `  约束来源文档ID：${c.source_doc_id}\n\n`;
+          });
+          report +=
+            '建议：修正文档内容使其包含已审核的设定值，或与项目主策划确认是否需要更新约束。';
+          return {
+            success: true,
+            content: report,
+          };
+        }
+
+        // 无硬冲突：返回软约束清单供 LLM 自行对照检查语义层一致性
+        const softConstraints = buildConstraintsContext(context.projectId, [docId]);
+        if (softConstraints) {
+          return {
+            success: true,
+            content: `文档「${doc.title}」未发现硬约束冲突（已审核数值设定均已正确包含）。以下是项目其他文档的软约束摘要，请自行对照检查是否存在语义层面的不一致：\n${softConstraints}`,
+          };
+        }
+
+        return {
+          success: true,
+          content: `文档「${doc.title}」一致性检查通过：项目暂无已审核的硬约束或其他文档的软约束摘要，无需对照检查。`,
+        };
+      } catch (error) {
+        return handleToolError(error, 'check_consistency');
       }
     },
   });
