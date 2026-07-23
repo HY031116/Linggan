@@ -1103,5 +1103,72 @@ describe('设计覆盖度解析', () => {
       const content = report.dimensions.find((d) => d.id === 'content_narrative')!;
       expect(content.sections_by_doc?.[0].docId).toBe('doc_other');
     });
+
+    it('M8: 同维度混合来源（## 命中 + 跨维度 ### 命中）合并到同一 docId 条目（T1 补充）', () => {
+      // 场景：economy 维度同时从两类来源命中
+      //   (1) doc_economy 的 ## 经济平衡（## 级命中）
+      //   (2) doc_main 的 ### economy_balance 经济平衡（跨维度 ### 归集，因 doc_main 的父章节是 ## 系统设计）
+      // 验证：economy 维度的 sections_by_doc 中 doc_economy 条目含 ## 章节标题，
+      //       doc_main 条目含跨维度 ### 子章节标题（两类来源分别记录，不混入同一 docId）
+      const mainDoc = {
+        id: 'doc_main',
+        title: '主GDD',
+        content: `## 系统设计\n### core_systems 核心系统\n角色、战斗。\n\n### economy_balance 经济平衡\n简述：产出与消耗。`,
+      };
+      const economyDoc = {
+        id: 'doc_economy',
+        title: '经济系统',
+        content: `## 经济平衡\n### economy_balance 经济平衡\n详细：产出战斗掉落，消耗装备升级。`,
+      };
+
+      const framework: DesignFramework = {
+        dimensions: [
+          {
+            id: 'systems',
+            name: '系统设计',
+            required: true,
+            doc_sections: ['系统设计'],
+            key_questions: [
+              { id: 'core_systems', question: '核心系统？', must_answer: true },
+            ],
+          },
+          {
+            id: 'economy',
+            name: '经济系统',
+            required: true,
+            doc_sections: ['经济平衡', '经济系统'],
+            key_questions: [
+              { id: 'economy_balance', question: '经济平衡？', must_answer: true },
+            ],
+          },
+        ],
+        genre_keywords: {},
+      };
+
+      const report = parseMultiDocCoverage([mainDoc, economyDoc], framework);
+
+      const economy = report.dimensions.find((d) => d.id === 'economy')!;
+      expect(economy.sections_by_doc).toBeDefined();
+      const sources = economy.sections_by_doc || [];
+
+      // (1) doc_economy 通过 ## 经济平衡 命中，sections 含 "经济平衡"
+      const econSource = sources.find((s) => s.docId === 'doc_economy');
+      expect(econSource).toBeDefined();
+      expect(econSource?.docTitle).toBe('经济系统');
+      expect(econSource?.sections).toContain('经济平衡');
+      // doc_economy 不应混入 doc_main 的跨维度 ### 来源
+      expect(econSource?.sections).not.toContain('economy_balance 经济平衡');
+
+      // (2) doc_main 通过跨维度 ### economy_balance 经济平衡 归集，sections 含子章节标题
+      const mainSource = sources.find((s) => s.docId === 'doc_main');
+      expect(mainSource).toBeDefined();
+      expect(mainSource?.docTitle).toBe('主GDD');
+      expect(mainSource?.sections).toContain('economy_balance 经济平衡');
+      // doc_main 不应混入 doc_economy 的 ## 来源
+      expect(mainSource?.sections).not.toContain('经济平衡');
+
+      // 来源文档总数 = 2（两类来源分别记录，不合并）
+      expect(sources).toHaveLength(2);
+    });
   });
 });

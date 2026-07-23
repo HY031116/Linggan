@@ -148,6 +148,46 @@ const makeReport = (overrides: Partial<Record<string, unknown>> = {}) => ({
   ...overrides,
 });
 
+/**
+ * 单文档路径 mock report（T2 修复）。
+ * 生产契约：parseDesignCoverage 不返回 sections_by_doc / source_docs
+ * （见 design-coverage.ts:482/521 三元判断，仅 parseMultiDocCoverage 输出）。
+ * 用此 helper 保持 mock 与真实契约一致，避免未来单文档路径误返回时测试不报警。
+ */
+const makeSingleDocReport = (overrides: Partial<Record<string, unknown>> = {}) => ({
+  overall_coverage: 50,
+  must_answer_completion: { answered: 1, total: 2 },
+  dimensions: [
+    {
+      id: 'core_gameplay',
+      name: '核心玩法',
+      status: 'partial',
+      coverage: 50,
+      questions: [
+        {
+          id: 'core_loop',
+          question: '核心循环是什么？',
+          must_answer: true,
+          status: 'answered',
+          adequacy: 'sufficient',
+          content_preview: '玩家探索地牢...',
+        },
+        {
+          id: 'win_loss',
+          question: '胜利和失败条件？',
+          must_answer: true,
+          status: 'unanswered',
+          adequacy: 'missing',
+        },
+      ],
+      // 无 sections_by_doc（单文档契约）
+    },
+  ],
+  uncategorized_sections: [],
+  // 无 source_docs（单文档契约）
+  ...overrides,
+});
+
 beforeEach(() => {
   resetTools();
   registerBuiltinTools();
@@ -394,7 +434,9 @@ describe('analyze_coverage — exclude_doc_ids 过滤', () => {
   it('exclude_doc_ids 仅在 project_id 模式生效（单文档模式忽略）', async () => {
     mockGetDocumentById.mockReturnValue(makeDoc({ id: 'doc_1' }));
     mockReadDocumentContent.mockReturnValue('内容');
-    mockParseDesignCoverage.mockReturnValue(makeReport());
+    // T2 修复：单文档生产契约 parseDesignCoverage 不返回 sections_by_doc/source_docs
+    // mock 用 singleDocReport 保持契约一致，避免未来单文档路径误返回时测试不报警
+    mockParseDesignCoverage.mockReturnValue(makeSingleDocReport());
 
     // 单文档模式传 exclude_doc_ids 不应报错，也不应调用 getProjectDocuments
     const result = await executeToolCall(
@@ -405,6 +447,8 @@ describe('analyze_coverage — exclude_doc_ids 过滤', () => {
     expect(result.success).toBe(true);
     expect(mockGetProjectDocuments).not.toHaveBeenCalled();
     expect(mockParseDesignCoverage).toHaveBeenCalledTimes(1);
+    // 单文档报告不应含"来源文档"标注（sections_by_doc 缺失）
+    expect(result.content).not.toContain('来源文档');
   });
 });
 
@@ -412,7 +456,8 @@ describe('analyze_coverage — 单文档路径（向后兼容）', () => {
   it('analyze_coverage(doc_id) 调用 parseDesignCoverage', async () => {
     mockGetDocumentById.mockReturnValue(makeDoc({ id: 'doc_1', title: 'GDD' }));
     mockReadDocumentContent.mockReturnValue('文档内容');
-    mockParseDesignCoverage.mockReturnValue(makeReport());
+    // T2 修复：单文档生产契约 parseDesignCoverage 不返回 sections_by_doc/source_docs
+    mockParseDesignCoverage.mockReturnValue(makeSingleDocReport());
 
     const result = await executeToolCall(
       makeToolCall({ doc_id: 'doc_1' }),
@@ -427,5 +472,7 @@ describe('analyze_coverage — 单文档路径（向后兼容）', () => {
     // 单文档报告标题不含"项目级"
     expect(result.content).toContain('GDD');
     expect(result.content).not.toContain('项目级');
+    // 单文档报告不应含"来源文档"标注（与多文档路径区分）
+    expect(result.content).not.toContain('来源文档');
   });
 });
