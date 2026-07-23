@@ -61,6 +61,8 @@ export interface CoverageDimension {
   status: DimensionStatus;
   coverage: number; // 0-100
   questions: CoverageQuestion[];
+  // 跨文档扩展：该维度命中的章节来自哪些文档（单文档调用时为单元素或空）
+  sections_by_doc?: { docId: string; docTitle: string; sections: string[] }[];
 }
 
 export interface CoverageReport {
@@ -69,6 +71,8 @@ export interface CoverageReport {
   overall_coverage: number; // 0-100
   must_answer_completion: { answered: number; total: number };
   genre?: string; // 识别到的品类（未识别时 undefined）
+  // 跨文档扩展：参与分析的文档列表（单文档调用时为单元素）
+  source_docs?: { id: string; title: string }[];
 }
 
 // ============ 框架加载 ============
@@ -145,6 +149,9 @@ interface DocSection {
   title: string; // 章节标题（去掉 ## 前缀和编号）
   rawTitle: string; // 原始标题行
   content: string; // 章节内容（含 ### 子标题行，供 splitSubSections 处理）
+  // 跨文档扩展：章节来源文档（单文档调用时为 undefined）
+  docId?: string;
+  docTitle?: string;
 }
 
 /**
@@ -155,7 +162,7 @@ interface DocSection {
  * 降级：若文档无任何 ## 章节但有 ### 章节时，把 ### 当作伪章节，
  * 避免纯 ### 文档内容静默丢失（设计文档已预警：未识别章节归入未分类内容，不崩溃）。
  */
-const parseDocSections = (docContent: string): DocSection[] => {
+const parseDocSections = (docContent: string, docId?: string, docTitle?: string): DocSection[] => {
   const lines = docContent.split('\n');
   const sections: DocSection[] = [];
   let currentSection: DocSection | null = null;
@@ -170,7 +177,7 @@ const parseDocSections = (docContent: string): DocSection[] => {
       const rawTitle = headerMatch[1].trim();
       // 归一化：去掉开头编号（如 "1. " / "2.1 " / "2.1.3 "）
       const title = rawTitle.replace(/^\d+(\.\d+)*\s*/, '').trim();
-      currentSection = { title, rawTitle, content: '' };
+      currentSection = { title, rawTitle, content: '', docId, docTitle };
     } else if (currentSection) {
       // ### 及更深层标题保留在 content 中
       currentSection.content += line + '\n';
@@ -189,7 +196,7 @@ const parseDocSections = (docContent: string): DocSection[] => {
         if (currentSection) sections.push(currentSection);
         const rawTitle = h3Match[1].trim();
         const title = rawTitle.replace(/^\d+(\.\d+)*\s*/, '').trim();
-        currentSection = { title, rawTitle, content: '' };
+        currentSection = { title, rawTitle, content: '', docId, docTitle };
       } else if (currentSection) {
         currentSection.content += line + '\n';
       }
@@ -290,20 +297,16 @@ export interface ParseOptions {
 }
 
 /**
- * 解析文档内容，生成维度覆盖度报告。
- *
- * @param docContent GDD 文档 Markdown 内容
- * @param framework 维度骨架（loadFramework() 返回值）
- * @param options 品类 + 跳过的问题
- * @returns 覆盖度报告
+ * 核心分析逻辑：已解析的章节列表 + 框架 → 覆盖度报告。
+ * 单文档与多文档共用此路径。
  */
-export const parseDesignCoverage = (
-  docContent: string,
+const analyzeSections = (
+  sections: DocSection[],
   framework: DesignFramework,
-  options: ParseOptions = {},
+  options: ParseOptions,
+  sourceDocs?: { id: string; title: string }[],
 ): CoverageReport => {
   const { genre, skippedQuestions = [] } = options;
-  const sections = parseDocSections(docContent);
 
   // 收集所有已识别的章节标题（用于检测未分类章节）
   const matchedSectionTitles = new Set<string>();
@@ -425,12 +428,29 @@ export const parseDesignCoverage = (
       status = 'partial';
     }
 
+    // 跨文档来源标注：该维度命中的章节来自哪些文档
+    const sectionsByDoc = sourceDocs
+      ? dimSections.reduce<Map<string, { docId: string; docTitle: string; sections: string[] }>>(
+          (acc, s) => {
+            if (!s.docId) return acc;
+            const key = s.docId;
+            if (!acc.has(key)) {
+              acc.set(key, { docId: s.docId, docTitle: s.docTitle || '', sections: [] });
+            }
+            acc.get(key)!.sections.push(s.rawTitle);
+            return acc;
+          },
+          new Map(),
+        )
+      : new Map();
+
     dimensions.push({
       id: dim.id,
       name: dim.name,
       status,
       coverage,
       questions: coverageQuestions,
+      ...(sourceDocs ? { sections_by_doc: Array.from(sectionsByDoc.values()) } : {}),
     });
   }
 
@@ -469,12 +489,63 @@ export const parseDesignCoverage = (
       total: mustAnswerTotal,
     },
     genre,
+    ...(sourceDocs ? { source_docs: sourceDocs } : {}),
   };
+};
+
+/**
+ * 解析文档内容，生成维度覆盖度报告（单文档）。
+ *
+ * @param docContent GDD 文档 Markdown 内容
+ * @param framework 维度骨架（loadFramework() 返回值）
+ * @param options 品类 + 跳过的问题
+ * @returns 覆盖度报告
+ */
+export const parseDesignCoverage = (
+  docContent: string,
+  framework: DesignFramework,
+  options: ParseOptions = {},
+): CoverageReport => {
+  const sections = parseDocSections(docContent);
+  return analyzeSections(sections, framework, options);
+};
+
+/**
+ * 解析多文档内容，生成项目级覆盖度报告（跨文档）。
+ *
+ * @param docs 文档数组（id + title + content）
+ * @param framework 维度骨架
+ * @param options 品类 + 跳过的问题
+ * @returns 覆盖度报告（含 source_docs + sections_by_doc）
+ */
+export interface MultiDocInput {
+  id: string;
+  title: string;
+  content: string;
+}
+
+export const parseMultiDocCoverage = (
+  docs: MultiDocInput[],
+  framework: DesignFramework,
+  options: ParseOptions = {},
+): CoverageReport => {
+  // 聚合所有文档的章节，带来源标注
+  const allSections: DocSection[] = [];
+  const sourceDocs: { id: string; title: string }[] = [];
+
+  for (const doc of docs) {
+    sourceDocs.push({ id: doc.id, title: doc.title });
+    const docSections = parseDocSections(doc.content, doc.id, doc.title);
+    allSections.push(...docSections);
+  }
+
+  return analyzeSections(allSections, framework, options, sourceDocs);
 };
 
 export default {
   loadFramework,
   detectGenre,
   parseDesignCoverage,
+  parseMultiDocCoverage,
   _resetFrameworkCache,
 };

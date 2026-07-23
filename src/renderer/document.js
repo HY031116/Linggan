@@ -459,8 +459,11 @@ function renderDocPreview(onComplete) {
       ${hasToc ? `<button id="tocToggleBtn" class="btn-secondary-sm ${state.tocVisible ? 'active' : ''}" onclick="toggleToc()" title="目录" aria-label="目录" ${disableActions ? 'disabled' : ''}>
         <i aria-hidden="true" data-lucide="list" class="icon-14"></i>
       </button>` : ''}
-      <button class="btn-secondary-sm" onclick="toggleCoveragePanel()" title="设计覆盖度" aria-label="设计覆盖度" ${disableActions ? 'disabled' : ''}>
+      <button class="btn-secondary-sm" onclick="toggleCoveragePanel()" title="单文档覆盖度" aria-label="单文档覆盖度" ${disableActions ? 'disabled' : ''}>
         <i aria-hidden="true" data-lucide="layout-dashboard" class="icon-14"></i>
+      </button>
+      <button class="btn-secondary-sm" onclick="toggleProjectCoveragePanel()" title="项目级覆盖度（跨文档）" aria-label="项目级覆盖度" ${disableActions ? 'disabled' : ''}>
+        <i aria-hidden="true" data-lucide="folder-tree" class="icon-14"></i>
       </button>
       <button class="btn-secondary-sm" onclick="startEditDoc()" ${disableActions ? 'disabled' : ''}>
         <i aria-hidden="true" data-lucide="pencil" class="icon-14"></i>

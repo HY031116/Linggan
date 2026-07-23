@@ -5383,3 +5383,57 @@ textarea {
 .cov-uncat-label {
   font-weight: var(--font-medium);
 }
+
+/* 项目级覆盖度：来源文档标签 + 排除文档列表 */
+.cov-dim-source {
+  font-size: 10px;
+  color: var(--color-text-tertiary);
+  margin-top: 2px;
+  font-style: italic;
+}
+.coverage-docs-toggle {
+  margin: var(--space-2) 0;
+  padding: var(--space-2);
+  background: var(--color-bg-tertiary);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-subtle);
+}
+.cov-docs-toggle-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+.cov-docs-toggle-label {
+  font-size: var(--text-xs);
+  font-weight: var(--font-medium);
+  color: var(--color-text-secondary);
+}
+.cov-docs-toggle-hint {
+  font-size: 10px;
+  color: var(--color-text-tertiary);
+}
+.cov-docs-toggle-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.cov-doc-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 2px 6px;
+  background: var(--color-bg-secondary);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-subtle);
+}
+.cov-doc-toggle:hover {
+  border-color: var(--color-border);
+}
+.cov-doc-toggle input[type="checkbox"] {
+  margin: 0;
+  cursor: pointer;
+}

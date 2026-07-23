@@ -253,6 +253,69 @@ function parseDesignCoverage(
 
 ---
 
+### 5.5 步骤 5：跨文档设计拆解（项目级覆盖度）
+
+**背景**：真实项目是"主 GDD 简略 + 子系统文档详细"（如 `主GDD.md` + `战斗系统.md` + `经济系统.md`）。单文档覆盖度在项目成熟后必现误报——主文档简略但子文档已详拆，单看主文档会误判缺失。
+
+**核心决策**：
+
+#### 决策 5.5.1：聚合范围 = 全量项目文档 + 手动排除
+- **默认**：`analyze_coverage(projectId)` 聚合项目下所有文档
+- **排除机制**：前端面板增"排除文档"按钮，临时排除（不持久化），解决废弃草稿/笔记噪音
+- **为什么不"用户选文档集"**：多选 UI 复杂度高，且默认全量 + 手动排除的交互成本更低（80% 场景不需排除）
+
+#### 决策 5.5.2：重复内容 = 标注来源不去重
+- **行为**：同一维度在多文档都有内容时，全部保留，报告标注每个命中章节的来源文档
+- **为什么不去重**：
+  1. 去重需判断"同名子章节是否同一内容"，中文标题相似度判断不可靠
+  2. 重复内容本身是信号（主文档与子文档重复说明冗余，应展示给用户）
+  3. 去重会丢失"哪些文档覆盖了该维度"的信息
+- **代价**：覆盖度可能高估（同一问题被多文档重复命中）。可接受，因覆盖度是"投影"非"评分"
+
+#### 决策 5.5.3：工具调用 = analyze_coverage 增 projectId
+- **参数**：`project_id`（可选，与 `doc_id` 二选一）
+- **二选一逻辑**：传入 `project_id` 时聚合项目所有文档；传入 `doc_id` 时单文档分析；两者都没传报错
+- **为什么不新增独立工具**：`analyze_project_coverage` 会增加工具数，且 Agent 需判断何时用哪个。合并参数让 Agent 自然选择
+
+**数据层扩展**：
+
+```typescript
+// 新增多文档输入支持
+parseDesignCoverage(
+  docs: { id: string; title: string; content: string }[],
+  framework: DesignFramework,
+  options?: ParseOptions
+): CoverageReport
+
+// CoverageReport 扩展
+interface CoverageReport {
+  // ... 原有字段
+  source_docs: { id: string; title: string }[];  // 参与分析的文档列表
+}
+
+// CoverageDimension 扩展
+interface CoverageDimension {
+  // ... 原有字段
+  sections_by_doc: { docId: string; docTitle: string; sections: string[] }[];
+}
+```
+
+**兼容性**：单文档调用时，内部包装为 `[{id, title, content}]`，行为不变。现有测试全绿。
+
+**反事实压力测试**：
+- **若文档间有交叉引用**（A 文档"详见 B 文档"）：当前不去重不解析引用，引用文本本身作为内容参与匹配。降级为"引用未被识别"的可接受噪音。
+- **若项目文档数极多**（50+ 文档）：性能 O(n) 可接受，但 IPC 传输大文本需评估。当前不设硬上限，依赖 `maxIterations` × `get_document` 的既有约束。
+- **若文档版本冲突**（主文档 v1、子文档 v2）：覆盖度按"有内容即覆盖"计算，不判断版本。版本一致性是 `check_consistency` + `key_settings` 的职责，不混入覆盖度。
+
+**验收标准**：
+- 项目级覆盖度聚合所有文档
+- 报告标注每个维度的来源文档
+- 前端面板展示来源标签 + 排除文档按钮
+- 单文档调用行为不变（向后兼容）
+- 空项目/单文档项目不报错
+
+---
+
 ## 6. 不做的事（边界划定）
 
 | 不做 | 原因 |

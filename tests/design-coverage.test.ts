@@ -16,6 +16,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fs from 'fs';
 import {
   parseDesignCoverage,
+  parseMultiDocCoverage,
   detectGenre,
   loadFramework,
   _resetFrameworkCache,
@@ -760,6 +761,277 @@ describe('设计覆盖度解析', () => {
       // monetization 无 ## 命中，也无跨维度归集（因子章节已被 economy 抢走）
       const monetization = report.dimensions.find((d) => d.id === 'monetization')!;
       expect(monetization.coverage).toBe(0);
+    });
+  });
+
+  describe('跨文档设计拆解', () => {
+    it('M1: parseMultiDocCoverage 聚合多文档内容', () => {
+      // 场景：主 GDD 简略 + 子系统文档详细
+      // 主文档只有核心玩法简述，子文档有详细系统设计
+      const mainDoc = {
+        id: 'doc_main',
+        title: '主GDD',
+        content: `## 核心玩法
+
+### core_loop 核心循环
+玩家击败敌人获取经验，升级解锁新技能，挑战更强敌人。`,
+      };
+
+      const systemsDoc = {
+        id: 'doc_systems',
+        title: '系统设计文档',
+        content: `## 系统设计
+
+### core_systems 核心系统
+角色系统、战斗系统、成长系统是三大支柱。
+
+### character_growth 成长系统
+经验值、等级提升、属性成长。`,
+      };
+
+      const framework: DesignFramework = {
+        dimensions: [
+          {
+            id: 'core_gameplay',
+            name: '核心玩法',
+            required: true,
+            doc_sections: ['核心玩法'],
+            key_questions: [
+              { id: 'core_loop', question: '核心循环是什么？', must_answer: true },
+            ],
+          },
+          {
+            id: 'systems',
+            name: '系统设计',
+            required: true,
+            doc_sections: ['系统设计'],
+            key_questions: [
+              { id: 'core_systems', question: '游戏包含哪些核心系统？', must_answer: true },
+              { id: 'character_growth', question: '角色成长系统如何？', must_answer: true },
+            ],
+          },
+        ],
+        genre_keywords: {},
+      };
+
+      const report = parseMultiDocCoverage([mainDoc, systemsDoc], framework);
+
+      // source_docs 标注参与分析的文档
+      expect(report.source_docs).toHaveLength(2);
+      expect(report.source_docs?.map((d) => d.id)).toEqual(['doc_main', 'doc_systems']);
+
+      // core_gameplay 维度从主文档命中
+      const coreGameplay = report.dimensions.find((d) => d.id === 'core_gameplay')!;
+      expect(coreGameplay.coverage).toBe(100);
+
+      // systems 维度从子文档命中
+      const systems = report.dimensions.find((d) => d.id === 'systems')!;
+      expect(systems.coverage).toBe(100);
+
+      // 总覆盖度 100%（所有问题都回答）
+      expect(report.overall_coverage).toBe(100);
+    });
+
+    it('M2: sections_by_doc 标注维度来源文档', () => {
+      const mainDoc = {
+        id: 'doc_main',
+        title: '主GDD',
+        content: `## 核心玩法\n### core_loop 核心循环\n玩家击败敌人获取经验升级。`,
+      };
+      const systemsDoc = {
+        id: 'doc_systems',
+        title: '系统设计',
+        content: `## 系统设计\n### core_systems 核心系统\n角色系统、战斗系统。`,
+      };
+
+      const framework: DesignFramework = {
+        dimensions: [
+          {
+            id: 'core_gameplay',
+            name: '核心玩法',
+            required: true,
+            doc_sections: ['核心玩法'],
+            key_questions: [
+              { id: 'core_loop', question: '核心循环？', must_answer: true },
+            ],
+          },
+          {
+            id: 'systems',
+            name: '系统设计',
+            required: true,
+            doc_sections: ['系统设计'],
+            key_questions: [
+              { id: 'core_systems', question: '核心系统？', must_answer: true },
+            ],
+          },
+        ],
+        genre_keywords: {},
+      };
+
+      const report = parseMultiDocCoverage([mainDoc, systemsDoc], framework);
+
+      // core_gameplay 来源是主文档
+      const coreGameplay = report.dimensions.find((d) => d.id === 'core_gameplay')!;
+      expect(coreGameplay.sections_by_doc).toBeDefined();
+      expect(coreGameplay.sections_by_doc?.[0].docId).toBe('doc_main');
+      expect(coreGameplay.sections_by_doc?.[0].docTitle).toBe('主GDD');
+
+      // systems 来源是系统文档
+      const systems = report.dimensions.find((d) => d.id === 'systems')!;
+      expect(systems.sections_by_doc?.[0].docId).toBe('doc_systems');
+    });
+
+    it('M3: 同一维度多文档都有内容时合并来源', () => {
+      // 场景：主文档和子文档都写了系统设计
+      const mainDoc = {
+        id: 'doc_main',
+        title: '主GDD',
+        content: `## 系统设计\n### core_systems 核心系统\n简述：角色和战斗。`,
+      };
+      const subDoc = {
+        id: 'doc_sub',
+        title: '系统详设',
+        content: `## 系统设计\n### character_growth 成长系统\n详细成长曲线。`,
+      };
+
+      const framework: DesignFramework = {
+        dimensions: [
+          {
+            id: 'systems',
+            name: '系统设计',
+            required: true,
+            doc_sections: ['系统设计'],
+            key_questions: [
+              { id: 'core_systems', question: '核心系统？', must_answer: true },
+              { id: 'character_growth', question: '成长系统？', must_answer: true },
+            ],
+          },
+        ],
+        genre_keywords: {},
+      };
+
+      const report = parseMultiDocCoverage([mainDoc, subDoc], framework);
+      const systems = report.dimensions.find((d) => d.id === 'systems')!;
+
+      // 两文档都贡献了系统设计章节
+      expect(systems.sections_by_doc).toHaveLength(2);
+      const docIds = systems.sections_by_doc?.map((s) => s.docId);
+      expect(docIds).toContain('doc_main');
+      expect(docIds).toContain('doc_sub');
+
+      // 两个问题分别来自不同文档，都应回答
+      expect(systems.coverage).toBe(100);
+    });
+
+    it('M4: 空文档列表不崩溃', () => {
+      const framework: DesignFramework = {
+        dimensions: [
+          {
+            id: 'core_gameplay',
+            name: '核心玩法',
+            required: true,
+            doc_sections: ['核心玩法'],
+            key_questions: [
+              { id: 'core_loop', question: '核心循环？', must_answer: true },
+            ],
+          },
+        ],
+        genre_keywords: {},
+      };
+
+      const report = parseMultiDocCoverage([], framework);
+      expect(report.source_docs).toHaveLength(0);
+      expect(report.overall_coverage).toBe(0);
+      // 维度存在但 empty
+      expect(report.dimensions[0].status).toBe('empty');
+    });
+
+    it('M5: 单文档调用不返回 source_docs（向后兼容）', () => {
+      // parseDesignCoverage（单文档）不应有 source_docs / sections_by_doc
+      const doc = `## 核心玩法\n### core_loop 核心循环\n玩家升级。`;
+      const framework: DesignFramework = {
+        dimensions: [
+          {
+            id: 'core_gameplay',
+            name: '核心玩法',
+            required: true,
+            doc_sections: ['核心玩法'],
+            key_questions: [
+              { id: 'core_loop', question: '核心循环？', must_answer: true },
+            ],
+          },
+        ],
+        genre_keywords: {},
+      };
+
+      const report = parseDesignCoverage(doc, framework);
+      // 单文档调用不返回 source_docs（向后兼容）
+      expect(report.source_docs).toBeUndefined();
+      expect(report.dimensions[0].sections_by_doc).toBeUndefined();
+    });
+
+    it('M6: 真实场景——主GDD简略+子系统文档详拆', () => {
+      // 模拟真实项目：主 GDD 只提了系统设计章节但内容简略
+      // 子文档《经济系统》有详细数值设计
+      const mainGdd = {
+        id: 'doc_main',
+        title: '主GDD',
+        content: `## 系统设计\n简述：包含角色、战斗、经济三大系统。\n\n## 关卡设计\n主线 50 关。`,
+      };
+      const economyDoc = {
+        id: 'doc_economy',
+        title: '经济系统',
+        content: `## 经济平衡\n### economy_balance 经济平衡设计\n产出：战斗掉落、任务奖励。消耗：装备升级。sink：稀有道具。\n\n### difficulty_curve 难度曲线\n前 10 关线性，后期指数增长。`,
+      };
+
+      const framework: DesignFramework = {
+        dimensions: [
+          {
+            id: 'systems',
+            name: '系统设计',
+            required: true,
+            doc_sections: ['系统设计'],
+            key_questions: [
+              { id: 'core_systems', question: '核心系统？', must_answer: true },
+            ],
+          },
+          {
+            id: 'economy_numbers',
+            name: '数值系统',
+            required: true,
+            doc_sections: ['经济平衡', '难度曲线', '数值'],
+            key_questions: [
+              { id: 'economy_balance', question: '经济平衡设计？', must_answer: true },
+              { id: 'difficulty_curve', question: '难度曲线？', must_answer: false },
+            ],
+          },
+          {
+            id: 'content_narrative',
+            name: '内容与叙事',
+            required: true,
+            doc_sections: ['关卡'],
+            key_questions: [
+              { id: 'content_scope', question: '内容规模？', must_answer: true },
+            ],
+          },
+        ],
+        genre_keywords: {},
+      };
+
+      const report = parseMultiDocCoverage([mainGdd, economyDoc], framework);
+
+      // economy_numbers 维度从子文档命中（主文档无经济内容）
+      const economy = report.dimensions.find((d) => d.id === 'economy_numbers')!;
+      expect(economy.coverage).toBe(100);
+      expect(economy.sections_by_doc?.[0].docId).toBe('doc_economy');
+
+      // systems 从主文档命中（内容简略但有问题匹配）
+      const systems = report.dimensions.find((d) => d.id === 'systems')!;
+      expect(systems.sections_by_doc?.[0].docId).toBe('doc_main');
+
+      // content_narrative 从主文档命中（## 关卡设计）
+      const content = report.dimensions.find((d) => d.id === 'content_narrative')!;
+      expect(content.sections_by_doc?.[0].docId).toBe('doc_main');
     });
   });
 });

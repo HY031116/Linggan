@@ -13,7 +13,12 @@ import {
   getVersionById,
   rollbackToVersion,
 } from '../services/document.js';
-import { loadFramework, detectGenre, parseDesignCoverage } from '../../services/design-coverage.js';
+import {
+  loadFramework,
+  detectGenre,
+  parseDesignCoverage,
+  parseMultiDocCoverage,
+} from '../../services/design-coverage.js';
 import { getProjectById } from '../services/project.js';
 import { getConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
@@ -312,31 +317,63 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
     }
   });
 
-  // 设计覆盖度分析
+  // 设计覆盖度分析（支持单文档 docId 和项目级 projectId）
   ipcMain.handle('document:analyze-coverage', async (_event, raw) => {
     const result = validateIpcInput(
-      z.object({
-        id: z.string().min(1),
-        genre: z.string().optional(),
-        projectDescription: z.string().optional(),
-      }),
+      z
+        .object({
+          id: z.string().min(1).optional(),
+          projectId: z.string().min(1).optional(),
+          genre: z.string().optional(),
+          projectDescription: z.string().optional(),
+          excludeDocIds: z.array(z.string()).optional(),
+        })
+        .refine((data) => data.id || data.projectId, {
+          message: 'id 和 projectId 至少传一个',
+        }),
       raw,
     );
     if (!result.success) return result;
-    const { id, genre, projectDescription } = result.data;
+    const { id, projectId, genre, projectDescription, excludeDocIds } = result.data;
     try {
-      const doc = getDocumentById(id);
-      if (!doc) {
-        return { success: false, error: '文档不存在', code: 'NOT_FOUND' };
-      }
-      const content = readDocumentContent(id) || '';
       const framework = loadFramework();
       const detectedGenre =
         genre || (projectDescription ? detectGenre(projectDescription, framework) : undefined);
+
+      // 分支1：项目级跨文档分析
+      if (projectId) {
+        let projectDocs = getProjectDocuments(projectId);
+        // 排除指定文档（前端"排除文档"按钮，临时不持久化）
+        if (excludeDocIds && excludeDocIds.length > 0) {
+          const excludeSet = new Set(excludeDocIds);
+          projectDocs = projectDocs.filter((d) => !excludeSet.has(d.id));
+        }
+        if (projectDocs.length === 0) {
+          return {
+            success: false,
+            error: '项目下没有可分析的文档',
+            code: 'NO_DOCS',
+          };
+        }
+        const docs = projectDocs.map((d) => ({
+          id: d.id,
+          title: d.title,
+          content: readDocumentContent(d.id) || '',
+        }));
+        const report = parseMultiDocCoverage(docs, framework, { genre: detectedGenre });
+        return { success: true, data: report };
+      }
+
+      // 分支2：单文档分析（向后兼容）
+      const doc = getDocumentById(id!);
+      if (!doc) {
+        return { success: false, error: '文档不存在', code: 'NOT_FOUND' };
+      }
+      const content = readDocumentContent(id!) || '';
       const report = parseDesignCoverage(content, framework, { genre: detectedGenre });
       return { success: true, data: report };
     } catch (error) {
-      logger.error({ error, id }, '设计覆盖度分析失败');
+      logger.error({ error, id, projectId }, '设计覆盖度分析失败');
       return { success: false, error: toErrorMessage(error) };
     }
   });
