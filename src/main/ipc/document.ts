@@ -327,7 +327,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
     try {
       const doc = getDocumentById(id);
       if (!doc) {
-        return { success: false, error: '文档不存在' };
+        return { success: false, error: '文档不存在', code: 'NOT_FOUND' };
       }
       const content = readDocumentContent(id) || '';
       const framework = loadFramework();

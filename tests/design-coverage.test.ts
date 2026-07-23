@@ -12,7 +12,8 @@
  * - 品类扩展激活
  * - 未分类章节检测
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import fs from 'fs';
 import {
   parseDesignCoverage,
   detectGenre,
@@ -179,6 +180,15 @@ describe('设计覆盖度解析', () => {
       // roguelike 在 genre_keywords 中排在 mmo 前面
       expect(result).toBe('roguelike');
     });
+
+    it('G6: 英文关键词加词边界，避免 "ammo" 误判为 mmo', () => {
+      // "ammo" 包含子串 "mmo"，但加词边界后不应命中 mmo 关键词
+      expect(detectGenre('游戏中有 ammo 弹药系统', testFramework)).toBeUndefined();
+    });
+
+    it('G7: 英文关键词大写不影响词边界匹配', () => {
+      expect(detectGenre('This is an MMO game', testFramework)).toBe('mmo');
+    });
   });
 
   describe('文档章节解析', () => {
@@ -271,7 +281,7 @@ describe('设计覆盖度解析', () => {
       expect(dim.coverage).toBe(100);
     });
 
-    it('Q3: 充分性初判：≥50 字为 sufficient', () => {
+    it('Q3: 充分性初判：≥30 字为 sufficient', () => {
       const longContent = '玩家进入地牢，探索房间，击败敌人，收集掉落，返回城镇升级装备，再次进入更深的地牢。这是核心循环。';
       const doc = `## 核心玩法\n\n### 核心循环\n${longContent}`;
       const report = parseDesignCoverage(doc, testFramework);
@@ -281,7 +291,7 @@ describe('设计覆盖度解析', () => {
       expect(q.adequacy).toBe('sufficient');
     });
 
-    it('Q4: 充分性初判：<50 字为 vague', () => {
+    it('Q4: 充分性初判：<30 字为 vague', () => {
       const shortContent = '探索战斗回城。'; // 6 字
       const doc = `## 核心玩法\n\n### 核心循环\n${shortContent}`;
       const report = parseDesignCoverage(doc, testFramework);
@@ -289,6 +299,28 @@ describe('设计覆盖度解析', () => {
         .find((d) => d.id === 'core_gameplay')!
         .questions.find((q) => q.id === 'core_loop')!;
       expect(q.adequacy).toBe('vague');
+    });
+
+    it('Q3b: 充分性阈值边界：29 字 → vague', () => {
+      const content29 = '一二三四五六七八九十一二三四五六七八九十一二三四五六七八九'; // 29 字
+      expect(content29.length).toBe(29);
+      const doc = `## 核心玩法\n\n### 核心循环\n${content29}`;
+      const report = parseDesignCoverage(doc, testFramework);
+      const q = report.dimensions
+        .find((d) => d.id === 'core_gameplay')!
+        .questions.find((q) => q.id === 'core_loop')!;
+      expect(q.adequacy).toBe('vague');
+    });
+
+    it('Q3c: 充分性阈值边界：30 字 → sufficient', () => {
+      const content30 = '一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十'; // 30 字
+      expect(content30.length).toBe(30);
+      const doc = `## 核心玩法\n\n### 核心循环\n${content30}`;
+      const report = parseDesignCoverage(doc, testFramework);
+      const q = report.dimensions
+        .find((d) => d.id === 'core_gameplay')!
+        .questions.find((q) => q.id === 'core_loop')!;
+      expect(q.adequacy).toBe('sufficient');
     });
 
     it('Q5: must_answer 完成率正确统计', () => {
@@ -386,6 +418,29 @@ describe('设计覆盖度解析', () => {
       const elapsed = Date.now() - start;
       expect(report).toBeDefined();
       expect(elapsed).toBeLessThan(500); // 500ms 内完成
+    });
+
+    it('B5: 纯 ### 文档（无 ## 父章节）降级为伪章节，不丢失内容', () => {
+      // 文档只有 ### 三级标题，无任何 ## 二级标题
+      const doc = `### 核心循环\n玩家探索地牢战斗掉落回城。\n\n### 某个自定义章节\n自定义内容。`;
+      const report = parseDesignCoverage(doc, testFramework);
+      // ### 应被当作伪章节；未匹配维度的进入 uncategorized_sections
+      // "核心循环" 不在 testFramework 的 doc_sections 关键词中（关键词是"核心玩法"），所以归入未分类
+      expect(report.uncategorized_sections.length).toBeGreaterThan(0);
+      // 不应崩溃，维度仍为 empty
+      expect(report.dimensions.every((d) => d.status === 'empty')).toBe(true);
+    });
+
+    it('B6: loadFramework 文件缺失时抛错（供 IPC 层 try/catch 兜底）', () => {
+      _resetFrameworkCache();
+      // mock fs.existsSync 让两个候选路径都返回 false，模拟打包后文件缺失
+      const existsSyncSpy = vi.spyOn(fs, 'existsSync').mockReturnValue(false);
+      try {
+        expect(() => loadFramework()).toThrow(/找不到 design-framework\.yaml/);
+      } finally {
+        existsSyncSpy.mockRestore();
+        _resetFrameworkCache();
+      }
     });
   });
 });

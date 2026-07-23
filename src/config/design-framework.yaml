@@ -263,7 +263,6 @@ dimensions:
     required: true
     doc_sections:
       - 技术方案
-      - 技术方案
       - 引擎
     key_questions:
       - id: engine_choice

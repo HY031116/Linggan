@@ -217,7 +217,7 @@ function parseDesignCoverage(
 1. **章节标题归一化**：`## 1. 项目概述` / `## 项目概述` / `## 1.项目概述` 都能匹配到 `project_overview` 维度
 2. **三级标题映射**：`### 2.1 核心循环` → `core_gameplay.core_loop` 问题
 3. **降级处理**：未识别章节归入"未分类内容"（`uncategorized`），不崩溃
-4. **内容充分性初判**：章节字数 < 50 字标记 `vague`，≥ 50 字标记 `sufficient`（粗筛，精确判断交 agent）
+4. **内容充分性初判**：章节字数 < 30 字标记 `vague`，≥ 30 字标记 `sufficient`（粗筛，精确判断交 agent）
 
 **单元测试覆盖点**：
 - 标准模板文档解析（全维度命中）
@@ -230,15 +230,16 @@ function parseDesignCoverage(
 ### 5.3 步骤 3：Agent 驱动逻辑
 
 **产物**：
-- 扩展 `src/prompts/system-prompt.md`：增加设计拆解引导能力说明
-- 新增 `analyze_coverage` 工具（READ_ONLY_TOOLS）：agent 读取当前文档覆盖度
-- 新增 `suggest_next_dimension` 工具（READ_ONLY_TOOLS）：agent 基于覆盖度建议下一步
+- 扩展 `src/prompts/system-prompt.md`：增加设计拆解引导能力说明 + 副驾模式行为约束（5 条）
+- 新增 `analyze_coverage` 工具（READ_ONLY_TOOLS）：agent 读取当前文档覆盖度，返回值末尾含"建议下一步"段落
+- `suggest_next_dimension` 能力已合并入 `analyze_coverage` 返回（v1 决策：避免工具粒度过细，"建议下一步"段落由 analyze_coverage 末尾输出）
 
-**Agent 行为约束**：
+**Agent 行为约束**（已编码进 system prompt「设计拆解引导原则」）：
 - 不强制用户走完所有维度
 - must_answer 未答时提示，但用户可跳过
 - 用户说"生成 GDD"时，若 must_answer 完成度 < 60% 给警告但不阻止
-- 跨维度矛盾时调 check_consistency
+- 修改后涉及跨维度数值或设定时建议调 check_consistency
+- 覆盖度只是参考，用户实际设计意图优先于数值达标
 
 ### 5.4 步骤 4：前端覆盖度面板
 

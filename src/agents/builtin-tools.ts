@@ -1150,13 +1150,7 @@ const registerAnalyzeCoverageTool = (): void => {
 
         for (const dim of report.dimensions) {
           const statusIcon =
-            dim.status === 'complete'
-              ? '✅'
-              : dim.status === 'partial'
-                ? '⚠️'
-                : dim.status === 'empty'
-                  ? '❌'
-                  : '⏭️';
+            dim.status === 'complete' ? '✅' : dim.status === 'partial' ? '⚠️' : '❌';
           output += `### ${statusIcon} ${dim.name} [${dim.coverage}%]\n`;
 
           for (const q of dim.questions) {

@@ -114,7 +114,7 @@
         <span class="coverage-panel-title">
           <i aria-hidden="true" data-lucide="layout-dashboard" class="icon-14"></i>
           设计覆盖度
-          ${report.genre ? `<span class="coverage-genre-tag">${window.escapeHtml(report.genre)}</span>` : ''}
+          ${report.genre ? `<span class="coverage-genre-tag">${escapeHtml(report.genre)}</span>` : ''}
         </span>
         <button class="btn-ghost-sm" onclick="toggleCoveragePanel()" aria-label="关闭">
           <i aria-hidden="true" data-lucide="x" class="icon-14"></i>
@@ -136,13 +136,12 @@
       const barColor = dim.coverage === 100 ? 'var(--color-success)' :
         dim.coverage >= 50 ? 'var(--color-warning)' : 'var(--color-danger)';
       const statusIcon = dim.status === 'complete' ? '✅' :
-        dim.status === 'partial' ? '⚠️' :
-          dim.status === 'empty' ? '❌' : '⏭️';
+        dim.status === 'partial' ? '⚠️' : '❌';
 
       html += `
-        <div class="coverage-dim" onclick="scrollToCoverageSection('${window.escapeHtml(dim.name)}')">
+        <div class="coverage-dim" data-dim-name="${escapeHtmlAttr(dim.name)}">
           <div class="coverage-dim-header">
-            <span class="coverage-dim-name">${statusIcon} ${window.escapeHtml(dim.name)}</span>
+            <span class="coverage-dim-name">${statusIcon} ${escapeHtml(dim.name)}</span>
             <span class="coverage-dim-pct" style="color:${barColor}">${dim.coverage}%</span>
           </div>
           <div class="coverage-bar">
@@ -162,7 +161,7 @@
         html += `
           <div class="coverage-question ${qClass}">
             <span class="cov-q-icon">${qIcon}</span>
-            <span class="cov-q-text">${window.escapeHtml(q.question)}</span>
+            <span class="cov-q-text">${escapeHtml(q.question)}</span>
             ${mustTag}
           </div>`;
       }
@@ -174,7 +173,7 @@
       html += `
         <div class="coverage-uncategorized">
           <span class="cov-uncat-label">未分类章节：</span>
-          ${report.uncategorized_sections.map(s => window.escapeHtml(s)).join('、')}
+          ${report.uncategorized_sections.map(s => escapeHtml(s)).join('、')}
         </div>`;
     }
 
@@ -182,6 +181,16 @@
 
     panel.innerHTML = html;
     if (window.lucide) window.lucide.createIcons();
+
+    // 绑定维度点击跳转（用 data-dim-name 避免内联 onclick 的属性注入风险）
+    const dimEls = panel.querySelectorAll('.coverage-dim[data-dim-name]');
+    dimEls.forEach((el) => {
+      el.addEventListener('click', () => {
+        const dimName = el.getAttribute('data-dim-name') || '';
+        window.scrollToCoverageSection(dimName);
+      });
+      el.style.cursor = 'pointer';
+    });
   }
 
   /**

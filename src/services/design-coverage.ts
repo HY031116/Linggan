@@ -8,7 +8,7 @@
  * - parseDesignCoverage 是纯函数，输入文档内容 + 框架，输出覆盖度报告
  * - 章节标题归一化匹配（带编号/不带编号/带空格都能识别）
  * - 未识别章节降级为"未分类内容"，不崩溃
- * - 内容充分性初判：字数粗筛（< 50 字 vague，≥ 50 字 sufficient），精确判断交 agent
+ * - 内容充分性初判：字数粗筛（< 30 字 vague，≥ 30 字 sufficient），精确判断交 agent
  */
 import yaml from 'js-yaml';
 import fs from 'fs';
@@ -44,7 +44,7 @@ export type DesignFramework = z.infer<typeof FrameworkSchema>;
 
 export type QuestionStatus = 'answered' | 'unanswered' | 'skipped';
 export type QuestionAdequacy = 'sufficient' | 'vague' | 'missing';
-export type DimensionStatus = 'complete' | 'partial' | 'empty' | 'skipped';
+export type DimensionStatus = 'complete' | 'partial' | 'empty';
 
 export interface CoverageQuestion {
   id: string;
@@ -116,16 +116,25 @@ export const _resetFrameworkCache = (): void => {
 /**
  * 根据用户描述识别品类。
  * 多品类匹配时取第一个匹配的（避免扩展问题叠加过多）。
+ * 英文关键词加词边界（避免 "ammo" 命中 "mmo"），中文关键词维持子串匹配。
  */
 export const detectGenre = (
   description: string,
   framework: DesignFramework,
 ): string | undefined => {
   const lowerDesc = description.toLowerCase();
+  const isAsciiWord = (s: string) => /^[a-z0-9]+$/i.test(s);
   for (const [genre, keywords] of Object.entries(framework.genre_keywords)) {
-    if (keywords.some((kw) => lowerDesc.includes(kw.toLowerCase()))) {
-      return genre;
-    }
+    const matched = keywords.some((kw) => {
+      const lowerKw = kw.toLowerCase();
+      if (isAsciiWord(lowerKw)) {
+        // 英文关键词加词边界，避免 "ammo" 命中 "mmo"
+        const escaped = lowerKw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`\\b${escaped}\\b`).test(lowerDesc);
+      }
+      return lowerDesc.includes(lowerKw);
+    });
+    if (matched) return genre;
   }
   return undefined;
 };
@@ -142,6 +151,9 @@ interface DocSection {
  * 解析 Markdown 文档为章节列表。
  * 只按 ## (level 2) 切分章节，### (level 3) 保留在章节内容中供 splitSubSections 处理。
  * 这样父章节的内容不会被 ### 子标题"抢走"。
+ *
+ * 降级：若文档无任何 ## 章节但有 ### 章节时，把 ### 当作伪章节，
+ * 避免纯 ### 文档内容静默丢失（设计文档已预警：未识别章节归入未分类内容，不崩溃）。
  */
 const parseDocSections = (docContent: string): DocSection[] => {
   const lines = docContent.split('\n');
@@ -167,6 +179,24 @@ const parseDocSections = (docContent: string): DocSection[] => {
   if (currentSection) {
     sections.push(currentSection);
   }
+
+  // 降级：无 ## 章节但有 ### 章节时，把 ### 当作伪章节
+  if (sections.length === 0) {
+    currentSection = null;
+    for (const line of lines) {
+      const h3Match = line.match(/^###\s+(.+)/);
+      if (h3Match) {
+        if (currentSection) sections.push(currentSection);
+        const rawTitle = h3Match[1].trim();
+        const title = rawTitle.replace(/^\d+(\.\d+)*\s*/, '').trim();
+        currentSection = { title, rawTitle, content: '' };
+      } else if (currentSection) {
+        currentSection.content += line + '\n';
+      }
+    }
+    if (currentSection) sections.push(currentSection);
+  }
+
   return sections;
 };
 
@@ -241,8 +271,8 @@ const VAGUE_THRESHOLD = 30; // 字符数，<30 字视为笼统
 /**
  * 内容充分性初判（粗筛）。
  * - 空内容 → missing
- * - < 50 字 → vague
- * - ≥ 50 字 → sufficient
+ * - < 30 字 → vague
+ * - ≥ 30 字 → sufficient
  * 精确判断交 agent。
  */
 const judgeAdequacy = (content: string): QuestionAdequacy => {

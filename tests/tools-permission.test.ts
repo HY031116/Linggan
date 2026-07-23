@@ -267,4 +267,8 @@ describe('READ_ONLY_TOOLS / WRITE_TOOLS 常量不变式', () => {
   it('READ_ONLY_TOOLS 包含 check_consistency（一致性自检归只读）', () => {
     expect(READ_ONLY_TOOLS).toContain('check_consistency');
   });
+
+  it('READ_ONLY_TOOLS 包含 analyze_coverage（设计覆盖度分析归只读）', () => {
+    expect(READ_ONLY_TOOLS).toContain('analyze_coverage');
+  });
 });
