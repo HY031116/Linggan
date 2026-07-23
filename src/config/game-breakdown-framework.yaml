@@ -1,0 +1,212 @@
+# 游戏拆解维度骨架（Game Breakdown Framework）
+#
+# 用途：Agent 拆解已上线游戏的设计决策，还原设计师心智模型。
+# 与 design-framework.yaml 的区别：
+#   - design-framework 是规范性（should-be），用于自审"该写的写了没"
+#   - 本框架是描述性（as-is）+ 推断性（why），用于拆解"实际是什么 + 为什么"
+#
+# 双层结构：
+#   - descriptive_dimensions: 描述游戏实际是什么（事实层）
+#   - inference_dimensions: 推断设计师为什么这么决策（推断层，拆解的核心价值）
+#
+# 信息源标注（每条信息强制标注）：
+#   - [事实] 用户提供 / 游戏内可直接观察
+#   - [推断] Agent 基于 LLM 知识推断，需用户校准
+#   - [未知] LLM 知识不足，待用户补全
+
+# ========== 描述维度（as-is，6 个） ==========
+descriptive_dimensions:
+  # ---------- 描述维度 1：核心玩法 ----------
+  - id: core_gameplay
+    name: 核心玩法
+    doc_sections:
+      - 核心玩法
+      - 游戏循环
+      - 核心机制
+    key_questions:
+      - id: actual_core_loop
+        question: 实际的核心循环是什么？（玩家重复执行的动作链）
+        must_answer: true
+      - id: actual_win_loss
+        question: 实际的胜利/失败/结束条件是什么？
+        must_answer: true
+      - id: key_mechanics
+        question: 关键机制有哪些？（区别于同品类的核心玩法元素）
+        must_answer: true
+      - id: session_design
+        question: 单局/单次会话设计时长？实际玩家平均时长？
+        must_answer: false
+      - id: control_scheme
+        question: 操作方案是什么？（键鼠/手柄/触屏，核心操作映射）
+        must_answer: false
+
+  # ---------- 描述维度 2：系统设计 ----------
+  - id: systems
+    name: 系统设计
+    doc_sections:
+      - 系统设计
+      - 角色系统
+      - 成长系统
+      - 战斗系统
+      - 社交系统
+    key_questions:
+      - id: core_systems
+        question: 实际包含哪些核心系统？
+        must_answer: true
+      - id: system_interaction
+        question: 核心系统之间如何交互？
+        must_answer: true
+      - id: progression_design
+        question: 玩家成长路径是什么？
+        must_answer: true
+
+  # ---------- 描述维度 3：数值系统 ----------
+  - id: economy_numbers
+    name: 数值系统
+    doc_sections:
+      - 数值
+      - 经济系统
+      - 难度曲线
+    key_questions:
+      - id: core_numbers
+        question: 核心数值维度有哪些？（伤害/血量/速度等基础属性）
+        must_answer: true
+      - id: growth_curve
+        question: 玩家成长曲线是什么？（线性/指数/对数）
+        must_answer: true
+      - id: economy_balance
+        question: 经济平衡如何设计？（产出/消耗/sink）
+        must_answer: true
+      - id: difficulty_curve
+        question: 难度曲线如何设计？
+        must_answer: false
+
+  # ---------- 描述维度 4：内容与叙事 ----------
+  - id: content_narrative
+    name: 内容与叙事
+    doc_sections:
+      - 关卡
+      - 内容
+      - 叙事
+      - 美术
+      - 音频
+    key_questions:
+      - id: content_scope
+        question: 内容规模和结构？（关卡数/剧情章节数/地图规模）
+        must_answer: true
+      - id: narrative_structure
+        question: 叙事结构是什么？（线性/分支/涌现）
+        must_answer: false
+      - id: art_direction
+        question: 美术方向是什么？（风格/参考）
+        must_answer: true
+
+  # ---------- 描述维度 5：商业模型 ----------
+  - id: monetization
+    name: 商业模型
+    doc_sections:
+      - 商业化
+      - 付费
+      - 商业模式
+      - 运营
+    key_questions:
+      - id: business_model
+        question: 商业模式是什么？（买断/F2P/订阅/广告）
+        must_answer: true
+      - id: payment_points
+        question: 核心付费点设计？
+        must_answer: true
+      - id: retention_strategy
+        question: 留存策略是什么？
+        must_answer: false
+
+  # ---------- 描述维度 6：技术实现 ----------
+  - id: technical
+    name: 技术实现
+    doc_sections:
+      - 技术方案
+      - 引擎
+      - 平台
+    key_questions:
+      - id: engine_choice
+        question: 引擎选择及技术栈？
+        must_answer: true
+      - id: platform_target
+        question: 目标平台及性能表现？
+        must_answer: true
+      - id: key_tech_features
+        question: 关键技术特性？（渲染/网络/物理等亮点）
+        must_answer: false
+
+# ========== 推断维度（决策还原，4 个，拆解的核心价值） ==========
+inference_dimensions:
+  # ---------- 推断维度 1：设计意图 ----------
+  - id: design_intent
+    name: 设计意图
+    doc_sections:
+      - 设计意图
+      - 设计目标
+    key_questions:
+      - id: player_need
+        question: 这款游戏想解决什么玩家需求/痛点？
+        must_answer: true
+      - id: market_positioning
+        question: 市场定位是什么？（目标人群/竞品差异）
+        must_answer: true
+      - id: core_experience
+        question: 设计师想传递的核心体验是什么？
+        must_answer: true
+
+  # ---------- 推断维度 2：权衡取舍 ----------
+  - id: tradeoffs
+    name: 权衡取舍
+    doc_sections:
+      - 权衡
+      - 取舍
+      - 设计决策
+    key_questions:
+      - id: key_tradeoffs
+        question: 核心权衡是什么？（选 A 弃 B，为什么）
+        must_answer: true
+      - id: alternative_considered
+        question: 有哪些已知替代方案被放弃？为什么？
+        must_answer: false
+      - id: constraint_driven
+        question: 哪些决策是由约束（技术/预算/时间）驱动的？
+        must_answer: false
+
+  # ---------- 推断维度 3：创新点 ----------
+  - id: innovations
+    name: 创新点
+    doc_sections:
+      - 创新
+      - 差异化
+      - 亮点
+    key_questions:
+      - id: genre_innovation
+        question: 区别于同品类的差异化决策是什么？
+        must_answer: true
+      - id: mechanic_innovation
+        question: 哪些机制是原创/改良的？
+        must_answer: false
+      - id: influence
+        question: 这款游戏影响了后续哪些游戏的设计？
+        must_answer: false
+
+  # ---------- 推断维度 4：风险点 ----------
+  - id: risks
+    name: 风险点
+    doc_sections:
+      - 风险
+      - 隐患
+      - 争议
+    key_questions:
+      - id: design_risks
+        question: 这个设计可能在哪里翻车？（玩家反感/平衡崩溃/疲劳）
+        must_answer: true
+      - id: known_controversy
+        question: 已知的玩家争议/吐槽点是什么？
+        must_answer: false
+      - id: sustainability_risk
+        question: 长期可持续性风险？（内容消耗/经济通胀/留存下滑）
+        must_answer: false

@@ -123,6 +123,14 @@ describe('executeToolCall — ask 模式（只读）', () => {
     expect(result.content).toContain('权限不足');
   });
 
+  it('ask 模式禁止执行写工具（breakdown_game）', async () => {
+    // breakdown_game 归 WRITE_TOOLS（拆解工作流最终要创建文档），Ask 模式不可用
+    const result = await executeToolCall(makeToolCall('breakdown_game'), askCtx);
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('权限不足');
+    expect(result.error).toContain('breakdown_game');
+  });
+
   it('ask 模式禁止消息中提示用户切换到 Edit 模式', async () => {
     const result = await executeToolCall(makeToolCall('create_document'), askCtx);
     expect(result.content).toContain('切换到Edit模式');
@@ -163,6 +171,11 @@ describe('executeToolCall — edit 模式（可写）', () => {
 
   it('edit 模式允许执行写工具（update_project）', async () => {
     const result = await executeToolCall(makeToolCall('update_project'), editCtx);
+    expect(result.success).toBe(true);
+  });
+
+  it('edit 模式允许执行写工具（breakdown_game）', async () => {
+    const result = await executeToolCall(makeToolCall('breakdown_game'), editCtx);
     expect(result.success).toBe(true);
   });
 });
@@ -251,6 +264,7 @@ describe('READ_ONLY_TOOLS / WRITE_TOOLS 常量不变式', () => {
     expect(writeOnly).toContain('edit_document');
     expect(writeOnly).toContain('update_document');
     expect(writeOnly).toContain('update_project');
+    expect(writeOnly).toContain('breakdown_game');
   });
 
   it('READ_ONLY_TOOLS 不包含任何写工具', () => {
@@ -258,6 +272,7 @@ describe('READ_ONLY_TOOLS / WRITE_TOOLS 常量不变式', () => {
     expect(READ_ONLY_TOOLS).not.toContain('edit_document');
     expect(READ_ONLY_TOOLS).not.toContain('update_document');
     expect(READ_ONLY_TOOLS).not.toContain('update_project');
+    expect(READ_ONLY_TOOLS).not.toContain('breakdown_game');
   });
 
   it('READ_ONLY_TOOLS 包含 use_skill（自主激活归只读）', () => {

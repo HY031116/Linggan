@@ -16,6 +16,7 @@ export const WRITE_TOOLS = [
   'edit_document',
   'update_document',
   'update_project',
+  'breakdown_game',
 ];
 
 export interface ToolParameter {
