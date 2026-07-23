@@ -1096,6 +1096,13 @@ const registerAnalyzeCoverageTool = (): void => {
           required: false,
         },
         {
+          name: 'exclude_doc_ids',
+          type: 'array',
+          description:
+            '要排除的文档ID数组（仅 project_id 模式生效），用于临时排除废弃草稿/笔记噪音。不持久化。不能排除全部文档。',
+          required: false,
+        },
+        {
           name: 'genre',
           type: 'string',
           description:
@@ -1114,6 +1121,7 @@ const registerAnalyzeCoverageTool = (): void => {
       .object({
         doc_id: z.string().min(1).optional(),
         project_id: z.string().min(1).optional(),
+        exclude_doc_ids: z.array(z.string()).optional(),
         genre: z.string().optional(),
         project_description: z.string().optional(),
       })
@@ -1123,6 +1131,7 @@ const registerAnalyzeCoverageTool = (): void => {
     handler: async (args, context) => {
       const docId = args.doc_id as string | undefined;
       const projectId = args.project_id as string | undefined;
+      const excludeDocIds = args.exclude_doc_ids as string[] | undefined;
       const explicitGenre = args.genre as string | undefined;
       const projectDesc = args.project_description as string | undefined;
 
@@ -1149,12 +1158,17 @@ const registerAnalyzeCoverageTool = (): void => {
               error: '无权分析其他项目',
             };
           }
-          const projectDocs = getProjectDocuments(projectId);
+          let projectDocs = getProjectDocuments(projectId);
+          // 排除指定文档（仅 project_id 模式生效，与 IPC 层逻辑一致）
+          if (excludeDocIds && excludeDocIds.length > 0) {
+            const excludeSet = new Set(excludeDocIds);
+            projectDocs = projectDocs.filter((d) => !excludeSet.has(d.id));
+          }
           if (projectDocs.length === 0) {
             return {
               success: false,
               content: '',
-              error: '项目下没有文档，无法分析覆盖度',
+              error: '项目下没有可分析的文档（可能全部被排除）',
             };
           }
 

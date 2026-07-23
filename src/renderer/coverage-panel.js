@@ -18,7 +18,6 @@
   'use strict';
 
   let coverageVisible = false;
-  let lastReport = null;
   let isProjectMode = false; // 项目级 vs 单文档级
   let excludedDocIds = []; // 项目级模式临时排除的文档 ID
 
@@ -125,7 +124,6 @@
         return;
       }
 
-      lastReport = result.data;
       renderCoverageReport(result.data);
     } catch (err) {
       const panel = document.getElementById('coveragePanel');
@@ -283,16 +281,14 @@
             // 加入排除列表
             if (!excludedDocIds.includes(docId)) excludedDocIds.push(docId);
           }
-          // 重新分析（排除至少 1 篇文档后才检查空集，空集后端会报错）
-          if (excludedDocIds.length > 0) {
-            // 检查是否所有文档都被排除
-            const totalDocs = report.source_docs?.length || 0;
-            if (excludedDocIds.length >= totalDocs) {
-              window.toast('不能排除所有文档', 'warning');
-              cb.checked = true;
-              excludedDocIds = excludedDocIds.filter(id => id !== docId);
-              return;
-            }
+          // 重新分析前检查：当前报告的文档数（已扣除先前排除项），再排除 1 篇后剩余 totalDocs - 1
+          // 只有 1 篇可用时禁止排除（避免空集后端报错）
+          const totalDocs = report.source_docs?.length || 0;
+          if (!cb.checked && totalDocs <= 1) {
+            window.toast('不能排除所有文档', 'warning');
+            cb.checked = true;
+            excludedDocIds = excludedDocIds.filter(id => id !== docId);
+            return;
           }
           await refreshProjectCoverage();
         });
@@ -317,7 +313,6 @@
         excludedDocIds.length > 0 ? excludedDocIds : undefined,
       );
       if (result.success) {
-        lastReport = result.data;
         renderCoverageReport(result.data);
       } else {
         window.toast('重新分析失败：' + (result.error || ''), 'error');
