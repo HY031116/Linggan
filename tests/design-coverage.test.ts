@@ -1033,5 +1033,75 @@ describe('设计覆盖度解析', () => {
       const content = report.dimensions.find((d) => d.id === 'content_narrative')!;
       expect(content.sections_by_doc?.[0].docId).toBe('doc_main');
     });
+
+    it('M7: 跨维度归集的 ### 子章节来源标注（S1 修复）', () => {
+      // 场景：主文档 ## 系统设计（systems 维度）下有 ### economy_balance 经济平衡 子章节
+      // economy 维度无 ## 父章节命中，但 ### economy_balance 经济平衡 跨维度归集到 economy
+      // 验证：economy 维度的 sections_by_doc 应包含主文档来源（跨维度 ### 子章节来源）
+      const mainDoc = {
+        id: 'doc_main',
+        title: '主GDD',
+        content: `## 系统设计\n### core_systems 核心系统\n角色、战斗、经济。\n\n### economy_balance 经济平衡\n产出：战斗掉落。消耗：装备升级。`,
+      };
+      const otherDoc = {
+        id: 'doc_other',
+        title: '其他文档',
+        content: `## 关卡设计\n主线 50 关。`,
+      };
+
+      const framework: DesignFramework = {
+        dimensions: [
+          {
+            id: 'systems',
+            name: '系统设计',
+            required: true,
+            doc_sections: ['系统设计'],
+            key_questions: [
+              { id: 'core_systems', question: '核心系统？', must_answer: true },
+            ],
+          },
+          {
+            id: 'economy',
+            name: '经济系统',
+            required: true,
+            doc_sections: ['经济平衡', '经济系统'],
+            key_questions: [
+              { id: 'economy_balance', question: '经济平衡？', must_answer: true },
+            ],
+          },
+          {
+            id: 'content_narrative',
+            name: '内容与叙事',
+            required: true,
+            doc_sections: ['关卡'],
+            key_questions: [
+              { id: 'content_scope', question: '内容规模？', must_answer: true },
+            ],
+          },
+        ],
+        genre_keywords: {},
+      };
+
+      const report = parseMultiDocCoverage([mainDoc, otherDoc], framework);
+
+      // economy 维度：无 ## 父章节命中，仅通过跨维度 ### economy_balance 归集
+      const economy = report.dimensions.find((d) => d.id === 'economy')!;
+      expect(economy.sections_by_doc).toBeDefined();
+      // S1 修复前：sections_by_doc 为空数组（跨维度子章节来源丢失）
+      // S1 修复后：sections_by_doc 应包含 doc_main（跨维度 ### 子章节来源）
+      const economySources = economy.sections_by_doc || [];
+      const mainSource = economySources.find((s) => s.docId === 'doc_main');
+      expect(mainSource).toBeDefined();
+      expect(mainSource?.sections).toContain('economy_balance 经济平衡');
+
+      // systems 维度：通过 ## 系统设计 命中，来源仍为 doc_main
+      const systems = report.dimensions.find((d) => d.id === 'systems')!;
+      expect(systems.sections_by_doc?.[0].docId).toBe('doc_main');
+      expect(systems.sections_by_doc?.[0].sections).toContain('系统设计');
+
+      // content_narrative 维度：通过 ## 关卡设计 命中，来源为 doc_other
+      const content = report.dimensions.find((d) => d.id === 'content_narrative')!;
+      expect(content.sections_by_doc?.[0].docId).toBe('doc_other');
+    });
   });
 });

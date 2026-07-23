@@ -322,7 +322,15 @@ const analyzeSections = (
 
   // 跨维度子章节归集：扫所有 ## 章节下的 ### 子章节
   // 若 ### 标题命中某维度 doc_sections，且该维度不是父章节维度，则归入对应维度
-  const crossDimSubSections = new Map<string, Map<string, string>>(); // dimId → (subTitle → content)
+  // 结构：dimId → (subTitle → { content, docId, docTitle, subTitle })
+  // 保留来源 docId/docTitle 用于 sections_by_doc 的跨维度子章节来源标注（S1 修复）
+  interface CrossSubEntry {
+    content: string;
+    subTitle: string;
+    docId?: string;
+    docTitle?: string;
+  }
+  const crossDimSubSections = new Map<string, Map<string, CrossSubEntry>>();
   sections.forEach((s, idx) => {
     const parentDims = sectionToDims.get(idx) || [];
     const parentDimIds = new Set(parentDims.map((d) => d.id));
@@ -337,7 +345,12 @@ const analyzeSections = (
           }
           // 同一子章节可能命中多维度，归第一个（避免叠加）；但若已被本维度收录则跳过
           if (!crossDimSubSections.get(dim.id)!.has(subTitle)) {
-            crossDimSubSections.get(dim.id)!.set(subTitle, subContent);
+            crossDimSubSections.get(dim.id)!.set(subTitle, {
+              content: subContent,
+              subTitle,
+              docId: s.docId,
+              docTitle: s.docTitle,
+            });
           }
           // 一个子章节只归一个跨维度，避免内容被多维度重复统计
           break;
@@ -369,10 +382,10 @@ const analyzeSections = (
     // 合并跨维度归集来的子章节（### 命中本维度但父章节属于其他维度）
     const crossSubs = crossDimSubSections.get(dim.id);
     if (crossSubs) {
-      for (const [subTitle, subContent] of crossSubs) {
+      for (const [subTitle, entry] of crossSubs) {
         // 避免覆盖父维度已有的同名子章节
         if (!subSections.has(subTitle)) {
-          subSections.set(subTitle, subContent);
+          subSections.set(subTitle, entry.content);
         }
       }
     }
@@ -429,19 +442,35 @@ const analyzeSections = (
     }
 
     // 跨文档来源标注：该维度命中的章节来自哪些文档
+    // 合并两类来源：(1) ## 级章节命中 (2) 跨维度归集的 ### 子章节命中（S1 修复）
+    // 仅多文档调用（sourceDocs 有值）时计算，单文档调用不输出 sections_by_doc（向后兼容）
     const sectionsByDoc = sourceDocs
-      ? dimSections.reduce<Map<string, { docId: string; docTitle: string; sections: string[] }>>(
-          (acc, s) => {
-            if (!s.docId) return acc;
-            const key = s.docId;
-            if (!acc.has(key)) {
-              acc.set(key, { docId: s.docId, docTitle: s.docTitle || '', sections: [] });
+      ? (() => {
+          const acc = new Map<string, { docId: string; docTitle: string; sections: string[] }>();
+          // (1) ## 级章节来源
+          for (const s of dimSections) {
+            if (!s.docId) continue;
+            if (!acc.has(s.docId)) {
+              acc.set(s.docId, { docId: s.docId, docTitle: s.docTitle || '', sections: [] });
             }
-            acc.get(key)!.sections.push(s.rawTitle);
-            return acc;
-          },
-          new Map(),
-        )
+            acc.get(s.docId)!.sections.push(s.rawTitle);
+          }
+          // (2) 跨维度 ### 子章节来源
+          if (crossSubs) {
+            for (const entry of crossSubs.values()) {
+              if (!entry.docId) continue;
+              if (!acc.has(entry.docId)) {
+                acc.set(entry.docId, {
+                  docId: entry.docId,
+                  docTitle: entry.docTitle || '',
+                  sections: [],
+                });
+              }
+              acc.get(entry.docId)!.sections.push(entry.subTitle);
+            }
+          }
+          return acc;
+        })()
       : new Map();
 
     dimensions.push({

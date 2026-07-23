@@ -172,12 +172,29 @@ describe('游戏拆解服务', () => {
       expect(md).toContain('第二层：推断');
     });
 
-    it('R4: 渲染含完整度统计', () => {
+    it('R4: 空骨架渲染完整度为"待评估"（D 修复：避免 0% 失真）', () => {
       const report = createEmptyBreakdownReport('测试游戏');
       const recalced = recalcBreakdownCompletion(report);
       const md = renderBreakdownMarkdown(recalced);
-      expect(md).toContain('拆解完整度：0%');
-      expect(md).toContain('必答已确认：0/');
+      // 空骨架 overall_completion === 0，显示"待评估"而非"0%"
+      expect(md).toContain('待 Agent 填充并经用户校准后评估');
+      expect(md).not.toContain('拆解完整度：0%');
+      // 必答总数仍显示
+      expect(md).toContain('必答共');
+    });
+
+    it('R4b: 非空骨架渲染完整度数字', () => {
+      const report = createEmptyBreakdownReport('测试游戏');
+      // 标记一个问题为 confirmed
+      report.dimensions[0].questions[0].status = 'confirmed' as BreakdownQuestionStatus;
+      report.dimensions[0].questions[0].source = 'fact' as InfoSource;
+      report.dimensions[0].questions[0].content = '测试内容';
+      const recalced = recalcBreakdownCompletion(report);
+      const md = renderBreakdownMarkdown(recalced);
+      // 非空骨架 overall_completion > 0，显示数字
+      expect(md).toContain('拆解完整度：');
+      expect(md).toContain('%');
+      expect(md).toContain('必答已确认：');
     });
 
     it('R5: unknown 状态渲染为待补全', () => {

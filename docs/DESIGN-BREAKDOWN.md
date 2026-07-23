@@ -280,27 +280,28 @@ function parseDesignCoverage(
 **数据层扩展**：
 
 ```typescript
-// 新增多文档输入支持
-parseDesignCoverage(
+// 新增独立多文档函数（parseDesignCoverage 单文档签名不变）
+parseMultiDocCoverage(
   docs: { id: string; title: string; content: string }[],
   framework: DesignFramework,
   options?: ParseOptions
 ): CoverageReport
 
-// CoverageReport 扩展
+// CoverageReport 扩展（仅 parseMultiDocCoverage 输出，单文档调用不输出）
 interface CoverageReport {
   // ... 原有字段
   source_docs: { id: string; title: string }[];  // 参与分析的文档列表
 }
 
-// CoverageDimension 扩展
+// CoverageDimension 扩展（仅 parseMultiDocCoverage 输出）
 interface CoverageDimension {
   // ... 原有字段
   sections_by_doc: { docId: string; docTitle: string; sections: string[] }[];
+  // sections 含两类来源：(1) ## 级章节标题 (2) 跨维度归集的 ### 子章节标题（S1 修复）
 }
 ```
 
-**兼容性**：单文档调用时，内部包装为 `[{id, title, content}]`，行为不变。现有测试全绿。
+**兼容性**：`parseDesignCoverage(docContent, framework, options)` 单文档签名不变；多文档调用走独立的 `parseMultiDocCoverage(docs, framework, options)`。现有测试全绿。
 
 **反事实压力测试**：
 - **若文档间有交叉引用**（A 文档"详见 B 文档"）：当前不去重不解析引用，引用文本本身作为内容参与匹配。降级为"引用未被识别"的可接受噪音。

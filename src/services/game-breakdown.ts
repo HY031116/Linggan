@@ -181,6 +181,12 @@ export const createEmptyBreakdownReport = (gameName: string): BreakdownReport =>
 /**
  * 计算拆解报告的完整度（confirmed / total）。
  * 在 Agent 填充或用户校准后调用，重新统计。
+ *
+ * Phase 1 状态（D 修复）：
+ * - 本函数在 Phase 1 生产代码中不被调用（breakdown_game 工具只输出空骨架，Agent 填充后直接 create_document 落盘）
+ * - 保留本函数是因为 Phase 2 可视化面板需要它：面板解析已落盘的拆解文档，重新计算完整度
+ * - Phase 1 的完整度显示策略见 renderBreakdownMarkdown（空骨架显示"待评估"，避免 0% 失真）
+ * - 测试覆盖保留（game-breakdown.test.ts 验证计算逻辑正确性，为 Phase 2 保底）
  */
 export const recalcBreakdownCompletion = (report: BreakdownReport): BreakdownReport => {
   let confirmed = 0;
@@ -217,9 +223,19 @@ export const renderBreakdownMarkdown = (report: BreakdownReport): string => {
   lines.push('');
   lines.push(`> 本文档由 Agent 拆解生成，含信息源标注。请校准 [推断] 内容，补全 [未知] 内容。`);
   lines.push('');
-  lines.push(
-    `**拆解完整度：${report.overall_completion}%** | 必答已确认：${report.must_answer_completion.confirmed}/${report.must_answer_completion.total}`,
-  );
+  // 完整度显示策略（D 修复）：
+  // - overall_completion === 0（空骨架 / 全 [推断][未知] 未校准）：统计无意义，显示"待评估"
+  // - overall_completion > 0（有 [事实] 或 [推断] 已校准为 confirmed）：显示数字
+  // 避免空骨架头部显示"完整度 0%"的信息失真
+  if (report.overall_completion === 0) {
+    lines.push(
+      `**拆解完整度：待 Agent 填充并经用户校准后评估** | 必答共 ${report.must_answer_completion.total} 个`,
+    );
+  } else {
+    lines.push(
+      `**拆解完整度：${report.overall_completion}%** | 必答已确认：${report.must_answer_completion.confirmed}/${report.must_answer_completion.total}`,
+    );
+  }
   lines.push('');
   lines.push(`**信息源说明**：`);
   lines.push(`- \`[事实]\` 用户明确提供 / 游戏内可直接观察`);

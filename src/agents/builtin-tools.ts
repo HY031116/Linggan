@@ -19,6 +19,7 @@ import {
   detectGenre,
   parseDesignCoverage,
   parseMultiDocCoverage,
+  type CoverageReport,
 } from '../services/design-coverage.js';
 import {
   loadBreakdownFramework,
@@ -1169,6 +1170,79 @@ const registerBreakdownGameTool = (): void => {
 
 // ============ 设计覆盖度分析工具 ============
 
+/**
+ * 格式化覆盖度报告为 Markdown 输出（单文档/项目级共用）。
+ * S5 修复：抽取自 analyze_coverage 工具的两个分支，消除 ~60 行重复。
+ *
+ * @param report 覆盖度报告
+ * @param headerTitle 报告头标题前缀（如"项目级·N 篇文档"或"文档「title」"）
+ * @param genre 可选品类，附加到报告头
+ */
+const formatCoverageReport = (
+  report: CoverageReport,
+  headerTitle: string,
+  genre?: string,
+): string => {
+  let output = `## 设计覆盖度报告（${headerTitle}${genre ? `，品类：${genre}` : ''}）\n\n`;
+  output += `**总覆盖度：${report.overall_coverage}%** | 必答问题完成率：${report.must_answer_completion.answered}/${report.must_answer_completion.total}\n\n`;
+
+  for (const dim of report.dimensions) {
+    const statusIcon = dim.status === 'complete' ? '✅' : dim.status === 'partial' ? '⚠️' : '❌';
+    output += `### ${statusIcon} ${dim.name} [${dim.coverage}%]\n`;
+
+    // 跨文档来源标注（仅项目级多文档时 sections_by_doc 有值）
+    if (dim.sections_by_doc && dim.sections_by_doc.length > 0) {
+      const sources = dim.sections_by_doc
+        .map((s) => `${s.docTitle}（${s.sections.length}章）`)
+        .join('、');
+      output += `> 来源文档：${sources}\n`;
+    }
+
+    for (const q of dim.questions) {
+      const mustTag = q.must_answer ? '（必答）' : '（可选）';
+      if (q.status === 'answered') {
+        const adequacyTag =
+          q.adequacy === 'sufficient' ? '✓ 充分' : q.adequacy === 'vague' ? '⚠ 待深化' : '✗ 缺失';
+        output += `- ${adequacyTag} ${q.question} ${mustTag}\n`;
+        if (q.content_preview) {
+          output += `  > ${q.content_preview}...\n`;
+        }
+      } else if (q.status === 'skipped') {
+        output += `- ⏭ 已跳过 ${q.question} ${mustTag}\n`;
+      } else {
+        output += `- ❌ 未答 ${q.question} ${mustTag}\n`;
+      }
+    }
+    output += '\n';
+  }
+
+  if (report.uncategorized_sections.length > 0) {
+    output += `### 📝 未分类章节\n`;
+    output += `以下章节未匹配到任何设计维度：${report.uncategorized_sections.join('、')}\n\n`;
+  }
+
+  const missingMust = report.dimensions.flatMap((d) =>
+    d.questions
+      .filter((q) => q.must_answer && q.status !== 'answered')
+      .map((q) => ({ dimension: d.name, question: q.question })),
+  );
+
+  if (missingMust.length > 0) {
+    output += `### 建议下一步\n`;
+    output += `还有 ${missingMust.length} 个必答问题未覆盖，建议优先补充：\n`;
+    missingMust.slice(0, 5).forEach((m, i) => {
+      output += `${i + 1}. 【${m.dimension}】${m.question}\n`;
+    });
+    if (missingMust.length > 5) {
+      output += `...等共 ${missingMust.length} 个问题\n`;
+    }
+  } else if (report.overall_coverage === 100) {
+    output += `### 建议\n所有维度已覆盖，建议使用 check_consistency 检查跨维度一致性。\n`;
+  }
+
+  return output;
+};
+
 const registerAnalyzeCoverageTool = (): void => {
   registerTool({
     definition: {
@@ -1274,67 +1348,8 @@ const registerAnalyzeCoverageTool = (): void => {
 
           const report = parseMultiDocCoverage(docs, framework, { genre });
 
-          let output = `## 设计覆盖度报告（项目级·${report.source_docs?.length || docs.length} 篇文档${genre ? `，品类：${genre}` : ''}）\n\n`;
-          output += `**总覆盖度：${report.overall_coverage}%** | 必答问题完成率：${report.must_answer_completion.answered}/${report.must_answer_completion.total}\n\n`;
-
-          for (const dim of report.dimensions) {
-            const statusIcon =
-              dim.status === 'complete' ? '✅' : dim.status === 'partial' ? '⚠️' : '❌';
-            output += `### ${statusIcon} ${dim.name} [${dim.coverage}%]\n`;
-
-            // 跨文档来源标注
-            if (dim.sections_by_doc && dim.sections_by_doc.length > 0) {
-              const sources = dim.sections_by_doc
-                .map((s) => `${s.docTitle}（${s.sections.length}章）`)
-                .join('、');
-              output += `> 来源文档：${sources}\n`;
-            }
-
-            for (const q of dim.questions) {
-              const mustTag = q.must_answer ? '（必答）' : '（可选）';
-              if (q.status === 'answered') {
-                const adequacyTag =
-                  q.adequacy === 'sufficient'
-                    ? '✓ 充分'
-                    : q.adequacy === 'vague'
-                      ? '⚠ 待深化'
-                      : '✗ 缺失';
-                output += `- ${adequacyTag} ${q.question} ${mustTag}\n`;
-                if (q.content_preview) {
-                  output += `  > ${q.content_preview}...\n`;
-                }
-              } else if (q.status === 'skipped') {
-                output += `- ⏭ 已跳过 ${q.question} ${mustTag}\n`;
-              } else {
-                output += `- ❌ 未答 ${q.question} ${mustTag}\n`;
-              }
-            }
-            output += '\n';
-          }
-
-          if (report.uncategorized_sections.length > 0) {
-            output += `### 📝 未分类章节\n`;
-            output += `以下章节未匹配到任何设计维度：${report.uncategorized_sections.join('、')}\n\n`;
-          }
-
-          const missingMust = report.dimensions.flatMap((d) =>
-            d.questions
-              .filter((q) => q.must_answer && q.status !== 'answered')
-              .map((q) => ({ dimension: d.name, question: q.question })),
-          );
-
-          if (missingMust.length > 0) {
-            output += `### 建议下一步\n`;
-            output += `还有 ${missingMust.length} 个必答问题未覆盖，建议优先补充：\n`;
-            missingMust.slice(0, 5).forEach((m, i) => {
-              output += `${i + 1}. 【${m.dimension}】${m.question}\n`;
-            });
-            if (missingMust.length > 5) {
-              output += `...等共 ${missingMust.length} 个问题\n`;
-            }
-          } else if (report.overall_coverage === 100) {
-            output += `### 建议\n所有维度已覆盖，建议使用 check_consistency 检查跨维度一致性。\n`;
-          }
+          const headerTitle = `项目级·${report.source_docs?.length || docs.length} 篇文档`;
+          const output = formatCoverageReport(report, headerTitle, genre);
 
           return {
             success: true,
@@ -1370,59 +1385,8 @@ const registerAnalyzeCoverageTool = (): void => {
         const content = readDocumentContent(docId) || '';
         const report = parseDesignCoverage(content, framework, { genre });
 
-        let output = `## 设计覆盖度报告（文档「${doc.title}」${genre ? `，品类：${genre}` : ''}）\n\n`;
-        output += `**总覆盖度：${report.overall_coverage}%** | 必答问题完成率：${report.must_answer_completion.answered}/${report.must_answer_completion.total}\n\n`;
-
-        for (const dim of report.dimensions) {
-          const statusIcon =
-            dim.status === 'complete' ? '✅' : dim.status === 'partial' ? '⚠️' : '❌';
-          output += `### ${statusIcon} ${dim.name} [${dim.coverage}%]\n`;
-
-          for (const q of dim.questions) {
-            const mustTag = q.must_answer ? '（必答）' : '（可选）';
-            if (q.status === 'answered') {
-              const adequacyTag =
-                q.adequacy === 'sufficient'
-                  ? '✓ 充分'
-                  : q.adequacy === 'vague'
-                    ? '⚠ 待深化'
-                    : '✗ 缺失';
-              output += `- ${adequacyTag} ${q.question} ${mustTag}\n`;
-              if (q.content_preview) {
-                output += `  > ${q.content_preview}...\n`;
-              }
-            } else if (q.status === 'skipped') {
-              output += `- ⏭ 已跳过 ${q.question} ${mustTag}\n`;
-            } else {
-              output += `- ❌ 未答 ${q.question} ${mustTag}\n`;
-            }
-          }
-          output += '\n';
-        }
-
-        if (report.uncategorized_sections.length > 0) {
-          output += `### 📝 未分类章节\n`;
-          output += `以下章节未匹配到任何设计维度：${report.uncategorized_sections.join('、')}\n\n`;
-        }
-
-        const missingMust = report.dimensions.flatMap((d) =>
-          d.questions
-            .filter((q) => q.must_answer && q.status !== 'answered')
-            .map((q) => ({ dimension: d.name, question: q.question })),
-        );
-
-        if (missingMust.length > 0) {
-          output += `### 建议下一步\n`;
-          output += `还有 ${missingMust.length} 个必答问题未覆盖，建议优先补充：\n`;
-          missingMust.slice(0, 5).forEach((m, i) => {
-            output += `${i + 1}. 【${m.dimension}】${m.question}\n`;
-          });
-          if (missingMust.length > 5) {
-            output += `...等共 ${missingMust.length} 个问题\n`;
-          }
-        } else if (report.overall_coverage === 100) {
-          output += `### 建议\n所有维度已覆盖，建议使用 check_consistency 检查跨维度一致性。\n`;
-        }
+        const headerTitle = `文档「${doc.title}」`;
+        const output = formatCoverageReport(report, headerTitle, genre);
 
         return {
           success: true,
