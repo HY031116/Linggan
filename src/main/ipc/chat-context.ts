@@ -251,10 +251,7 @@ export const buildContextMessages = (
     const activeIdSet = new Set(conv.activeSkillIds);
     const activeSkills = allSkills.filter((s) => activeIdSet.has(s.id));
     const recommendableSkills = allSkills.filter((s) => !activeIdSet.has(s.id));
-    const totalActiveContentLength = activeSkills.reduce(
-      (sum, s) => sum + s.content.length,
-      0,
-    );
+    const totalActiveContentLength = activeSkills.reduce((sum, s) => sum + s.content.length, 0);
 
     if (totalActiveContentLength <= LAZY_LOAD_THRESHOLD && activeSkills.length > 0) {
       // 直接注入模式（少量 skills 更优）
