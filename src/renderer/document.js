@@ -365,6 +365,10 @@ function setupEditorShortcuts(editor) {
 
 function renderDocPreview(onComplete) {
   const previewPanel = $('docPreviewCard');
+  // 文档切换时隐藏覆盖度面板
+  if (typeof hideCoveragePanelIfVisible === 'function') {
+    hideCoveragePanelIfVisible();
+  }
   if (!state.currentDocumentId) {
     const hasDocs = state.documents.some(d => d.project_id === state.currentProjectId);
     const ctaHtml = hasDocs
@@ -455,6 +459,9 @@ function renderDocPreview(onComplete) {
       ${hasToc ? `<button id="tocToggleBtn" class="btn-secondary-sm ${state.tocVisible ? 'active' : ''}" onclick="toggleToc()" title="目录" aria-label="目录" ${disableActions ? 'disabled' : ''}>
         <i aria-hidden="true" data-lucide="list" class="icon-14"></i>
       </button>` : ''}
+      <button class="btn-secondary-sm" onclick="toggleCoveragePanel()" title="设计覆盖度" aria-label="设计覆盖度" ${disableActions ? 'disabled' : ''}>
+        <i aria-hidden="true" data-lucide="layout-dashboard" class="icon-14"></i>
+      </button>
       <button class="btn-secondary-sm" onclick="startEditDoc()" ${disableActions ? 'disabled' : ''}>
         <i aria-hidden="true" data-lucide="pencil" class="icon-14"></i>
         <span>编辑</span>

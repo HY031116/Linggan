@@ -14,6 +14,7 @@ import {
 import { semanticSearch } from '../services/doc-chunks.js';
 import { scanExactConflicts } from '../services/key-settings.js';
 import { buildConstraintsContext } from '../services/doc-summary.js';
+import { loadFramework, detectGenre, parseDesignCoverage } from '../services/design-coverage.js';
 import { logger } from '../utils/logger.js';
 import { toErrorMessage } from '../utils/error.js';
 import { z } from 'zod';
@@ -44,6 +45,7 @@ export const registerBuiltinTools = (): void => {
   registerUpdateProjectTool();
   registerUseSkillTool();
   registerCheckConsistencyTool();
+  registerAnalyzeCoverageTool();
 
   logger.info('内置工具已注册');
 };
@@ -1064,4 +1066,153 @@ const registerCheckConsistencyTool = (): void => {
 
 export default {
   registerBuiltinTools,
+};
+
+// ============ 设计覆盖度分析工具 ============
+
+const registerAnalyzeCoverageTool = (): void => {
+  registerTool({
+    definition: {
+      name: 'analyze_coverage',
+      description:
+        '分析指定 GDD 文档的设计维度覆盖度，返回哪些维度已覆盖、哪些缺失、哪些关键问题未答。用于引导用户系统性拆解游戏设计，主动指出遗漏的维度和问题。Ask/Edit模式均可用（只读分析）。',
+      parameters: [
+        {
+          name: 'doc_id',
+          type: 'string',
+          description: '要分析的 GDD 文档ID',
+          required: true,
+        },
+        {
+          name: 'genre',
+          type: 'string',
+          description:
+            '游戏品类（如 roguelike/mmo/card/strategy/casual），激活品类扩展问题。不填则只用固定基线维度。',
+          required: false,
+        },
+        {
+          name: 'project_description',
+          type: 'string',
+          description: '项目描述文本，用于自动识别品类（genre 为空时生效）',
+          required: false,
+        },
+      ],
+    },
+    paramSchema: z.object({
+      doc_id: z.string().min(1, '文档ID不能为空'),
+      genre: z.string().optional(),
+      project_description: z.string().optional(),
+    }),
+    handler: async (args, context) => {
+      const docId = args.doc_id as string;
+      const explicitGenre = args.genre as string | undefined;
+      const projectDesc = args.project_description as string | undefined;
+
+      if (!context.projectId) {
+        return {
+          success: false,
+          content: '',
+          error: '没有选择项目，请先选择一个项目',
+        };
+      }
+
+      try {
+        const doc = getDocumentById(docId);
+        if (!doc) {
+          return {
+            success: false,
+            content: '',
+            error: `找不到文档: ${docId}`,
+          };
+        }
+        if (doc.project_id !== context.projectId) {
+          return {
+            success: false,
+            content: '',
+            error: '无权分析其他项目的文档',
+          };
+        }
+
+        const content = readDocumentContent(docId) || '';
+
+        // 加载维度骨架
+        const framework = loadFramework();
+
+        // 品类识别：显式指定 > 项目描述自动识别
+        const genre =
+          explicitGenre || (projectDesc ? detectGenre(projectDesc, framework) : undefined);
+
+        const report = parseDesignCoverage(content, framework, { genre });
+
+        // 格式化为 LLM 可读的覆盖度报告
+        let output = `## 设计覆盖度报告（文档「${doc.title}」${genre ? `，品类：${genre}` : ''}）\n\n`;
+        output += `**总覆盖度：${report.overall_coverage}%** | 必答问题完成率：${report.must_answer_completion.answered}/${report.must_answer_completion.total}\n\n`;
+
+        for (const dim of report.dimensions) {
+          const statusIcon =
+            dim.status === 'complete'
+              ? '✅'
+              : dim.status === 'partial'
+                ? '⚠️'
+                : dim.status === 'empty'
+                  ? '❌'
+                  : '⏭️';
+          output += `### ${statusIcon} ${dim.name} [${dim.coverage}%]\n`;
+
+          for (const q of dim.questions) {
+            const mustTag = q.must_answer ? '（必答）' : '（可选）';
+            if (q.status === 'answered') {
+              const adequacyTag =
+                q.adequacy === 'sufficient'
+                  ? '✓ 充分'
+                  : q.adequacy === 'vague'
+                    ? '⚠ 待深化'
+                    : '✗ 缺失';
+              output += `- ${adequacyTag} ${q.question} ${mustTag}\n`;
+              if (q.content_preview) {
+                output += `  > ${q.content_preview}...\n`;
+              }
+            } else if (q.status === 'skipped') {
+              output += `- ⏭ 已跳过 ${q.question} ${mustTag}\n`;
+            } else {
+              output += `- ❌ 未答 ${q.question} ${mustTag}\n`;
+            }
+          }
+          output += '\n';
+        }
+
+        if (report.uncategorized_sections.length > 0) {
+          output += `### 📝 未分类章节\n`;
+          output += `以下章节未匹配到任何设计维度：${report.uncategorized_sections.join('、')}\n\n`;
+        }
+
+        // 给 agent 的行动建议
+        const missingMust = report.dimensions.flatMap((d) =>
+          d.questions
+            .filter((q) => q.must_answer && q.status !== 'answered')
+            .map((q) => ({ dimension: d.name, question: q.question })),
+        );
+
+        if (missingMust.length > 0) {
+          output += `### 建议下一步\n`;
+          output += `还有 ${missingMust.length} 个必答问题未覆盖，建议优先补充：\n`;
+          missingMust.slice(0, 5).forEach((m, i) => {
+            output += `${i + 1}. 【${m.dimension}】${m.question}\n`;
+          });
+          if (missingMust.length > 5) {
+            output += `...等共 ${missingMust.length} 个问题\n`;
+          }
+        } else if (report.overall_coverage === 100) {
+          output += `### 建议\n所有维度已覆盖，建议使用 check_consistency 检查跨维度一致性。\n`;
+        }
+
+        return {
+          success: true,
+          content: output,
+        };
+      } catch (error) {
+        return handleToolError(error, 'analyze_coverage');
+      }
+    },
+  });
 };

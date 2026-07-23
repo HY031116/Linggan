@@ -91,6 +91,12 @@ describe('executeToolCall — ask 模式（只读）', () => {
     expect(result.success).toBe(true);
   });
 
+  it('ask 模式允许执行只读工具（analyze_coverage）', async () => {
+    // analyze_coverage 归入 READ_ONLY_TOOLS，Ask/Edit 模式均可用（只读分析，不修改文档）
+    const result = await executeToolCall(makeToolCall('analyze_coverage'), askCtx);
+    expect(result.success).toBe(true);
+  });
+
   it('ask 模式禁止执行写工具（create_document）', async () => {
     const result = await executeToolCall(makeToolCall('create_document'), askCtx);
     expect(result.success).toBe(false);

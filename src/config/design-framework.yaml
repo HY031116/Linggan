@@ -1,0 +1,336 @@
+# 游戏设计拆解维度骨架
+#
+# 用途：Agent 读取此文件作为"设计完整性"的判断依据。
+# parseDesignCoverage() 将文档章节映射到维度，计算覆盖度。
+#
+# 结构说明：
+# - dimensions: 固定基线维度（所有品类必有）
+#   - id: 维度唯一标识（snake_case）
+#   - name: 维度中文名
+#   - required: 是否固定基线（true=所有品类必有，false=可选）
+#   - doc_sections: 映射到 GDD 文档的章节标题关键词（用于章节匹配）
+#   - key_questions: 该维度的关键问题清单
+#     - id: 问题唯一标识
+#     - question: 问题文本
+#     - must_answer: 是否必须回答（true=未答则完整度不达标）
+#   - genre_extensions: 品类扩展问题（按品类激活）
+#
+# 品类识别：Agent 根据用户初始描述识别品类，激活对应扩展。
+# 支持的品类：roguelike / mmo / card / strategy / casual
+# 未识别品类时只使用固定基线。
+
+dimensions:
+  # ========== 维度 1：核心玩法 ==========
+  - id: core_gameplay
+    name: 核心玩法
+    required: true
+    doc_sections:
+      - 核心玩法
+      - 游戏流程
+    key_questions:
+      - id: core_loop
+        question: 核心循环是什么？（玩家重复执行的核心动作链）
+        must_answer: true
+      - id: win_loss
+        question: 胜利和失败条件分别是什么？
+        must_answer: true
+      - id: key_mechanics
+        question: 关键机制有哪些？（区别于其他游戏的核心玩法元素）
+        must_answer: true
+      - id: session_length
+        question: 单局/单次会话预期时长？
+        must_answer: false
+      - id: controls
+        question: 操作方式是什么？（键鼠/手柄/触屏，核心操作映射）
+        must_answer: false
+    genre_extensions:
+      roguelike:
+        - id: permadeath
+          question: 永久死亡机制如何设计？Meta 成长如何补偿？
+          must_answer: true
+        - id: procedural_generation
+          question: 程序化生成的内容范围和规则？
+          must_answer: true
+      mmo:
+        - id: endgame_loop
+          question: 满级后/终局内容循环是什么？
+          must_answer: true
+        - id: faction_balance
+          question: 阵营/职业平衡如何保证？
+          must_answer: true
+      card:
+        - id: deck_building
+          question: 卡组构筑的规则和深度？
+          must_answer: true
+        - id: card_economy
+          question: 卡牌获取/消耗的经济循环？
+          must_answer: true
+      strategy:
+        - id: decision_tree
+          question: 核心决策树深度和分支数？
+          must_answer: true
+        - id: asymmetry
+          question: 是否非对称？如何平衡？
+          must_answer: false
+      casual:
+        - id: retention_hook
+          question: 短期留存钩子是什么？（每日任务/限时活动）
+          must_answer: true
+        - id: virality
+          question: 社交传播机制？
+          must_answer: false
+
+  # ========== 维度 2：系统设计 ==========
+  - id: systems
+    name: 系统设计
+    required: true
+    doc_sections:
+      - 系统设计
+      - 角色系统
+      - 成长系统
+      - 战斗系统
+      - 社交系统
+    key_questions:
+      - id: core_systems
+        question: 游戏包含哪些核心系统？（角色/成长/战斗/社交等）
+        must_answer: true
+      - id: system_interaction
+        question: 核心系统之间如何交互？
+        must_answer: true
+      - id: progression
+        question: 玩家成长路径是什么？
+        must_answer: true
+    genre_extensions:
+      roguelike:
+        - id: meta_progression
+          question: Meta 成长线有哪些？（跨局成长的永久升级）
+          must_answer: true
+      mmo:
+        - id: raid_design
+          question: 团本/大型副本设计？
+          must_answer: true
+        - id: guild_system
+          question: 公会系统设计？
+          must_answer: true
+      card:
+        - id: card_synergy
+          question: 卡牌联动/Combo 机制？
+          must_answer: true
+      strategy:
+        - id: tech_tree
+          question: 科技树/发展树设计？
+          must_answer: true
+      casual:
+        - id: unlock_sequence
+          question: 系统解锁节奏？（新手引导路径）
+          must_answer: true
+
+  # ========== 维度 3：数值系统 ==========
+  - id: economy_numbers
+    name: 数值系统
+    required: true
+    doc_sections:
+      - 数值
+      - 经济系统
+      - 难度曲线
+    key_questions:
+      - id: core_numbers
+        question: 核心数值维度有哪些？（伤害/血量/速度等基础属性）
+        must_answer: true
+      - id: growth_curve
+        question: 玩家成长曲线是什么？（线性/指数/对数）
+        must_answer: true
+      - id: economy_balance
+        question: 经济平衡如何设计？（产出/消耗/ sink 设计）
+        must_answer: true
+      - id: difficulty_curve
+        question: 难度曲线如何设计？
+        must_answer: false
+    genre_extensions:
+      roguelike:
+        - id: scaling_rules
+          question: 难度随层数/时间的缩放规则？
+          must_answer: true
+      mmo:
+        - id: inflation_control
+          question: 通货膨胀如何控制？
+          must_answer: true
+      card:
+        - id: cost_curve
+          question: 卡牌费用曲线设计？
+          must_answer: true
+      strategy:
+        - id: build_order_balance
+          question: 开局 build order 平衡性？
+          must_answer: true
+      casual:
+        - id: soft_currency
+          question: 软通货/硬通货的获取消耗设计？
+          must_answer: true
+
+  # ========== 维度 4：内容与叙事 ==========
+  - id: content_narrative
+    name: 内容与叙事
+    required: true
+    doc_sections:
+      - 关卡
+      - 内容
+      - 叙事
+      - 美术
+      - 音频
+    key_questions:
+      - id: content_scope
+        question: 内容规模和结构？（关卡数/剧情章节数/地图规模）
+        must_answer: true
+      - id: narrative_structure
+        question: 叙事结构是什么？（线性/分支/涌现）
+        must_answer: false
+      - id: art_direction
+        question: 美术方向是什么？（风格/参考）
+        must_answer: true
+    genre_extensions:
+      roguelike:
+        - id: content_variety
+          question: 程序生成内容的多样性保证？
+          must_answer: true
+      mmo:
+        - id: world_design
+          question: 世界观和地图设计？
+          must_answer: true
+        - id: lore_depth
+          question: 世界观设定深度？
+          must_answer: false
+      card:
+        - id: card_themes
+          question: 卡牌主题和系列设计？
+          must_answer: true
+      strategy:
+        - id: map_design
+          question: 地图设计原则？（对称/非对称/地形影响）
+          must_answer: true
+      casual:
+        - id: theme_coherence
+          question: 主题与玩法的 coherence？
+          must_answer: false
+
+  # ========== 维度 5：商业化 ==========
+  - id: monetization
+    name: 商业化设计
+    required: true
+    doc_sections:
+      - 商业化
+      - 付费
+      - 商业模式
+      - 运营
+    key_questions:
+      - id: business_model
+        question: 商业模式是什么？（买断/F2P/订阅/广告）
+        must_answer: true
+      - id: payment_points
+        question: 核心付费点设计？
+        must_answer: true
+      - id: retention_strategy
+        question: 留存策略是什么？
+        must_answer: false
+    genre_extensions:
+      roguelike:
+        - id: dlc_strategy
+          question: DLC/扩展内容策略？
+          must_answer: false
+      mmo:
+        - id: subscription_vs_f2p
+          question: 订阅制 vs F2P 的选择和平衡？
+          must_answer: true
+      card:
+        - id: pack_economy
+          question: 开包经济和稀有度设计？
+          must_answer: true
+      strategy:
+        - id: expansion_model
+          question: 资料片/扩展包模式？
+          must_answer: false
+      casual:
+        - id: ad_placement
+          question: 广告植入点和频率？
+          must_answer: true
+        - id: iap_funnel
+          question: 内购转化漏斗设计？
+          must_answer: true
+
+  # ========== 维度 6：技术方案 ==========
+  - id: technical
+    name: 技术方案
+    required: true
+    doc_sections:
+      - 技术方案
+      - 技术方案
+      - 引擎
+    key_questions:
+      - id: engine_choice
+        question: 引擎选择及技术栈？
+        must_answer: true
+      - id: platform_target
+        question: 目标平台及性能预算？
+        must_answer: true
+      - id: key_tech_risks
+        question: 关键技术风险点？
+        must_answer: false
+    genre_extensions:
+      roguelike:
+        - id: generation_perf
+          question: 程序化生成的性能预算？
+          must_answer: false
+      mmo:
+        - id: server_arch
+          question: 服务器架构和承载量？
+          must_answer: true
+        - id: netcode
+          question: 网络同步方案？
+          must_answer: true
+      card:
+        - id: state_sync
+          question: 卡牌状态同步方案？（PVP 场景）
+          must_answer: false
+      strategy:
+        - id: ai_design
+          question: AI 对手设计？
+          must_answer: true
+      casual:
+        - id: offline_support
+          question: 离线运行支持？
+          must_answer: false
+
+# ========== 品类识别关键词 ==========
+# Agent 根据用户初始描述匹配关键词识别品类，激活对应 genre_extensions。
+# 多品类匹配时取第一个匹配的（避免扩展问题叠加过多）。
+genre_keywords:
+  roguelike:
+    - roguelike
+    - roguelite
+    - 肉鸽
+    - 永久死亡
+    - 程序生成
+  mmo:
+    - mmo
+    - mmorpg
+    - 大型多人
+    - 公会
+    - 团本
+  card:
+    - 卡牌
+    - card
+    - 构筑
+    - tcg
+    - ccg
+  strategy:
+    - 策略
+    - strategy
+    - rts
+    - slg
+    - 4x
+  casual:
+    - 休闲
+    - casual
+    - 三消
+    - 超休闲
+    - hypercasual

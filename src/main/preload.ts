@@ -58,6 +58,8 @@ contextBridge.exposeInMainWorld('api', {
     versions: (id: string) => safeInvoke('document:versions', { id }),
     versionGet: (versionId: string) => safeInvoke('document:version:get', { versionId }),
     versionRollback: (versionId: string) => safeInvoke('document:version:rollback', { versionId }),
+    analyzeCoverage: (id: string, genre?: string, projectDescription?: string) =>
+      safeInvoke('document:analyze-coverage', { id, genre, projectDescription }),
     onStreamingUpdate: (callback: (data: unknown) => void) =>
       safeOn('document:streaming-update', callback),
     onStreamingStart: (callback: (data: unknown) => void) =>

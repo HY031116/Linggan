@@ -8,6 +8,7 @@ export const READ_ONLY_TOOLS = [
   'get_current_project',
   'use_skill',
   'check_consistency',
+  'analyze_coverage',
 ];
 export const WRITE_TOOLS = [
   ...READ_ONLY_TOOLS,

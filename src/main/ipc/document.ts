@@ -13,6 +13,7 @@ import {
   getVersionById,
   rollbackToVersion,
 } from '../services/document.js';
+import { loadFramework, detectGenre, parseDesignCoverage } from '../../services/design-coverage.js';
 import { getProjectById } from '../services/project.js';
 import { getConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
@@ -307,6 +308,35 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       return { success: true, data: { rolledBack: true, document: doc } };
     } catch (error) {
       logger.error({ error, versionId }, '回滚版本失败');
+      return { success: false, error: toErrorMessage(error) };
+    }
+  });
+
+  // 设计覆盖度分析
+  ipcMain.handle('document:analyze-coverage', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        id: z.string().min(1),
+        genre: z.string().optional(),
+        projectDescription: z.string().optional(),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { id, genre, projectDescription } = result.data;
+    try {
+      const doc = getDocumentById(id);
+      if (!doc) {
+        return { success: false, error: '文档不存在' };
+      }
+      const content = readDocumentContent(id) || '';
+      const framework = loadFramework();
+      const detectedGenre =
+        genre || (projectDescription ? detectGenre(projectDescription, framework) : undefined);
+      const report = parseDesignCoverage(content, framework, { genre: detectedGenre });
+      return { success: true, data: report };
+    } catch (error) {
+      logger.error({ error, id }, '设计覆盖度分析失败');
       return { success: false, error: toErrorMessage(error) };
     }
   });
