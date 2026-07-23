@@ -443,4 +443,323 @@ describe('设计覆盖度解析', () => {
       }
     });
   });
+
+  describe('跨维度子章节归集', () => {
+    it('X1: ### 子章节命中其他维度时跨维度归集', () => {
+      // 场景：## 系统设计（systems 维度）下有 ### economy_balance 子章节
+      // economy 维度的 doc_sections 含"经济系统"，子章节标题含"经济系统"应跨维度归集
+      // 用问题 id 确保匹配（规则1），聚焦验证跨维度归集逻辑本身
+      const doc = `## 系统设计
+
+### core_systems 核心系统
+游戏包含角色、战斗、经济三大核心系统。
+
+### economy_balance 经济系统
+金币产出来源：战斗掉落、任务奖励。消耗：装备升级、商店购买。金币 sink 为稀有道具拍卖。
+
+### 社交系统
+好友系统、公会系统。`;
+
+      const framework: DesignFramework = {
+        dimensions: [
+          {
+            id: 'systems',
+            name: '系统设计',
+            required: true,
+            doc_sections: ['系统设计', '角色系统'],
+            key_questions: [
+              { id: 'core_systems', question: '游戏包含哪些核心系统？', must_answer: true },
+            ],
+          },
+          {
+            id: 'economy',
+            name: '经济系统',
+            required: true,
+            doc_sections: ['经济系统', '数值', '难度曲线'],
+            key_questions: [
+              { id: 'economy_balance', question: '经济平衡如何设计？', must_answer: true },
+            ],
+          },
+        ],
+        genre_keywords: {},
+      };
+      const report = parseDesignCoverage(doc, framework);
+
+      // systems 维度通过 ## 系统设计 命中，core_systems 子章节匹配问题
+      const systems = report.dimensions.find((d) => d.id === 'systems')!;
+      expect(systems.coverage).toBeGreaterThan(0);
+
+      // economy 维度无 ## 父章节匹配，但 ### economy_balance 经济系统 跨维度归集后应命中
+      const economy = report.dimensions.find((d) => d.id === 'economy')!;
+      expect(economy.coverage).toBeGreaterThan(0);
+      // economy_balance 问题应被跨维度归集的子章节匹配
+      const eq = economy.questions.find((q) => q.id === 'economy_balance')!;
+      expect(eq.status).toBe('answered');
+    });
+
+    it('X2: 跨维度归集不影响父维度命中', () => {
+      // 场景：## 系统设计 下有 ### core_systems 和 ### economy_balance
+      // systems 通过 ## 命中，core_systems 子章节归 systems（父维度）
+      // economy_balance 子章节跨维度归 economy（非父维度）
+      // 验证：两个维度都命中，且 systems 不因跨维度归集丢失 core_systems
+      const doc = `## 系统设计
+
+### core_systems 核心系统
+角色系统、战斗系统、经济系统是三大支柱。
+
+### economy_balance 经济平衡
+产出消耗 sink 设计完善。`;
+
+      const framework: DesignFramework = {
+        dimensions: [
+          {
+            id: 'systems',
+            name: '系统设计',
+            required: true,
+            doc_sections: ['系统设计'],
+            key_questions: [
+              { id: 'core_systems', question: '游戏包含哪些核心系统？', must_answer: true },
+            ],
+          },
+          {
+            id: 'economy',
+            name: '经济',
+            required: true,
+            doc_sections: ['经济平衡', '经济系统'],
+            key_questions: [
+              { id: 'economy_balance', question: '经济平衡如何设计？', must_answer: true },
+            ],
+          },
+        ],
+        genre_keywords: {},
+      };
+      const report = parseDesignCoverage(doc, framework);
+
+      // systems 通过 ## 命中，core_systems 子章节归父维度
+      const systems = report.dimensions.find((d) => d.id === 'systems')!;
+      expect(systems.coverage).toBe(100);
+      const sysQ = systems.questions.find((q) => q.id === 'core_systems')!;
+      expect(sysQ.status).toBe('answered');
+
+      // economy 通过 ### economy_balance 经济平衡 跨维度归集命中
+      const economy = report.dimensions.find((d) => d.id === 'economy')!;
+      expect(economy.coverage).toBe(100);
+      const ecoQ = economy.questions.find((q) => q.id === 'economy_balance')!;
+      expect(ecoQ.status).toBe('answered');
+    });
+
+    it('X3: 跨维度归集端到端验证（2-gram 友好标题）', () => {
+      // 验证目标：跨维度归集逻辑本身正确（### 命中非父维度 → 内容追加到对应维度）
+      // 注意：本测试用 2-gram 友好标题（"经济平衡设计"/"难度曲线设计"）以隔离 2-gram 失配问题
+      // 真实模板标题的 2-gram 失配场景见 X4
+      const doc = `## 系统设计
+
+### 3.1 角色系统
+角色属性、等级、技能树。
+
+### 3.2 经济平衡设计
+金币产出：战斗掉落、任务奖励、商店出售。消耗：装备升级、消耗品购买。通胀控制通过稀有道具 sink。
+
+### 3.3 社交系统
+好友、公会、组队。
+
+## 关卡与内容设计
+
+### 4.1 关卡结构
+主线 50 关，支线 20 关。
+
+### 4.2 难度曲线设计
+前 10 关线性，10-30 关指数，30 关后阶梯式。`;
+
+      const framework: DesignFramework = {
+        dimensions: [
+          {
+            id: 'systems',
+            name: '系统设计',
+            required: true,
+            doc_sections: ['系统设计', '角色系统', '社交系统'],
+            key_questions: [
+              { id: 'core_systems', question: '游戏包含哪些核心系统？', must_answer: true },
+            ],
+          },
+          {
+            id: 'economy_numbers',
+            name: '数值系统',
+            required: true,
+            doc_sections: ['经济平衡', '经济系统', '难度曲线', '数值'],
+            key_questions: [
+              { id: 'economy_balance', question: '经济平衡如何设计？', must_answer: true },
+              { id: 'difficulty_curve', question: '难度曲线如何设计？', must_answer: false },
+            ],
+          },
+          {
+            id: 'content_narrative',
+            name: '内容与叙事',
+            required: true,
+            doc_sections: ['关卡', '内容'],
+            key_questions: [
+              { id: 'content_scope', question: '内容规模和结构？', must_answer: true },
+            ],
+          },
+        ],
+        genre_keywords: {},
+      };
+
+      const report = parseDesignCoverage(doc, framework);
+
+      // economy_numbers 维度在 ## 级无匹配，但 ### 经济平衡设计 + ### 难度曲线设计 应跨维度归集
+      const economy = report.dimensions.find((d) => d.id === 'economy_numbers')!;
+      expect(economy.coverage).toBeGreaterThan(0);
+
+      // economy_balance 问题应被 ### 3.2 经济平衡设计 匹配（2-gram 4/5=80%>=50%）
+      const ecoQ = economy.questions.find((q) => q.id === 'economy_balance')!;
+      expect(ecoQ.status).toBe('answered');
+
+      // difficulty_curve 问题应被 ### 4.2 难度曲线设计 匹配（2-gram 4/5=80%>=50%）
+      const diffQ = economy.questions.find((q) => q.id === 'difficulty_curve')!;
+      expect(diffQ.status).toBe('answered');
+
+      // systems 和 content_narrative 的 ## 章节被识别（不进未分类）
+      expect(report.uncategorized_sections).not.toContain('系统设计');
+      expect(report.uncategorized_sections).not.toContain('关卡与内容设计');
+    });
+
+    it('X4: 真实 standard-gdd 标题的跨维度归集（锁定 2-gram 已知限制）', () => {
+      // 用真实 standard-gdd 模板标题验证实际行为
+      // 已知限制：economy_balance 问题因 2-gram 匹配率 33%<50% 而失配
+      //   - subTitle="经济系统" 2-gram=[经济,济系,系统]，问题"经济平衡如何设计？"仅含"经济"→1/3=33%
+      //   - difficulty_curve 问题因 2-gram 100% 命中而 answered
+      // 本测试锁定当前实际行为，待 2-gram 算法优化后需更新断言
+      const doc = `## 系统设计
+
+### 3.1 角色系统
+角色属性、等级、技能树。
+
+### 3.2 成长系统
+经验值、等级提升、属性成长。
+
+### 3.3 战斗系统
+回合制战斗，伤害公式基于攻防差。
+
+### 3.4 经济系统
+金币产出：战斗掉落、任务奖励、商店出售。消耗：装备升级、消耗品购买。通胀控制通过稀有道具 sink。
+
+### 3.5 社交系统
+好友、公会、组队。
+
+## 关卡与内容设计
+
+### 4.1 关卡结构
+主线 50 关，支线 20 关。
+
+### 4.2 难度曲线
+前 10 关线性，10-30 关指数，30 关后阶梯式。
+
+### 4.3 内容规划
+主线剧情 20 小时，支线 10 小时。`;
+
+      const framework: DesignFramework = {
+        dimensions: [
+          {
+            id: 'systems',
+            name: '系统设计',
+            required: true,
+            doc_sections: ['系统设计', '角色系统', '成长系统', '战斗系统', '社交系统'],
+            key_questions: [
+              { id: 'core_systems', question: '游戏包含哪些核心系统？', must_answer: true },
+            ],
+          },
+          {
+            id: 'economy_numbers',
+            name: '数值系统',
+            required: true,
+            doc_sections: ['经济平衡', '经济系统', '难度曲线', '数值'],
+            key_questions: [
+              { id: 'economy_balance', question: '经济平衡如何设计？', must_answer: true },
+              { id: 'difficulty_curve', question: '难度曲线如何设计？', must_answer: false },
+            ],
+          },
+          {
+            id: 'content_narrative',
+            name: '内容与叙事',
+            required: true,
+            doc_sections: ['关卡', '内容'],
+            key_questions: [
+              { id: 'content_scope', question: '内容规模和结构？', must_answer: true },
+            ],
+          },
+        ],
+        genre_keywords: {},
+      };
+
+      const report = parseDesignCoverage(doc, framework);
+
+      // economy_numbers 维度在 ## 级无匹配，跨维度归集后应命中
+      const economy = report.dimensions.find((d) => d.id === 'economy_numbers')!;
+      // 2 个问题中仅 difficulty_curve 命中 → coverage=50%
+      expect(economy.coverage).toBe(50);
+
+      // economy_balance 因 2-gram 失配为已知限制（待 2-gram 算法优化后更新此断言）
+      const ecoQ = economy.questions.find((q) => q.id === 'economy_balance')!;
+      expect(ecoQ.status).toBe('unanswered');
+
+      // difficulty_curve 命中（2-gram 100%）
+      const diffQ = economy.questions.find((q) => q.id === 'difficulty_curve')!;
+      expect(diffQ.status).toBe('answered');
+    });
+
+    it('X5: 多跨维度命中时归第一个维度（顺序依赖）', () => {
+      // 场景：### 子标题同时命中两个跨维度（economy 和 monetization）
+      // 规则：归 framework.dimensions 数组顺序中的第一个
+      // 用 id 匹配（规则1）确保问题命中，聚焦验证归集顺序而非 2-gram
+      const doc = `## 系统设计
+
+### economy_q 经济付费交织
+经济系统与付费系统交织，金币可购买，人民币可兑换。`;
+
+      const framework: DesignFramework = {
+        dimensions: [
+          {
+            id: 'systems',
+            name: '系统设计',
+            required: true,
+            doc_sections: ['系统设计'],
+            key_questions: [
+              { id: 'core_systems', question: '核心系统？', must_answer: true },
+            ],
+          },
+          {
+            id: 'economy',
+            name: '经济',
+            required: true,
+            doc_sections: ['经济', '付费'],
+            key_questions: [
+              { id: 'economy_q', question: '经济设计？', must_answer: true },
+            ],
+          },
+          {
+            id: 'monetization',
+            name: '商业化',
+            required: true,
+            doc_sections: ['经济', '付费'],
+            key_questions: [
+              { id: 'monetization_q', question: '付费设计？', must_answer: true },
+            ],
+          },
+        ],
+        genre_keywords: {},
+      };
+
+      const report = parseDesignCoverage(doc, framework);
+
+      // 子标题"economy_q 经济付费交织"同时命中 economy 和 monetization 的 doc_sections
+      // 归第一个（economy），monetization 不应跨维度归集此子章节
+      const economy = report.dimensions.find((d) => d.id === 'economy')!;
+      expect(economy.coverage).toBe(100);
+
+      // monetization 无 ## 命中，也无跨维度归集（因子章节已被 economy 抢走）
+      const monetization = report.dimensions.find((d) => d.id === 'monetization')!;
+      expect(monetization.coverage).toBe(0);
+    });
+  });
 });

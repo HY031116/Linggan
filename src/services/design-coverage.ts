@@ -309,10 +309,44 @@ export const parseDesignCoverage = (
   const matchedSectionTitles = new Set<string>();
   const uncategorizedSections: string[] = [];
 
+  // 预计算每个 ## 章节命中的维度（父维度），用于跨维度子章节归集
+  // 规则：### 子章节若命中"其他维度"的 doc_sections，则内容追加到对应维度
+  const sectionToDims = new Map<number, Dimension[]>(); // section index → 命中维度列表
+  sections.forEach((s, idx) => {
+    const dims = framework.dimensions.filter((d) => sectionMatchesDimension(s.title, d));
+    if (dims.length > 0) sectionToDims.set(idx, dims);
+  });
+
+  // 跨维度子章节归集：扫所有 ## 章节下的 ### 子章节
+  // 若 ### 标题命中某维度 doc_sections，且该维度不是父章节维度，则归入对应维度
+  const crossDimSubSections = new Map<string, Map<string, string>>(); // dimId → (subTitle → content)
+  sections.forEach((s, idx) => {
+    const parentDims = sectionToDims.get(idx) || [];
+    const parentDimIds = new Set(parentDims.map((d) => d.id));
+    const subs = splitSubSections(s.content);
+    for (const [subTitle, subContent] of subs) {
+      for (const dim of framework.dimensions) {
+        // 跳过父章节维度，避免重复归集（父维度会通过 dimContent 自然包含）
+        if (parentDimIds.has(dim.id)) continue;
+        if (sectionMatchesDimension(subTitle, dim)) {
+          if (!crossDimSubSections.has(dim.id)) {
+            crossDimSubSections.set(dim.id, new Map());
+          }
+          // 同一子章节可能命中多维度，归第一个（避免叠加）；但若已被本维度收录则跳过
+          if (!crossDimSubSections.get(dim.id)!.has(subTitle)) {
+            crossDimSubSections.get(dim.id)!.set(subTitle, subContent);
+          }
+          // 一个子章节只归一个跨维度，避免内容被多维度重复统计
+          break;
+        }
+      }
+    }
+  });
+
   const dimensions: CoverageDimension[] = [];
 
   for (const dim of framework.dimensions) {
-    // 找到属于该维度的章节
+    // 找到属于该维度的章节（## 级匹配）
     const dimSections = sections.filter((s) => sectionMatchesDimension(s.title, dim));
 
     dimSections.forEach((s) => matchedSectionTitles.add(s.rawTitle));
@@ -326,8 +360,19 @@ export const parseDesignCoverage = (
       allQuestions.push(...dim.genre_extensions[genre]);
     }
 
-    // 按三级标题切分子章节
+    // 按三级标题切分子章节（父章节内的 ###）
     const subSections = splitSubSections(dimContent);
+
+    // 合并跨维度归集来的子章节（### 命中本维度但父章节属于其他维度）
+    const crossSubs = crossDimSubSections.get(dim.id);
+    if (crossSubs) {
+      for (const [subTitle, subContent] of crossSubs) {
+        // 避免覆盖父维度已有的同名子章节
+        if (!subSections.has(subTitle)) {
+          subSections.set(subTitle, subContent);
+        }
+      }
+    }
 
     // 评估每个问题的覆盖状态
     const coverageQuestions: CoverageQuestion[] = allQuestions.map((q) => {
