@@ -5,6 +5,7 @@ import { logger } from '../../utils/logger.js';
 import { getStoragePaths } from '../../config/index.js';
 import { indexDocument, removeDocumentChunks } from '../../services/doc-chunks.js';
 import { triggerSummaryExtraction, removeSummary } from '../../services/doc-summary.js';
+import { invalidateProjectSummary } from '../../services/project-summary.js';
 import { diffKeySettingsOnDocumentUpdate } from '../../services/key-settings.js';
 import { generateId } from './id.js';
 import { getProjectById } from './project.js';
@@ -92,6 +93,8 @@ export const createDocument = (
     // 仅对非临时文档触发（临时文档 skipSnapshot=true 时跳过）
     if (!skipSnapshot) {
       triggerSummaryExtraction(id);
+      // 新文档加入项目，项目总览需更新，失效缓存
+      invalidateProjectSummary(projectId);
     }
 
     return getDocumentById(id);
@@ -170,6 +173,8 @@ export const updateDocument = (
   // 此时 versionId=null 但内容确实变了，仍需提取摘要
   if (contentChanged) {
     triggerSummaryExtraction(id, versionId);
+    // 内容变更导致项目总览过期，失效缓存（下次 getProjectSummary 返回 null）
+    invalidateProjectSummary(doc.project_id);
   }
 
   // 内容变更时，diff KeySettings 标记子文档待同步
@@ -260,6 +265,8 @@ export const deleteDocument = (id: string): boolean => {
   run('DELETE FROM documents WHERE id = ?', [id]);
   removeDocumentChunks(id);
   removeSummary(id);
+  // 文档删除导致项目总览过期，失效缓存
+  invalidateProjectSummary(doc.project_id);
   logger.info({ id }, '文档已删除');
   return true;
 };

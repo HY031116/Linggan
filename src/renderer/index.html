@@ -94,6 +94,17 @@
           </div>
         </div>
         <div class="titlebar-right">
+          <button
+            class="icon-btn"
+            onclick="openProjectSummaryDrawer()"
+            title="项目总览"
+            aria-label="项目总览"
+          >
+            <i aria-hidden="true" data-lucide="file-text" class="icon-18"></i>
+          </button>
+          <button class="icon-btn" onclick="openMemoryDrawer()" title="长期记忆" aria-label="长期记忆">
+            <i aria-hidden="true" data-lucide="brain" class="icon-18"></i>
+          </button>
           <button class="icon-btn" onclick="openSettingsModal()" title="设置" aria-label="设置">
             <i aria-hidden="true" data-lucide="settings" class="icon-18"></i>
           </button>
@@ -896,6 +907,54 @@
       <div class="ks-drawer-body" id="ksDrawerBody" role="tabpanel" aria-labelledby="ks-tab-pending"></div>
     </aside>
 
+    <div class="ks-drawer-overlay" id="memoryDrawerOverlay" onclick="closeMemoryDrawer()"></div>
+    <aside class="ks-drawer" id="memoryDrawer" role="dialog" aria-modal="true" aria-labelledby="memoryDrawerTitle" aria-hidden="true">
+      <header class="ks-drawer-header">
+        <div class="ks-drawer-title" id="memoryDrawerTitle">
+          <i data-lucide="brain" class="icon-18"></i>
+          <h2>长期记忆中心</h2>
+        </div>
+        <button class="ks-drawer-close" onclick="closeMemoryDrawer()" aria-label="关闭抽屉">
+          <i data-lucide="x" class="icon-18"></i>
+        </button>
+      </header>
+      <div class="ks-tabs" role="tablist" aria-label="Memory 分类">
+        <button class="ks-tab active" role="tab" id="mem-tab-pending" data-tab="pending" aria-selected="true" aria-controls="memoryDrawerBody" onclick="switchMemoryTab('pending')">
+          <i data-lucide="circle-dot" class="icon-14"></i>
+          待审核 <span class="ks-tab-count" id="memPendingCount">0</span>
+        </button>
+        <button class="ks-tab" role="tab" id="mem-tab-confirmed" data-tab="confirmed" aria-selected="false" aria-controls="memoryDrawerBody" onclick="switchMemoryTab('confirmed')">
+          <i data-lucide="check-circle-2" class="icon-14"></i>
+          已确认 <span class="ks-tab-count" id="memConfirmedCount">0</span>
+        </button>
+        <button class="ks-tab" role="tab" id="mem-tab-preference" data-tab="preference" aria-selected="false" aria-controls="memoryDrawerBody" onclick="switchMemoryTab('preference')">
+          <i data-lucide="user" class="icon-14"></i>
+          跨项目偏好
+        </button>
+      </div>
+      <div class="ks-drawer-toolbar" style="padding: 8px 16px; border-bottom: 1px solid var(--color-border); display: flex; gap: 8px; align-items: center;">
+        <input type="text" id="memorySearchInput" placeholder="搜索记忆内容或标签..." style="flex: 1; padding: 6px 10px; background: var(--color-bg-secondary); border: 1px solid var(--color-border); border-radius: var(--radius-sm); color: var(--color-text);" oninput="onMemorySearchInput(this.value)">
+        <button class="btn-primary btn-sm" onclick="openMemoryCreateForm()">
+          <i data-lucide="plus" class="icon-14"></i> 新增
+        </button>
+      </div>
+      <div class="ks-drawer-body" id="memoryDrawerBody" role="tabpanel" aria-labelledby="mem-tab-pending"></div>
+    </aside>
+
+    <div class="ks-drawer-overlay" id="projectSummaryDrawerOverlay" onclick="closeProjectSummaryDrawer()"></div>
+    <aside class="ks-drawer" id="projectSummaryDrawer" role="dialog" aria-modal="true" aria-labelledby="projectSummaryDrawerTitle" aria-hidden="true">
+      <header class="ks-drawer-header">
+        <div class="ks-drawer-title" id="projectSummaryDrawerTitle">
+          <i data-lucide="file-text" class="icon-18"></i>
+          <h2>项目总览</h2>
+        </div>
+        <button class="ks-drawer-close" onclick="closeProjectSummaryDrawer()" aria-label="关闭抽屉">
+          <i data-lucide="x" class="icon-18"></i>
+        </button>
+      </header>
+      <div class="ks-drawer-body" id="projectSummaryBody"></div>
+    </aside>
+
     <script src="state.js"></script>
     <script src="utils.js"></script>
     <script src="error-reporter.js"></script>
@@ -905,7 +964,9 @@
     <script src="selection-edit.js"></script>
     <script src="skills.js"></script>
     <script src="key-settings.js"></script>
+    <script src="memory.js"></script>
     <script src="coverage-panel.js"></script>
+    <script src="project-summary-panel.js"></script>
     <script src="main.js"></script>
   </body>
 </html>

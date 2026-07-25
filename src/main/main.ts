@@ -8,6 +8,7 @@ import { registerIpcHandlers } from './ipc/index.js';
 import { loadConfig, setDataPath } from '../config/index.js';
 import { registerBuiltinTools } from '../agents/builtin-tools.js';
 import { initSkillRegistry } from '../agents/skills/index.js';
+import { createBackup, startScheduledBackup, stopScheduledBackup } from './services/backup.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -131,6 +132,17 @@ app.whenReady().then(async () => {
     logger.error({ error }, '数据库初始化失败');
   }
 
+  // 启动备份 + 定时备份（在 initDatabase 之后，确保 flushDatabaseSync 可用）
+  try {
+    const startupBackup = createBackup('startup');
+    if (startupBackup) {
+      logger.info({ backupName: startupBackup.name }, '启动备份已创建');
+    }
+    startScheduledBackup();
+  } catch (error) {
+    logger.error({ error }, '启动备份失败（不阻塞主流程）');
+  }
+
   try {
     registerIpcHandlers();
     logger.info('IPC 处理器注册完成');
@@ -172,6 +184,7 @@ app.on('before-quit', (e) => {
   if (isQuitting) return;
   e.preventDefault();
   isQuitting = true;
+  stopScheduledBackup();
   closeDatabase().finally(() => {
     app.quit();
   });

@@ -97,6 +97,12 @@ describe('executeToolCall — ask 模式（只读）', () => {
     expect(result.success).toBe(true);
   });
 
+  it('ask 模式允许执行只读工具（check_terminology）', async () => {
+    // check_terminology 归入 READ_ONLY_TOOLS，Ask/Edit 模式均可用（只读术语分析，不修改文档）
+    const result = await executeToolCall(makeToolCall('check_terminology'), askCtx);
+    expect(result.success).toBe(true);
+  });
+
   it('ask 模式禁止执行写工具（create_document）', async () => {
     const result = await executeToolCall(makeToolCall('create_document'), askCtx);
     expect(result.success).toBe(false);
@@ -285,5 +291,9 @@ describe('READ_ONLY_TOOLS / WRITE_TOOLS 常量不变式', () => {
 
   it('READ_ONLY_TOOLS 包含 analyze_coverage（设计覆盖度分析归只读）', () => {
     expect(READ_ONLY_TOOLS).toContain('analyze_coverage');
+  });
+
+  it('READ_ONLY_TOOLS 包含 check_terminology（术语一致性校验归只读）', () => {
+    expect(READ_ONLY_TOOLS).toContain('check_terminology');
   });
 });

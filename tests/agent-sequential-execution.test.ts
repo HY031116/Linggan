@@ -33,6 +33,12 @@ const { mockChatStream, mockExecuteToolCall, mockGetTool } = vi.hoisted(() => ({
 
 vi.mock('../src/services/llm.js', () => ({
   getLLMProvider: () => ({ chatStream: mockChatStream }),
+  estimateMessagesTokens: () => 100,
+  estimateTokens: () => 50,
+}));
+
+vi.mock('../src/config/index.js', () => ({
+  getConfig: () => ({ llm: { context_window: 256000 } }),
 }));
 
 vi.mock('../src/agents/tools.js', () => ({

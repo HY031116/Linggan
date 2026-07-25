@@ -243,6 +243,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       usedTools: result.usedTools,
       truncated: result.finishReason === 'length',
       projectUpdated: projectUpdated || undefined,
+      tokenUsage: result.tokenUsage,
     });
   } catch (error) {
     // 防御层：清理可能残留的未配对 tool 消息（Agent 中断/失败时的双保险）

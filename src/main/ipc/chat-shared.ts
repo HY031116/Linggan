@@ -24,6 +24,14 @@ export interface RespondPayload {
   isNewConversation?: boolean;
   truncated?: boolean;
   projectUpdated?: boolean;
+  /** 累计 token 统计（跨所有 LLM 调用），流式场景为估算值 */
+  tokenUsage?: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    contextWindow: number;
+    estimated: boolean;
+  };
 }
 
 export interface DispatchCtx {

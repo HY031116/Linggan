@@ -15,8 +15,19 @@ import { toErrorMessage } from '../../utils/error.js';
 import { validateIpcInput } from './validate.js';
 import { pickDirectory } from './dialog-helper.js';
 import { removeProjectConversationStates } from './conversation-state.js';
+import { getProjectSummary, extractProjectSummary } from '../../services/project-summary.js';
+import { getMainWebContents } from '../main.js';
 
 let currentProjectId: string | null = null;
+
+/**
+ * 推送事件到渲染进程；窗口未就绪时安全跳过
+ */
+const emit = (channel: string, payload: unknown): void => {
+  const wc = getMainWebContents();
+  if (!wc || wc.isDestroyed()) return;
+  wc.send(channel, payload);
+};
 
 export const registerProjectIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('project:list', async () => {
@@ -185,6 +196,49 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
       return { success: true, data: { path: picked.data.path } };
     } catch (error) {
       logger.error({ error }, '选择项目文档目录失败');
+      return { success: false, error: toErrorMessage(error) };
+    }
+  });
+
+  // 项目级总览摘要：读取缓存（不调 LLM），缓存过期或不存在返回 null
+  ipcMain.handle('project:summary-get', async (_event, raw) => {
+    const result = validateIpcInput(z.object({ project_id: z.string().min(1) }), raw);
+    if (!result.success) return result;
+    try {
+      const summary = getProjectSummary(result.data.project_id);
+      return { success: true, data: summary };
+    } catch (error) {
+      logger.error({ error }, '获取项目总览失败');
+      return { success: false, error: toErrorMessage(error) };
+    }
+  });
+
+  // 项目级总览摘要：异步触发提取（调 LLM，立即返回，结果通过事件推送）
+  ipcMain.handle('project:summary-extract', async (_event, raw) => {
+    const result = validateIpcInput(z.object({ project_id: z.string().min(1) }), raw);
+    if (!result.success) return result;
+    const projectId = result.data.project_id;
+    try {
+      // 异步触发提取，立即返回（提取结果通过 project:summary-extracted 事件推送）
+      extractProjectSummary(projectId)
+        .then((summary) => {
+          emit('project:summary-extracted', {
+            projectId,
+            success: summary !== null,
+            summary,
+          });
+        })
+        .catch((error) => {
+          logger.error({ error, projectId }, '异步项目总览提取异常');
+          emit('project:summary-extracted', {
+            projectId,
+            success: false,
+            error: toErrorMessage(error),
+          });
+        });
+      return { success: true, data: { triggered: true } };
+    } catch (error) {
+      logger.error({ error }, '触发项目总览提取失败');
       return { success: false, error: toErrorMessage(error) };
     }
   });

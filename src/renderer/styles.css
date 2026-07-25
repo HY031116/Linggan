@@ -4869,6 +4869,66 @@ textarea {
   font-size: var(--text-xs);
 }
 
+/* Memory 项卡片特定样式（复用 ks-item 基础样式） */
+.mem-item {
+  border-left-color: var(--color-accent);
+}
+.mem-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 10px;
+  font-family: var(--font-mono);
+}
+.mem-badge-verified {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+.mem-badge-pending {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+.mem-importance {
+  color: var(--color-warning);
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+.mem-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
+  border-radius: var(--radius-sm);
+  font-size: 10px;
+}
+.mem-tags {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.mem-scope {
+  color: var(--color-text-tertiary);
+  font-size: 10px;
+  font-style: italic;
+}
+.mem-use-count {
+  color: var(--color-text-tertiary);
+  font-size: 10px;
+  margin-left: auto;
+}
+.mem-edit-form {
+  border-left-color: var(--color-info);
+  background: var(--color-bg-tertiary);
+}
+.ks-item-actions-bottom {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  padding-top: var(--space-1);
+}
+
 /* KeySetting 项卡片 */
 .ks-item {
   background: var(--color-bg-secondary);
@@ -5436,4 +5496,101 @@ textarea {
 .cov-doc-toggle input[type="checkbox"] {
   margin: 0;
   cursor: pointer;
+}
+
+/* ==========================================================================
+   项目总览面板（抽屉式，复用 .ks-drawer* 基础样式）
+   独有样式：.psum-content / .psum-meta / .psum-summary / .psum-actions
+   ========================================================================== */
+.psum-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.psum-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-bg-tertiary);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-subtle);
+}
+.psum-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+}
+.psum-meta-item i {
+  color: var(--color-text-tertiary);
+  flex-shrink: 0;
+}
+.psum-summary {
+  font-size: var(--text-sm);
+  line-height: 1.7;
+  color: var(--color-text-primary);
+  word-break: break-word;
+}
+.psum-summary :first-child {
+  margin-top: 0;
+}
+.psum-summary :last-child {
+  margin-bottom: 0;
+}
+.psum-summary h1,
+.psum-summary h2,
+.psum-summary h3 {
+  margin-top: var(--space-4);
+  margin-bottom: var(--space-2);
+  color: var(--color-text-primary);
+}
+.psum-summary h1 {
+  font-size: var(--text-lg);
+}
+.psum-summary h2 {
+  font-size: var(--text-base);
+}
+.psum-summary h3 {
+  font-size: var(--text-sm);
+}
+.psum-summary p {
+  margin: var(--space-2) 0;
+}
+.psum-summary ul,
+.psum-summary ol {
+  margin: var(--space-2) 0;
+  padding-left: var(--space-5);
+}
+.psum-summary li {
+  margin: var(--space-1) 0;
+}
+.psum-summary code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--color-bg-tertiary);
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+}
+.psum-summary pre {
+  background: var(--color-bg-tertiary);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+}
+.psum-summary blockquote {
+  border-left: 3px solid var(--color-accent);
+  padding-left: var(--space-3);
+  margin: var(--space-2) 0;
+  color: var(--color-text-secondary);
+}
+.psum-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border-subtle);
+  margin-top: var(--space-2);
 }

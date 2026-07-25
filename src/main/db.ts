@@ -255,6 +255,44 @@ const createTables = () => {
     )
   `);
 
+  // Agent 长期记忆（跨会话累积用户偏好/设计决策/教训/项目脉络）
+  // 与 key_settings 的边界：
+  //   - key_settings = 项目内具体数值（硬约束，可被 check_consistency 校验）
+  //   - agent_memories = 软背景（影响生成风格/方向，不参与冲突检测）
+  // project_id 为 NULL 表示跨项目用户级记忆（如用户偏好）
+  // verified_by_user：0=Agent 自动保存的候选，1=用户确认/手动新增（信任度更高）
+  // source_conversation_id ON DELETE SET NULL：对话删除时保留记忆，仅清空来源标注
+  db.run(`
+    CREATE TABLE IF NOT EXISTS agent_memories (
+      id TEXT PRIMARY KEY,
+      project_id TEXT,
+      type TEXT NOT NULL CHECK(type IN ('preference','design_decision','lesson','project_arc')),
+      content TEXT NOT NULL,
+      source_conversation_id TEXT,
+      importance INTEGER NOT NULL DEFAULT 3 CHECK(importance BETWEEN 1 AND 5),
+      verified_by_user INTEGER NOT NULL DEFAULT 0,
+      last_used_at TEXT,
+      use_count INTEGER NOT NULL DEFAULT 0,
+      tags TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+      FOREIGN KEY (source_conversation_id) REFERENCES conversations(id) ON DELETE SET NULL
+    )
+  `);
+
+  // 项目级总览摘要缓存：跨文档综合，文档变更时失效
+  db.run(`
+    CREATE TABLE IF NOT EXISTS project_summaries (
+      project_id TEXT PRIMARY KEY,
+      summary TEXT NOT NULL DEFAULT '',
+      doc_count INTEGER NOT NULL DEFAULT 0,
+      source_doc_ids TEXT NOT NULL DEFAULT '[]',
+      updated_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    )
+  `);
+
   db.run(`CREATE INDEX IF NOT EXISTS idx_documents_project ON documents(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id)`);
@@ -270,8 +308,17 @@ const createTables = () => {
   db.run(
     `CREATE INDEX IF NOT EXISTS idx_document_sync_status_project ON document_sync_status(project_id)`,
   );
+  db.run(`CREATE INDEX IF NOT EXISTS idx_agent_memories_project ON agent_memories(project_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_agent_memories_type ON agent_memories(type)`);
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_agent_memories_importance ON agent_memories(importance DESC)`,
+  );
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_agent_memories_verified ON agent_memories(verified_by_user)`,
+  );
 
   migrateConversationsFK();
+  migrateAgentMemoriesSourceConvFK();
 
   logger.info('数据库表已创建');
 };
@@ -374,6 +421,108 @@ const migrateConversationsFK = () => {
   }
 };
 
+/**
+ * 迁移：为 agent_memories.source_conversation_id 添加 FK → conversations(id) ON DELETE SET NULL
+ *
+ * 背景：v1 表定义中 source_conversation_id 无 FK，删对话后该列保持原值（悬空引用）。
+ * 加 FK 后新库自动 SET NULL；老库需重建表以补 FK（sql.js 不支持 ALTER TABLE ADD CONSTRAINT）。
+ *
+ * 幂等：检测 schema 是否已包含 `FOREIGN KEY (source_conversation_id)`，已含则跳过。
+ * 安全：重建前先清理悬空引用（source_conversation_id NOT IN conversations → SET NULL），
+ *       避免重建时 FK 校验失败。
+ */
+const migrateAgentMemoriesSourceConvFK = () => {
+  if (!db) return;
+  try {
+    const schemaRows = db.exec(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='agent_memories'",
+    );
+    if (schemaRows.length === 0 || schemaRows[0].values.length === 0) return;
+    const schema = String(schemaRows[0].values[0][0] || '');
+    if (schema.includes('FOREIGN KEY (source_conversation_id)')) return;
+
+    logger.info('检测到 agent_memories.source_conversation_id 缺少 FK，开始迁移...');
+
+    // 清理悬空引用：source_conversation_id 不在 conversations 表中的设为 NULL
+    const orphanRows = db.exec(
+      'SELECT COUNT(*) as cnt FROM agent_memories WHERE source_conversation_id IS NOT NULL ' +
+        'AND source_conversation_id NOT IN (SELECT id FROM conversations WHERE id IS NOT NULL)',
+    );
+    const orphanCount =
+      orphanRows.length > 0 && orphanRows[0].values.length > 0
+        ? Number(orphanRows[0].values[0][0])
+        : 0;
+    if (orphanCount > 0) {
+      logger.info({ orphanCount }, '清理 agent_memories 悬空 source_conversation_id');
+      db.run(
+        'UPDATE agent_memories SET source_conversation_id = NULL ' +
+          'WHERE source_conversation_id IS NOT NULL ' +
+          'AND source_conversation_id NOT IN (SELECT id FROM conversations WHERE id IS NOT NULL)',
+      );
+    }
+
+    db.run('PRAGMA foreign_keys = OFF');
+    db.run('BEGIN TRANSACTION');
+    try {
+      db.run(`
+        CREATE TABLE agent_memories_new (
+          id TEXT PRIMARY KEY,
+          project_id TEXT,
+          type TEXT NOT NULL CHECK(type IN ('preference','design_decision','lesson','project_arc')),
+          content TEXT NOT NULL,
+          source_conversation_id TEXT,
+          importance INTEGER NOT NULL DEFAULT 3 CHECK(importance BETWEEN 1 AND 5),
+          verified_by_user INTEGER NOT NULL DEFAULT 0,
+          last_used_at TEXT,
+          use_count INTEGER NOT NULL DEFAULT 0,
+          tags TEXT NOT NULL DEFAULT '[]',
+          created_at TEXT DEFAULT (datetime('now')),
+          updated_at TEXT DEFAULT (datetime('now')),
+          FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+          FOREIGN KEY (source_conversation_id) REFERENCES conversations(id) ON DELETE SET NULL
+        )
+      `);
+      db.run(`
+        INSERT INTO agent_memories_new
+          (id, project_id, type, content, source_conversation_id, importance,
+           verified_by_user, last_used_at, use_count, tags, created_at, updated_at)
+        SELECT
+          id, project_id, type, content, source_conversation_id, importance,
+          verified_by_user, last_used_at, use_count, tags, created_at, updated_at
+        FROM agent_memories
+      `);
+      db.run('DROP TABLE agent_memories');
+      db.run('ALTER TABLE agent_memories_new RENAME TO agent_memories');
+
+      // 重建索引（DROP TABLE 会一并丢弃索引，需重新创建）
+      db.run(`CREATE INDEX IF NOT EXISTS idx_agent_memories_project ON agent_memories(project_id)`);
+      db.run(`CREATE INDEX IF NOT EXISTS idx_agent_memories_type ON agent_memories(type)`);
+      db.run(
+        `CREATE INDEX IF NOT EXISTS idx_agent_memories_importance ON agent_memories(importance DESC)`,
+      );
+      db.run(
+        `CREATE INDEX IF NOT EXISTS idx_agent_memories_verified ON agent_memories(verified_by_user)`,
+      );
+
+      db.run('COMMIT');
+
+      const fkCheck = db.exec('PRAGMA foreign_key_check');
+      if (fkCheck.length > 0 && fkCheck[0].values.length > 0) {
+        logger.error({ violations: fkCheck[0].values }, '外键完整性检查发现违规，数据可能不一致');
+      }
+
+      logger.info('agent_memories.source_conversation_id FK 迁移完成');
+    } catch (err) {
+      db.run('ROLLBACK');
+      throw err;
+    } finally {
+      db.run('PRAGMA foreign_keys = ON');
+    }
+  } catch (error) {
+    logger.error({ error }, 'agent_memories.source_conversation_id FK 迁移失败');
+  }
+};
+
 export const closeDatabase = async (): Promise<void> => {
   if (closingDb) return closingDb;
   closingDb = (async () => {
@@ -397,6 +546,21 @@ export const closeDatabase = async (): Promise<void> => {
     }
   })();
   return closingDb;
+};
+
+/**
+ * 同步触发一次数据库持久化（不清除 debounce 定时器，不关闭连接）。
+ *
+ * 用途：备份服务在复制 db 文件前调用，确保最新内存数据已落盘。
+ * 若 db 未初始化或正在保存，安全跳过。
+ */
+export const flushDatabaseSync = (): void => {
+  if (!db) return;
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  saveDatabaseSync();
 };
 
 export const query = <T>(sql: string, params: unknown[] = []): T[] => {

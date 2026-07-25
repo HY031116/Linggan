@@ -17,6 +17,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupGlobalClick();
   setupSelectionEdit();
   setupKeySettings();
+  setupMemory();
+  setupProjectSummary();
   setupModalBackdropClose();
   document.addEventListener('click', (e) => {
     const wrapper = $('chatInputWrapper');

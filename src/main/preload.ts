@@ -22,6 +22,13 @@ contextBridge.exposeInMainWorld('api', {
     info: () => safeInvoke('app:info'),
     openDataFolder: () => safeInvoke('app:openDataFolder'),
     openExternal: (url: string) => safeInvoke('app:openExternal', { url }),
+    // backup 归并到 app 命名空间（AGENTS.md §IPC 规范：Preload API 结构不含 backup）
+    // IPC 通道名 backup:* 保持不变（合法的 domain:action），仅暴露名归并
+    createBackup: (reason?: 'startup' | 'scheduled' | 'manual') =>
+      safeInvoke('backup:create', { reason }),
+    listBackups: () => safeInvoke('backup:list'),
+    exportProject: (projectId: string, projectName: string) =>
+      safeInvoke('backup:export-project', { projectId, projectName }),
   },
   window: {
     minimize: () => safeInvoke('window:minimize'),
@@ -44,6 +51,12 @@ contextBridge.exposeInMainWorld('api', {
     delete: (id: string) => safeInvoke('project:delete', { id }),
     switch: (id: string) => safeInvoke('project:switch', { id }),
     pickDocsDir: (current?: string) => safeInvoke('project:pickDocsDir', { current }),
+    getSummary: (projectId: string) => safeInvoke('project:summary-get', { project_id: projectId }),
+    extractSummary: (projectId: string) =>
+      safeInvoke('project:summary-extract', { project_id: projectId }),
+    // 订阅项目总览提取完成事件（异步提取结果通过此事件推送）
+    onSummaryExtracted: (callback: (data: unknown) => void) =>
+      safeOn('project:summary-extracted', callback),
   },
   document: {
     list: (projectId: string) => safeInvoke('document:list', { projectId }),
@@ -197,5 +210,46 @@ contextBridge.exposeInMainWorld('api', {
     onExtracted: (callback: (data: unknown) => void) => safeOn('key-settings:extracted', callback),
     onSyncStatusChanged: (callback: (data: unknown) => void) =>
       safeOn('key-settings:sync-status-changed', callback),
+  },
+  memory: {
+    list: (filters?: {
+      projectId?: string | null;
+      type?: 'preference' | 'design_decision' | 'lesson' | 'project_arc';
+      keyword?: string;
+      verifiedOnly?: boolean;
+      limit?: number;
+    }) => safeInvoke('memory:list', filters || {}),
+    stats: (projectId?: string | null) => safeInvoke('memory:stats', { projectId }),
+    get: (id: string) => safeInvoke('memory:get', { id }),
+    create: (input: {
+      projectId?: string | null;
+      type: 'preference' | 'design_decision' | 'lesson' | 'project_arc';
+      content: string;
+      importance?: number;
+      tags?: string[];
+    }) => safeInvoke('memory:create', input),
+    update: (input: {
+      id: string;
+      type?: 'preference' | 'design_decision' | 'lesson' | 'project_arc';
+      content?: string;
+      importance?: number;
+      tags?: string[];
+    }) => safeInvoke('memory:update', input),
+    verify: (id: string) => safeInvoke('memory:verify', { id }),
+    delete: (id: string) => safeInvoke('memory:delete', { id }),
+    recall: (params: {
+      projectId?: string | null;
+      type?: 'preference' | 'design_decision' | 'lesson' | 'project_arc';
+      keyword?: string;
+      limit?: number;
+      includeUnverified?: boolean;
+    }) => safeInvoke('memory:recall', params),
+    extract: (input: {
+      projectId?: string | null;
+      conversationId: string;
+      conversationText: string;
+    }) => safeInvoke('memory:extract', input),
+    onExtracted: (callback: (data: unknown) => void) => safeOn('memory:extracted', callback),
+    onChanged: (callback: (data: unknown) => void) => safeOn('memory:changed', callback),
   },
 });

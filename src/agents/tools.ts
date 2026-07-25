@@ -8,7 +8,9 @@ export const READ_ONLY_TOOLS = [
   'get_current_project',
   'use_skill',
   'check_consistency',
+  'check_terminology',
   'analyze_coverage',
+  'recall_memory',
 ];
 export const WRITE_TOOLS = [
   ...READ_ONLY_TOOLS,
@@ -17,6 +19,7 @@ export const WRITE_TOOLS = [
   'update_document',
   'update_project',
   'breakdown_game',
+  'save_memory',
 ];
 
 export interface ToolParameter {

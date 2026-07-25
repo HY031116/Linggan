@@ -1,4 +1,10 @@
-import { getLLMProvider, LLMMessage, FinishReason } from '../services/llm.js';
+import {
+  getLLMProvider,
+  LLMMessage,
+  FinishReason,
+  estimateMessagesTokens,
+  estimateTokens,
+} from '../services/llm.js';
 import {
   toolsToFunctionSchema,
   executeToolCall,
@@ -8,6 +14,7 @@ import {
   WRITE_TOOLS,
 } from './tools.js';
 import { logger } from '../utils/logger.js';
+import { getConfig } from '../config/index.js';
 
 // DSML 兜底清理正则：工具调用轮次已在 llm.ts 协议层完全静默隔离，此正则仅作为最终文本流的安全网
 // 匹配任何变体（半角|全角｜任意空格）的 DSML 开标签到字符串结尾
@@ -70,6 +77,14 @@ export interface AgentStreamResult {
   usedTools: string[];
   finishReason: FinishReason;
   toolResults: Array<{ toolName: string; docId?: string; content: string }>;
+  /** 累计 token 统计（跨所有 LLM 调用），流式场景为估算值 */
+  tokenUsage: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    contextWindow: number;
+    estimated: boolean;
+  };
 }
 
 export type AgentStatusCallback = (status: {
@@ -81,7 +96,8 @@ export type AgentStatusCallback = (status: {
     | 'tool_call'
     | 'responding'
     | 'done'
-    | 'error';
+    | 'error'
+    | 'token_warning';
   toolName?: string;
   toolId?: string;
   toolResult?: string;
@@ -131,6 +147,42 @@ export const runAgentStream = async (
 
   const llm = getLLMProvider();
 
+  // Token 运行时监控：累计每次 LLM 调用的 token 消耗，超阈值告警
+  // 第一性原则：流式 API 通常不返回 usage（需 stream_options 支持且 provider 兼容），
+  // 这里用本地估算（estimateMessagesTokens/estimateTokens）做近似统计，足以支撑阈值告警
+  const llmConfig = getConfig().llm;
+  const contextWindow = llmConfig.context_window;
+  const warningThreshold = Math.floor(contextWindow * 0.8); // 80% 告警
+  let totalPromptTokens = 0;
+  let totalCompletionTokens = 0;
+  let tokenWarningEmitted = false;
+
+  const accumulateTokens = (promptTokens: number, completionTokens: number) => {
+    totalPromptTokens += promptTokens;
+    totalCompletionTokens += completionTokens;
+    const totalTokens = totalPromptTokens + totalCompletionTokens;
+    if (!tokenWarningEmitted && totalTokens > warningThreshold) {
+      tokenWarningEmitted = true;
+      const ratio = Number((totalTokens / contextWindow).toFixed(2));
+      onStatus?.({
+        phase: 'token_warning',
+        toolData: {
+          promptTokens: totalPromptTokens,
+          completionTokens: totalCompletionTokens,
+          totalTokens,
+          contextWindow,
+          ratio,
+          threshold: warningThreshold,
+          estimated: true,
+        },
+      });
+      logger.warn(
+        { totalTokens, contextWindow, ratio, threshold: warningThreshold },
+        'Token 消耗接近上下文窗口阈值（80%）',
+      );
+    }
+  };
+
   const agentMessages: LLMMessage[] = [...messages];
 
   let iterations = 0;
@@ -171,6 +223,7 @@ export const runAgentStream = async (
         signal,
         onReasoningToken,
       });
+      accumulateTokens(estimateMessagesTokens(agentMessages), estimateTokens(res.content || ''));
       finalContent = res.content;
       finalFinishReason = res.finishReason;
       onStatus?.({ phase: 'done' });
@@ -181,6 +234,13 @@ export const runAgentStream = async (
         usedTools: [],
         toolResults: [],
         finishReason: finalFinishReason,
+        tokenUsage: {
+          promptTokens: totalPromptTokens,
+          completionTokens: totalCompletionTokens,
+          totalTokens: totalPromptTokens + totalCompletionTokens,
+          contextWindow,
+          estimated: true,
+        },
       };
     }
 
@@ -308,6 +368,9 @@ export const runAgentStream = async (
     const streamContent = streamResult.content || '';
     const streamFinishReason = streamResult.finishReason;
 
+    // 累计本次 LLM 调用的 token（流式场景用估算）
+    accumulateTokens(estimateMessagesTokens(agentMessages), estimateTokens(streamContent));
+
     const orderedIndices = Array.from(toolDefs.keys()).sort((a, b) => a - b);
     const hasAnyTool = orderedIndices.length > 0;
 
@@ -357,6 +420,7 @@ export const runAgentStream = async (
           signal,
           onReasoningToken,
         });
+        accumulateTokens(estimateMessagesTokens(agentMessages), estimateTokens(res.content || ''));
         finalContent = res.content;
         finalFinishReason = res.finishReason;
       }
@@ -480,6 +544,7 @@ export const runAgentStream = async (
       signal,
       onReasoningToken,
     });
+    accumulateTokens(estimateMessagesTokens(agentMessages), estimateTokens(res.content || ''));
     finalContent = res.content;
     finalFinishReason = res.finishReason;
   }
@@ -493,6 +558,12 @@ export const runAgentStream = async (
       usedTools,
       finishReason: finalFinishReason,
       contentLen: finalContent.length,
+      tokenUsage: {
+        promptTokens: totalPromptTokens,
+        completionTokens: totalCompletionTokens,
+        totalTokens: totalPromptTokens + totalCompletionTokens,
+        contextWindow,
+      },
     },
     'Agent 执行完成',
   );
@@ -504,6 +575,13 @@ export const runAgentStream = async (
     usedTools,
     finishReason: finalFinishReason,
     toolResults,
+    tokenUsage: {
+      promptTokens: totalPromptTokens,
+      completionTokens: totalCompletionTokens,
+      totalTokens: totalPromptTokens + totalCompletionTokens,
+      contextWindow,
+      estimated: true,
+    },
   };
 };
 
