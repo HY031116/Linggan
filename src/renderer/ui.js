@@ -1117,6 +1117,13 @@ function getToolLabel(toolName, args, isDone, skillName) {
     edit_document: isDone ? '修改了文档' : '正在修改文档',
     update_document: isDone ? '更新了文档内容' : '正在更新文档',
     use_skill: isDone ? '激活了技能' : '正在激活技能',
+    // 新增工具（避免原始工具名泄露到 UI）
+    breakdown_game: isDone ? '拆解了游戏' : '正在拆解游戏',
+    save_memory: isDone ? '保存了记忆' : '正在保存记忆',
+    recall_memory: isDone ? '检索了记忆' : '正在检索记忆',
+    check_consistency: isDone ? '自检了一致性' : '正在自检一致性',
+    analyze_coverage: isDone ? '分析了覆盖度' : '正在分析覆盖度',
+    update_project: isDone ? '更新了项目信息' : '正在更新项目信息',
   };
   const label = labelMap[toolName] || toolName;
   let target = '';
@@ -1139,6 +1146,35 @@ function getToolLabel(toolName, args, isDone, skillName) {
       // 优先展示 skillName（工具完成后从结果获取），其次用 args.id
       const display = skillName || args.id;
       if (display) target = `「${truncateText(display, 25)}」`;
+    } else if (toolName === 'breakdown_game' && args.game_name) {
+      target = `《${truncateText(args.game_name, 25)}》`;
+    } else if (toolName === 'save_memory') {
+      const typeMap = { preference: '偏好', design_decision: '决策', lesson: '教训', project_arc: '脉络' };
+      const typeLabel = typeMap[args.type] || args.type;
+      if (typeLabel) target = `[${typeLabel}]`;
+    } else if (toolName === 'recall_memory') {
+      if (args.keyword) target = `"${truncateText(args.keyword, 25)}"`;
+      else if (args.type) {
+        const typeMap = { preference: '偏好', design_decision: '决策', lesson: '教训', project_arc: '脉络' };
+        const typeLabel = typeMap[args.type] || args.type;
+        if (typeLabel) target = `[${typeLabel}]`;
+      }
+    } else if (toolName === 'check_consistency') {
+      if (args.doc_id) {
+        const doc = state.documents.find((d) => d.id === args.doc_id);
+        target = doc ? `《${truncateText(doc.title, 22)}》` : '';
+      }
+      if (args.section) target = target ? `${target}·${truncateText(args.section, 15)}` : `·${truncateText(args.section, 15)}`;
+    } else if (toolName === 'analyze_coverage') {
+      if (args.doc_id) {
+        const doc = state.documents.find((d) => d.id === args.doc_id);
+        target = doc ? `《${truncateText(doc.title, 22)}》` : '单文档';
+      } else if (args.project_id) {
+        target = '项目级';
+      }
+    } else if (toolName === 'update_project') {
+      if (args.name) target = `《${truncateText(args.name, 25)}》`;
+      else if (args.description !== undefined) target = '项目描述';
     }
   }
   return { label, target };

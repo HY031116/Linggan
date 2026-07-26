@@ -490,10 +490,74 @@ async function sendMessage(presetText) {
   addTypingIndicator();
   scheduleRender();
 
+  // 错误收敛：保留 Agent 已完成的思考/工具步骤/部分回复，仅停止 spinner 并追加错误提示
+  // 避免破坏式清理（streaming.remove()）丢失可观测性
+  const finalizeWithError = (errMsg, retryText) => {
+    // 状态收敛：标记 hasError 防止后续异步事件重复触发
+    hasError = true;
+    isStreamingDone = true;
+    toolSteps = toolSteps.map((s) => ({ ...s, done: true }));
+    const streaming = $('streamingMessage');
+    if (!streaming) {
+      // 流式消息尚未创建（极早期失败），回退到传统错误气泡
+      addChatMessage('assistant', errMsg, null, true, retryText);
+      return;
+    }
+    // 错误信息以 blockquote 追加到 fullResponse 末尾，保留已有内容
+    const errorBlock = `\n\n> ⚠️ **错误**：${errMsg}`;
+    fullResponse = fullResponse ? `${fullResponse}${errorBlock}` : `> ⚠️ **错误**：${errMsg}`;
+    // 必须同步渲染：removeAttribute('id') 后 flushRender 会因 $('streamingMessage') 返回 null 而 return
+    // 因此在 removeAttribute 之前调用 flushRender() 同步写入 bubble.innerHTML + toolSteps done 状态
+    flushRender();
+    // 应用错误样式（红色左边框）
+    const bubble = streaming.querySelector('.message-bubble');
+    if (bubble) bubble.style.borderLeft = '3px solid var(--color-error)';
+    // 脱离流式状态（removeAttribute id，避免后续 onToken 误写入）
+    streaming.removeAttribute('id');
+    // 补充 message-meta + 重试/复制按钮（addTypingIndicator 未创建 meta）
+    const contentEl = streaming.querySelector('.message-content');
+    let meta = streaming.querySelector('.message-meta');
+    if (!meta && contentEl) {
+      meta = document.createElement('div');
+      meta.className = 'message-meta';
+      meta.innerHTML = '<span class="message-time">刚刚</span>';
+      contentEl.appendChild(meta);
+    }
+    if (meta && !meta.querySelector('.retry-btn')) {
+      const actions = document.createElement('div');
+      actions.className = 'message-actions';
+      actions.innerHTML = `<button class="message-action-btn retry-btn"><i aria-hidden="true" data-lucide="refresh-cw" class="icon-12"></i><span>重试</span></button><button class="message-action-btn copy-btn"><i aria-hidden="true" data-lucide="copy" class="icon-12"></i><span>复制</span></button>`;
+      meta.appendChild(actions);
+      const retryBtn = actions.querySelector('.retry-btn');
+      if (retryBtn && retryText) {
+        retryBtn.addEventListener('click', () => {
+          const prevUserMsg = streaming.previousElementSibling;
+          if (
+            prevUserMsg &&
+            prevUserMsg.classList.contains('chat-message') &&
+            prevUserMsg.classList.contains('user')
+          ) {
+            prevUserMsg.remove();
+          }
+          streaming.remove();
+          sendMessage(retryText);
+        });
+      }
+      const copyBtn = actions.querySelector('.copy-btn');
+      if (copyBtn) {
+        copyBtn.setAttribute('data-raw', fullResponse);
+        copyBtn.addEventListener('click', () => copyMessage(copyBtn));
+      }
+    }
+    lucide.createIcons();
+  };
+
   let frontendDsmlHit = false;
   let dsmlPendingPrefix = '';
   let thoughtDsmlHit = false;
   let thoughtDsmlPendingPrefix = '';
+  let reasoningDsmlHit = false;
+  let reasoningDsmlPendingPrefix = '';
   const offToken = window.api.chat.onStreamToken((data) => {
     if (data.content && !hasError && !frontendDsmlHit) {
       const testContent = fullResponse + dsmlPendingPrefix + data.content;
@@ -547,10 +611,31 @@ async function sendMessage(presetText) {
     scheduleRender();
   });
   // 推理模型原生思考链（reasoning_content 字段）：独立于 ReAct thought，直接累积
+  // 同步应用 DSML 防御层（与 stream-token/thinking-token 一致，纵深防御）
   const offReasoningToken = window.api.chat.onReasoningToken((data) => {
     if (hasError) return;
     if (!data.token) return;
-    reasoningContent += data.token;
+    if (reasoningDsmlHit) return; // DSML 已检出，后续 token 丢弃
+    const testContent = reasoningContent + reasoningDsmlPendingPrefix + data.token;
+    reasoningDsmlPendingPrefix = '';
+    // 检查完整 DSML 标记
+    const dsmlMatch = RENDERER_DSML_PATTERN.exec(testContent);
+    if (dsmlMatch) {
+      reasoningDsmlHit = true;
+      reasoningContent = testContent.substring(0, dsmlMatch.index);
+      console.warn('[DSML] reasoning 检测到DSML标记，已截断');
+      scheduleRender();
+      return;
+    }
+    // 检查尾部 DSML 前缀（跨 token 保护）
+    const prefixMatch = RENDERER_DSML_PREFIX.exec(testContent);
+    if (prefixMatch) {
+      reasoningContent = testContent.substring(0, prefixMatch.index);
+      reasoningDsmlPendingPrefix = testContent.substring(prefixMatch.index);
+      scheduleRender();
+      return;
+    }
+    reasoningContent = testContent;
     scheduleRender();
   });
   const offThinking = window.api.chat.onThinkingUpdate((data) => {
@@ -582,6 +667,13 @@ async function sendMessage(presetText) {
         }
       }
       scheduleRender();
+      return;
+    }
+    if (data.phase === 'token_warning') {
+      // Token 消耗接近上下文窗口阈值（80%），agent.ts 仅触发一次，UI 同步提示一次
+      const ratio = data.data?.ratio;
+      const pct = ratio ? Math.round(ratio * 100) : 80;
+      toast(`⚠️ Token 消耗已达 ${pct}%，建议尽快结束本轮或新建对话`, 'warning', 5000);
       return;
     }
 
@@ -648,6 +740,10 @@ async function sendMessage(presetText) {
           newTextTruncated,
         });
       }
+      // save_memory 成功后给出 toast 反馈（候选状态，需用户在记忆面板审核）
+      if (data.tool === 'save_memory' && data.data?.success !== false) {
+        toast('💾 已保存到记忆池（待审核）', 'success');
+      }
     }
     scheduleRender();
   });
@@ -712,10 +808,8 @@ async function sendMessage(presetText) {
     state.aiUpdatingDocId = null;
     state.aiUpdatingTitle = null;
     state.aiUpdatingMeta = null;
-    const streaming = $('streamingMessage');
-    if (streaming) streaming.remove();
     const errMsg = humanizeError(data.error);
-    addChatMessage('assistant', errMsg, null, true, sendText);
+    finalizeWithError(errMsg, sendText);
   });
 
   try {
@@ -814,10 +908,10 @@ async function sendMessage(presetText) {
         }
       }
     } else {
-      if (!hasError) { const streaming = $('streamingMessage'); if (streaming) streaming.remove(); const errMsg = humanizeError(result.error); addChatMessage('assistant', errMsg, null, true, sendText); }
+      if (!hasError) { const errMsg = humanizeError(result.error); finalizeWithError(errMsg, sendText); }
     }
   } catch (e) {
-    if (!hasError) { const streaming = $('streamingMessage'); if (streaming) streaming.remove(); const errMsg = humanizeError(e.message); addChatMessage('assistant', errMsg, null, true, sendText); }
+    if (!hasError) { const errMsg = humanizeError(e.message); finalizeWithError(errMsg, sendText); }
   } finally {
     state.isLoading = false;
     sendBtn.classList.remove('stop-btn');
