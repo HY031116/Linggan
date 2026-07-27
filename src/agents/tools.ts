@@ -11,6 +11,8 @@ export const READ_ONLY_TOOLS = [
   'check_terminology',
   'analyze_coverage',
   'recall_memory',
+  'web_search',
+  'fetch_url',
 ];
 export const WRITE_TOOLS = [
   ...READ_ONLY_TOOLS,

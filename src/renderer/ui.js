@@ -1110,6 +1110,8 @@ function getToolIcon(toolName) {
     recall_memory: 'brain',
     check_consistency: 'shield-check',
     check_terminology: 'spell-check',
+    web_search: 'globe',
+    fetch_url: 'download',
     analyze_coverage: 'bar-chart-3',
     update_project: 'folder-cog',
   };
@@ -1150,6 +1152,8 @@ function getToolLabel(toolName, args, isDone, skillName) {
     recall_memory: isDone ? '检索了记忆' : '正在检索记忆',
     check_consistency: isDone ? '自检了一致性' : '正在自检一致性',
     check_terminology: isDone ? '检查了术语规范' : '正在检查术语规范',
+    web_search: isDone ? '搜索了网络信息' : '正在搜索网络信息',
+    fetch_url: isDone ? '提取了网页内容' : '正在提取网页内容',
     analyze_coverage: isDone ? '分析了覆盖度' : '正在分析覆盖度',
     update_project: isDone ? '更新了项目信息' : '正在更新项目信息',
   };
@@ -1604,6 +1608,7 @@ async function loadConfigForSettings() {
       $('cfgTemperature').value = cfg.llm?.temperature ?? 0.7;
       $('cfgMaxTokens').value = cfg.llm?.max_tokens ?? 8000;
       $('cfgExportDir').value = cfg.app?.export_dir || '';
+      $('cfgTavilyApiKey').value = cfg.tavily?.api_key || '';
       settingsSnapshot = getSettingsSnapshot();
       updateSettingsDirtyState();
     }
@@ -1676,6 +1681,9 @@ async function saveSettings() {
       max_tokens: parseInt($('cfgMaxTokens').value) || 8000,
     },
     app: { export_dir: exportDir || null },
+    tavily: {
+      api_key: $('cfgTavilyApiKey').value.trim(),
+    },
   };
   try {
     const result = await window.api.config.update(updates);

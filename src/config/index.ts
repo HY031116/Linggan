@@ -39,6 +39,11 @@ const ConfigSchema = z
         app_secret: z.string().default(''),
       })
       .default({}),
+    tavily: z
+      .object({
+        api_key: z.string().default(''),
+      })
+      .default({}),
     logging: z
       .object({
         level: z.string().default('info'),
@@ -134,6 +139,11 @@ export const loadConfig = (): Config => {
     rawConfig.llm = { ...((rawConfig.llm as object) || {}), model: envModel };
   }
 
+  const envTavilyKey = process.env.TAVILY_API_KEY;
+  if (envTavilyKey) {
+    rawConfig.tavily = { ...((rawConfig.tavily as object) || {}), api_key: envTavilyKey };
+  }
+
   try {
     configInstance = ConfigSchema.parse(rawConfig);
   } catch {
@@ -151,6 +161,7 @@ export const saveConfig = (updates: Partial<Config>): Config => {
     llm: { ...current.llm, ...(updates.llm || {}) },
     app: { ...current.app, ...(updates.app || {}) },
     feishu: { ...current.feishu, ...(updates.feishu || {}) },
+    tavily: { ...current.tavily, ...(updates.tavily || {}) },
     logging: { ...current.logging, ...(updates.logging || {}) },
   };
 

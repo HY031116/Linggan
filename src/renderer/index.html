@@ -616,6 +616,24 @@
 
           <div class="settings-divider"></div>
 
+          <!-- Tavily API Key 配置 -->
+          <div class="settings-section" id="tavilySettingsSection">
+            <div class="settings-section-title">联网搜索（Tavily）</div>
+            <div class="settings-section-desc">用于 Agent 联网搜索游戏信息，突破 LLM 知识截止日期限制。<a href="#" class="settings-link" onclick="window.api.app.openExternal('https://app.tavily.com')">免费注册获取 API Key</a>（每月 1000 次免费额度）</div>
+            <div class="form-group">
+              <label for="cfgTavilyApiKey">Tavily API Key</label>
+              <input
+                type="password"
+                id="cfgTavilyApiKey"
+                class="form-input"
+                placeholder="tvly-xxxxxxxxxxxx"
+                autocomplete="off"
+              />
+            </div>
+          </div>
+
+          <div class="settings-divider"></div>
+
           <div class="settings-section">
             <h4 class="settings-section-title">数据</h4>
             <div class="settings-info-card">
