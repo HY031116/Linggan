@@ -83,11 +83,13 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
       const result = await provider.chat([{ role: 'user', content: 'hi' }], { max_tokens: 10 });
       const elapsed = Date.now() - startTime;
 
-      if (result.content) {
-        logger.info({ model: testConfig.model, elapsed }, '连接测试成功');
-        return { success: true, elapsed };
-      }
-      return { success: false, error: 'API 返回为空，请检查模型名称' };
+      // 只要 chat() 未抛异常即说明 HTTP 200 + 有效 JSON 响应，连接成功
+      // content 可能为空（某些模型对 "hi" 返回空内容），不代表连接有问题
+      logger.info(
+        { model: testConfig.model, elapsed, hasContent: !!result.content },
+        '连接测试成功',
+      );
+      return { success: true, elapsed };
     } catch (error) {
       const err = error as Error;
       logger.error({ error: err }, '连接测试失败');
