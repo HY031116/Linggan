@@ -10,7 +10,7 @@
     "copy-renderer": "xcopy /E /I /Y src\\renderer dist\\renderer 2>nul || cp -r src/renderer dist/renderer 2>/dev/null || echo copy renderer done",
     "copy-prompts": "xcopy /E /I /Y src\\prompts dist\\prompts 2>nul || cp -r src/prompts dist/prompts 2>/dev/null || echo copy prompts done",
     "copy-templates": "xcopy /E /I /Y src\\templates dist\\templates 2>nul || cp -r src/templates dist/templates 2>/dev/null || echo copy templates done",
-    "copy-config": "xcopy /E /I /Y src\\config dist\\config 2>nul || cp -r src/config dist/config 2>/dev/null || echo copy config done",
+    "copy-config": "xcopy /Y src\\config\\*.yaml dist\\config\\ 2>nul || cp src/config/*.yaml dist/config/ 2>/dev/null || echo copy config yaml done",
     "start": "electron .",
     "lint": "eslint src --ext .ts",
     "lint:fix": "eslint src --ext .ts --fix",

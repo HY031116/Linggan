@@ -80,13 +80,18 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
       provider.updateConfig(testConfig);
 
       const startTime = Date.now();
-      const result = await provider.chat([{ role: 'user', content: 'hi' }], { max_tokens: 10 });
+      // 使用更明确的测试提示词，避免部分模型对单字 "hi" 返回空内容
+      const result = await provider.chat(
+        [{ role: 'user', content: '请回复"OK"两个字母（只回复OK即可）' }],
+        { max_tokens: 20 },
+      );
       const elapsed = Date.now() - startTime;
 
       // 只要 chat() 未抛异常即说明 HTTP 200 + 有效 JSON 响应，连接成功
-      // content 可能为空（某些模型对 "hi" 返回空内容），不代表连接有问题
+      // 即使 content 为空（部分模型可能返回空），也不代表连接有问题——
+      // HTTP 层面已验证：接口可达 + Key 有效 + 模型存在 + 响应格式正确
       logger.info(
-        { model: testConfig.model, elapsed, hasContent: !!result.content },
+        { model: testConfig.model, elapsed, hasContent: !!result.content, contentLength: result.content?.length || 0 },
         '连接测试成功',
       );
       return { success: true, elapsed };
