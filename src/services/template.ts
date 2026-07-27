@@ -1,6 +1,10 @@
-﻿import fs from 'fs';
+import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { logger } from '../utils/logger.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 export interface TemplateField {
   name: string;
@@ -360,7 +364,10 @@ export const getTemplateContent = (templateId: string): string | null => {
   const template = getTemplateById(templateId);
   if (!template) return null;
 
-  const filePath = path.resolve(process.cwd(), 'src', 'templates', template.fileName);
+  let filePath = path.resolve(process.cwd(), 'src', 'templates', template.fileName);
+  if (!fs.existsSync(filePath)) {
+    filePath = path.resolve(__dirname, '..', 'templates', template.fileName);
+  }
 
   try {
     if (!fs.existsSync(filePath)) {

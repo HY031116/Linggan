@@ -14,11 +14,15 @@
 
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { getLLMProvider, LLMMessage, isAbortError } from './llm.js';
 import { query, queryOne, run } from '../main/db.js';
 import { generateId } from '../main/services/id.js';
 import { getDocumentById, getProjectDocuments } from '../main/services/document.js';
 import { logger } from '../utils/logger.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 export type KeySettingValueType = 'number' | 'formula' | 'enum' | 'string';
 

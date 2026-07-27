@@ -1517,6 +1517,12 @@ textarea {
   color: var(--color-check);
   font-size: 11px;
 }
+.tool-step-icon .tool-step-done-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--color-check);
+  flex-shrink: 0;
+}
 .tool-step-label {
   color: var(--color-text-tertiary);
 }

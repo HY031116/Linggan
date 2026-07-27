@@ -26,10 +26,14 @@
 
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { getLLMProvider, LLMMessage, isAbortError } from './llm.js';
 import { query, queryOne, run } from '../main/db.js';
 import { generateId } from '../main/services/id.js';
 import { logger } from '../utils/logger.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 // ===================== 类型定义 =====================
 
@@ -151,7 +155,7 @@ const rowToMemory = (row: AgentMemoryRow): AgentMemory => ({
 const loadPrompt = (fileName: string): string => {
   let filePath = path.resolve(process.cwd(), 'src', 'prompts', fileName);
   if (!fs.existsSync(filePath)) {
-    filePath = path.resolve(process.execPath, '..', 'prompts', fileName);
+    filePath = path.resolve(__dirname, '..', 'prompts', fileName);
   }
   if (!fs.existsSync(filePath)) {
     logger.error({ fileName }, 'Prompt 文件未找到');

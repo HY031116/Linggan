@@ -16,12 +16,16 @@
 
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { getLLMProvider, LLMMessage, isAbortError } from './llm.js';
 import { queryOne, run } from '../main/db.js';
 import { getProjectById } from '../main/services/project.js';
 import { getProjectDocuments } from '../main/services/document.js';
 import { getProjectSummaries } from './doc-summary.js';
 import { logger } from '../utils/logger.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 export interface ProjectSummary {
   project_id: string;

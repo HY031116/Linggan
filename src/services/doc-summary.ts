@@ -11,12 +11,16 @@
 
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { getLLMProvider, LLMMessage, isAbortError } from './llm.js';
 import { query, queryOne, run } from '../main/db.js';
 import { getDocumentById, getProjectDocuments } from '../main/services/document.js';
 // 注意：key-settings.ts 不 import doc-summary.ts，无循环依赖
 import { scanExactConflicts, type ExactMatchConflict } from './key-settings.js';
 import { logger } from '../utils/logger.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 export interface KeySetting {
   key: string;

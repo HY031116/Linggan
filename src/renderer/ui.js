@@ -962,7 +962,12 @@ function syncToolStepItems(stepsEl, roundTools) {
       el.className = `tool-step${doneClass}`;
       const iconEl = el.querySelector('.tool-step-icon');
       if (iconEl) {
-        iconEl.innerHTML = step.done ? '<span class="check">✓</span>' : '<span class="spinner"></span>';
+        if (step.done) {
+          const iconName = getToolIcon(step.tool);
+          iconEl.innerHTML = `<i aria-hidden="true" data-lucide="${iconName}" class="tool-step-done-icon"></i>`;
+        } else {
+          iconEl.innerHTML = '<span class="spinner"></span>';
+        }
       }
       // 如果位置不对（cursor 后面不是它），调整顺序
       const expectedNext = cursor ? cursor.nextElementSibling : stepsEl.firstElementChild;
@@ -1090,11 +1095,33 @@ function buildRoundToolStepsHtml(roundTools, isCurrentStreaming, roundIndex) {
   return `<div class="tool-steps" data-round="${roundIndex}">${roundTools.map(renderSingleStep).join('')}</div>`;
 }
 
+function getToolIcon(toolName) {
+  const iconMap = {
+    search_docs: 'search',
+    get_document: 'file-text',
+    list_documents: 'files',
+    get_current_project: 'folder',
+    create_document: 'file-plus',
+    edit_document: 'file-pen',
+    update_document: 'file-pen',
+    use_skill: 'zap',
+    breakdown_game: 'gamepad-2',
+    save_memory: 'save',
+    recall_memory: 'brain',
+    check_consistency: 'shield-check',
+    check_terminology: 'spell-check',
+    analyze_coverage: 'bar-chart-3',
+    update_project: 'folder-cog',
+  };
+  return iconMap[toolName] || 'check-circle';
+}
+
 function renderSingleStep(step) {
   const { label, target } = getToolLabel(step.tool, step.args, step.done, step.skillName);
   let statusIcon;
   if (step.done) {
-    statusIcon = '<span class="check">✓</span>';
+    const iconName = getToolIcon(step.tool);
+    statusIcon = `<i aria-hidden="true" data-lucide="${iconName}" class="tool-step-done-icon"></i>`;
   } else {
     statusIcon = '<span class="spinner"></span>';
   }
@@ -1122,6 +1149,7 @@ function getToolLabel(toolName, args, isDone, skillName) {
     save_memory: isDone ? '保存了记忆' : '正在保存记忆',
     recall_memory: isDone ? '检索了记忆' : '正在检索记忆',
     check_consistency: isDone ? '自检了一致性' : '正在自检一致性',
+    check_terminology: isDone ? '检查了术语规范' : '正在检查术语规范',
     analyze_coverage: isDone ? '分析了覆盖度' : '正在分析覆盖度',
     update_project: isDone ? '更新了项目信息' : '正在更新项目信息',
   };
