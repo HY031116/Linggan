@@ -81,6 +81,8 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
 
       const startTime = Date.now();
       // 使用更明确的测试提示词，避免部分模型对单字 "hi" 返回空内容
+      // max_tokens=20：推理模型（如 DeepSeek-R1）的 reasoning tokens 也计入 max_tokens，
+      // 10 tokens 可能全被推理消耗导致 content 为空
       const result = await provider.chat(
         [{ role: 'user', content: '请回复"OK"两个字母（只回复OK即可）' }],
         { max_tokens: 20 },
