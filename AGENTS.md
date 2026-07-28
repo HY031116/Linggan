@@ -1,0 +1,319 @@
+# Project Context (项目上下文)
+
+## 1. 核心概述 (Overview)
+- **项目名称**: 灵感 Linggan
+- **一句话简介**: 面向游戏制作人/主策划的本地桌面端 AI 助手，用于生成、管理和迭代游戏设计文档（GDD）。
+- **阶段定位（2026-07 决策）**: 分阶段演进。**Phase 1（当前）** 聚焦个人 AI Agent 助手（GDD 生成、文档管理、知识库问答、文档迭代、选区级编辑、Skills 复用）；**Phase 2（未来）** 叠加团队协作（GDD 流转、多人评审、任务联动）。详见 [docs/ARCHITECTURE.md §9](docs/ARCHITECTURE.md)。
+- **当前重点**: 选区级 AI 编辑（对标 Cursor Inline Edit）已落地；Skills 系统（可复用 Prompt 模板，默认挂接到新对话）已落地；关键设定数值池（KeySettings，项目级硬约束数值，LLM 提取 + 用户审核）已落地；设计拆解系统（Design Breakdown，维度骨架 + 覆盖度分析 + Agent 副驾引导 + 跨文档项目级聚合）已落地；游戏拆解系统（Game Breakdown，逆向还原已上线游戏设计决策，双层维度 + 混合驱动 + 信息源标注）已落地 Phase 1；**长期记忆系统（Agent Memory，跨会话累积用户偏好/设计决策/历史教训/项目脉络，Agent 主动保存 + 用户审核 + 三层优先级召回）已落地**。
+- **主要业务目标**: 对话为核心交互（生成），选区编辑为迭代一等交互（迭代），三栏统一工作台；多对话管理、Ask/Edit 双权限模式、文档附件上下文；所有数据本地存储，仅调用 LLM API 时联网。
+
+## 2. 技术栈明细 (Tech Stack)
+- **Runtime**: Node.js v20+ (ESM `"type": "module"`)
+- **Desktop Framework**: Electron 43 (无边框窗口 `frame: false`)
+- **Language**: TypeScript 5.5 (strict mode)
+- **Frontend**: 原生 HTML/CSS/JS（多文件模块化，零构建，修改即生效）
+- **Database**: SQL.js (SQLite WASM)，500ms debounce 写入，原子写（`.tmp` + rename）
+- **Validation**: Zod（IPC 入参 + 配置 Schema + Skill frontmatter）
+- **LLM**: OpenAI 兼容协议；Provider 预设注册表（`src/services/providers.ts`：deepseek/openai/ollama/custom），流式输出
+- **Embedding**: @xenova/transformers（本地向量模型，异步索引）
+- **Config**: js-yaml (YAML 配置文件)
+- **Logging**: Pino + pino-pretty
+- **Markdown**: marked.js + highlight.js (CDN)
+- **Cancellation**: AbortController（用户可中断 LLM 生成）
+- **Test**: Vitest 4.x（globals 模式，环境 node），CI 通过 GitHub Actions
+- **Lint/Format**: ESLint 8 + @typescript-eslint + Prettier（singleQuote / 100 cols / trailingComma all）
+- **Package Manager**: npm（存在 package-lock.json，禁止使用 yarn/pnpm）
+- **Build**: electron-builder（NSIS / DMG / AppImage）
+
+## 3. 目录结构与职责 (Directory Structure)
+- `/src/main/`: Electron 主进程（Node.js 环境，所有业务逻辑）
+  - `main.ts`: 应用入口、窗口管理、生命周期、系统/窗口 IPC
+  - `preload.ts`: 预加载脚本，通过 contextBridge 安全暴露 `window.api`
+  - `db.ts`: SQLite 初始化、迁移、query/queryOne/run 封装、原子写
+  - `/ipc/`: **9 个 IPC 模块**（`index.ts` 统一注册）
+    - `project.ts` / `document.ts` / `conversation.ts` / `config.ts` / `template.ts` / `skill.ts` / `key-settings.ts` / `memory.ts`
+    - `chat.ts`: 聊天主入口（拆分为 `chat-context.ts` 上下文构建 / `chat-gdd.ts` GDD 流程 / `chat-shared.ts` 共享 / `dialog-helper.ts` 模态框 / `validate.ts` Zod 校验）
+    - `conversation-state.ts`: **对话内存状态管理**（核心模块）
+  - `/services/`: 持久化层
+    - `project.ts` / `document.ts` / `conversation.ts`
+    - `id.ts`: UUID 生成（`{prefix}_{uuidSlice16}`）
+    - `selection-edit-matcher.ts`: 选区文本→Markdown 源码定位（四级回退匹配）
+- `/src/agents/`: Agent 编排层（ReAct 模式）
+  - `agent.ts`: ReAct 循环、工具调度、流式回调
+  - `tools.ts`: 工具注册系统、Function Calling Schema
+  - `builtin-tools.ts`: 内置工具（READ_ONLY_TOOLS / WRITE_TOOLS 分组）
+  - `gdd-generator.ts`: GDD 快速/引导式生成、模板渲染
+  - `/skills/`: **Skills 系统**（`index.ts` / `skill-loader.ts` / `skill-registry.ts` / `skill-types.ts`）：用户可复用 Prompt 模板，frontmatter + markdown 正文
+- `/src/services/`: 跨进程共享服务
+  - `llm.ts`: 统一大模型接口，流式/非流式
+  - `providers.ts`: **Provider 预设注册表**（requiresAuth / defaultBaseUrl / defaultModel）
+  - `embedding.ts` / `doc-chunks.ts`: 向量嵌入、分块索引、RAG 检索
+  - `doc-summary.ts`: 文档摘要生成与缓存（LLM 自治，软约束）
+  - `key-settings.ts`: **项目级硬约束数值池**（LLM 提取候选 + 用户审核入库，硬约束；与 doc-summary 软/硬区分）
+  - `template.ts`: GDD 模板管理与变量替换
+  - `game-breakdown.ts`: **游戏拆解服务**（框架加载 + 拆解报告生成 + Markdown 渲染；双层维度 + 信息源标注）
+  - `memory.ts`: **Agent 长期记忆服务**（CRUD + 三层优先级召回 + LLM 提取候选 + 上下文注入；与 KeySettings 软/硬约束区分）
+- `/src/config/`: YAML 配置加载与持久化、数据路径管理
+- `/src/renderer/`: 渲染进程（Chromium，多文件模块化）
+  - `index.html` + `styles.css`: 三栏工作台结构与样式
+  - `main.js` / `state.js` / `utils.js` / `ui.js` / `chat.js` / `document.js`
+  - `selection-edit.js`: 选区级 AI 编辑（便签纸面板、Diff 视图、撤销）
+  - `skills.js`: Skills 管理 UI
+  - `key-settings.js`: 关键设定数值池 UI（候选审核、同步状态）
+  - `coverage-panel.js`: 设计覆盖度面板 UI（维度完成度、必答问题状态、章节跳转）
+  - `memory.js`: **用户记忆管理面板 UI**（抽屉式，列表/筛选/编辑/删除/手动新增/候选审核）
+  - `project-summary-panel.js`: **项目级总览摘要面板 UI**（抽屉式，缓存读取/异步提取/Markdown 渲染/重新生成；订阅 `project:summary-extracted` 事件刷新）
+  - `error-reporter.js`: 渲染进程错误上报
+- `/src/prompts/`: LLM Prompt 模板（system / gdd-generate / gdd-extract / gdd-guide / consistency-check / doc-summary / key-settings-extract / memory-extract）
+- `/src/templates/`: GDD 文档模板（mini-gdd / standard-gdd）
+- `/src/utils/`: `logger.ts`（Pino 结构化日志）、`error.ts`（错误处理工具）、`escape.ts`（HTML 转义防 XSS）
+- `/src/types/`: TypeScript 类型声明（`sql.js.d.ts`）
+- `/tests/`: **Vitest 单元测试**（25 个文件）
+  - 核心安全路径：`tools-permission.test.ts`（权限隔离）、`providers.test.ts`（Provider 适配）
+  - 状态机：`conversation-state.test.ts`
+  - 选区匹配：`selection-edit-matcher.test.ts`
+  - 上下文构建：`chat-context.test.ts`
+  - 持久化：`tool-message-persistence.test.ts`、`db-migrate.test.ts`
+  - Skills：`skill-loader.test.ts`、`skill-registry.test.ts`、`use-skill-tool.test.ts`
+  - 关键设定：`key-settings.test.ts`
+  - 流式思考：`agent-thought-stream.test.ts`
+  - Agent 调度：`agent-sequential-execution.test.ts`（B5 sequential 调度）
+  - 工具：`id.test.ts`、`error.test.ts`、`escape.test.ts`、`get-document-tool.test.ts`、`check-consistency-tool.test.ts`
+  - 设计覆盖度：`design-coverage.test.ts`（解析服务）、`analyze-coverage-tool.test.ts`（agent 工具：项目级聚合 + exclude 过滤 + 二选一校验 + 跨项目拒绝）
+  - 游戏拆解：`game-breakdown.test.ts`（服务层）、`breakdown-game-tool.test.ts`（agent 工具：双层维度骨架 + 信息源标注格式契约 + sequential 执行）
+  - **长期记忆：`memory.test.ts`（服务层：CRUD + 召回 + 提取 + 防滥用）、`recall-memory-tool.test.ts`（agent 工具：READ_ONLY + 召回格式化）、`save-memory-tool.test.ts`（agent 工具：WRITE + 权限隔离 + 防滥用 + preference 强制跨项目）**
+- `/scripts/`: 辅助脚本（`smoke-chat.ts` 冒烟测试、`measure-b1-tokens.ts` Skills 懒加载 token 测量、`add-aria-hidden.*` / `fix-transition-all.cjs` 一次性修复脚本）
+- `/docs/`: 项目文档（ARCHITECTURE / ARCHITECTURE-VS-PI / PI-SOURCE-MINING / DESIGN-BREAKDOWN / GAME-BREAKDOWN / MEMORY / API / DEPLOYMENT / USAGE / SKILLS / UI-UX-DESIGN）
+
+## 4. 环境与配置 (Environment)
+
+### 数据存储位置
+- **开发环境**: `<项目根目录>/data/`（通过 `process.execPath` 检测，匹配 `/node_modules/electron/`）
+- **生产环境（打包后）**: Windows `%APPDATA%/linggan/` · macOS `~/Library/Application Support/linggan/` · Linux `~/.config/linggan/`
+
+### 数据目录结构
+```
+<dataRoot>/
+├── config.yaml              # 应用配置
+├── linggan.db               # SQLite 数据库
+├── projects/<projectId>/<safeTitle>.md   # Markdown 文档
+├── indexes/                 # 向量索引目录
+├── logs/                    # 日志文件
+└── models/                  # 本地 Embedding 模型缓存
+```
+
+### 配置文件 Schema（config.yaml，Zod 验证）
+- `llm.provider`: `deepseek` | `openai` | `ollama` | `custom`（默认 `deepseek`）
+- `llm.api_key` / `llm.base_url` / `llm.model` / `llm.temperature`(0.7) / `llm.max_tokens`(8000)
+- `llm.context_window`(256000) / `llm.context_reserve_ratio`(0.25)：上下文窗口 token 数与预留比例，历史消息预算 = context_window × (1 - context_reserve_ratio)
+- `app.theme`(`auto`) / `app.last_project_id`(null) / `app.window_size`(1200x800)
+- `feishu.enabled`(false) / `feishu.app_id` / `feishu.app_secret`
+- `logging.level`(`info`) / `logging.pretty`(true)
+
+### 环境变量覆盖
+`LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` 覆盖 config.yaml 对应字段。
+
+### 遗留 .env.example
+`.env.example` 中的 PORT/HOST/ADMIN_*/FEISHU_WEBHOOK_* 等为旧 Web 版遗留，当前 Electron 桌面版不使用。
+
+## 5. 常用命令手册 (Command Bible)
+
+| 操作 | 命令 |
+| :--- | :--- |
+| 安装依赖 | `npm install` |
+| 本地开发（构建+启动） | `npm run dev` |
+| 仅 TypeScript 类型检查 | `npx tsc --noEmit` |
+| 构建（tsc + 复制 renderer/prompts） | `npm run build` |
+| 启动已构建的应用 | `npm start` |
+| 代码检查 | `npm run lint` |
+| 代码格式化并自动修复 | `npm run lint:fix` |
+| **运行全部测试** | `npm test` |
+| **测试 watch 模式** | `npm run test:watch` |
+| **运行单个测试文件** | `npx vitest run tests/providers.test.ts` |
+| **运行单个测试用例** | `npx vitest run -t "用例名称"` |
+| 冒烟测试（手写脚本） | `npx tsx scripts/smoke-chat.ts` |
+| 打包 Windows (NSIS) | `npm run build:win` |
+| 打包 macOS (DMG) | `npm run build:mac` |
+| 打包 Linux (AppImage) | `npm run build:linux` |
+| 全平台打包 | `npm run build:all` |
+
+> **CI（`.github/workflows/ci.yml`）**: Node 20 上依次执行 `npm ci` → `npm run lint` → `npx tsc --noEmit` → `npm test`，push/PR 到 master 触发。
+
+## 6. 编码规范与命名约定 (Conventions)
+
+### TypeScript 规范
+- 严格模式：`strict: true`、`noUnusedLocals`、`noUnusedParameters`、`noImplicitReturns`、`noFallthroughCasesInSwitch`
+- 模块系统：ESM，导入路径必须带 `.js` 后缀（TS 编译后）
+- 未使用参数前缀 `_` 可忽略 unused 警告
+- ESLint 强制：`@typescript-eslint/no-explicit-any: error`、`no-console: warn`、`prettier/prettier: error`
+
+### IPC 通信规范（强制）
+- **通道命名**: `domain:action`（如 `project:list`、`chat:send`、`document:update`、`skill:create`）
+- **返回格式**: `{ success: boolean, data?: T, error?: string, code?: string }`
+- **Preload 安全**: `contextIsolation: true`、`nodeIntegration: false`、`sandbox: false`
+- **禁止暴露通用 IPC**: preload.ts 不得暴露 `ipcRenderer.invoke/on`，必须封装为具名 API
+- **Preload API 结构**: `window.api.{app, window, project, document, chat, conversation, config, template, skill, keySettings, memory}`
+- **参数验证**: 所有 IPC 入参必须用 Zod schema 验证（见 `ipc/validate.ts`）
+- **事件推送**: 主→渲染用 `webContents.send()`，通道名同命名规范
+
+### 对话内存状态（ConversationState）
+每个活跃对话在内存 `Map<conversationId, ConversationState>`：
+- `messages: LLMMessage[]`（含 system prompt）、`guideState` / `guideMode`、`templateId`
+- `permissionMode: 'ask' | 'edit'`（**核心安全机制**）
+  - `edit`（默认/可写）：Agent 可用 WRITE_TOOLS（create/update/edit_document）
+  - `ask`（只读）：仅 READ_ONLY_TOOLS；切换时自动清空 attachedDocIds；Ctrl+E 切换；GDD 生成后自动切 edit
+- `attachedDocIds: string[]`、`abortController`、`lastCreatedDocId`、`lastUpdatedDocIds`、`recentToolResults`
+- **状态清理**: 删对话调 `removeConversationState()`（abort 进行中请求）；删项目调 `removeProjectConversationStates()`
+- **并发保护**: 新消息到达先 `abort()` 上一个 AbortController
+
+### LLM 上下文构建规则
+- Token 预算截断：历史消息预算 = `context_window × (1 - context_reserve_ratio)`，system 消息始终保留，历史消息从最近向最远累加直至预算耗尽；截断后迭代清理孤立 tool 消息（移除无配对 assistant 的 tool 结果、移除有未配对 tool_call_id 的 assistant）
+- B4 截断保护：LLM 响应因 `max_tokens` 截断（`finishReason=length`）时，所有 `tool_call` 不执行并返回错误结果，禁止执行可能含截断参数的写工具；截断的工具结果不注入下轮上下文
+- 工具消息持久化：`tool_calls` / `tool_call_id` 存入 DB messages 表，跨轮次/跨重启保留完整工具调用上下文；Agent 延迟持久化（所有工具成功后才原子写入 assistant+tool 整组）
+- 孤儿消息防御：Agent 中断/失败时 `trimOrphanToolMessages` 从末尾回溯清理未配对的 tool 消息
+- 系统 Prompt 动态注入：当前日期 `{{CURRENT_DATE}}`、权限模式提示、项目设计约束（`buildConstraintsContext`）、附件文档（每个≤3000 字）、当前打开文档（≤2500 字）、上一轮工具结果（排除已更新文档的过时结果，排除 B4 截断未执行的工具结果）、Skills 内容（B1 自适应：挂接 skills 总正文 ≤4000 字直接注入 XML 标签隔离正文；>4000 字只注入目录，Agent 用 use_skill 工具读取）、**用户记忆与项目背景（`buildMemoryContext`，三层优先级召回，总字数 ≤1500，标注"参考背景，非硬约束"）**
+
+### 斜杠命令
+`/gdd [mini|standard] [描述]` · `/new` · `/clear` · `/help` · `/cancel`（引导模式退出）
+
+### Agent 工具分组
+- **READ_ONLY_TOOLS**（ask 模式可用）：search_docs、get_document、list_documents、get_current_project、use_skill、check_consistency、analyze_coverage、recall_memory
+- **WRITE_TOOLS**（edit 模式可用）：上述 + create_document、edit_document、update_document、update_project、breakdown_game、save_memory
+- **Tool executionMode**：Tool 接口含 `executionMode` 字段（`parallel` 默认 / `sequential`），Agent 据此决定并行或串行执行
+- **check_consistency**：主动一致性自检工具，复用 `scanExactConflicts`（硬约束冲突）+ `buildConstraintsContext`（软约束摘要）。补齐 agent "能改也能审"闭环——edit_document/update_document 修改后可主动调用自检跨文档矛盾。归入 READ_ONLY_TOOLS
+- **recall_memory**：READ_ONLY_TOOLS，Ask/Edit 模式均可用。Agent 检索长期记忆（用户偏好/设计决策/历史教训/项目脉络），支持 type/keyword/limit 过滤。默认只召回已确认记忆（includeUnverified=false）。归入 READ_ONLY_TOOLS
+- **save_memory**：WRITE_TOOLS，仅 Edit 模式可用。Agent 主动保存值得记忆的信息（候选状态 verified_by_user=0，需用户审核）。防滥用：单对话上限 MAX_SAVE_PER_CONVERSATION=5。preference 类型强制 project_id=NULL（服务层 + 工具层双重保障）。归入 WRITE_TOOLS
+- **get_document 分页**：`max_length` 默认 8000（max 20000），支持 `offset` 参数分页读取超长文档；工具结果缓存上限 8000 字（agent.ts `MAX_TOOL_RESULT_CACHE`）
+- **maxIterations 默认值**：10（原 5）。Agent ReAct 循环最多迭代 10 轮，配合 get_document 分页能力让 Agent 有更多轮次读取长文档和自检一致性。注意：最坏情况下 maxIterations × max_length = 10 × 20000 = 200K 字工具结果可能入上下文，逼近中文场景 context_window 上限，需监控长对话 token 消耗
+
+### 设计拆解系统（Design Breakdown）
+- **定位**：Agent 系统性引导用户完整拆解游戏设计，保证维度覆盖完整。详见 [docs/DESIGN-BREAKDOWN.md](docs/DESIGN-BREAKDOWN.md)
+- **核心原则**：设计树是文档的"骨架视图"，不独立存储（单一数据源原则）；覆盖度是文档的投影，永不脱节
+- **维度骨架**：`src/config/design-framework.yaml`（6 固定基线维度 + 5 品类扩展 roguelike/mmo/card/strategy/casual）；Zod schema 验证
+- **parseDesignCoverage()**：纯函数，输入文档内容 + 框架 → 输出覆盖度报告。章节标题归一化匹配（带编号/不带编号）；2-gram 模糊匹配子章节到 key_question；未识别章节降级为"未分类"；充分性初判（<30 字 vague，≥30 字 sufficient）
+- **parseMultiDocCoverage()**：跨文档聚合版本，输入 `MultiDocInput[]`（id+title+content）→ 聚合所有文档章节后统一分析。`DocSection` 带 `docId`/`docTitle` 来源标注；同维度多文档命中全部保留（不去重，重复本身是冗余信号）；输出 `sections_by_doc` 按文档分组便于前端展示来源
+- **analyze_coverage 工具**：READ_ONLY_TOOLS。`doc_id`（单文档）或 `project_id`（项目级聚合，二选一）+ 可选 `exclude_doc_ids`（临时排除废弃草稿/笔记，不持久化）+ 可选 `genre`/`project_description`。Agent 据此引导用户补全缺失维度和未答必答问题
+- **前端覆盖度面板**：`coverage-panel.js`，文档预览区按钮触发单文档分析；项目级入口触发 `document:analyze-coverage(projectId)` 跨文档聚合；展示维度完成度条形图 + 必答问题状态 + 来源文档标签 + 排除文档切换 + 点击跳转章节
+- **副驾模式**：Agent 主动提示缺失维度但用户可跳过/直接生成；must_answer 完成度 < 60% 给警告但不阻止
+- **跨文档决策要点**（详见 [docs/DESIGN-BREAKDOWN.md §5.5](docs/DESIGN-BREAKDOWN.md)）：(1) 默认全量项目文档 + 手动排除，不做多选 UI（80% 场景不需排除）；(2) 重复内容标注来源不去重（中文相似度判断不可靠 + 重复是冗余信号）；(3) 合并 `project_id` 参数到 `analyze_coverage` 而非新增独立工具（减少 Agent 工具选择负担）
+
+### 游戏拆解系统（Game Breakdown，逆向还原已上线游戏）
+- **定位**：与设计拆解（自审）逆向——拆解已上线游戏的设计决策，还原设计师心智模型。详见 [docs/GAME-BREAKDOWN.md](docs/GAME-BREAKDOWN.md)
+- **与自审的本质区别**：自审是规范性（should-be，"该写的写了没"）；拆解是描述性（as-is）+ 推断性（why，"设计师为什么这么决策"）
+- **双层维度框架**：`src/config/game-breakdown-framework.yaml`（6 描述维度 + 4 推断维度，Zod schema 验证）
+  - 描述层（事实）：核心玩法/系统设计/数值/内容叙事/商业模型/技术实现
+  - 推断层（决策还原，核心价值）：设计意图/权衡取舍/创新点/风险点
+- **信息源标注机制**（混合驱动的可信度基础）：每条信息强制标注 `[事实]`/`[推断]`/`[未知]`。没有这个机制，拆解就变成 LLM 编故事
+- **混合驱动工作流**：用户提供种子信息（游戏名+体验要点）→ Agent 用 LLM 知识填充并标注信息源 → 用户校准 [推断] → 补全 [未知] → 输出结构化文档
+- **完整度衡量**：不能用覆盖度 %（决策还原度不可量化），改用三态标注 + 已确认比例（confirmed/total，需用户校准）
+- **拆解深度限定 2 层**（决策→理由，不追问理由的理由），防止无限递归
+- **game-breakdown.ts**：框架加载（`loadBreakdownFramework`）+ 空报告生成（`createEmptyBreakdownReport`）+ 完整度计算（`recalcBreakdownCompletion`）+ Markdown 渲染（`renderBreakdownMarkdown`）
+- **breakdown_game 工具**：WRITE_TOOLS，Edit 模式可用（需创建文档）。工具只初始化拆解任务结构（输出框架维度清单 + 引导 Agent 填充），实际内容由 Agent 在对话中调用 LLM 完成，最后用 create_document 落盘。归入 WRITE_TOOLS
+- **Ask 模式拆解**：Ask 模式不能调用 breakdown_game（写操作）。若用户只想分析不落盘，可用 Skills 引导 Agent 用对话形式输出
+- **分阶段实施**：Phase 1（已落地）= 核心闭环（框架+工具+服务+测试）；Phase 2（未来）= 拆解完整度面板（三态可视化）+ 拆解与 GDD 关联 + 批量对比；Phase 3（未来）= 联网搜集补充
+
+### Skills 系统
+- 用户可创建可复用 Prompt 模板（frontmatter + markdown 正文），支持 `defaultAttached`（新对话默认挂接）和 `conversation_skills`（按对话启用）
+- frontmatter Zod schema：`name` / `description`（必填）+ `version` / `author` / `tags`（可选）
+- 无 `trigger` / `enabled` 字段（v1 决策：自动挂接是用户偏好非 skill 属性）
+
+### 长期记忆系统（Agent Memory，跨会话累积）
+- **定位**：Agent 跨会话累积用户偏好/设计决策/历史教训/项目脉络，区别于 KeySettings（硬约束数值）与 doc_summaries（文档摘要软约束）。Memory 为"软背景"，影响生成风格/方向，不参与冲突检测，注入 prompt 时标注"参考背景，非硬约束"
+- **与 KeySettings 边界铁律**：数值（血量=100）→ key_settings（硬约束，可被 check_consistency 校验）；方向（战斗用回合制）→ agent_memories（软背景）
+- **记忆类型（4 类，GDD 领域化）**：
+  - `preference` 用户偏好（跨项目，project_id=NULL）：风格/格式/沟通习惯
+  - `design_decision` 设计决策（项目级）：方向性选择
+  - `lesson` 历史教训（项目级或跨项目）：避免重蹈覆辙
+  - `project_arc` 项目脉络（项目级）：项目演化轨迹
+- **可靠性来源**：(1) `verified_by_user` 标记：Agent 自动保存的候选（0）vs 用户确认/手动新增（1）；(2) `importance` 1-5：影响召回优先级，Agent 保存默认 3，用户手动新增默认 4；(3) `use_count` + `last_used_at`：召回反馈信号；(4) 单对话 `save_memory` 上限 5 次，防 LLM 滥用污染记忆池
+- **领域规则**：`preference` 类型强制 `project_id=NULL`（服务层 `createMemory` + 工具层 `save_memory` 双重保障，避免每个调用点重复判断）
+- **召回策略（GDD 场景特化三层优先级）**：
+  1. 当前项目的 design_decision + project_arc（最高优先级）
+  2. 跨项目 preference（次高）
+  3. 当前项目的 lesson（避免重蹈覆辙）
+  按 importance DESC, last_used_at DESC, use_count DESC 取 top N，总字数 ≤ `MAX_MEMORY_CONTEXT_CHARS`(1500)
+- **召回默认仅已确认**：`includeUnverified=false`，未审核候选不进入上下文注入
+- **工作流**：Agent 对话中主动 `save_memory`（候选）→ 用户在记忆面板 `verify`/`edit`/`delete` → 入库后作为软背景注入；或用户手动 `memory:create`（直接已确认）；或 `memory:extract` 从对话历史 LLM 提取候选
+- **召回后反馈**：每次召回成功后同步更新 `use_count = use_count + 1` 和 `last_used_at`，作为后续召回排序信号
+- **用户记忆管理面板**：`memory.js`，抽屉式 UI（参考 KeySettings 抽屉模式），支持列表/按类型筛选/关键词搜索/编辑/删除/手动新增/候选审核；订阅 `memory:extracted` 和 `memory:changed` 事件实时刷新
+
+### 关键设定数值池（KeySettings，硬约束）
+- **定位**：项目级硬约束数值池，区别于 doc_summaries（LLM 自治摘要，软约束）。KeySettings 为 LLM 提取候选 + 用户审核入库，注入 prompt 时标注"必须原样使用"
+- **可靠性来源**：(1) `concept` 作为项目内归并键（UNIQUE(project_id, concept)，同一概念只有一个权威值）；(2) `verified_by_user` 标记，未审核候选不进入硬约束池；(3) `source_quote` 原文摘录供用户审核对照；(4) 主文档更新时 diff 旧/新值，标记子文档"待同步"（document_sync_status 表）
+- **value_type**: `number` | `formula` | `enum` | `string`
+- **工作流**：`key-settings:extract`（LLM 从文档提取候选）→ 用户 `verify`/`reject`/`updateAndVerify` → 入库后作为硬约束注入 Agent 上下文
+- **同步状态**：主文档数值变更后，依赖该数值的子文档打"待同步"标记，`syncStatusList` 查询项目级待同步清单
+
+### 项目级总览摘要（ProjectSummary，项目级认知层）
+- **定位**：跨文档综合，输出项目整体蓝图（项目定位/核心玩法/主要系统/关键设计决策/覆盖状态），帮助用户快速回忆项目全貌
+- **与 doc_summaries 区别**：doc_summaries 是单文档摘要（用于跨文档约束注入，软约束）；ProjectSummary 综合所有文档的标题 + 单文档摘要，输出项目级总览
+- **与 KeySettings / agent_memories 区别**：KeySettings 为硬约束数值池；agent_memories 为跨会话软背景；ProjectSummary 不参与约束检测，仅作为"项目级认知"层
+- **缓存策略**：`project_summaries` 表缓存；文档 create/update/delete 时调 `invalidateProjectSummary`（document.ts 已接入）删除缓存行；下次 `getProjectSummary` 检测 `source_doc_ids` 与当前项目文档清单不一致则视为过期返回 null，由 UI 决定是否触发重新提取
+- **异步提取**：`extractProjectSummary` 调 LLM（temperature=0.3, max_tokens=2000），结果通过 `project:summary-extracted` 事件推送；UI 抽屉 `project-summary-panel.js` 订阅事件刷新
+- **入口**：titlebar-right 「项目总览」按钮（与「长期记忆」「设置」同级），抽屉式 UI（复用 `.ks-drawer*` 样式）
+
+### 数据层规范
+- SQLite 启用外键：`PRAGMA foreign_keys = ON`
+- **数据库表（13 张）**：projects / documents / conversations / messages / doc_chunks（向量分块）/ doc_versions（版本历史）/ **skills** / **conversation_skills** / **doc_summaries**（文档摘要缓存，软约束）/ **key_settings**（项目级硬约束数值池，用户审核入库）/ **document_sync_status**（文档待同步状态）/ **agent_memories**（Agent 长期记忆，跨会话累积，软背景）/ **project_summaries**（项目级总览摘要缓存，文档变更时失效）
+- **project_summaries 表**：`project_id`(PK，FK→projects ON DELETE CASCADE) / `summary` / `doc_count` / `source_doc_ids`(JSON) / `updated_at`；无独立索引（PK 即查询键）
+- 主键：TEXT 类型 UUID，格式 `{prefix}_{uuidWithoutDashes.slice(0,16)}`（前缀 `proj_` / `doc_` / `ver_` / `conv_` / `msg_` / `mem_`）
+- 外键级联：projects 删除→documents/conversations/agent_memories 级联；documents 删除→messages/doc_chunks/doc_versions 级联
+- **agent_memories 表**：`id` / `project_id`(NULL=跨项目) / `type`(preference/design_decision/lesson/project_arc) / `content` / `source_conversation_id` / `importance`(1-5) / `verified_by_user`(0=候选/1=已确认) / `last_used_at` / `use_count` / `tags`(JSON) / `created_at` / `updated_at`；索引：project_id / type / importance DESC
+- **写入防抖**：500ms debounce；退出时 `closeDatabase()` flush；失败最多重试 5 次；原子写（`.tmp` + rename）
+- 文档文件名：标题非法字符 `<>:"/\|?*` 替换为 `_`
+- 版本历史：内容变化自动快照，最多 30 个；回滚通过 `updateDocument(reason='rollback')` 创建新快照；原因标签 `create` / `manual_edit` / `ai_edit` / `gdd_generate` / `rollback`
+- GDD 流式生成：`skipSnapshot: true`，最终一次性写入
+- 向量索引：create/update 后 `indexDocument()` 异步执行，失败仅 log warn；删除文档必须 `removeDocumentChunks()`
+- 对话自动命名：首条用户消息后，若标题为「新对话」取前 20 字
+
+### 流式事件通道（主→渲染）
+- chat: `stream-token` / `stream-done` / `stream-error` / `thinking-update` / `thinking-token` / `reasoning-token` / `mode-changed` / `edit-selection:token|done|error`
+- document: `streaming-start` / `streaming-update` / `streaming-error` / `ai-updating` / `ai-preview` / `ai-done` / `created` / `updated`
+- key-settings: `key-settings:extracted` / `key-settings:sync-status-changed`
+- memory: `memory:extracted`（从对话提取记忆候选完成）/ `memory:changed`（记忆列表变化：create/update/verify/delete/extract）
+- project: `project:summary-extracted`（异步项目总览提取完成，含 `{projectId, success, summary?, error?}`；订阅者：`project-summary-panel.js`）
+- window: `maximized-changed`
+
+### 安全规范
+- 外部 URL：仅 `http:` / `https:`，走 `openExternalSafe()` 白名单
+- 用户可见错误：必须 `escapeHtml()` 防 XSS
+- 禁用 Electron 原生 `prompt()`/`alert()`/`confirm()`，用自定义模态框（支持 `danger` 类型）
+- **权限模式隔离**: ask 模式绝不能调用写工具（builtin-tools.ts 分组 + chat.ts allowedTools 双重保障）
+- `setWindowOpenHandler`: 所有新窗口走 `openExternalSafe`，默认 `action: 'deny'`
+
+### UI 规范（渲染进程）
+- CSS 变量优先：`--color-*` / `--radius-*` / `--space-*`，禁止硬编码颜色
+- 按钮类名：`.btn-primary` / `.btn-secondary` / `.btn-danger` / `.btn-ghost`，小按钮加 `-sm`
+- 图标：lucide，`data-lucide` 属性统一渲染
+- 模态框：`.modal-overlay` + `.modal-container`，支持点击遮罩 / Esc 关闭
+- 消息提示：统一 `toast()`
+- 主题：仅暗色，背景 `#0B0E14`
+- 窗口：无边框，自定义标题栏
+
+### 初始化顺序（强制）
+`setDataPath → loadConfig → initDatabase → registerIpcHandlers → registerBuiltinTools → createWindow`，严格按序防竞态。开发环境在 `app.whenReady()` 前调 `app.setPath('userData', dataRoot)`。
+
+### 开发环境检测
+用 `process.execPath` 正则 `/[\\/]node_modules[\\/]electron[\\/]/`，**不要用 `app.isPackaged`**（Electron 43 兼容问题）。
+
+### Windows 路径铁律（必须遵守）
+- 所有路径操作必须用 Node.js `path` 模块（`path.join` / `path.normalize` / `path.resolve` / `path.dirname` / `path.isAbsolute`）
+- 禁止字符串字面量直接写 `\` 判断（会触发 JS SyntaxError），用 `\\` 转义或改用 path 方法
+- 禁止二次拼接路径：IPC 层传完整路径（含扩展名），服务层不得再 `path.join(dataDir, xxx)`，避免 `data/data/xxx.db` 重复目录
+- 路径 bug 第一步：同时打印「前端传入值」和「后端 resolve 后的绝对路径」对比
+- 跨平台：代码中硬编码分隔符用 `/`，读写磁盘让 path.join 处理
+
+### 字数统计
+中英文混合：中文字符（`\u4e00-\u9fa5`）每字算 1，英文连续字母串每词算 1。
+
+### 快捷键
+`Ctrl/Cmd+K`（聚焦搜索 / 选区编辑触发器，有选区时触发选区编辑）· `Ctrl/Cmd+B`（侧边栏）· `Ctrl/Cmd+N`（新对话）· `Ctrl/Cmd+E`（切换 Ask/Edit）· `Ctrl/Cmd+Shift+E`（选区编辑备选）· `Esc`（关闭模态框/取消编辑/清除搜索）
+
+### 日志
+- 主进程用 `pino`，必须监听 `uncaughtException` / `unhandledRejection`
+- 渲染进程需 `window.onerror` / `unhandledrejection` 全局处理
+- 数据库保存失败记 error 但不崩溃（重试机制）
+
+### 测试策略
+- 核心安全路径必须有回归保护：权限隔离、Provider 适配、选区匹配器、对话状态机、上下文构建、孤儿消息清理、DB 迁移、Skills 加载/注册、流式思考、HTML 转义、关键设定提取、设计覆盖度解析、Agent sequential 调度、**长期记忆（CRUD/召回/提取/防滥用/recall_memory 工具/save_memory 工具权限隔离）**
+- 新增功能涉及上述路径时，必须同步补测试；CI 红 = 阻塞合并

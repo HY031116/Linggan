@@ -66,7 +66,7 @@
     "appId": "com.linggan.app",
     "productName": "灵感 Linggan",
     "directories": {
-      "output": "dist-build"
+      "output": "dist-release"
     },
     "electronDownload": {
       "cache": ".electron-cache"
@@ -76,11 +76,25 @@
       "package.json"
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "build/icon-256.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "allowElevation": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "灵感 Linggan",
+      "deleteAppDataOnUninstall": false,
+      "displayLanguageSelector": false,
+      "installerLanguages": ["zh_CN", "en_US"],
+      "language": "2052"
     },
     "mac": {
       "target": "dmg",
-      "icon": "build/icon.icns"
+      "icon": "build/icon.png"
     },
     "linux": {
       "target": "AppImage",
