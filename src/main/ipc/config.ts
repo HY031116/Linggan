@@ -93,7 +93,12 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
       // 即使 content 为空（部分模型可能返回空），也不代表连接有问题——
       // HTTP 层面已验证：接口可达 + Key 有效 + 模型存在 + 响应格式正确
       logger.info(
-        { model: testConfig.model, elapsed, hasContent: !!result.content, contentLength: result.content?.length || 0 },
+        {
+          model: testConfig.model,
+          elapsed,
+          hasContent: !!result.content,
+          contentLength: result.content?.length || 0,
+        },
         '连接测试成功',
       );
       return { success: true, elapsed };

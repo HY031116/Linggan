@@ -1,70 +1,241 @@
+/**
+ * Embedding 服务 —— Worker Thread 隔离版。
+ *
+ * 根治方案：将 ONNX Runtime 推理移到独立 Worker Thread，隔离堆外内存（arena allocator）。
+ * - 主进程不再加载 onnxruntime-node，nativeExternal 不再膨胀
+ * - Worker 闲时自动销毁，arena 随进程释放归还 OS
+ * - 对外 API（embed / embedBatch / cosineSimilarity）保持不变，调用方无需修改
+ *
+ * 闲时销毁策略：
+ * - 10 分钟无推理请求 → terminate worker
+ * - 下次请求重新创建（冷启动约 2-3 秒）
+ * - 应用退出时 disposeEmbeddingWorker 主动销毁
+ *
+ * 模型缓存目录（models_dir）通过 workerData 显式传给 Worker，避免 Worker 模块
+ * 内重新 getStoragePaths() 退化为 process.cwd()/data 而装错模型目录。
+ */
+import { Worker } from 'worker_threads';
 import { logger } from '../utils/logger.js';
 import { getStoragePaths } from '../config/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let pipeline: any = null;
-let loadingPromise: Promise<void> | null = null;
-
+const IDLE_TIMEOUT_MS = 10 * 60 * 1000; // 10 分钟无请求则销毁
+const IDLE_CHECK_INTERVAL_MS = 60 * 1000; // 每分钟检查一次
 const MODEL_NAME = 'Xenova/multilingual-e5-small';
-const EMBEDDING_DIM = 384;
 
-const getModelCacheDir = (): string => {
-  return getStoragePaths().models_dir;
-};
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let worker: Worker | null = null;
+let workerReady = false;
+let readyPromise: Promise<void> | null = null;
+let requestId = 0;
+let lastActiveTime = 0;
+let idleCheckTimer: ReturnType<typeof setInterval> | null = null;
 
-const ensurePipeline = async (): Promise<void> => {
-  if (pipeline) return;
+interface PendingRequest {
+  resolve: (value: number[] | number[][]) => void;
+  reject: (reason: Error) => void;
+}
 
-  if (loadingPromise) {
-    await loadingPromise;
-    return;
-  }
+const pending = new Map<number, PendingRequest>();
 
-  loadingPromise = (async () => {
-    const cacheDir = getModelCacheDir();
-    process.env.TRANSFORMERS_CACHE = cacheDir;
+/**
+ * 创建 Worker 并等待模型加载完成。
+ */
+const createWorker = (): Promise<void> => {
+  readyPromise = new Promise<void>((resolve, reject) => {
+    const onReady = () => {
+      workerReady = true;
+      lastActiveTime = Date.now();
+      logger.info('Embedding worker 已就绪');
+      resolve();
+    };
 
-    const { pipeline: hfPipeline } = await import('@xenova/transformers');
-    pipeline = await hfPipeline('feature-extraction', MODEL_NAME, {
-      quantized: true,
+    const onError = (err: Error) => {
+      logger.error({ err }, 'Embedding worker 启动失败');
+      worker = null;
+      readyPromise = null;
+      reject(err);
+    };
+
+    worker = new Worker(new URL('./embedding-worker.js', import.meta.url), {
+      workerData: { models_dir: getStoragePaths().models_dir },
     });
 
-    logger.info({ model: MODEL_NAME, cacheDir }, 'Embedding 模型已加载');
-  })();
+    worker.on(
+      'message',
+      (msg: {
+        type: string;
+        id?: number;
+        data?: unknown;
+        message?: string;
+        rss?: number;
+        heapUsed?: number;
+        heapTotal?: number;
+        external?: number;
+      }) => {
+        if (msg.type === 'ready') {
+          onReady();
+          return;
+        }
 
-  try {
-    await loadingPromise;
-  } finally {
-    loadingPromise = null;
+        if (msg.type === 'memory') {
+          logger.info(
+            {
+              worker_rss: `${(msg.rss! / 1024 / 1024).toFixed(1)}MB`,
+              worker_heapUsed: `${(msg.heapUsed! / 1024 / 1024).toFixed(1)}MB`,
+              worker_heapTotal: `${(msg.heapTotal! / 1024 / 1024).toFixed(1)}MB`,
+              worker_external: `${(msg.external! / 1024 / 1024).toFixed(1)}MB`,
+            },
+            'Worker 内存上报',
+          );
+          return;
+        }
+
+        if (msg.type === 'result' && msg.id !== undefined) {
+          const req = pending.get(msg.id);
+          if (req) {
+            pending.delete(msg.id);
+            req.resolve(msg.data as number[] | number[][]);
+          }
+          return;
+        }
+
+        if (msg.type === 'error' && msg.id !== undefined) {
+          const req = pending.get(msg.id);
+          if (req) {
+            pending.delete(msg.id);
+            req.reject(new Error(msg.message || 'Worker 推理失败'));
+          }
+          return;
+        }
+      },
+    );
+
+    worker.on('error', (err) => {
+      logger.error({ err }, 'Embedding worker 异常');
+      // 启动阶段错误
+      if (!workerReady) {
+        onError(err);
+        return;
+      }
+      // 运行阶段错误：reject 所有 pending，销毁 worker
+      rejectAllPending(err);
+      terminateWorker();
+    });
+
+    worker.on('exit', (code) => {
+      logger.info({ code }, 'Embedding worker 已退出');
+      if (code !== 0 && workerReady) {
+        rejectAllPending(new Error(`Worker 异常退出 (code=${code})`));
+      }
+      worker = null;
+      workerReady = false;
+      readyPromise = null;
+    });
+  });
+
+  return readyPromise;
+};
+
+/**
+ * 确保 Worker 就绪（懒创建）。
+ */
+const ensureWorker = async (): Promise<void> => {
+  if (worker && workerReady) return;
+  if (readyPromise) {
+    await readyPromise;
+    return;
   }
+  await createWorker();
 };
 
+/**
+ * 启动闲时检查定时器。
+ */
+const startIdleCheck = (): void => {
+  if (idleCheckTimer) return;
+  idleCheckTimer = setInterval(() => {
+    if (worker && workerReady && Date.now() - lastActiveTime > IDLE_TIMEOUT_MS) {
+      logger.info(
+        { idleMs: Date.now() - lastActiveTime, threshold: IDLE_TIMEOUT_MS },
+        'Embedding worker 闲时超时，销毁释放内存',
+      );
+      terminateWorker();
+    }
+  }, IDLE_CHECK_INTERVAL_MS);
+};
+
+/**
+ * 销毁 Worker，清理所有 pending 请求。
+ */
+const terminateWorker = (): void => {
+  if (!worker) return;
+  try {
+    worker.terminate();
+  } catch (err) {
+    logger.warn({ err }, 'Worker terminate 失败');
+  }
+  worker = null;
+  workerReady = false;
+  readyPromise = null;
+  rejectAllPending(new Error('Worker 已销毁'));
+};
+
+/**
+ * Reject 所有 pending 请求（Worker 崩溃/销毁时调用）。
+ */
+const rejectAllPending = (error: Error): void => {
+  for (const req of pending.values()) {
+    req.reject(error);
+  }
+  pending.clear();
+};
+
+/**
+ * 单条文本 embedding。
+ * API 保持不变，内部转发到 Worker。
+ */
 export const embed = async (text: string): Promise<number[]> => {
-  await ensurePipeline();
-  const output = await pipeline(text, { pooling: 'mean', normalize: true });
-  const data = output.data as Float32Array | number[];
-  return Array.from(data);
+  await ensureWorker();
+  lastActiveTime = Date.now();
+
+  const id = ++requestId;
+  const result = new Promise<number[]>((resolve, reject) => {
+    pending.set(id, {
+      resolve: (v) => resolve(v as number[]),
+      reject,
+    });
+  });
+
+  worker!.postMessage({ type: 'embed', id, text });
+
+  return await result;
 };
 
+/**
+ * 批量文本 embedding。
+ * API 保持不变，内部转发到 Worker。
+ */
 export const embedBatch = async (texts: string[]): Promise<number[][]> => {
   if (texts.length === 0) return [];
-  await ensurePipeline();
-  const output = await pipeline(texts, { pooling: 'mean', normalize: true });
-  const data = output.data as Float32Array | number[] | number[][];
+  await ensureWorker();
+  lastActiveTime = Date.now();
 
-  // batch 模式返回扁平数组或二维数组，统一处理
-  if (Array.isArray(data[0])) {
-    return data as number[][];
-  }
+  const id = ++requestId;
+  const result = new Promise<number[][]>((resolve, reject) => {
+    pending.set(id, {
+      resolve: (v) => resolve(v as number[][]),
+      reject,
+    });
+  });
 
-  const flatData = data as Float32Array | number[];
-  const results: number[][] = [];
-  for (let i = 0; i < texts.length; i++) {
-    results.push(Array.from(flatData.slice(i * EMBEDDING_DIM, (i + 1) * EMBEDDING_DIM)));
-  }
-  return results;
+  worker!.postMessage({ type: 'embedBatch', id, texts });
+
+  return await result;
 };
 
+/**
+ * 余弦相似度计算（纯计算，不依赖 Worker）。
+ */
 export const cosineSimilarity = (a: number[], b: number[]): number => {
   if (a.length !== b.length) return 0;
   let dot = 0;
@@ -74,8 +245,34 @@ export const cosineSimilarity = (a: number[], b: number[]): number => {
   return dot;
 };
 
+/**
+ * 初始化 embedding 服务（启动闲时检查）。
+ * 在 main.ts 应用就绪后调用。
+ */
+export const initEmbeddingService = (): void => {
+  startIdleCheck();
+  logger.info(
+    { model: MODEL_NAME, idleTimeoutMs: IDLE_TIMEOUT_MS },
+    'Embedding 服务已初始化（Worker 隔离模式）',
+  );
+};
+
+/**
+ * 销毁 embedding 服务（应用退出时调用）。
+ */
+export const disposeEmbeddingWorker = (): void => {
+  if (idleCheckTimer) {
+    clearInterval(idleCheckTimer);
+    idleCheckTimer = null;
+  }
+  terminateWorker();
+  logger.info('Embedding 服务已销毁');
+};
+
 export default {
   embed,
   embedBatch,
   cosineSimilarity,
+  initEmbeddingService,
+  disposeEmbeddingWorker,
 };

@@ -9,6 +9,8 @@ import { loadConfig, setDataPath } from '../config/index.js';
 import { registerBuiltinTools } from '../agents/builtin-tools.js';
 import { initSkillRegistry } from '../agents/skills/index.js';
 import { createBackup, startScheduledBackup, stopScheduledBackup } from './services/backup.js';
+import { startMemorySampling, stopMemorySampling } from '../utils/memory-sampler.js';
+import { initEmbeddingService, disposeEmbeddingWorker } from '../services/embedding.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -164,6 +166,12 @@ app.whenReady().then(async () => {
 
   createWindow();
 
+  // 启动内存周期采样（诊断 4.7G 占用根因，诊断完成后可移除）
+  startMemorySampling();
+
+  // 初始化 embedding 服务（Worker 隔离模式，闲时自动销毁释放 arena）
+  initEmbeddingService();
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
@@ -185,6 +193,8 @@ app.on('before-quit', (e) => {
   e.preventDefault();
   isQuitting = true;
   stopScheduledBackup();
+  stopMemorySampling();
+  disposeEmbeddingWorker();
   closeDatabase().finally(() => {
     app.quit();
   });
