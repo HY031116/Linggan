@@ -16,7 +16,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const isDev = /[\\/]node_modules[\\/]electron[\\/]/.test(process.execPath);
-const dataRoot = isDev ? path.join(process.cwd(), 'data') : app.getPath('userData');
+// dev 数据目录从主模块位置推导（dist/main/main.js → 项目根/data），而非 process.cwd()：
+// cwd 跟随启动方式（旧终端残留 cwd、快捷方式"起始位置"），目录迁移或异地启动会指向不存在的路径
+const dataRoot = isDev ? path.resolve(__dirname, '..', '..', 'data') : app.getPath('userData');
 if (isDev) {
   app.setPath('userData', dataRoot);
 }

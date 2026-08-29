@@ -38,8 +38,18 @@ const getProjectsDir = (): string => {
 
 const getProjectDocsDir = (projectId: string): string => {
   const project = getProjectById(projectId);
-  if (project?.docs_dir?.trim()) {
-    return path.resolve(project.docs_dir.trim());
+  const customDir = project?.docs_dir?.trim();
+  if (customDir) {
+    // 自定义目录可能因磁盘/迁移消失：失效时回退默认目录并清除配置。
+    // 否则 createDocument 会在旧位置"复活"目录树（2026-08-29 D: 盘遗留同类问题）。
+    if (fs.existsSync(customDir)) {
+      return path.resolve(customDir);
+    }
+    logger.warn(
+      { projectId, docsDir: customDir },
+      '项目自定义文档目录不存在，已回退默认目录并清除配置',
+    );
+    run("UPDATE projects SET docs_dir = '' WHERE id = ?", [projectId]);
   }
   return path.join(getProjectsDir(), projectId);
 };

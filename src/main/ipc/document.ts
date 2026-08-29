@@ -32,7 +32,13 @@ const safeFileName = (name: string): string => {
 
 const getExportDefaultDir = (): string | undefined => {
   const configured = getConfig().app.export_dir;
-  if (configured && configured.trim()) return configured;
+  // 配置的目录可能因磁盘/迁移消失（如 D: 盘旧路径）：失效时回退下载目录，避免保存对话框定位到空路径
+  if (configured && configured.trim()) {
+    if (fs.existsSync(configured.trim())) {
+      return configured.trim();
+    }
+    logger.warn({ exportDir: configured }, '配置的导出目录不存在，已回退到下载目录');
+  }
   try {
     return app.getPath('downloads');
   } catch {
