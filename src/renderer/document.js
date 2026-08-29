@@ -435,7 +435,12 @@ function renderDocPreview(onComplete) {
   }
 
   const renderContent = (content, withCursor) => {
-    const html = renderMarkdown(content || (isStreaming ? '*正在生成文档内容...*' : '暂无内容'));
+    const html = renderMarkdown(
+      content ||
+        (isStreaming
+          ? '*正在生成文档内容...*'
+          : '*暂无内容。可以在左侧对话中让 AI 生成，或点击「编辑」直接撰写。*')
+    );
     if (withCursor) return html + '<span class="ai-cursor"></span>';
     return html;
   };
