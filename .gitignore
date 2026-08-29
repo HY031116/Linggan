@@ -68,3 +68,5 @@ config.yaml
 dist-build-new
 .workbuddy
 handle_out.txt
+db-missing/
+.uploads/
