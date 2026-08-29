@@ -198,6 +198,29 @@ export const runAgentStream = async (
     }
   };
 
+  // 工具内部可能 await 一个永不结算的 Promise（如 Worker 挂起、无超时的 IO），
+  // abort 打不断不结算的 await —— 用竞速保证取消始终能让 Agent 循环退出。
+  // 竞速失败后底层工具调用仍会继续运行，其结果被丢弃（无法取消已开始的同步执行，可接受）。
+  const abortableToolRun = <T>(promise: Promise<T>): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new DOMException('Aborted', 'AbortError'));
+        return;
+      }
+      const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+      signal?.addEventListener('abort', onAbort, { once: true });
+      promise.then(
+        (v) => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve(v);
+        },
+        (e: unknown) => {
+          signal?.removeEventListener('abort', onAbort);
+          reject(e);
+        },
+      );
+    });
+
   const effectiveAllowedTools = (() => {
     if (!context.projectId) return [];
     const modeTools = context.permissionMode === 'edit' ? WRITE_TOOLS : READ_ONLY_TOOLS;
@@ -257,7 +280,7 @@ export const runAgentStream = async (
       throwIfAborted();
       logger.debug({ tool: tcName }, '执行工具调用');
       const agentTc = { id: tcId, name: tcName, arguments: tcArgs };
-      const result = await executeToolCall(agentTc, context);
+      const result = await abortableToolRun(executeToolCall(agentTc, context));
 
       const toolData: Record<string, unknown> = { name: tcName, arguments: tcArgs };
       if (result.documentId) toolData.documentId = result.documentId;

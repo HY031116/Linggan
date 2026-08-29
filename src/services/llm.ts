@@ -271,9 +271,22 @@ export class LLMProvider {
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
       let eventsFired = false;
+      let contentReceived = false;
       try {
-        const timeoutSignal = AbortSignal.timeout(120000);
-        const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+        // 空闲超时（每个 chunk 到达即重置）而非总时长超时：推理模型的长生成常超 2 分钟，
+        // AbortSignal.timeout(120000) 是"创建后 120s 必然触发"的总时长超时，会误杀健康的长流式响应，
+        // 且 TimeoutError 不被 isAbortError 识别、会错误进入重试逻辑导致内容重复。
+        const idleController = new AbortController();
+        const IDLE_TIMEOUT_MS = 120000;
+        let idleTimer: ReturnType<typeof setTimeout> | undefined;
+        const armIdleTimer = () => {
+          clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => idleController.abort(), IDLE_TIMEOUT_MS);
+        };
+        const combinedSignal = signal
+          ? AbortSignal.any([signal, idleController.signal])
+          : idleController.signal;
+        armIdleTimer();
 
         const response = await fetch(url, {
           method: 'POST',
@@ -346,11 +359,13 @@ export class LLMProvider {
             if (!choice) return;
             if (choice.delta?.content) {
               fullContent += choice.delta.content;
+              contentReceived = true;
               onToken(choice.delta.content);
             }
             // 推理模型原生思考链（DeepSeek-R1 reasoning_content / Claude thinking）
             // 独立于 content，不进入 fullContent，由上层单独渲染为 reasoning-card
             if (choice.delta?.reasoning_content) {
+              contentReceived = true;
               onReasoningToken?.(choice.delta.reasoning_content);
             }
             if (choice.delta?.tool_calls && Array.isArray(choice.delta.tool_calls)) {
@@ -399,6 +414,7 @@ export class LLMProvider {
             const { done, value } = await reader.read();
             if (done) break;
 
+            armIdleTimer(); // 收到数据即重置空闲计时
             sseBuffer += decoder.decode(value, { stream: true });
             flushSseBuffer();
           }
@@ -411,6 +427,7 @@ export class LLMProvider {
             sseBuffer = '';
           }
         } finally {
+          clearTimeout(idleTimer);
           try {
             reader.releaseLock();
             // eslint-disable-next-line no-empty
@@ -480,10 +497,10 @@ export class LLMProvider {
         if (isAbortError(error)) {
           throw error;
         }
-        if (eventsFired) {
+        if (eventsFired || contentReceived) {
           logger.warn(
-            { error: lastError.message },
-            '流式过程中已触发工具事件，不重试以避免重复执行',
+            { error: lastError.message, eventsFired, contentReceived },
+            '流式过程中已有内容/工具事件推送给用户，不重试以避免重复输出',
           );
           throw error;
         }

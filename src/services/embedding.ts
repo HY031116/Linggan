@@ -41,7 +41,10 @@ const pending = new Map<number, PendingRequest>();
  * 创建 Worker 并等待模型加载完成。
  */
 const createWorker = (): Promise<void> => {
+  // 启动阶段 exit（error 事件未触发时）需要显式 reject readyPromise，否则 ensureWorker 永久挂起
+  let startupReject: ((err: Error) => void) | null = null;
   readyPromise = new Promise<void>((resolve, reject) => {
+    startupReject = reject;
     const onReady = () => {
       workerReady = true;
       lastActiveTime = Date.now();
@@ -123,13 +126,19 @@ const createWorker = (): Promise<void> => {
     });
 
     worker.on('exit', (code) => {
+      const wasReady = workerReady;
       logger.info({ code }, 'Embedding worker 已退出');
-      if (code !== 0 && workerReady) {
-        rejectAllPending(new Error(`Worker 异常退出 (code=${code})`));
-      }
+      // 退出即不再有任何结果返回：无论退出原因，唤醒所有等待者
+      //（terminateWorker 路径已先 reject 并清空，此处幂等）
+      rejectAllPending(new Error(`Worker 已退出 (code=${code})`));
       worker = null;
       workerReady = false;
       readyPromise = null;
+      // 启动阶段退出（如模型加载崩溃且未走 error 事件）：readyPromise 永不结算会导致
+      // ensureWorker 的 await 挂死，必须显式 reject
+      if (!wasReady) {
+        startupReject?.(new Error(`Embedding worker 启动失败（exit code=${code}）`));
+      }
     });
   });
 
@@ -191,6 +200,31 @@ const rejectAllPending = (error: Error): void => {
 };
 
 /**
+ * 单请求超时兜底：worker 消息丢失/推理卡死时，保证调用方不会永久挂起。
+ * 单条 30s；批量（大文档索引一次可含上百 chunk）放宽到 120s，
+ * worker 真实崩溃/退出仍由 exit 事件即时 reject，不受此上限影响。
+ */
+const EMBED_REQUEST_TIMEOUT_MS = 30000;
+const EMBED_BATCH_REQUEST_TIMEOUT_MS = 120000;
+const withRequestTimeout = <T>(id: number, promise: Promise<T>, timeoutMs: number): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(id); // 超时后结果作废，避免悬挂 pending 累积
+      reject(new Error(`Embedding 请求超时（${timeoutMs / 1000}秒），请重试`));
+    }, timeoutMs);
+    promise.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e: Error) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+
+/**
  * 单条文本 embedding。
  * API 保持不变，内部转发到 Worker。
  */
@@ -208,7 +242,7 @@ export const embed = async (text: string): Promise<number[]> => {
 
   worker!.postMessage({ type: 'embed', id, text });
 
-  return await result;
+  return await withRequestTimeout(id, result, EMBED_REQUEST_TIMEOUT_MS);
 };
 
 /**
@@ -230,7 +264,7 @@ export const embedBatch = async (texts: string[]): Promise<number[][]> => {
 
   worker!.postMessage({ type: 'embedBatch', id, texts });
 
-  return await result;
+  return await withRequestTimeout(id, result, EMBED_BATCH_REQUEST_TIMEOUT_MS);
 };
 
 /**
