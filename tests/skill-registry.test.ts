@@ -13,6 +13,9 @@
  * - mock db.js 的 query/queryOne/run 操作内存 Map
  * - 通过 vi.hoisted 共享 mock 状态
  */
+import fs from 'fs';
+import path from 'path';
+import { tmpdir } from 'os';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ============================================================================
@@ -741,10 +744,20 @@ describe('deleteSkill', () => {
 
 describe('initSkillRegistry', () => {
   it('调用 getSkillsDir 创建目录（不抛错）', () => {
-    // getSkillsDir 已 mock，fs 操作在 skill-loader 内（已被 mock）
-    // initSkillRegistry 实际调用 fs.existsSync + fs.mkdirSync
-    // 由于 skill-loader 整体被 mock，initSkillRegistry 内的 fs 调用不会执行
-    // 这里仅验证不抛错
-    expect(() => initSkillRegistry()).not.toThrow();
+    // initSkillRegistry 内部直接调用 fs.existsSync + fs.mkdirSync（不走 skill-loader 的 mock），
+    // 因此必须指向真实可写目录：指向 '/mock/skills' 时 Windows 会在当前盘符根下静默建目录，
+    // Linux CI 则因根目录无写权限 EACCES 直接失败
+    const tempDir = path.join(
+      tmpdir(),
+      `linggan-skills-registry-test-${process.pid}-${Date.now()}`,
+    );
+    mocks.getSkillsDirImpl = () => tempDir;
+    try {
+      expect(fs.existsSync(tempDir)).toBe(false);
+      expect(() => initSkillRegistry()).not.toThrow();
+      expect(fs.existsSync(tempDir)).toBe(true);
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 });
