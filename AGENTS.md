@@ -327,6 +327,7 @@
 - 所有路径操作必须用 Node.js `path` 模块（`path.join` / `path.normalize` / `path.resolve` / `path.dirname` / `path.isAbsolute`）
 - 禁止字符串字面量直接写 `\` 判断（会触发 JS SyntaxError），用 `\\` 转义或改用 path 方法
 - 禁止二次拼接路径：IPC 层传完整路径（含扩展名），服务层不得再 `path.join(dataDir, xxx)`，避免 `data/data/xxx.db` 重复目录
+- **DB 存量绝对路径不可信**：`documents.file_path` 等创建期写入的绝对路径在目录迁移后会全部失效，读取/删除/改名必须实时推导（`resolveDocFilePath`：存量路径存在 > 当前目录推导存在并回写自愈 > 按缺失处理）——2026-08-29 项目 D:→E: 迁移后全库文档读不到的根因
 - 路径 bug 第一步：同时打印「前端传入值」和「后端 resolve 后的绝对路径」对比
 - 跨平台：代码中硬编码分隔符用 `/`，读写磁盘让 path.join 处理
 

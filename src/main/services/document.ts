@@ -44,6 +44,30 @@ const getProjectDocsDir = (projectId: string): string => {
   return path.join(getProjectsDir(), projectId);
 };
 
+/**
+ * 解析文档文件的磁盘路径。
+ *
+ * DB 中的 file_path 是创建时的绝对路径。项目目录整体搬迁（如 D: 盘迁移到 E: 盘）后，
+ * 存量绝对路径全部失效——读取/删除/改名时必须实时推导，不能信任存量路径
+ * （2026-08-29 迁移后全库文档读不到、预览全部为空的根因）。
+ *
+ * 解析顺序：存量路径存在 > 当前目录推导存在（并回写 DB 自愈）> 返回存量路径（由调用方按缺失处理）。
+ */
+const resolveDocFilePath = (doc: Document): string => {
+  if (doc.file_path && fs.existsSync(doc.file_path)) {
+    return doc.file_path;
+  }
+  const safeTitle = doc.title.replace(/[<>:"/\\|?*]/g, '_');
+  const derived = path.join(getProjectDocsDir(doc.project_id), `${safeTitle}.md`);
+  if (fs.existsSync(derived)) {
+    // 自愈：把搬迁后失效的存量路径改写为当前可用路径，后续读/删/改名保持一致
+    run('UPDATE documents SET file_path = ? WHERE id = ?', [derived, doc.id]);
+    logger.info({ id: doc.id, from: doc.file_path, to: derived }, '文档路径已自愈（目录迁移）');
+    return derived;
+  }
+  return doc.file_path || derived;
+};
+
 const countWords = (text: string): number => {
   const chineseChars = (text.match(/[\u4e00-\u9fa5]/g) || []).length;
   const englishWords = (text.match(/[a-zA-Z]+/g) || []).length;
@@ -145,11 +169,14 @@ export const updateDocument = (
 
   fs.writeFileSync(newPath, finalContent, 'utf-8');
 
-  if (newPath !== doc.file_path && doc.file_path && fs.existsSync(doc.file_path)) {
-    try {
-      fs.unlinkSync(doc.file_path);
-    } catch (e) {
-      logger.warn({ oldPath: doc.file_path }, '删除旧文档文件失败');
+  if (newPath !== doc.file_path && doc.file_path) {
+    const oldPath = resolveDocFilePath(doc);
+    if (oldPath !== newPath && fs.existsSync(oldPath)) {
+      try {
+        fs.unlinkSync(oldPath);
+      } catch (e) {
+        logger.warn({ oldPath }, '删除旧文档文件失败');
+      }
     }
   }
 
@@ -254,11 +281,12 @@ export const deleteDocument = (id: string): boolean => {
   const doc = getDocumentById(id);
   if (!doc) return false;
 
-  if (doc.file_path && fs.existsSync(doc.file_path)) {
+  const filePath = resolveDocFilePath(doc);
+  if (fs.existsSync(filePath)) {
     try {
-      fs.unlinkSync(doc.file_path);
+      fs.unlinkSync(filePath);
     } catch (e) {
-      logger.warn({ path: doc.file_path }, '删除文档文件失败');
+      logger.warn({ path: filePath }, '删除文档文件失败');
     }
   }
 
@@ -273,14 +301,15 @@ export const deleteDocument = (id: string): boolean => {
 
 export const readDocumentContent = (id: string): string | null => {
   const doc = getDocumentById(id);
-  if (!doc || !doc.file_path) return null;
+  if (!doc) return null;
 
-  if (!fs.existsSync(doc.file_path)) {
-    logger.warn({ path: doc.file_path }, '文档文件不存在');
+  const filePath = resolveDocFilePath(doc);
+  if (!filePath || !fs.existsSync(filePath)) {
+    logger.warn({ path: filePath, id }, '文档文件不存在');
     return null;
   }
 
-  return fs.readFileSync(doc.file_path, 'utf-8');
+  return fs.readFileSync(filePath, 'utf-8');
 };
 
 export default {
