@@ -37,6 +37,9 @@ dimensions:
       - id: key_mechanics
         question: 关键机制有哪些？（区别于其他游戏的核心玩法元素）
         must_answer: true
+      - id: unique_hook
+        question: 独特卖点（Unique Hook）是什么？如果删掉它，这个游戏还成立吗？（删掉仍成立说明还没找到核心）
+        must_answer: true
       - id: session_length
         question: 单局/单次会话预期时长？
         must_answer: false
