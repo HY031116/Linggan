@@ -42,7 +42,7 @@
 - `/src/agents/`: Agent 编排层（ReAct 模式）
   - `agent.ts`: ReAct 循环、工具调度、流式回调
   - `tools.ts`: 工具注册系统、Function Calling Schema
-  - `builtin-tools.ts`: 内置工具（READ_ONLY_TOOLS / WRITE_TOOLS 分组）
+  - `builtin-tools.ts`: 内置工具**注册门面**（`registerBuiltinTools` 导出不变）；实现在 `/builtin-tools/` 目录按工具域拆分（doc-read / doc-write / skill-tool / consistency / breakdown / coverage / memory-tools / web-tools + shared）；READ_ONLY_TOOLS / WRITE_TOOLS 分组在 `tools.ts`
   - `gdd-generator.ts`: GDD 快速/引导式生成、模板渲染
   - `/skills/`: **Skills 系统**（`index.ts` / `skill-loader.ts` / `skill-registry.ts` / `skill-types.ts`）：用户可复用 Prompt 模板，frontmatter + markdown 正文
 - `/src/services/`: 跨进程共享服务
@@ -58,7 +58,8 @@
   - `game-breakdown.ts`: **游戏拆解服务**（框架加载 + 拆解报告生成 + Markdown 渲染；双层维度 + 信息源标注）
   - `memory.ts`: **Agent 长期记忆服务**（CRUD + 三层优先级召回 + LLM 提取候选 + 上下文注入；与 KeySettings 软/硬约束区分）
 - `/src/config/`: YAML 配置加载与持久化、数据路径管理
-- `/src/renderer/`: 渲染进程（Chromium，多文件模块化）
+- `/src/renderer/`: 渲染进程（Chromium，多文件模块化，**零构建**）
+  - **类型检查决策（2026-08-29 评估）**：暂不启用 TS `checkJs`——现规模 ~7.4k 行/最大单文件 ui.js 1938 行，启用 checkJs 会产生海量标注改造且违背"改了即生效"原则。**触发条件**：任一文件 >2500 行或功能模块 >12 个时，按文件渐进启用 `// @ts-check`
   - `index.html` + `styles.css`: 三栏工作台结构与样式
   - `main.js` / `state.js` / `utils.js` / `ui.js` / `chat.js` / `document.js`
   - `selection-edit.js`: 选区级 AI 编辑（便签纸面板、Diff 视图、撤销）
@@ -133,7 +134,7 @@
   - Node v22.23.2 + npm 10.9.8 → `%LOCALAPPDATA%\nodejs`（已写入用户 PATH；已运行进程需重启才能看到）
   - Git 2.55.0 → `%LOCALAPPDATA%\PortableGit`（含 Git Credential Manager）
 - **GitHub 远程**: `https://github.com/HY031116/Linggan.git`（私有仓库，默认分支 master；OAuth 凭证已存 Windows 凭据管理器）
-- **git 代理**: `http.https://github.com/.proxy = http://127.0.0.1:7890`（仅对 github.com 生效，走本机 Clash；git 默认不走系统代理，直连 GitHub 会挂起或 404）
+- **git 代理**: `http.https://github.com/.proxy = http://127.0.0.1:7890`（仅对 github.com 生效，走本机 Clash；git 默认不走系统代理，直连 GitHub 会时通时断或挂起）。**注意：Clash 未运行时 push 会失败**——先启动 Clash，或临时 `git config --global --unset http.https://github.com/.proxy` 走直连；单次命令也可用环境变量 `set HTTPS_PROXY=http://127.0.0.1:7890`
 - **CI 已激活**: push 到 master 自动触发（2026-08-29 首次跑通；此前无远程从未运行过）
 - 凭据管理器中 `hy-1116` 开头的两条为旧账号遗留凭证（Visual Studio 时代），与本项目推送无关，可清理
 
@@ -158,8 +159,9 @@
 | 打包 Linux (AppImage) | `npm run build:linux` |
 | 全平台打包 | `npm run build:all` |
 
-> **CI（`.github/workflows/ci.yml`）**: ubuntu-latest + Node 20 上依次执行 `npm ci` → `npm run lint` → `npx tsc --noEmit` → `npm test`，push/PR 到 master 触发（2026-08-29 起实际运行）。
-> **lint 范围注意**: `npm run lint` 仅检查 `src/`，**不覆盖 `tests/`**（tests 目录存在历史 prettier 格式漂移，不阻塞 CI；新增测试代码仍应遵守 prettier 规范）。
+> **CI（`.github/workflows/ci.yml`）**: **ubuntu-latest + windows-latest 双矩阵**，Node 20，依次执行 `npm ci` → `npm run lint` → `npx tsc --noEmit` → `npm test`，push/PR 到 master 触发（2026-08-29 起实际运行）。`fail-fast: false`，两个 OS 结果都保留。
+> **lint 范围**: `npm run lint` 检查 `src/` + `tests/`（2026-08-29 起纳入，存量格式漂移已清理）。新增测试代码必须过 prettier。
+> **换行符**: `.gitattributes` 强制所有平台 LF 签出（与 prettier `endOfLine: lf` 一致）；Windows CI 全新 clone 若 CRLF 签出会对每行报 `Delete CR` 误报——已由 eol=lf 根治，勿删除该文件。
 
 ## 6. 编码规范与命名约定 (Conventions)
 
@@ -340,5 +342,5 @@
 
 ### 测试策略
 - 核心安全路径必须有回归保护：权限隔离、Provider 适配、选区匹配器、对话状态机、上下文构建、孤儿消息清理、DB 迁移、Skills 加载/注册、流式思考、HTML 转义、关键设定提取、设计覆盖度解析、Agent sequential 调度、**长期记忆（CRUD/召回/提取/防滥用/recall_memory 工具/save_memory 工具权限隔离）**、**备份（触发/保留/导出）、术语一致性、联网搜索工具、Embedding 纯计算**
-- **跨平台测试铁律（2026-08-29 CI 首跑教训）**：被 mock 的路径若被被测代码用真实 fs 消费，Windows 会按"当前盘符相对路径"解析（`/mock/skills` → `E:\mock\skills` 静默创建成功 = 假通过 + 污染磁盘），Linux CI 上则 EACCES 失败。需要真实 fs 的测试一律用 `os.tmpdir()` 下唯一临时目录（拼 pid + 时间戳），断言目录真实创建，finally 中清理
+- **跨平台测试铁律（2026-08-29 CI 首跑教训）**：被 mock 的路径若被被测代码用真实 fs 消费，Windows 会按"当前盘符相对路径"解析（`/mock/skills` → `E:\mock\skills` 静默创建成功 = 假通过 + 污染磁盘），Linux CI 上则 EACCES 失败。需要真实 fs 的测试一律用 `os.tmpdir()` 下唯一临时目录（拼 pid + 时间戳），断言目录真实创建，finally 中清理。**换行符同理**：仓库 LF 由 `.gitattributes eol=lf` 保证，测试不要假设工作区换行符
 - 新增功能涉及上述路径时，必须同步补测试；CI 红 = 阻塞合并
