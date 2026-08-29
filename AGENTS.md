@@ -4,7 +4,7 @@
 - **项目名称**: 灵感 Linggan
 - **一句话简介**: 面向游戏制作人/主策划的本地桌面端 AI 助手，用于生成、管理和迭代游戏设计文档（GDD）。
 - **阶段定位（2026-07 决策）**: 分阶段演进。**Phase 1（当前）** 聚焦个人 AI Agent 助手（GDD 生成、文档管理、知识库问答、文档迭代、选区级编辑、Skills 复用）；**Phase 2（未来）** 叠加团队协作（GDD 流转、多人评审、任务联动）。详见 [docs/ARCHITECTURE.md §9](docs/ARCHITECTURE.md)。
-- **当前重点**: 选区级 AI 编辑（对标 Cursor Inline Edit）已落地；Skills 系统（可复用 Prompt 模板，默认挂接到新对话）已落地；关键设定数值池（KeySettings，项目级硬约束数值，LLM 提取 + 用户审核）已落地；设计拆解系统（Design Breakdown，维度骨架 + 覆盖度分析 + Agent 副驾引导 + 跨文档项目级聚合）已落地；游戏拆解系统（Game Breakdown，逆向还原已上线游戏设计决策，双层维度 + 混合驱动 + 信息源标注）已落地 Phase 1；**长期记忆系统（Agent Memory，跨会话累积用户偏好/设计决策/历史教训/项目脉络，Agent 主动保存 + 用户审核 + 三层优先级召回）已落地**。
+- **当前重点**: 选区级 AI 编辑（对标 Cursor Inline Edit）已落地；Skills 系统（可复用 Prompt 模板，默认挂接到新对话）已落地；关键设定数值池（KeySettings，项目级硬约束数值，LLM 提取 + 用户审核）已落地；设计拆解系统（Design Breakdown，维度骨架 + 覆盖度分析 + Agent 副驾引导 + 跨文档项目级聚合）已落地；游戏拆解系统（Game Breakdown，逆向还原已上线游戏设计决策，双层维度 + 混合驱动 + 信息源标注）已落地 Phase 1；**长期记忆系统（Agent Memory，跨会话累积用户偏好/设计决策/历史教训/项目脉络，Agent 主动保存 + 用户审核 + 三层优先级召回）已落地**；**备份与导出系统（启动/每 2h 定时/手动三触发，保留最近 7 份，支持按项目导出）已落地**；**Tavily 联网搜索（web_search / fetch_url 工具，突破 LLM 知识截止）已落地**；**check_terminology 术语一致性校验（命名同义对，与 check_consistency 数值校验互补）已落地**；**Embedding ONNX 推理已隔离到 Worker Thread（根治主进程 4.7G 内存占用）**。
 - **主要业务目标**: 对话为核心交互（生成），选区编辑为迭代一等交互（迭代），三栏统一工作台；多对话管理、Ask/Edit 双权限模式、文档附件上下文；所有数据本地存储，仅调用 LLM API 时联网。
 
 ## 2. 技术栈明细 (Tech Stack)
@@ -30,12 +30,13 @@
   - `main.ts`: 应用入口、窗口管理、生命周期、系统/窗口 IPC
   - `preload.ts`: 预加载脚本，通过 contextBridge 安全暴露 `window.api`
   - `db.ts`: SQLite 初始化、迁移、query/queryOne/run 封装、原子写
-  - `/ipc/`: **9 个 IPC 模块**（`index.ts` 统一注册）
-    - `project.ts` / `document.ts` / `conversation.ts` / `config.ts` / `template.ts` / `skill.ts` / `key-settings.ts` / `memory.ts`
+  - `/ipc/`: **10 个 IPC 模块**（`index.ts` 统一注册）
+    - `project.ts` / `document.ts` / `conversation.ts` / `config.ts` / `template.ts` / `skill.ts` / `key-settings.ts` / `memory.ts` / `backup.ts`（备份创建/列表/项目导出，通道 `backup:create` / `backup:list` / `backup:export-project`）
     - `chat.ts`: 聊天主入口（拆分为 `chat-context.ts` 上下文构建 / `chat-gdd.ts` GDD 流程 / `chat-shared.ts` 共享 / `dialog-helper.ts` 模态框 / `validate.ts` Zod 校验）
     - `conversation-state.ts`: **对话内存状态管理**（核心模块）
   - `/services/`: 持久化层
     - `project.ts` / `document.ts` / `conversation.ts`
+    - `backup.ts`: **备份与导出服务**（触发：启动 / 每 2h 定时 / 手动 IPC；保留最近 7 份；核心数据 = `linggan.db` + `projects/` + `config.yaml`，indexes/logs/models 等衍生物不备份，备份目录自身不递归；`exportProject` 按项目导出）
     - `id.ts`: UUID 生成（`{prefix}_{uuidSlice16}`）
     - `selection-edit-matcher.ts`: 选区文本→Markdown 源码定位（四级回退匹配）
 - `/src/agents/`: Agent 编排层（ReAct 模式）
@@ -47,7 +48,10 @@
 - `/src/services/`: 跨进程共享服务
   - `llm.ts`: 统一大模型接口，流式/非流式
   - `providers.ts`: **Provider 预设注册表**（requiresAuth / defaultBaseUrl / defaultModel）
-  - `embedding.ts` / `doc-chunks.ts`: 向量嵌入、分块索引、RAG 检索
+  - `embedding.ts` / `embedding-worker.ts` / `doc-chunks.ts`: 向量嵌入（ONNX 推理在独立 Worker Thread，懒加载 + 闲时 10min 自动销毁）、分块索引、RAG 检索
+  - `design-coverage.ts`: 设计覆盖度解析（`parseDesignCoverage` / `parseMultiDocCoverage` 纯函数）
+  - `project-summary.ts`: 项目级总览摘要（缓存 + 异步 LLM 提取）
+  - `tavily.ts`: **Tavily 联网搜索 API 层**（`web_search` / `fetch_url` 工具后端；免费额度 1000 次/月）
   - `doc-summary.ts`: 文档摘要生成与缓存（LLM 自治，软约束）
   - `key-settings.ts`: **项目级硬约束数值池**（LLM 提取候选 + 用户审核入库，硬约束；与 doc-summary 软/硬区分）
   - `template.ts`: GDD 模板管理与变量替换
@@ -66,9 +70,9 @@
   - `error-reporter.js`: 渲染进程错误上报
 - `/src/prompts/`: LLM Prompt 模板（system / gdd-generate / gdd-extract / gdd-guide / consistency-check / doc-summary / key-settings-extract / memory-extract）
 - `/src/templates/`: GDD 文档模板（mini-gdd / standard-gdd）
-- `/src/utils/`: `logger.ts`（Pino 结构化日志）、`error.ts`（错误处理工具）、`escape.ts`（HTML 转义防 XSS）
+- `/src/utils/`: `logger.ts`（Pino 结构化日志）、`error.ts`（错误处理工具）、`escape.ts`（HTML 转义防 XSS）、`memory-sampler.ts`（主进程内存诊断采样，配合 embedding Worker 化验证）
 - `/src/types/`: TypeScript 类型声明（`sql.js.d.ts`）
-- `/tests/`: **Vitest 单元测试**（25 个文件）
+- `/tests/`: **Vitest 单元测试**（30 个文件）
   - 核心安全路径：`tools-permission.test.ts`（权限隔离）、`providers.test.ts`（Provider 适配）
   - 状态机：`conversation-state.test.ts`
   - 选区匹配：`selection-edit-matcher.test.ts`
@@ -82,7 +86,12 @@
   - 设计覆盖度：`design-coverage.test.ts`（解析服务）、`analyze-coverage-tool.test.ts`（agent 工具：项目级聚合 + exclude 过滤 + 二选一校验 + 跨项目拒绝）
   - 游戏拆解：`game-breakdown.test.ts`（服务层）、`breakdown-game-tool.test.ts`（agent 工具：双层维度骨架 + 信息源标注格式契约 + sequential 执行）
   - **长期记忆：`memory.test.ts`（服务层：CRUD + 召回 + 提取 + 防滥用）、`recall-memory-tool.test.ts`（agent 工具：READ_ONLY + 召回格式化）、`save-memory-tool.test.ts`（agent 工具：WRITE + 权限隔离 + 防滥用 + preference 强制跨项目）**
-- `/scripts/`: 辅助脚本（`smoke-chat.ts` 冒烟测试、`measure-b1-tokens.ts` Skills 懒加载 token 测量、`add-aria-hidden.*` / `fix-transition-all.cjs` 一次性修复脚本）
+  - 备份：`backup.test.ts`（触发/保留策略/项目导出）
+  - 术语一致性：`check-terminology-tool.test.ts`（命名同义对候选 + sequential 执行）
+  - 联网搜索：`web-search-tool.test.ts`（web_search / fetch_url 工具）
+  - 向量嵌入：`embedding.test.ts`（cosineSimilarity 纯计算）
+  - 项目总览：`project-summary.test.ts`
+- `/scripts/`: 辅助脚本（`smoke-chat.ts` 冒烟测试、`smoke-memory.ts` 记忆冒烟、`measure-b1-tokens.ts` Skills 懒加载 token 测量、`add-aria-hidden.*` / `fix-transition-all.cjs` 一次性修复脚本）
 - `/docs/`: 项目文档（ARCHITECTURE / ARCHITECTURE-VS-PI / PI-SOURCE-MINING / DESIGN-BREAKDOWN / GAME-BREAKDOWN / MEMORY / API / DEPLOYMENT / USAGE / SKILLS / UI-UX-DESIGN）
 
 ## 4. 环境与配置 (Environment)
@@ -98,6 +107,8 @@
 ├── linggan.db               # SQLite 数据库
 ├── projects/<projectId>/<safeTitle>.md   # Markdown 文档
 ├── indexes/                 # 向量索引目录
+├── backups/                 # 备份目录（startup/scheduled/manual 三触发，保留最近 7 份）
+├── exports/                 # 项目导出目录
 ├── logs/                    # 日志文件
 └── models/                  # 本地 Embedding 模型缓存
 ```
@@ -108,13 +119,23 @@
 - `llm.context_window`(256000) / `llm.context_reserve_ratio`(0.25)：上下文窗口 token 数与预留比例，历史消息预算 = context_window × (1 - context_reserve_ratio)
 - `app.theme`(`auto`) / `app.last_project_id`(null) / `app.window_size`(1200x800)
 - `feishu.enabled`(false) / `feishu.app_id` / `feishu.app_secret`
+- `tavily.api_key`：Tavily 联网搜索密钥（可选，无则 web_search/fetch_url 工具报未配置）
 - `logging.level`(`info`) / `logging.pretty`(true)
 
 ### 环境变量覆盖
-`LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` 覆盖 config.yaml 对应字段。
+`LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` 覆盖 config.yaml 对应字段；`TAVILY_API_KEY` 覆盖 `tavily.api_key`。
 
 ### 遗留 .env.example
 `.env.example` 中的 PORT/HOST/ADMIN_*/FEISHU_WEBHOOK_* 等为旧 Web 版遗留，当前 Electron 桌面版不使用。
+
+### 开发机环境（2026-08-29 修复记录）
+- 本项目从其他开发环境拷贝而来，本机工具链为**便携版安装**（用户无管理员权限，勿用需要 UAC 的 MSI/安装器方案）：
+  - Node v22.23.2 + npm 10.9.8 → `%LOCALAPPDATA%\nodejs`（已写入用户 PATH；已运行进程需重启才能看到）
+  - Git 2.55.0 → `%LOCALAPPDATA%\PortableGit`（含 Git Credential Manager）
+- **GitHub 远程**: `https://github.com/HY031116/Linggan.git`（私有仓库，默认分支 master；OAuth 凭证已存 Windows 凭据管理器）
+- **git 代理**: `http.https://github.com/.proxy = http://127.0.0.1:7890`（仅对 github.com 生效，走本机 Clash；git 默认不走系统代理，直连 GitHub 会挂起或 404）
+- **CI 已激活**: push 到 master 自动触发（2026-08-29 首次跑通；此前无远程从未运行过）
+- 凭据管理器中 `hy-1116` 开头的两条为旧账号遗留凭证（Visual Studio 时代），与本项目推送无关，可清理
 
 ## 5. 常用命令手册 (Command Bible)
 
@@ -137,7 +158,8 @@
 | 打包 Linux (AppImage) | `npm run build:linux` |
 | 全平台打包 | `npm run build:all` |
 
-> **CI（`.github/workflows/ci.yml`）**: Node 20 上依次执行 `npm ci` → `npm run lint` → `npx tsc --noEmit` → `npm test`，push/PR 到 master 触发。
+> **CI（`.github/workflows/ci.yml`）**: ubuntu-latest + Node 20 上依次执行 `npm ci` → `npm run lint` → `npx tsc --noEmit` → `npm test`，push/PR 到 master 触发（2026-08-29 起实际运行）。
+> **lint 范围注意**: `npm run lint` 仅检查 `src/`，**不覆盖 `tests/`**（tests 目录存在历史 prettier 格式漂移，不阻塞 CI；新增测试代码仍应遵守 prettier 规范）。
 
 ## 6. 编码规范与命名约定 (Conventions)
 
@@ -152,7 +174,7 @@
 - **返回格式**: `{ success: boolean, data?: T, error?: string, code?: string }`
 - **Preload 安全**: `contextIsolation: true`、`nodeIntegration: false`、`sandbox: false`
 - **禁止暴露通用 IPC**: preload.ts 不得暴露 `ipcRenderer.invoke/on`，必须封装为具名 API
-- **Preload API 结构**: `window.api.{app, window, project, document, chat, conversation, config, template, skill, keySettings, memory}`
+- **Preload API 结构**: `window.api.{app, window, project, document, chat, conversation, config, template, skill, keySettings, memory, backup}`
 - **参数验证**: 所有 IPC 入参必须用 Zod schema 验证（见 `ipc/validate.ts`）
 - **事件推送**: 主→渲染用 `webContents.send()`，通道名同命名规范
 
@@ -177,10 +199,12 @@
 `/gdd [mini|standard] [描述]` · `/new` · `/clear` · `/help` · `/cancel`（引导模式退出）
 
 ### Agent 工具分组
-- **READ_ONLY_TOOLS**（ask 模式可用）：search_docs、get_document、list_documents、get_current_project、use_skill、check_consistency、analyze_coverage、recall_memory
+- **READ_ONLY_TOOLS**（ask 模式可用）：search_docs、get_document、list_documents、get_current_project、use_skill、check_consistency、check_terminology、analyze_coverage、recall_memory、web_search、fetch_url
 - **WRITE_TOOLS**（edit 模式可用）：上述 + create_document、edit_document、update_document、update_project、breakdown_game、save_memory
 - **Tool executionMode**：Tool 接口含 `executionMode` 字段（`parallel` 默认 / `sequential`），Agent 据此决定并行或串行执行
-- **check_consistency**：主动一致性自检工具，复用 `scanExactConflicts`（硬约束冲突）+ `buildConstraintsContext`（软约束摘要）。补齐 agent "能改也能审"闭环——edit_document/update_document 修改后可主动调用自检跨文档矛盾。归入 READ_ONLY_TOOLS
+- **check_consistency**：主动一致性自检工具，复用 `scanExactConflicts`（硬约束冲突）+ `buildConstraintsContext`（软约束摘要）。补齐 agent "能改也能审"闭环——edit_document/update_document 修改后可主动调用自检跨文档矛盾。归入 READ_ONLY_TOOLS，`executionMode: 'sequential'`（与同轮写工具串行，保证读到写入后的最新内容）
+- **check_terminology**：术语/命名一致性校验（如"血量"vs"生命值"同义对候选），与 check_consistency（数值硬约束）互补；工具准备候选，Agent 用 LLM 判断同义关系后输出报告。归入 READ_ONLY_TOOLS，`executionMode: 'sequential'`
+- **web_search / fetch_url**：READ_ONLY_TOOLS，Ask/Edit 均可用。基于 Tavily API（`src/services/tavily.ts`），突破 LLM 知识截止日期（典型场景：游戏拆解时搜集已上线游戏资料）。`executionMode: 'parallel'`；未配置 `tavily.api_key` 时返回明确错误
 - **recall_memory**：READ_ONLY_TOOLS，Ask/Edit 模式均可用。Agent 检索长期记忆（用户偏好/设计决策/历史教训/项目脉络），支持 type/keyword/limit 过滤。默认只召回已确认记忆（includeUnverified=false）。归入 READ_ONLY_TOOLS
 - **save_memory**：WRITE_TOOLS，仅 Edit 模式可用。Agent 主动保存值得记忆的信息（候选状态 verified_by_user=0，需用户审核）。防滥用：单对话上限 MAX_SAVE_PER_CONVERSATION=5。preference 类型强制 project_id=NULL（服务层 + 工具层双重保障）。归入 WRITE_TOOLS
 - **get_document 分页**：`max_length` 默认 8000（max 20000），支持 `offset` 参数分页读取超长文档；工具结果缓存上限 8000 字（agent.ts `MAX_TOOL_RESULT_CACHE`）
@@ -210,7 +234,7 @@
 - **game-breakdown.ts**：框架加载（`loadBreakdownFramework`）+ 空报告生成（`createEmptyBreakdownReport`）+ 完整度计算（`recalcBreakdownCompletion`）+ Markdown 渲染（`renderBreakdownMarkdown`）
 - **breakdown_game 工具**：WRITE_TOOLS，Edit 模式可用（需创建文档）。工具只初始化拆解任务结构（输出框架维度清单 + 引导 Agent 填充），实际内容由 Agent 在对话中调用 LLM 完成，最后用 create_document 落盘。归入 WRITE_TOOLS
 - **Ask 模式拆解**：Ask 模式不能调用 breakdown_game（写操作）。若用户只想分析不落盘，可用 Skills 引导 Agent 用对话形式输出
-- **分阶段实施**：Phase 1（已落地）= 核心闭环（框架+工具+服务+测试）；Phase 2（未来）= 拆解完整度面板（三态可视化）+ 拆解与 GDD 关联 + 批量对比；Phase 3（未来）= 联网搜集补充
+- **分阶段实施**：Phase 1（已落地）= 核心闭环（框架+工具+服务+测试）；Phase 2（未来）= 拆解完整度面板（三态可视化）+ 拆解与 GDD 关联 + 批量对比；Phase 3（未来）= 联网搜集补充（底层能力 `web_search` / `fetch_url` 已于 2026-08 落地，可直接复用）
 
 ### Skills 系统
 - 用户可创建可复用 Prompt 模板（frontmatter + markdown 正文），支持 `defaultAttached`（新对话默认挂接）和 `conversation_skills`（按对话启用）
@@ -315,5 +339,6 @@
 - 数据库保存失败记 error 但不崩溃（重试机制）
 
 ### 测试策略
-- 核心安全路径必须有回归保护：权限隔离、Provider 适配、选区匹配器、对话状态机、上下文构建、孤儿消息清理、DB 迁移、Skills 加载/注册、流式思考、HTML 转义、关键设定提取、设计覆盖度解析、Agent sequential 调度、**长期记忆（CRUD/召回/提取/防滥用/recall_memory 工具/save_memory 工具权限隔离）**
+- 核心安全路径必须有回归保护：权限隔离、Provider 适配、选区匹配器、对话状态机、上下文构建、孤儿消息清理、DB 迁移、Skills 加载/注册、流式思考、HTML 转义、关键设定提取、设计覆盖度解析、Agent sequential 调度、**长期记忆（CRUD/召回/提取/防滥用/recall_memory 工具/save_memory 工具权限隔离）**、**备份（触发/保留/导出）、术语一致性、联网搜索工具、Embedding 纯计算**
+- **跨平台测试铁律（2026-08-29 CI 首跑教训）**：被 mock 的路径若被被测代码用真实 fs 消费，Windows 会按"当前盘符相对路径"解析（`/mock/skills` → `E:\mock\skills` 静默创建成功 = 假通过 + 污染磁盘），Linux CI 上则 EACCES 失败。需要真实 fs 的测试一律用 `os.tmpdir()` 下唯一临时目录（拼 pid + 时间戳），断言目录真实创建，finally 中清理
 - 新增功能涉及上述路径时，必须同步补测试；CI 红 = 阻塞合并
