@@ -194,7 +194,7 @@ describe('removeProjectConversationStates', () => {
   it('只删除指定项目的状态，不影响其他项目', () => {
     const idA = uniqueConvId();
     const idB = uniqueConvId();
-    const stateA = getOrCreateConvState(idA, 'proj-A', SYSTEM_PROMPT);
+    getOrCreateConvState(idA, 'proj-A', SYSTEM_PROMPT);
     const stateB = getOrCreateConvState(idB, 'proj-B', SYSTEM_PROMPT);
 
     removeProjectConversationStates('proj-A');

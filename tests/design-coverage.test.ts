@@ -156,9 +156,7 @@ describe('设计覆盖度解析', () => {
 
   describe('品类识别', () => {
     it('G1: 识别 roguelike（关键词匹配）', () => {
-      expect(detectGenre('这是一个 roguelike 地牢游戏', testFramework)).toBe(
-        'roguelike',
-      );
+      expect(detectGenre('这是一个 roguelike 地牢游戏', testFramework)).toBe('roguelike');
     });
 
     it('G2: 识别中文关键词（肉鸽）', () => {
@@ -283,7 +281,8 @@ describe('设计覆盖度解析', () => {
     });
 
     it('Q3: 充分性初判：≥30 字为 sufficient', () => {
-      const longContent = '玩家进入地牢，探索房间，击败敌人，收集掉落，返回城镇升级装备，再次进入更深的地牢。这是核心循环。';
+      const longContent =
+        '玩家进入地牢，探索房间，击败敌人，收集掉落，返回城镇升级装备，再次进入更深的地牢。这是核心循环。';
       const doc = `## 核心玩法\n\n### 核心循环\n${longContent}`;
       const report = parseDesignCoverage(doc, testFramework);
       const q = report.dimensions
@@ -334,11 +333,7 @@ describe('设计覆盖度解析', () => {
 
   describe('品类扩展', () => {
     it('E1: 激活 roguelike 扩展后增加扩展问题', () => {
-      const report = parseDesignCoverage(
-        standardDoc,
-        testFramework,
-        { genre: 'roguelike' },
-      );
+      const report = parseDesignCoverage(standardDoc, testFramework, { genre: 'roguelike' });
       const coreGameplay = report.dimensions.find((d) => d.id === 'core_gameplay')!;
       // 基线 3 + 扩展 1 = 4 个问题
       expect(coreGameplay.questions.length).toBe(4);
@@ -725,27 +720,21 @@ describe('设计覆盖度解析', () => {
             name: '系统设计',
             required: true,
             doc_sections: ['系统设计'],
-            key_questions: [
-              { id: 'core_systems', question: '核心系统？', must_answer: true },
-            ],
+            key_questions: [{ id: 'core_systems', question: '核心系统？', must_answer: true }],
           },
           {
             id: 'economy',
             name: '经济',
             required: true,
             doc_sections: ['经济', '付费'],
-            key_questions: [
-              { id: 'economy_q', question: '经济设计？', must_answer: true },
-            ],
+            key_questions: [{ id: 'economy_q', question: '经济设计？', must_answer: true }],
           },
           {
             id: 'monetization',
             name: '商业化',
             required: true,
             doc_sections: ['经济', '付费'],
-            key_questions: [
-              { id: 'monetization_q', question: '付费设计？', must_answer: true },
-            ],
+            key_questions: [{ id: 'monetization_q', question: '付费设计？', must_answer: true }],
           },
         ],
         genre_keywords: {},
@@ -796,9 +785,7 @@ describe('设计覆盖度解析', () => {
             name: '核心玩法',
             required: true,
             doc_sections: ['核心玩法'],
-            key_questions: [
-              { id: 'core_loop', question: '核心循环是什么？', must_answer: true },
-            ],
+            key_questions: [{ id: 'core_loop', question: '核心循环是什么？', must_answer: true }],
           },
           {
             id: 'systems',
@@ -851,18 +838,14 @@ describe('设计覆盖度解析', () => {
             name: '核心玩法',
             required: true,
             doc_sections: ['核心玩法'],
-            key_questions: [
-              { id: 'core_loop', question: '核心循环？', must_answer: true },
-            ],
+            key_questions: [{ id: 'core_loop', question: '核心循环？', must_answer: true }],
           },
           {
             id: 'systems',
             name: '系统设计',
             required: true,
             doc_sections: ['系统设计'],
-            key_questions: [
-              { id: 'core_systems', question: '核心系统？', must_answer: true },
-            ],
+            key_questions: [{ id: 'core_systems', question: '核心系统？', must_answer: true }],
           },
         ],
         genre_keywords: {},
@@ -931,9 +914,7 @@ describe('设计覆盖度解析', () => {
             name: '核心玩法',
             required: true,
             doc_sections: ['核心玩法'],
-            key_questions: [
-              { id: 'core_loop', question: '核心循环？', must_answer: true },
-            ],
+            key_questions: [{ id: 'core_loop', question: '核心循环？', must_answer: true }],
           },
         ],
         genre_keywords: {},
@@ -956,9 +937,7 @@ describe('设计覆盖度解析', () => {
             name: '核心玩法',
             required: true,
             doc_sections: ['核心玩法'],
-            key_questions: [
-              { id: 'core_loop', question: '核心循环？', must_answer: true },
-            ],
+            key_questions: [{ id: 'core_loop', question: '核心循环？', must_answer: true }],
           },
         ],
         genre_keywords: {},
@@ -991,9 +970,7 @@ describe('设计覆盖度解析', () => {
             name: '系统设计',
             required: true,
             doc_sections: ['系统设计'],
-            key_questions: [
-              { id: 'core_systems', question: '核心系统？', must_answer: true },
-            ],
+            key_questions: [{ id: 'core_systems', question: '核心系统？', must_answer: true }],
           },
           {
             id: 'economy_numbers',
@@ -1010,9 +987,7 @@ describe('设计覆盖度解析', () => {
             name: '内容与叙事',
             required: true,
             doc_sections: ['关卡'],
-            key_questions: [
-              { id: 'content_scope', question: '内容规模？', must_answer: true },
-            ],
+            key_questions: [{ id: 'content_scope', question: '内容规模？', must_answer: true }],
           },
         ],
         genre_keywords: {},
@@ -1056,27 +1031,21 @@ describe('设计覆盖度解析', () => {
             name: '系统设计',
             required: true,
             doc_sections: ['系统设计'],
-            key_questions: [
-              { id: 'core_systems', question: '核心系统？', must_answer: true },
-            ],
+            key_questions: [{ id: 'core_systems', question: '核心系统？', must_answer: true }],
           },
           {
             id: 'economy',
             name: '经济系统',
             required: true,
             doc_sections: ['经济平衡', '经济系统'],
-            key_questions: [
-              { id: 'economy_balance', question: '经济平衡？', must_answer: true },
-            ],
+            key_questions: [{ id: 'economy_balance', question: '经济平衡？', must_answer: true }],
           },
           {
             id: 'content_narrative',
             name: '内容与叙事',
             required: true,
             doc_sections: ['关卡'],
-            key_questions: [
-              { id: 'content_scope', question: '内容规模？', must_answer: true },
-            ],
+            key_questions: [{ id: 'content_scope', question: '内容规模？', must_answer: true }],
           },
         ],
         genre_keywords: {},
@@ -1128,18 +1097,14 @@ describe('设计覆盖度解析', () => {
             name: '系统设计',
             required: true,
             doc_sections: ['系统设计'],
-            key_questions: [
-              { id: 'core_systems', question: '核心系统？', must_answer: true },
-            ],
+            key_questions: [{ id: 'core_systems', question: '核心系统？', must_answer: true }],
           },
           {
             id: 'economy',
             name: '经济系统',
             required: true,
             doc_sections: ['经济平衡', '经济系统'],
-            key_questions: [
-              { id: 'economy_balance', question: '经济平衡？', must_answer: true },
-            ],
+            key_questions: [{ id: 'economy_balance', question: '经济平衡？', must_answer: true }],
           },
         ],
         genre_keywords: {},

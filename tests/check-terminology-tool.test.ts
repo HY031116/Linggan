@@ -14,22 +14,19 @@
  * - 报告格式：高频候选、权威术语、分析建议
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import {
-  registerTool,
-  resetTools,
-  executeToolCall,
-  getTool,
-} from '../src/agents/tools.js';
+import { resetTools, executeToolCall, getTool } from '../src/agents/tools.js';
 import { registerBuiltinTools } from '../src/agents/builtin-tools.js';
 import type { AgentToolCall, AgentContext } from '../src/agents/tools.js';
 
 // ============ Mock ============
 
-const { mockGetDocumentById, mockReadDocumentContent, mockGetProjectDocuments } = vi.hoisted(() => ({
-  mockGetDocumentById: vi.fn(),
-  mockReadDocumentContent: vi.fn(),
-  mockGetProjectDocuments: vi.fn(),
-}));
+const { mockGetDocumentById, mockReadDocumentContent, mockGetProjectDocuments } = vi.hoisted(
+  () => ({
+    mockGetDocumentById: vi.fn(),
+    mockReadDocumentContent: vi.fn(),
+    mockGetProjectDocuments: vi.fn(),
+  }),
+);
 
 vi.mock('../src/main/services/document.js', () => ({
   getDocumentById: mockGetDocumentById,
@@ -199,7 +196,7 @@ describe('check_terminology — doc_id 模式术语提取', () => {
     mockGetDocumentById.mockReturnValue(makeDoc());
     mockReadDocumentContent.mockReturnValue(
       '**血量** 出现一次\n' +
-        '**攻击力** 出现一次\n' + 
+        '**攻击力** 出现一次\n' +
         '**攻击力** 再出现一次\n' +
         '**攻击力** 第三次出现\n' +
         '**防御力** 出现一次',
@@ -223,7 +220,14 @@ describe('check_terminology — key_settings 权威术语标记', () => {
     mockGetDocumentById.mockReturnValue(makeDoc());
     mockReadDocumentContent.mockReturnValue('**血量** 是核心数值，**生命值** 是同义词');
     mockGetProjectKeySettings.mockReturnValue([
-      { id: 'ks_1', project_id: 'proj_test', concept: '血量', value: '100', value_type: 'number', verified_by_user: 1 },
+      {
+        id: 'ks_1',
+        project_id: 'proj_test',
+        concept: '血量',
+        value: '100',
+        value_type: 'number',
+        verified_by_user: 1,
+      },
     ]);
 
     const result = await executeToolCall(makeToolCall({ doc_id: 'doc_1' }), makeContext());
@@ -261,10 +265,7 @@ describe('check_terminology — project_id 模式项目级聚合', () => {
     });
     mockGetProjectKeySettings.mockReturnValue([]);
 
-    const result = await executeToolCall(
-      makeToolCall({ project_id: 'proj_test' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ project_id: 'proj_test' }), makeContext());
 
     expect(result.success).toBe(true);
     expect(result.content).toContain('战斗文档');
@@ -280,10 +281,7 @@ describe('check_terminology — project_id 模式项目级聚合', () => {
     mockGetProjectDocuments.mockReturnValue([]);
     mockGetProjectKeySettings.mockReturnValue([]);
 
-    const result = await executeToolCall(
-      makeToolCall({ project_id: 'proj_test' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ project_id: 'proj_test' }), makeContext());
 
     expect(result.success).toBe(true);
     expect(result.content).toContain('没有文档');

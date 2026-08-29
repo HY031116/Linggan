@@ -108,15 +108,8 @@ vi.mock('../src/main/db.js', () => ({
   }),
   run: vi.fn((sql: string, params?: unknown[]) => {
     if (/INSERT\s+INTO\s+skills/i.test(sql)) {
-      const [id, name, description, contains_scripts, default_attached, file_mtime, updated_at] = params as [
-        string,
-        string,
-        string,
-        number,
-        number,
-        number,
-        number,
-      ];
+      const [id, name, description, contains_scripts, default_attached, file_mtime, updated_at] =
+        params as [string, string, string, number, number, number, number];
       mocks.skillRows.set(id, {
         id,
         name,
@@ -364,10 +357,7 @@ describe('scanSkills', () => {
   });
 
   it('mtime 不变 → 跳过 UPSERT（增量扫描核心）', () => {
-    touchSkillMd(
-      'stable-skill',
-      '---\nname: Stable\ndescription: v1\n---\n\n内容',
-    );
+    touchSkillMd('stable-skill', '---\nname: Stable\ndescription: v1\n---\n\n内容');
 
     // 第一次扫描：UPSERT
     scanSkills();
@@ -381,10 +371,7 @@ describe('scanSkills', () => {
   });
 
   it('mtime 变化 → 重新解析并 UPSERT', () => {
-    touchSkillMd(
-      'evolving-skill',
-      '---\nname: v1\ndescription: 初始\n---\n\n初始内容',
-    );
+    touchSkillMd('evolving-skill', '---\nname: v1\ndescription: 初始\n---\n\n初始内容');
 
     scanSkills();
     expect(mocks.skillRows.get('evolving-skill')!.name).toBe('v1');
@@ -403,10 +390,7 @@ describe('scanSkills', () => {
   });
 
   it('磁盘删除 → DB 清理', () => {
-    touchSkillMd(
-      'to-delete',
-      '---\nname: Del\ndescription: 即将删除\n---\n\n内容',
-    );
+    touchSkillMd('to-delete', '---\nname: Del\ndescription: 即将删除\n---\n\n内容');
     scanSkills();
     expect(mocks.skillRows.has('to-delete')).toBe(true);
 
@@ -444,10 +428,7 @@ describe('scanSkills', () => {
   });
 
   it('含 scripts/ 子目录 → containsScripts=true', () => {
-    touchSkillMd(
-      'with-scripts',
-      '---\nname: Scripted\ndescription: 含脚本\n---\n\n内容',
-    );
+    touchSkillMd('with-scripts', '---\nname: Scripted\ndescription: 含脚本\n---\n\n内容');
     fs.mkdirSync(path.join(getSkillsDir(), 'with-scripts', 'scripts'), {
       recursive: true,
     });
@@ -458,24 +439,15 @@ describe('scanSkills', () => {
   });
 
   it('含可执行扩展名文件 → containsScripts=true', () => {
-    touchSkillMd(
-      'with-py',
-      '---\nname: Py\ndescription: 含 py\n---\n\n内容',
-    );
-    fs.writeFileSync(
-      path.join(getSkillsDir(), 'with-py', 'helper.py'),
-      'print(1)',
-    );
+    touchSkillMd('with-py', '---\nname: Py\ndescription: 含 py\n---\n\n内容');
+    fs.writeFileSync(path.join(getSkillsDir(), 'with-py', 'helper.py'), 'print(1)');
 
     const result = scanSkills();
     expect(result[0].containsScripts).toBe(true);
   });
 
   it('保留既有 default_attached 偏好（UPSERT 不重置）', () => {
-    touchSkillMd(
-      'keep-pref',
-      '---\nname: Keep\ndescription: 保留偏好\n---\n\n内容',
-    );
+    touchSkillMd('keep-pref', '---\nname: Keep\ndescription: 保留偏好\n---\n\n内容');
     scanSkills();
 
     // 用户设置 default_attached = 1
@@ -598,14 +570,8 @@ describe('deleteSkillDir', () => {
   it('删除含多文件的目录', () => {
     writeSkillFile('multi-file', 'Multi', '描述', '内容');
     // 写入额外文件
-    fs.writeFileSync(
-      path.join(getSkillsDir(), 'multi-file', 'extra1.md'),
-      'extra1',
-    );
-    fs.writeFileSync(
-      path.join(getSkillsDir(), 'multi-file', 'extra2.md'),
-      'extra2',
-    );
+    fs.writeFileSync(path.join(getSkillsDir(), 'multi-file', 'extra1.md'), 'extra1');
+    fs.writeFileSync(path.join(getSkillsDir(), 'multi-file', 'extra2.md'), 'extra2');
 
     deleteSkillDir('multi-file');
 
@@ -615,18 +581,9 @@ describe('deleteSkillDir', () => {
   it('删除含嵌套子目录的 skill（验证手动递归）', () => {
     writeSkillFile('nested', 'Nested', '描述', '内容');
     // 创建嵌套子目录与文件
-    fs.mkdirSync(
-      path.join(getSkillsDir(), 'nested', 'sub1', 'sub2'),
-      { recursive: true },
-    );
-    fs.writeFileSync(
-      path.join(getSkillsDir(), 'nested', 'sub1', 'deep.md'),
-      'deep',
-    );
-    fs.writeFileSync(
-      path.join(getSkillsDir(), 'nested', 'sub1', 'sub2', 'deeper.md'),
-      'deeper',
-    );
+    fs.mkdirSync(path.join(getSkillsDir(), 'nested', 'sub1', 'sub2'), { recursive: true });
+    fs.writeFileSync(path.join(getSkillsDir(), 'nested', 'sub1', 'deep.md'), 'deep');
+    fs.writeFileSync(path.join(getSkillsDir(), 'nested', 'sub1', 'sub2', 'deeper.md'), 'deeper');
 
     deleteSkillDir('nested');
 
@@ -638,10 +595,7 @@ describe('deleteSkillDir', () => {
     fs.mkdirSync(path.join(getSkillsDir(), 'with-scripts', 'scripts'), {
       recursive: true,
     });
-    fs.writeFileSync(
-      path.join(getSkillsDir(), 'with-scripts', 'scripts', 'run.py'),
-      'print(1)',
-    );
+    fs.writeFileSync(path.join(getSkillsDir(), 'with-scripts', 'scripts', 'run.py'), 'print(1)');
 
     deleteSkillDir('with-scripts');
 

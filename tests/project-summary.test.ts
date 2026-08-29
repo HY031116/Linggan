@@ -103,7 +103,10 @@ describe('extractProjectSummary', () => {
 
   it('正常提取并写入缓存（INSERT 路径）', async () => {
     mockGetProjectById.mockReturnValue(makeProject());
-    mockGetProjectDocuments.mockReturnValue([makeDoc({ id: 'doc_1' }), makeDoc({ id: 'doc_2', title: '经济系统' })]);
+    mockGetProjectDocuments.mockReturnValue([
+      makeDoc({ id: 'doc_1' }),
+      makeDoc({ id: 'doc_2', title: '经济系统' }),
+    ]);
     mockGetProjectSummaries.mockReturnValue([
       { doc_id: 'doc_1', summary: '战斗系统采用回合制', key_settings: [] },
       { doc_id: 'doc_2', summary: '经济系统使用金币', key_settings: [] },
@@ -120,7 +123,9 @@ describe('extractProjectSummary', () => {
     // 应执行 INSERT
     expect(mockRun).toHaveBeenCalled();
     const insertCall = mockRun.mock.calls.find(
-      (call: unknown[]) => typeof call[0] === 'string' && (call[0] as string).includes('INSERT INTO project_summaries'),
+      (call: unknown[]) =>
+        typeof call[0] === 'string' &&
+        (call[0] as string).includes('INSERT INTO project_summaries'),
     );
     expect(insertCall).toBeDefined();
   });
@@ -137,7 +142,8 @@ describe('extractProjectSummary', () => {
     await extractProjectSummary('proj_1');
 
     const updateCall = mockRun.mock.calls.find(
-      (call: unknown[]) => typeof call[0] === 'string' && (call[0] as string).includes('UPDATE project_summaries'),
+      (call: unknown[]) =>
+        typeof call[0] === 'string' && (call[0] as string).includes('UPDATE project_summaries'),
     );
     expect(updateCall).toBeDefined();
   });
@@ -199,10 +205,7 @@ describe('getProjectSummary', () => {
       source_doc_ids: JSON.stringify(['doc_1', 'doc_2']),
       updated_at: '2026-07-25 10:00:00',
     });
-    mockGetProjectDocuments.mockReturnValue([
-      makeDoc({ id: 'doc_1' }),
-      makeDoc({ id: 'doc_2' }),
-    ]);
+    mockGetProjectDocuments.mockReturnValue([makeDoc({ id: 'doc_1' }), makeDoc({ id: 'doc_2' })]);
 
     const result = getProjectSummary('proj_1');
     expect(result).not.toBeNull();
@@ -235,10 +238,7 @@ describe('getProjectSummary', () => {
       updated_at: '2026-07-25 10:00:00',
     });
     // 数量一致但 ID 不同
-    mockGetProjectDocuments.mockReturnValue([
-      makeDoc({ id: 'doc_1' }),
-      makeDoc({ id: 'doc_3' }),
-    ]);
+    mockGetProjectDocuments.mockReturnValue([makeDoc({ id: 'doc_1' }), makeDoc({ id: 'doc_3' })]);
 
     const result = getProjectSummary('proj_1');
     expect(result).toBeNull();
@@ -265,10 +265,9 @@ describe('getProjectSummary', () => {
 describe('invalidateProjectSummary', () => {
   it('删除缓存（执行 DELETE 语句）', () => {
     invalidateProjectSummary('proj_1');
-    expect(mockRun).toHaveBeenCalledWith(
-      'DELETE FROM project_summaries WHERE project_id = ?',
-      ['proj_1'],
-    );
+    expect(mockRun).toHaveBeenCalledWith('DELETE FROM project_summaries WHERE project_id = ?', [
+      'proj_1',
+    ]);
   });
 
   it('无缓存时安全调用（不抛错）', () => {

@@ -382,9 +382,7 @@ describe('diffKeySettingsOnDocumentUpdate', () => {
 
   it('值未变化时返回空数组且不写 sync_status', () => {
     mockGetDocumentById.mockReturnValueOnce(makeDoc('doc_main'));
-    mockQuery.mockReturnValueOnce([
-      makeSetting({ value: 'atk * 1.5', source_doc_id: 'doc_main' }),
-    ]);
+    mockQuery.mockReturnValueOnce([makeSetting({ value: 'atk * 1.5', source_doc_id: 'doc_main' })]);
     mockGetProjectDocuments.mockReturnValueOnce([makeDoc('doc_main'), makeDoc('doc_sub')]);
 
     const changes = diffKeySettingsOnDocumentUpdate(
@@ -482,7 +480,14 @@ describe('getSyncStatus / clearSyncStatus / getProjectSyncStatuses', () => {
       doc_id: 'doc_sub',
       project_id: 'proj_1',
       pending_changes: JSON.stringify([
-        { concept: 'c1', key: 'k1', old_value: 'a', new_value: 'b', source_doc_id: 'd1', source_doc_title: 'D1' },
+        {
+          concept: 'c1',
+          key: 'k1',
+          old_value: 'a',
+          new_value: 'b',
+          source_doc_id: 'd1',
+          source_doc_title: 'D1',
+        },
       ]),
       pending_since: '2026-07-01 10:00:00',
     });
@@ -510,10 +515,9 @@ describe('getSyncStatus / clearSyncStatus / getProjectSyncStatuses', () => {
   it('clearSyncStatus：存在时执行 DELETE 返回 true', () => {
     mockQueryOne.mockReturnValueOnce({ doc_id: 'doc_sub' });
     expect(clearSyncStatus('doc_sub')).toBe(true);
-    expect(mockRun).toHaveBeenCalledWith(
-      'DELETE FROM document_sync_status WHERE doc_id = ?',
-      ['doc_sub'],
-    );
+    expect(mockRun).toHaveBeenCalledWith('DELETE FROM document_sync_status WHERE doc_id = ?', [
+      'doc_sub',
+    ]);
   });
 
   it('getProjectSyncStatuses：返回数组', () => {
@@ -664,10 +668,42 @@ describe('extractKeySettings', () => {
     mockLlmChat.mockResolvedValue({
       content: JSON.stringify({
         settings: [
-          { key: '', concept: 'c1', value: 'v1', value_type: 'string', unit: '', source_section: '', source_quote: '' },
-          { key: 'k2', concept: '', value: 'v2', value_type: 'string', unit: '', source_section: '', source_quote: '' },
-          { key: 'k3', concept: 'c3', value: '', value_type: 'string', unit: '', source_section: '', source_quote: '' },
-          { key: 'k4', concept: 'c4', value: 'v4', value_type: 'string', unit: '', source_section: '', source_quote: '' },
+          {
+            key: '',
+            concept: 'c1',
+            value: 'v1',
+            value_type: 'string',
+            unit: '',
+            source_section: '',
+            source_quote: '',
+          },
+          {
+            key: 'k2',
+            concept: '',
+            value: 'v2',
+            value_type: 'string',
+            unit: '',
+            source_section: '',
+            source_quote: '',
+          },
+          {
+            key: 'k3',
+            concept: 'c3',
+            value: '',
+            value_type: 'string',
+            unit: '',
+            source_section: '',
+            source_quote: '',
+          },
+          {
+            key: 'k4',
+            concept: 'c4',
+            value: 'v4',
+            value_type: 'string',
+            unit: '',
+            source_section: '',
+            source_quote: '',
+          },
         ],
       }),
     });
@@ -686,7 +722,15 @@ describe('extractKeySettings', () => {
     mockLlmChat.mockResolvedValue({
       content: JSON.stringify({
         settings: [
-          { key: 'k', concept: 'c', value: 'v', value_type: 'invalid_type', unit: '', source_section: '', source_quote: '' },
+          {
+            key: 'k',
+            concept: 'c',
+            value: 'v',
+            value_type: 'invalid_type',
+            unit: '',
+            source_section: '',
+            source_quote: '',
+          },
         ],
       }),
     });

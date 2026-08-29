@@ -13,7 +13,6 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
-  registerTool,
   resetTools,
   executeToolCall,
   toolsToFunctionSchema,
@@ -30,9 +29,7 @@ const convStateUpdates: Array<{ conversationId: string; skillIds: string[] }> = 
 
 vi.mock('../src/agents/skills/skill-registry.js', () => ({
   getSkillContent: vi.fn((id: string) => skillStore.get(id) ?? null),
-  getConversationSkillIds: vi.fn((convId: string) =>
-    Array.from(convSkillStore.get(convId) ?? []),
-  ),
+  getConversationSkillIds: vi.fn((convId: string) => Array.from(convSkillStore.get(convId) ?? [])),
   setConversationSkills: vi.fn((convId: string, skillIds: string[]) => {
     convSkillStore.set(convId, new Set(skillIds));
     convStateUpdates.push({ conversationId: convId, skillIds });
@@ -123,10 +120,7 @@ describe('use_skill 工具注册', () => {
 describe('use_skill 成功激活', () => {
   it('返回 skill 正文与降权声明', async () => {
     skillStore.set('roguelike', makeSkill({ id: 'roguelike', name: 'Roguelike 设计' }));
-    const result = await executeToolCall(
-      makeToolCall({ id: 'roguelike' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ id: 'roguelike' }), makeContext());
 
     expect(result.success).toBe(true);
     expect(result.content).toContain('已激活技能「Roguelike 设计」');
@@ -141,10 +135,7 @@ describe('use_skill 成功激活', () => {
 
   it('返回 activatedSkillId 和 activatedSkillName', async () => {
     skillStore.set('roguelike', makeSkill({ id: 'roguelike', name: 'Roguelike 设计' }));
-    const result = await executeToolCall(
-      makeToolCall({ id: 'roguelike' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ id: 'roguelike' }), makeContext());
 
     expect(result.activatedSkillId).toBe('roguelike');
     expect(result.activatedSkillName).toBe('Roguelike 设计');
@@ -228,10 +219,7 @@ describe('use_skill 挂接集更新', () => {
 
 describe('use_skill 错误场景', () => {
   it('skill 不存在 → 返回明确错误', async () => {
-    const result = await executeToolCall(
-      makeToolCall({ id: 'nonexistent' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ id: 'nonexistent' }), makeContext());
 
     expect(result.success).toBe(false);
     expect(result.error).toContain('找不到技能');
@@ -250,10 +238,7 @@ describe('use_skill 错误场景', () => {
   });
 
   it('id 为空字符串 → Zod 校验失败', async () => {
-    const result = await executeToolCall(
-      makeToolCall({ id: '' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ id: '' }), makeContext());
 
     expect(result.success).toBe(false);
     expect(result.content).toContain('参数错误');

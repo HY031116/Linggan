@@ -11,7 +11,7 @@
  * - max_length 默认值 8000（非旧的 3000）
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { registerTool, resetTools, executeToolCall } from '../src/agents/tools.js';
+import { resetTools, executeToolCall } from '../src/agents/tools.js';
 import { registerBuiltinTools } from '../src/agents/builtin-tools.js';
 import type { AgentToolCall, AgentContext } from '../src/agents/tools.js';
 
@@ -110,10 +110,7 @@ describe('get_document — 默认行为', () => {
     mockGetDocumentById.mockReturnValue(makeDoc());
     mockReadDocumentContent.mockReturnValue(content);
 
-    const result = await executeToolCall(
-      makeToolCall({ doc_id: 'doc_1' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ doc_id: 'doc_1' }), makeContext());
 
     expect(result.success).toBe(true);
     // 不应出现截断提示
@@ -209,7 +206,8 @@ describe('get_document — offset 分页', () => {
 
 describe('get_document — section 过滤 + offset 组合', () => {
   it('offset 作用于 section 过滤后的内容', async () => {
-    const fullContent = '# 战斗系统\n战斗类型：实时动作\n\n## 数值设定\n等级上限：99\n经验曲线：线性';
+    const fullContent =
+      '# 战斗系统\n战斗类型：实时动作\n\n## 数值设定\n等级上限：99\n经验曲线：线性';
     mockGetDocumentById.mockReturnValue(makeDoc());
     mockReadDocumentContent.mockReturnValue(fullContent);
 
@@ -244,10 +242,7 @@ describe('get_document — 边界情况', () => {
   it('文档不存在返回错误', async () => {
     mockGetDocumentById.mockReturnValue(null);
 
-    const result = await executeToolCall(
-      makeToolCall({ doc_id: 'doc_x' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ doc_id: 'doc_x' }), makeContext());
 
     expect(result.success).toBe(false);
     expect(result.content).toContain('找不到文档');

@@ -194,7 +194,9 @@ describe('Memory 服务层', () => {
     it('编辑后自动标记 verified_by_user=1', () => {
       mockQueryOne
         .mockReturnValueOnce(rowFromMemory(makeMemory({ verified_by_user: 0 })))
-        .mockReturnValueOnce(rowFromMemory(makeMemory({ verified_by_user: 1, content: 'updated' })));
+        .mockReturnValueOnce(
+          rowFromMemory(makeMemory({ verified_by_user: 1, content: 'updated' })),
+        );
 
       const updated = updateMemory('mem_1', { content: 'updated' });
       expect(updated?.verified_by_user).toBe(1);
@@ -239,7 +241,11 @@ describe('Memory 服务层', () => {
 
   describe('recallMemories', () => {
     it('无 type 时召回项目级 + 跨项目 preference', () => {
-      const projectMem = makeMemory({ id: 'mem_proj', project_id: 'proj_1', type: 'design_decision' });
+      const projectMem = makeMemory({
+        id: 'mem_proj',
+        project_id: 'proj_1',
+        type: 'design_decision',
+      });
       const prefMem = makeMemory({
         id: 'mem_pref',
         project_id: null,
@@ -252,7 +258,7 @@ describe('Memory 服务层', () => {
       // 验证 SQL 包含项目级 OR 跨项目 preference 条件
       const sql = mockQuery.mock.calls[0][0] as string;
       expect(sql).toContain('project_id = ?');
-      expect(sql).toContain('project_id IS NULL AND type = \'preference\'');
+      expect(sql).toContain("project_id IS NULL AND type = 'preference'");
     });
 
     it('type=preference 只召回跨项目偏好', () => {
@@ -275,8 +281,8 @@ describe('Memory 服务层', () => {
       mockQuery.mockReturnValue([rowFromMemory(makeMemory())]);
       recallMemories({ projectId: 'proj_1' });
       // 应该有一次 UPDATE（更新 use_count）
-      const updateCalls = mockRun.mock.calls.filter(
-        (c) => (c[0] as string).includes('use_count = use_count + 1'),
+      const updateCalls = mockRun.mock.calls.filter((c) =>
+        (c[0] as string).includes('use_count = use_count + 1'),
       );
       expect(updateCalls.length).toBe(1);
     });
@@ -382,11 +388,11 @@ describe('Memory 服务层', () => {
       expect(sqlCalls[0]).toContain('ORDER BY importance DESC, updated_at DESC');
       // 第 2 次查询：preference 跨项目
       expect(sqlCalls[1]).toContain('project_id IS NULL');
-      expect(sqlCalls[1]).toContain("type = ?");
+      expect(sqlCalls[1]).toContain('type = ?');
 
       // run 校验：应有 1 次 UPDATE use_count（批量更新入选记忆）
-      const updateCalls = mockRun.mock.calls.filter(
-        (c) => (c[0] as string).includes('use_count = use_count + 1'),
+      const updateCalls = mockRun.mock.calls.filter((c) =>
+        (c[0] as string).includes('use_count = use_count + 1'),
       );
       expect(updateCalls.length).toBe(1);
       const updateSql = updateCalls[0][0] as string;
@@ -418,8 +424,8 @@ describe('Memory 服务层', () => {
       buildMemoryContext('proj_1', 200); // maxChars=200 强制截断
 
       // UPDATE 只更新入选的 mem_in，不更新 mem_out
-      const updateCalls = mockRun.mock.calls.filter(
-        (c) => (c[0] as string).includes('use_count = use_count + 1'),
+      const updateCalls = mockRun.mock.calls.filter((c) =>
+        (c[0] as string).includes('use_count = use_count + 1'),
       );
       expect(updateCalls.length).toBe(1);
       const params = updateCalls[0][1] as unknown[];
@@ -485,11 +491,7 @@ describe('Memory 服务层', () => {
 
     it('LLM 返回非法 JSON 时返回空数组', async () => {
       mockLlmChat.mockResolvedValue({ content: 'not a json' });
-      const result = await extractMemoriesFromConversation(
-        'proj_1',
-        'conv_1',
-        '对话内容',
-      );
+      const result = await extractMemoriesFromConversation('proj_1', 'conv_1', '对话内容');
       expect(result).toEqual([]);
     });
 
@@ -504,11 +506,7 @@ describe('Memory 服务层', () => {
       });
       mockQueryOne.mockReturnValue(rowFromMemory(makeMemory({ type: 'lesson' })));
 
-      const result = await extractMemoriesFromConversation(
-        'proj_1',
-        'conv_1',
-        '对话内容',
-      );
+      const result = await extractMemoriesFromConversation('proj_1', 'conv_1', '对话内容');
       expect(result).toHaveLength(1);
       expect(result[0].type).toBe('lesson');
     });
@@ -518,11 +516,7 @@ describe('Memory 服务层', () => {
       abortError.name = 'AbortError';
       mockLlmChat.mockRejectedValue(abortError);
 
-      const result = await extractMemoriesFromConversation(
-        'proj_1',
-        'conv_1',
-        '对话内容',
-      );
+      const result = await extractMemoriesFromConversation('proj_1', 'conv_1', '对话内容');
       expect(result).toEqual([]);
     });
   });

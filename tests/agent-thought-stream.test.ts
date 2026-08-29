@@ -26,7 +26,14 @@ vi.mock('../src/config/index.js', () => ({
 
 vi.mock('../src/agents/tools.js', () => ({
   toolsToFunctionSchema: () => [
-    { type: 'function', function: { name: 'search_docs', description: 'search', parameters: { type: 'object', properties: {} } } },
+    {
+      type: 'function',
+      function: {
+        name: 'search_docs',
+        description: 'search',
+        parameters: { type: 'object', properties: {} },
+      },
+    },
   ],
   executeToolCall: mockExecuteToolCall,
   // B5: mock getTool 返回 undefined（默认 parallel 执行模式）
@@ -173,9 +180,7 @@ describe('runAgentStream — ReAct thought 流式回调', () => {
     mockChatStream.mockImplementation(async (msgs, onToken, opts) => {
       if (!firstCallDone) {
         firstCallDone = true;
-        return simulateStream(onToken, opts, '', [
-          { id: 'call_1', name: 'search_docs', args: {} },
-        ]);
+        return simulateStream(onToken, opts, '', [{ id: 'call_1', name: 'search_docs', args: {} }]);
       }
       return simulateStream(onToken, opts, '最终回答', []);
     });
@@ -225,7 +230,11 @@ describe('runAgentStream — ReAct thought 流式回调', () => {
         return {
           content: '思考',
           tool_calls: [
-            { id: toolCall.id, type: 'function', function: { name: toolCall.name, arguments: '{}' } },
+            {
+              id: toolCall.id,
+              type: 'function',
+              function: { name: toolCall.name, arguments: '{}' },
+            },
           ],
           finishReason: 'tool_calls' as const,
         };
@@ -239,12 +248,10 @@ describe('runAgentStream — ReAct thought 流式回调', () => {
     });
 
     const thoughtTokens: string[] = [];
-    await runAgentStream(
-      [{ role: 'user', content: 'hi' }],
-      makeContext(),
-      () => {},
-      { maxIterations: 3, onThoughtToken: (t) => thoughtTokens.push(t) },
-    );
+    await runAgentStream([{ role: 'user', content: 'hi' }], makeContext(), () => {}, {
+      maxIterations: 3,
+      onThoughtToken: (t) => thoughtTokens.push(t),
+    });
 
     // 第二个 token "应该被丢弃" 不应出现（思考_end 后守卫）
     // 注意：第二轮最终回答 '最终回答' 也会走 onThoughtToken
@@ -326,7 +333,8 @@ describe('runAgentStream — ReAct thought 流式回调', () => {
       toolName: 'edit_document',
     });
 
-    const phases: Array<{ phase: string; toolName?: string; toolData?: Record<string, unknown> }> = [];
+    const phases: Array<{ phase: string; toolName?: string; toolData?: Record<string, unknown> }> =
+      [];
     const persistedMessages: LLMMessage[] = [];
     const result = await runAgentStream(
       [{ role: 'user', content: 'hi' }],
@@ -370,7 +378,7 @@ describe('runAgentStream — ReAct thought 流式回调', () => {
   it('T7: finishReason === "length" 但无 tool_calls 时走正常回答路径', async () => {
     // B4 边界用例：max_tokens 截断但 LLM 没有发起任何工具调用（纯文本截断）
     // 此时应走「无工具调用」分支，不应触发截断保护逻辑
-    mockChatStream.mockImplementation(async (msgs, onToken, opts) => {
+    mockChatStream.mockImplementation(async (msgs, onToken) => {
       onToken('这是被 max_tokens 截断的回答');
       return {
         content: '这是被 max_tokens 截断的回答',

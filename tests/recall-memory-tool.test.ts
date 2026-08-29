@@ -11,13 +11,7 @@
  * - paramSchema 校验（type enum、limit 范围）
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import {
-  registerTool,
-  resetTools,
-  executeToolCall,
-  getTool,
-  READ_ONLY_TOOLS,
-} from '../src/agents/tools.js';
+import { resetTools, executeToolCall, getTool, READ_ONLY_TOOLS } from '../src/agents/tools.js';
 import { registerBuiltinTools } from '../src/agents/builtin-tools.js';
 import type { AgentToolCall, AgentContext } from '../src/agents/tools.js';
 
@@ -235,10 +229,7 @@ describe('recall_memory 工具', () => {
         totalMatched: 0,
       });
 
-      await executeToolCall(
-        makeToolCall({ keyword: '战斗', limit: 5 }),
-        makeContext(),
-      );
+      await executeToolCall(makeToolCall({ keyword: '战斗', limit: 5 }), makeContext());
       expect(mockRecallMemories).toHaveBeenCalledWith(
         expect.objectContaining({ keyword: '战斗', limit: 5 }),
       );
@@ -261,26 +252,17 @@ describe('recall_memory 工具', () => {
   describe('paramSchema 校验', () => {
     it('type 只接受 4 种合法值', async () => {
       // 非法 type 应被 schema 拦截
-      const result = await executeToolCall(
-        makeToolCall({ type: 'invalid' }),
-        makeContext(),
-      );
+      const result = await executeToolCall(makeToolCall({ type: 'invalid' }), makeContext());
       expect(result.success).toBe(false);
     });
 
     it('limit 超过 30 被拒绝', async () => {
-      const result = await executeToolCall(
-        makeToolCall({ limit: 100 }),
-        makeContext(),
-      );
+      const result = await executeToolCall(makeToolCall({ limit: 100 }), makeContext());
       expect(result.success).toBe(false);
     });
 
     it('limit 小于 1 被拒绝', async () => {
-      const result = await executeToolCall(
-        makeToolCall({ limit: 0 }),
-        makeContext(),
-      );
+      const result = await executeToolCall(makeToolCall({ limit: 0 }), makeContext());
       expect(result.success).toBe(false);
     });
   });

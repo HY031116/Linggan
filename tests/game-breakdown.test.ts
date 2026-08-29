@@ -14,7 +14,6 @@ import {
   recalcBreakdownCompletion,
   renderBreakdownMarkdown,
   _resetBreakdownFrameworkCache,
-  type BreakdownReport,
   type InfoSource,
   type BreakdownQuestionStatus,
 } from '../src/services/game-breakdown.js';
@@ -35,9 +34,7 @@ describe('游戏拆解服务', () => {
 
     it('F2: 描述维度含必要的必答问题', () => {
       const framework = loadBreakdownFramework();
-      const coreGameplay = framework.descriptive_dimensions.find(
-        (d) => d.id === 'core_gameplay',
-      )!;
+      const coreGameplay = framework.descriptive_dimensions.find((d) => d.id === 'core_gameplay')!;
       expect(coreGameplay).toBeDefined();
       const mustAnswer = coreGameplay.key_questions.filter((q) => q.must_answer);
       expect(mustAnswer.length).toBeGreaterThan(0);

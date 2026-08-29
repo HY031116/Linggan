@@ -12,12 +12,7 @@
  * - 工具注册成功
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import {
-  registerTool,
-  resetTools,
-  executeToolCall,
-  getTool,
-} from '../src/agents/tools.js';
+import { resetTools, executeToolCall, getTool } from '../src/agents/tools.js';
 import { registerBuiltinTools } from '../src/agents/builtin-tools.js';
 import type { AgentToolCall, AgentContext } from '../src/agents/tools.js';
 
@@ -110,10 +105,7 @@ describe('breakdown_game 工具', () => {
   describe('handler 行为', () => {
     it('H1: 无 projectId 返回错误', async () => {
       const ctx = makeContext({ projectId: undefined });
-      const result = await executeToolCall(
-        makeToolCall({ game_name: '测试游戏' }),
-        ctx,
-      );
+      const result = await executeToolCall(makeToolCall({ game_name: '测试游戏' }), ctx);
       expect(result.success).toBe(false);
       expect(result.error).toContain('项目');
     });
@@ -135,10 +127,7 @@ describe('breakdown_game 工具', () => {
 
     it('H3: 无 user_notes 时输出含"未提供用户笔记"提示', async () => {
       const ctx = makeContext();
-      const result = await executeToolCall(
-        makeToolCall({ game_name: '测试游戏' }),
-        ctx,
-      );
+      const result = await executeToolCall(makeToolCall({ game_name: '测试游戏' }), ctx);
       expect(result.success).toBe(true);
       expect(result.content).toContain('未提供用户笔记');
       expect(result.content).toContain('[推断]');
@@ -146,10 +135,7 @@ describe('breakdown_game 工具', () => {
 
     it('H4: 输出含双层维度骨架（描述层 + 推断层）', async () => {
       const ctx = makeContext();
-      const result = await executeToolCall(
-        makeToolCall({ game_name: '测试游戏' }),
-        ctx,
-      );
+      const result = await executeToolCall(makeToolCall({ game_name: '测试游戏' }), ctx);
       expect(result.success).toBe(true);
       // 描述层
       expect(result.content).toContain('第一层：描述');
@@ -159,10 +145,7 @@ describe('breakdown_game 工具', () => {
 
     it('H5: 输出含信息源标注（强制格式契约）', async () => {
       const ctx = makeContext();
-      const result = await executeToolCall(
-        makeToolCall({ game_name: '测试游戏' }),
-        ctx,
-      );
+      const result = await executeToolCall(makeToolCall({ game_name: '测试游戏' }), ctx);
       expect(result.success).toBe(true);
       // 三态标注必须出现在骨架中
       expect(result.content).toContain('[事实]');
@@ -174,10 +157,7 @@ describe('breakdown_game 工具', () => {
 
     it('H6: 输出含填充指引（下一步行动）', async () => {
       const ctx = makeContext();
-      const result = await executeToolCall(
-        makeToolCall({ game_name: '测试游戏' }),
-        ctx,
-      );
+      const result = await executeToolCall(makeToolCall({ game_name: '测试游戏' }), ctx);
       expect(result.success).toBe(true);
       expect(result.content).toContain('下一步行动');
       expect(result.content).toContain('create_document');
@@ -186,10 +166,7 @@ describe('breakdown_game 工具', () => {
 
     it('H7: 输出含框架结构统计', async () => {
       const ctx = makeContext();
-      const result = await executeToolCall(
-        makeToolCall({ game_name: '测试游戏' }),
-        ctx,
-      );
+      const result = await executeToolCall(makeToolCall({ game_name: '测试游戏' }), ctx);
       expect(result.success).toBe(true);
       // 6 描述维度 + 4 推断维度
       expect(result.content).toContain('6 描述维度');
@@ -198,10 +175,7 @@ describe('breakdown_game 工具', () => {
 
     it('H8: 输出含待补全占位符（骨架格式）', async () => {
       const ctx = makeContext();
-      const result = await executeToolCall(
-        makeToolCall({ game_name: '测试游戏' }),
-        ctx,
-      );
+      const result = await executeToolCall(makeToolCall({ game_name: '测试游戏' }), ctx);
       expect(result.success).toBe(true);
       // 骨架中每个未答问题应有 _待补全_ 占位
       expect(result.content).toContain('_待补全_');
@@ -209,10 +183,7 @@ describe('breakdown_game 工具', () => {
 
     it('H9: game_name 为空时返回错误', async () => {
       const ctx = makeContext();
-      const result = await executeToolCall(
-        makeToolCall({ game_name: '' }),
-        ctx,
-      );
+      const result = await executeToolCall(makeToolCall({ game_name: '' }), ctx);
       expect(result.success).toBe(false);
     });
   });

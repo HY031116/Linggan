@@ -25,7 +25,10 @@ import {
 } from '../src/main/services/backup.js';
 
 const makeTempDataDir = (): string => {
-  const tmpDir = path.join(os.tmpdir(), `linggan-backup-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  const tmpDir = path.join(
+    os.tmpdir(),
+    `linggan-backup-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  );
   fs.mkdirSync(tmpDir, { recursive: true });
   return tmpDir;
 };
@@ -153,7 +156,11 @@ describe('listBackups', () => {
   it('应按时间倒序返回（最新在前）', () => {
     const backupDir = path.join(tmpDir, 'backups');
     fs.mkdirSync(backupDir, { recursive: true });
-    const names = ['2026-01-01-000000-manual', '2026-01-02-000000-startup', '2026-01-03-000000-scheduled'];
+    const names = [
+      '2026-01-01-000000-manual',
+      '2026-01-02-000000-startup',
+      '2026-01-03-000000-scheduled',
+    ];
     for (const name of names) {
       fs.mkdirSync(path.join(backupDir, name), { recursive: true });
     }

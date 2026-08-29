@@ -295,9 +295,7 @@ describe('buildContextMessages — 截断后 tool 消息对完整性保护', () 
     // 如果有 assistant(tool_calls)，必须有配对的 tool 消息
     for (const a of assistantWithToolCalls) {
       for (const tc of a.tool_calls!) {
-        const hasPair = result.some(
-          (m) => m.role === 'tool' && m.tool_call_id === tc.id,
-        );
+        const hasPair = result.some((m) => m.role === 'tool' && m.tool_call_id === tc.id);
         expect(hasPair).toBe(true);
       }
     }
@@ -532,9 +530,7 @@ describe('buildContextMessages — Skills 自适应注入', () => {
   });
 
   it('J5: 无挂接 skills 但有可推荐 skills 时仍以目录形式注入', () => {
-    mockResolveForConversation.mockReturnValue([
-      makeSkill('rec1', '推荐技能', 'B'.repeat(1000)),
-    ]);
+    mockResolveForConversation.mockReturnValue([makeSkill('rec1', '推荐技能', 'B'.repeat(1000))]);
 
     const conv = makeConv({ activeSkillIds: [], recentToolResults: [] });
     const result = buildContextMessages(conv, 'proj_test', undefined);
@@ -605,9 +601,7 @@ describe('buildContextMessages — Skills 自适应注入', () => {
     // 用户挂接 1 个 3000 字 skill，总量 3000 ≤ 4000 走直接注入
     // 原行为会截断到 2000 字静默丢失 1000 字——修复后应完整注入
     const longContent = '详细内容'.repeat(750); // 3000 字
-    mockResolveForConversation.mockReturnValue([
-      makeSkill('long1', '长技能', longContent),
-    ]);
+    mockResolveForConversation.mockReturnValue([makeSkill('long1', '长技能', longContent)]);
 
     const conv = makeConv({
       activeSkillIds: ['long1'],

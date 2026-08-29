@@ -44,10 +44,38 @@ vi.mock('../src/config/index.js', () => ({
 vi.mock('../src/agents/tools.js', () => ({
   // 必须返回非空数组，否则 agent.ts 第 163 行 hasTools=false 会直接返回不执行工具
   toolsToFunctionSchema: () => [
-    { type: 'function', function: { name: 'edit_document', description: 'edit', parameters: { type: 'object', properties: {} } } },
-    { type: 'function', function: { name: 'check_consistency', description: 'check', parameters: { type: 'object', properties: {} } } },
-    { type: 'function', function: { name: 'get_document', description: 'get', parameters: { type: 'object', properties: {} } } },
-    { type: 'function', function: { name: 'search_docs', description: 'search', parameters: { type: 'object', properties: {} } } },
+    {
+      type: 'function',
+      function: {
+        name: 'edit_document',
+        description: 'edit',
+        parameters: { type: 'object', properties: {} },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'check_consistency',
+        description: 'check',
+        parameters: { type: 'object', properties: {} },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'get_document',
+        description: 'get',
+        parameters: { type: 'object', properties: {} },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'search_docs',
+        description: 'search',
+        parameters: { type: 'object', properties: {} },
+      },
+    },
   ],
   executeToolCall: mockExecuteToolCall,
   getTool: mockGetTool,
@@ -114,7 +142,11 @@ describe('B5 sequential 调度 — check_consistency 与 edit_document 同轮', 
         firstCallDone = true;
         // 同轮返回两个 tool_call：edit_document 在前，check_consistency 在后
         return simulateStream(onToken, opts, '我先修改文档，然后检查一致性', [
-          { id: 'call_edit', name: 'edit_document', args: { doc_id: 'doc_1', old_text: 'A', new_text: 'B' } },
+          {
+            id: 'call_edit',
+            name: 'edit_document',
+            args: { doc_id: 'doc_1', old_text: 'A', new_text: 'B' },
+          },
           { id: 'call_check', name: 'check_consistency', args: { doc_id: 'doc_1' } },
         ]);
       }
@@ -195,7 +227,11 @@ describe('B5 sequential 调度 — check_consistency 与 edit_document 同轮', 
         // check_consistency 在前，edit_document 在后
         return simulateStream(onToken, opts, '先检查再修改', [
           { id: 'call_check', name: 'check_consistency', args: { doc_id: 'doc_1' } },
-          { id: 'call_edit', name: 'edit_document', args: { doc_id: 'doc_1', old_text: 'A', new_text: 'B' } },
+          {
+            id: 'call_edit',
+            name: 'edit_document',
+            args: { doc_id: 'doc_1', old_text: 'A', new_text: 'B' },
+          },
         ]);
       }
       return simulateStream(onToken, opts, '完成', []);

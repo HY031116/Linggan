@@ -12,12 +12,7 @@
  * - executionMode 默认 parallel（READ_ONLY_TOOLS）
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import {
-  registerTool,
-  resetTools,
-  executeToolCall,
-  getTool,
-} from '../src/agents/tools.js';
+import { resetTools, executeToolCall, getTool } from '../src/agents/tools.js';
 import { registerBuiltinTools } from '../src/agents/builtin-tools.js';
 import type { AgentToolCall, AgentContext } from '../src/agents/tools.js';
 
@@ -138,9 +133,7 @@ const makeReport = (overrides: Partial<Record<string, unknown>> = {}) => ({
           adequacy: 'missing',
         },
       ],
-      sections_by_doc: [
-        { docId: 'doc_main', docTitle: '主GDD', sections: ['核心玩法'] },
-      ],
+      sections_by_doc: [{ docId: 'doc_main', docTitle: '主GDD', sections: ['核心玩法'] }],
     },
   ],
   uncategorized_sections: [],
@@ -236,10 +229,7 @@ describe('analyze_coverage — 参数校验', () => {
 describe('analyze_coverage — 错误路径', () => {
   it('无 contextProjectId 返回错误', async () => {
     const ctx = makeContext({ projectId: null });
-    const result = await executeToolCall(
-      makeToolCall({ project_id: 'proj_test' }),
-      ctx,
-    );
+    const result = await executeToolCall(makeToolCall({ project_id: 'proj_test' }), ctx);
     expect(result.success).toBe(false);
     expect(result.content).toContain('没有选择项目');
   });
@@ -255,10 +245,7 @@ describe('analyze_coverage — 错误路径', () => {
 
   it('项目级模式：项目下无文档返回错误', async () => {
     mockGetProjectDocuments.mockReturnValue([]);
-    const result = await executeToolCall(
-      makeToolCall({ project_id: 'proj_test' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ project_id: 'proj_test' }), makeContext());
     expect(result.success).toBe(false);
     expect(result.content).toContain('没有可分析的文档');
   });
@@ -281,20 +268,14 @@ describe('analyze_coverage — 错误路径', () => {
 
   it('单文档模式：文档不存在返回错误', async () => {
     mockGetDocumentById.mockReturnValue(null);
-    const result = await executeToolCall(
-      makeToolCall({ doc_id: 'doc_x' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ doc_id: 'doc_x' }), makeContext());
     expect(result.success).toBe(false);
     expect(result.content).toContain('找不到文档');
   });
 
   it('单文档模式：跨项目文档返回错误', async () => {
     mockGetDocumentById.mockReturnValue(makeDoc({ project_id: 'proj_other' }));
-    const result = await executeToolCall(
-      makeToolCall({ doc_id: 'doc_1' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ doc_id: 'doc_1' }), makeContext());
     expect(result.success).toBe(false);
     expect(result.content).toContain('无权分析其他项目的文档');
   });
@@ -309,10 +290,7 @@ describe('analyze_coverage — 项目级路径（project_id）', () => {
     mockReadDocumentContent.mockReturnValue('文档内容');
     mockParseMultiDocCoverage.mockReturnValue(makeReport());
 
-    const result = await executeToolCall(
-      makeToolCall({ project_id: 'proj_test' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ project_id: 'proj_test' }), makeContext());
 
     expect(result.success).toBe(true);
     // 验证 getProjectDocuments 被调用
@@ -326,16 +304,11 @@ describe('analyze_coverage — 项目级路径（project_id）', () => {
   });
 
   it('输出含项目级标题、来源文档标注、未答必答问题建议', async () => {
-    mockGetProjectDocuments.mockReturnValue([
-      makeDoc({ id: 'doc_main', title: '主GDD' }),
-    ]);
+    mockGetProjectDocuments.mockReturnValue([makeDoc({ id: 'doc_main', title: '主GDD' })]);
     mockReadDocumentContent.mockReturnValue('内容');
     mockParseMultiDocCoverage.mockReturnValue(makeReport());
 
-    const result = await executeToolCall(
-      makeToolCall({ project_id: 'proj_test' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ project_id: 'proj_test' }), makeContext());
 
     expect(result.success).toBe(true);
     expect(result.content).toContain('项目级');
@@ -377,10 +350,7 @@ describe('analyze_coverage — 项目级路径（project_id）', () => {
       }),
     );
 
-    const result = await executeToolCall(
-      makeToolCall({ project_id: 'proj_test' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ project_id: 'proj_test' }), makeContext());
 
     expect(result.success).toBe(true);
     expect(result.content).toContain('check_consistency');
@@ -415,10 +385,7 @@ describe('analyze_coverage — exclude_doc_ids 过滤', () => {
   });
 
   it('exclude_doc_ids 为空数组时不过滤（分析全部文档）', async () => {
-    mockGetProjectDocuments.mockReturnValue([
-      makeDoc({ id: 'doc_a' }),
-      makeDoc({ id: 'doc_b' }),
-    ]);
+    mockGetProjectDocuments.mockReturnValue([makeDoc({ id: 'doc_a' }), makeDoc({ id: 'doc_b' })]);
     mockReadDocumentContent.mockReturnValue('内容');
     mockParseMultiDocCoverage.mockReturnValue(makeReport());
 
@@ -459,10 +426,7 @@ describe('analyze_coverage — 单文档路径（向后兼容）', () => {
     // T2 修复：单文档生产契约 parseDesignCoverage 不返回 sections_by_doc/source_docs
     mockParseDesignCoverage.mockReturnValue(makeSingleDocReport());
 
-    const result = await executeToolCall(
-      makeToolCall({ doc_id: 'doc_1' }),
-      makeContext(),
-    );
+    const result = await executeToolCall(makeToolCall({ doc_id: 'doc_1' }), makeContext());
 
     expect(result.success).toBe(true);
     expect(mockParseDesignCoverage).toHaveBeenCalledTimes(1);

@@ -12,12 +12,7 @@
  * - executionMode 声明为 sequential（保证与同轮写工具串行执行）
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import {
-  registerTool,
-  resetTools,
-  executeToolCall,
-  getTool,
-} from '../src/agents/tools.js';
+import { resetTools, executeToolCall, getTool } from '../src/agents/tools.js';
 import { registerBuiltinTools } from '../src/agents/builtin-tools.js';
 import type { AgentToolCall, AgentContext } from '../src/agents/tools.js';
 
@@ -218,10 +213,7 @@ describe('check_consistency — section 过滤', () => {
     mockReadDocumentContent.mockReturnValue(fullContent);
     mockScanExactConflicts.mockReturnValue([]);
 
-    await executeToolCall(
-      makeToolCall({ doc_id: 'doc_1', section: '数值设定' }),
-      makeContext(),
-    );
+    await executeToolCall(makeToolCall({ doc_id: 'doc_1', section: '数值设定' }), makeContext());
 
     // scanExactConflicts 应收到只含"数值设定"章节的内容，不含"战斗系统"章节
     expect(mockScanExactConflicts).toHaveBeenCalled();

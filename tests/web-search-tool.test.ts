@@ -12,13 +12,7 @@
  * - executionMode 为 parallel
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import {
-  registerTool,
-  resetTools,
-  executeToolCall,
-  getTool,
-  READ_ONLY_TOOLS,
-} from '../src/agents/tools.js';
+import { resetTools, executeToolCall, getTool, READ_ONLY_TOOLS } from '../src/agents/tools.js';
 import { registerBuiltinTools } from '../src/agents/builtin-tools.js';
 import type { AgentToolCall, AgentContext } from '../src/agents/tools.js';
 
@@ -295,10 +289,7 @@ describe('web_search / fetch_url 工具', () => {
     });
 
     it('URL 格式无效时 paramSchema 校验失败', async () => {
-      const result = await executeToolCall(
-        makeFetchUrlCall({ url: 'not-a-url' }),
-        editContext,
-      );
+      const result = await executeToolCall(makeFetchUrlCall({ url: 'not-a-url' }), editContext);
       expect(result.success).toBe(false);
       expect(result.content).toContain('参数错误');
     });
@@ -325,9 +316,7 @@ describe('web_search / fetch_url 工具', () => {
     });
 
     it('Ask 模式可调用（READ_ONLY）', async () => {
-      mockTavilyExtract.mockResolvedValue([
-        { url: 'https://example.com', rawContent: 'content' },
-      ]);
+      mockTavilyExtract.mockResolvedValue([{ url: 'https://example.com', rawContent: 'content' }]);
 
       const result = await executeToolCall(
         makeFetchUrlCall({ url: 'https://example.com' }),

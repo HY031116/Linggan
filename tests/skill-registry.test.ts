@@ -100,7 +100,11 @@ vi.mock('../src/main/db.js', () => ({
       return mocks.skillRows.has(id) ? { id } : undefined;
     }
     // setDefaultAttached / createSkill / updateSkill 返回完整 row
-    if (sql.startsWith('SELECT id, name, description, contains_scripts, default_attached, file_mtime, updated_at')) {
+    if (
+      sql.startsWith(
+        'SELECT id, name, description, contains_scripts, default_attached, file_mtime, updated_at',
+      )
+    ) {
       const id = params?.[0] as string;
       return mocks.skillRows.get(id);
     }
@@ -108,15 +112,8 @@ vi.mock('../src/main/db.js', () => ({
   }),
   run: vi.fn((sql: string, params?: unknown[]) => {
     if (sql.startsWith('INSERT INTO skills')) {
-      const [id, name, description, contains_scripts, default_attached, file_mtime, updated_at] = params as [
-        string,
-        string,
-        string,
-        number,
-        number,
-        number,
-        number,
-      ];
+      const [id, name, description, contains_scripts, default_attached, file_mtime, updated_at] =
+        params as [string, string, string, number, number, number, number];
       mocks.skillRows.set(id, {
         id,
         name,
@@ -186,8 +183,7 @@ beforeEach(() => {
       fileMtime: r.file_mtime,
       updatedAt: r.updated_at,
     }));
-  mocks.slugifyImpl = (name: string) =>
-    name.toLowerCase().replace(/\s+/g, '-');
+  mocks.slugifyImpl = (name: string) => name.toLowerCase().replace(/\s+/g, '-');
   mocks.validateSkillIdImpl = () => undefined;
   mocks.writeSkillFileImpl = () => undefined;
   mocks.deleteSkillDirImpl = () => undefined;
@@ -195,15 +191,17 @@ beforeEach(() => {
 });
 
 /** 在内存 skills 表中放一条记录 */
-const seedSkill = (overrides: Partial<{
-  id: string;
-  name: string;
-  description: string;
-  contains_scripts: number;
-  default_attached: number;
-  file_mtime: number;
-  updated_at: number;
-}> = {}): void => {
+const seedSkill = (
+  overrides: Partial<{
+    id: string;
+    name: string;
+    description: string;
+    contains_scripts: number;
+    default_attached: number;
+    file_mtime: number;
+    updated_at: number;
+  }> = {},
+): void => {
   const id = overrides.id ?? `skill-${mocks.skillRows.size + 1}`;
   mocks.skillRows.set(id, {
     id,
@@ -217,13 +215,15 @@ const seedSkill = (overrides: Partial<{
 };
 
 /** 配置 loadSkillContent mock 返回完整 Skill 对象 */
-const stubLoadSkillContent = (skills: Array<{
-  id: string;
-  name: string;
-  description: string;
-  content?: string;
-  source?: 'user-created' | 'third-party';
-}>): void => {
+const stubLoadSkillContent = (
+  skills: Array<{
+    id: string;
+    name: string;
+    description: string;
+    content?: string;
+    source?: 'user-created' | 'third-party';
+  }>,
+): void => {
   mocks.loadSkillContentImpl = (id: string) => {
     const found = skills.find((s) => s.id === id);
     if (!found) return null;
@@ -402,10 +402,7 @@ describe('resolveForConversation — 三级回退', () => {
   });
 
   it('优先级 1：activeSkillIds 含多个 → 全部加载', () => {
-    const result = resolveForConversation('conv-1', [
-      'active-skill',
-      'default-skill',
-    ]);
+    const result = resolveForConversation('conv-1', ['active-skill', 'default-skill']);
 
     expect(result).toHaveLength(2);
     expect(result.map((s) => s.id).sort()).toEqual(['active-skill', 'default-skill']);
@@ -467,17 +464,20 @@ describe('resolveForConversation — 三级回退', () => {
   });
 
   it('loadSkillContent 返回 null（文件已删）→ 跳过该 skill 并 warn 日志', () => {
-    mocks.loadSkillContentImpl = (id: string) => (id === 'missing' ? null : {
-      id,
-      name: 'N',
-      description: 'D',
-      content: 'C',
-      source: 'user-created' as const,
-      containsScripts: false,
-      defaultAttached: false,
-      fileMtime: 0,
-      updatedAt: 0,
-    });
+    mocks.loadSkillContentImpl = (id: string) =>
+      id === 'missing'
+        ? null
+        : {
+            id,
+            name: 'N',
+            description: 'D',
+            content: 'C',
+            source: 'user-created' as const,
+            containsScripts: false,
+            defaultAttached: false,
+            fileMtime: 0,
+            updatedAt: 0,
+          };
 
     const result = resolveForConversation('conv-1', ['alive', 'missing']);
 

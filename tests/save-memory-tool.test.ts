@@ -13,7 +13,6 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
-  registerTool,
   resetTools,
   executeToolCall,
   getTool,
@@ -205,9 +204,7 @@ describe('save_memory 工具', () => {
     });
 
     it('preference 类型强制 project_id=NULL', async () => {
-      mockCreateMemory.mockReturnValue(
-        makeMemory({ type: 'preference', project_id: null }),
-      );
+      mockCreateMemory.mockReturnValue(makeMemory({ type: 'preference', project_id: null }));
       await executeToolCall(
         makeToolCall({
           type: 'preference',
@@ -250,9 +247,7 @@ describe('save_memory 工具', () => {
         makeContext(),
       );
 
-      expect(mockCreateMemory).toHaveBeenCalledWith(
-        expect.objectContaining({ importance: 3 }),
-      );
+      expect(mockCreateMemory).toHaveBeenCalledWith(expect.objectContaining({ importance: 3 }));
     });
 
     it('非偏好类型无项目时返回错误', async () => {
@@ -330,10 +325,7 @@ describe('save_memory 工具', () => {
 
   describe('paramSchema 校验', () => {
     it('type 必填', async () => {
-      const result = await executeToolCall(
-        makeToolCall({ content: 'test' }),
-        makeContext(),
-      );
+      const result = await executeToolCall(makeToolCall({ content: 'test' }), makeContext());
       expect(result.success).toBe(false);
     });
 
