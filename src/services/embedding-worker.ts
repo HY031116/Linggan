@@ -19,12 +19,10 @@ const logger = pino({ level: 'info' });
 
 // 模型缓存目录由主进程通过 workerData 显式传入（worker 自身无法访问 setDataPath 的状态，
 // 若在本模块内重新 getStoragePaths() 会退化为 process.cwd()/data，生产环境会装错模型目录）。
+// 注意：JS 版 @xenova/transformers 不读 TRANSFORMERS_CACHE 环境变量，
+// 缓存目录必须在 import 后通过 env.cacheDir 设置（见 ensurePipeline）。
 const modelsDir = (workerData as { models_dir?: string } | undefined)?.models_dir;
-
-// 设置模型缓存目录（@xenova/transformers 在模块加载时读取 TRANSFORMERS_CACHE env）
-if (modelsDir) {
-  process.env.TRANSFORMERS_CACHE = modelsDir;
-} else {
+if (!modelsDir) {
   logger.warn('未从主进程收到 models_dir，模型缓存目录可能不正确');
 }
 
@@ -48,7 +46,13 @@ const ensurePipeline = async (): Promise<void> => {
   }
 
   loadingPromise = (async () => {
-    const { pipeline: hfPipeline } = await import('@xenova/transformers');
+    const { pipeline: hfPipeline, env } = await import('@xenova/transformers');
+    // 国内直连 huggingface.co 会长时间挂起（下载无超时），改用镜像站。
+    // 模型已全部缓存时不会触发远程请求，此设置无副作用。
+    env.remoteHost = 'https://hf-mirror.com';
+    if (modelsDir) {
+      env.cacheDir = modelsDir;
+    }
     pipeline = await hfPipeline('feature-extraction', MODEL_NAME, {
       quantized: true,
     });

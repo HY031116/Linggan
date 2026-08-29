@@ -147,14 +147,36 @@ const createWorker = (): Promise<void> => {
 
 /**
  * 确保 Worker 就绪（懒创建）。
+ * 模型加载（含冷启动下载）必须有时限：加载路径挂在 worker 线程的网络请求上，
+ * 没有任何天然超时——不限时会让 search_docs 永久挂起（2026-08-29 卡死 bug 的根因）。
+ * 超时后终止 worker 并抛错，调用方（semanticSearch）退化为关键词检索。
  */
+const WORKER_READY_TIMEOUT_MS = 120000;
+const withReadyTimeout = (p: Promise<void>): Promise<void> =>
+  new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      terminateWorker(); // 终止挂起的加载，下次调用重新尝试（避免复用死 promise）
+      reject(new Error('Embedding 模型加载超时（120 秒），本次检索退化为关键词模式'));
+    }, WORKER_READY_TIMEOUT_MS);
+    p.then(
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      (e: Error) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+
 const ensureWorker = async (): Promise<void> => {
   if (worker && workerReady) return;
   if (readyPromise) {
-    await readyPromise;
+    await withReadyTimeout(readyPromise);
     return;
   }
-  await createWorker();
+  await withReadyTimeout(createWorker());
 };
 
 /**
