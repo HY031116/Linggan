@@ -1392,25 +1392,101 @@ async function pickProjectDocsDir() {
   }
 }
 
-let settingsSnapshot = '';
+// ===== 每服务商独立凭据 =====
+// providerVault：磁盘 config.llm.providers 的内存镜像（每服务商独立保存 api_key/base_url/model）
+// providerDrafts：本窗口内未保存的编辑（切换服务商时暂存，保存后清空）
+// lastViewedProvider：onProviderChange 触发时 select 值已变，用它找回"切出"的服务商
+let providerVault = {};
+let providerDrafts = {};
+let lastViewedProvider = '';
+// 非凭据字段（温度/tokens/导出目录/Tavily）的干净基准，在打开设置和保存成功时采集
+let fixedBaseline = null;
 
-function getSettingsSnapshot() {
-  return JSON.stringify({
-    provider: $('cfgProvider').value,
-    apiKey: $('cfgApiKey').value,
-    baseUrl: $('cfgBaseUrl').value,
-    model: $('cfgModel').value,
+function getPresetDefaults(providerId) {
+  const preset = PROVIDER_PRESETS[providerId] || PROVIDER_PRESETS.custom;
+  return { api_key: '', base_url: preset.defaultBaseUrl, model: preset.defaultModel };
+}
+
+function readProviderFields() {
+  return {
+    api_key: $('cfgApiKey').value.trim(),
+    base_url: $('cfgBaseUrl').value.trim(),
+    model: $('cfgModel').value.trim(),
+  };
+}
+
+function applyProviderFields(providerId) {
+  const preset = PROVIDER_PRESETS[providerId] || PROVIDER_PRESETS.custom;
+  const src = providerDrafts[providerId] || providerVault[providerId] || getPresetDefaults(providerId);
+  $('cfgApiKey').value = src.api_key || '';
+  $('cfgBaseUrl').value = src.base_url || '';
+  $('cfgBaseUrl').placeholder = preset.defaultBaseUrl || 'https://…';
+  $('cfgModel').value = src.model || '';
+  $('cfgModel').placeholder = preset.defaultModel || '模型名称';
+}
+
+// 切换服务商时调用：当前视图若与磁盘值不同，暂存为该服务商的草稿
+function stashProviderDraft(providerId) {
+  const clean = providerVault[providerId] || getPresetDefaults(providerId);
+  const cur = readProviderFields();
+  const differs =
+    cur.api_key !== (clean.api_key || '') ||
+    cur.base_url !== (clean.base_url || '') ||
+    cur.model !== (clean.model || '');
+  if (differs) {
+    providerDrafts[providerId] = cur;
+  } else {
+    delete providerDrafts[providerId];
+  }
+}
+
+function captureFixedBaseline() {
+  fixedBaseline = {
     temperature: $('cfgTemperature').value,
     maxTokens: $('cfgMaxTokens').value,
     exportDir: $('cfgExportDir').value,
-  });
+    tavily: $('cfgTavilyApiKey').value,
+  };
+}
+
+// 当前完整可编辑状态（凭据视图 + 非凭据字段 + 草稿）
+function fullSettingsState() {
+  return {
+    provider: $('cfgProvider').value,
+    ...readProviderFields(),
+    temperature: $('cfgTemperature').value,
+    maxTokens: $('cfgMaxTokens').value,
+    exportDir: $('cfgExportDir').value,
+    tavily: $('cfgTavilyApiKey').value,
+    drafts: providerDrafts,
+  };
+}
+
+// 当前服务商的"干净"状态：凭据取磁盘保险库（草稿不算干净值），非凭据字段取打开/保存时的基准
+function cleanSettingsState() {
+  const provider = $('cfgProvider').value;
+  const clean = providerVault[provider] || getPresetDefaults(provider);
+  return {
+    provider,
+    api_key: clean.api_key || '',
+    base_url: clean.base_url || '',
+    model: clean.model || '',
+    temperature: fixedBaseline?.temperature ?? '',
+    maxTokens: fixedBaseline?.maxTokens ?? '',
+    exportDir: fixedBaseline?.exportDir ?? '',
+    tavily: fixedBaseline?.tavily ?? '',
+    drafts: {},
+  };
+}
+
+function isSettingsDirty() {
+  return JSON.stringify(fullSettingsState()) !== JSON.stringify(cleanSettingsState());
 }
 
 function updateSettingsDirtyState() {
   const saveBtn = $('saveSettingsBtn');
   if (!saveBtn) return;
-  const dirty = getSettingsSnapshot() !== settingsSnapshot;
-  saveBtn.disabled = !dirty;
+  saveBtn.disabled = !isSettingsDirty();
 }
 
 function openSettingsModal() {
@@ -1419,7 +1495,7 @@ function openSettingsModal() {
 }
 
 function closeSettingsModal() {
-  if (getSettingsSnapshot() !== settingsSnapshot) {
+  if (isSettingsDirty()) {
     showConfirm(
       '有未保存的修改',
       '你有未保存的配置修改，确定关闭吗？',
@@ -1467,6 +1543,61 @@ const PROVIDER_PRESETS = {
     hint: '推荐，首充 10 元可用数月，性价比高',
     apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://platform.deepseek.com/api_keys\')" style="color:var(--color-text-link)">DeepSeek 开放平台</a> 注册账号后获取 API Key',
   },
+  zhipu: {
+    requiresAuth: true,
+    defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    defaultModel: 'glm-4.6',
+    apiKeyUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
+    label: '智谱 GLM',
+    title: '使用智谱 GLM 驱动',
+    desc: '国内直连，GLM 系列模型，新用户有免费额度。API Key 和数据都存储在本地。',
+    hint: '国内直连，GLM 系列模型，新用户有免费额度',
+    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://open.bigmodel.cn/usercenter/apikeys\')" style="color:var(--color-text-link)">智谱开放平台</a> 获取 API Key',
+  },
+  moonshot: {
+    requiresAuth: true,
+    defaultBaseUrl: 'https://api.moonshot.cn/v1',
+    defaultModel: 'kimi-k2-0905-preview',
+    apiKeyUrl: 'https://platform.moonshot.cn/console/api-keys',
+    label: 'Kimi（月之暗面）',
+    title: '使用 Kimi 驱动',
+    desc: 'Kimi 系列模型，长上下文能力强。API Key 和数据都存储在本地。',
+    hint: 'Kimi 系列模型，长上下文能力强',
+    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://platform.moonshot.cn/console/api-keys\')" style="color:var(--color-text-link)">Moonshot 开放平台</a> 获取 API Key',
+  },
+  qwen: {
+    requiresAuth: true,
+    defaultBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    defaultModel: 'qwen-plus',
+    apiKeyUrl: 'https://bailian.console.aliyun.com/',
+    label: '通义千问 Qwen',
+    title: '使用通义千问 Qwen 驱动',
+    desc: '阿里云百炼，qwen 系列模型，需先开通百炼服务。API Key 和数据都存储在本地。',
+    hint: '阿里云百炼，qwen 系列模型，需先开通百炼服务',
+    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://bailian.console.aliyun.com/\')" style="color:var(--color-text-link)">阿里云百炼控制台</a> 开通服务并获取 API Key',
+  },
+  doubao: {
+    requiresAuth: true,
+    defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    defaultModel: 'doubao-pro-32k',
+    apiKeyUrl: 'https://console.volcengine.com/ark',
+    label: '豆包（火山方舟）',
+    title: '使用豆包（火山方舟）驱动',
+    desc: '火山方舟，模型名可换成推理接入点 ID（ep- 开头）。API Key 和数据都存储在本地。',
+    hint: '火山方舟，模型名可换成推理接入点 ID（ep- 开头）',
+    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://console.volcengine.com/ark\')" style="color:var(--color-text-link)">火山方舟控制台</a> 获取 API Key',
+  },
+  siliconflow: {
+    requiresAuth: true,
+    defaultBaseUrl: 'https://api.siliconflow.cn/v1',
+    defaultModel: 'deepseek-ai/DeepSeek-V3',
+    apiKeyUrl: 'https://cloud.siliconflow.cn/account/ak',
+    label: '硅基流动 SiliconFlow',
+    title: '使用硅基流动 SiliconFlow 驱动',
+    desc: '国内聚合平台，托管 DeepSeek/Qwen 等开源模型，注册送额度。API Key 和数据都存储在本地。',
+    hint: '国内聚合平台，托管 DeepSeek/Qwen 等开源模型，注册送额度',
+    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://cloud.siliconflow.cn/account/ak\')" style="color:var(--color-text-link)">硅基流动控制台</a> 获取 API Key',
+  },
   openai: {
     requiresAuth: true,
     defaultBaseUrl: 'https://api.openai.com/v1',
@@ -1477,6 +1608,39 @@ const PROVIDER_PRESETS = {
     desc: '通过 OpenAI 官方 API 调用 GPT 系列模型，兼容所有 OpenAI 兼容服务。',
     hint: '官方协议，兼容所有 OpenAI 兼容服务',
     apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://platform.openai.com/api-keys\')" style="color:var(--color-text-link)">OpenAI Platform</a> 获取 API Key',
+  },
+  gemini: {
+    requiresAuth: true,
+    defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+    defaultModel: 'gemini-2.5-flash',
+    apiKeyUrl: 'https://aistudio.google.com/apikey',
+    label: 'Google Gemini',
+    title: '使用 Google Gemini 驱动',
+    desc: 'Gemini 官方 OpenAI 兼容端点，国内使用需代理。API Key 和数据都存储在本地。',
+    hint: 'Gemini 官方 OpenAI 兼容端点，国内使用需代理',
+    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://aistudio.google.com/apikey\')" style="color:var(--color-text-link)">Google AI Studio</a> 获取 API Key',
+  },
+  xai: {
+    requiresAuth: true,
+    defaultBaseUrl: 'https://api.x.ai/v1',
+    defaultModel: 'grok-4',
+    apiKeyUrl: 'https://console.x.ai',
+    label: 'xAI Grok',
+    title: '使用 xAI Grok 驱动',
+    desc: 'Grok 系列模型，国内使用需代理。API Key 和数据都存储在本地。',
+    hint: 'Grok 系列模型，国内使用需代理',
+    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://console.x.ai\')" style="color:var(--color-text-link)">xAI Console</a> 获取 API Key',
+  },
+  openrouter: {
+    requiresAuth: true,
+    defaultBaseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'openai/gpt-4o-mini',
+    apiKeyUrl: 'https://openrouter.ai/settings/keys',
+    label: 'OpenRouter',
+    title: '使用 OpenRouter 驱动',
+    desc: '国际聚合平台，一个 Key 调用多家模型，国内使用需代理。API Key 和数据都存储在本地。',
+    hint: '国际聚合平台，一个 Key 调用多家模型，国内使用需代理',
+    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://openrouter.ai/settings/keys\')" style="color:var(--color-text-link)">OpenRouter Keys</a> 获取 API Key',
   },
   ollama: {
     requiresAuth: false,
@@ -1505,6 +1669,11 @@ const PROVIDER_PRESETS = {
 /** Provider 选择器联动：切换时更新默认值、intro 卡片、API Key 必填状态 */
 function onProviderChange() {
   const provider = $('cfgProvider').value;
+  // 切换时把"切出"服务商的未保存编辑暂存为草稿（回到该服务商时可恢复）
+  if (lastViewedProvider && lastViewedProvider !== provider) {
+    stashProviderDraft(lastViewedProvider);
+  }
+  lastViewedProvider = provider;
   const preset = PROVIDER_PRESETS[provider] || PROVIDER_PRESETS.custom;
 
   // 更新 intro 卡片
@@ -1539,24 +1708,8 @@ function onProviderChange() {
   // 更新 API Key hint
   apiKeyHint.innerHTML = preset.apiKeyHint;
 
-  // 联动填充默认 Base URL 和 Model（仅当用户未手动修改时）
-  const baseUrlInput = $('cfgBaseUrl');
-  const modelInput = $('cfgModel');
-  // 检查当前值是否为某个预设的默认值（说明用户未手动修改）
-  const isDefault = Object.values(PROVIDER_PRESETS).some(
-    (p) => p.defaultBaseUrl === baseUrlInput.value || baseUrlInput.value === '',
-  );
-  if (isDefault || !baseUrlInput.value) {
-    baseUrlInput.value = preset.defaultBaseUrl;
-    baseUrlInput.placeholder = preset.defaultBaseUrl || 'https://…';
-  }
-  const isModelDefault = Object.values(PROVIDER_PRESETS).some(
-    (p) => p.defaultModel === modelInput.value || modelInput.value === '',
-  );
-  if (isModelDefault || !modelInput.value) {
-    modelInput.value = preset.defaultModel;
-    modelInput.placeholder = preset.defaultModel || '模型名称';
-  }
+  // 按目标服务商载入各自凭据：草稿 > 磁盘保险库 > 预设默认值
+  applyProviderFields(provider);
 
   updateSettingsDirtyState();
 }
@@ -1600,16 +1753,33 @@ async function loadConfigForSettings() {
     const result = await window.api.config.get();
     if (result.success) {
       const cfg = result.data;
-      $('cfgProvider').value = cfg.llm?.provider || 'deepseek';
+      // 每服务商凭据保险库；首次升级时把顶层生效凭据种入当前服务商槽位，避免旧配置迁移丢失。
+      // 值统一 trim：脏检查用 trim 后的视图值与 vault 对比，不归一会产生幻影 dirty
+      providerVault = {};
+      for (const [id, entry] of Object.entries(cfg.llm?.providers || {})) {
+        providerVault[id] = {
+          api_key: (entry.api_key || '').trim(),
+          base_url: (entry.base_url || '').trim(),
+          model: (entry.model || '').trim(),
+        };
+      }
+      const activeProvider = cfg.llm?.provider || 'deepseek';
+      if (!providerVault[activeProvider]) {
+        providerVault[activeProvider] = {
+          api_key: (cfg.llm?.api_key || '').trim(),
+          base_url: (cfg.llm?.base_url || '').trim(),
+          model: (cfg.llm?.model || '').trim(),
+        };
+      }
+      providerDrafts = {};
+      lastViewedProvider = '';
+      $('cfgProvider').value = activeProvider;
       onProviderChange();
-      $('cfgBaseUrl').value = cfg.llm?.base_url || 'https://api.deepseek.com';
-      $('cfgApiKey').value = cfg.llm?.api_key || '';
-      $('cfgModel').value = cfg.llm?.model || 'deepseek-chat';
       $('cfgTemperature').value = cfg.llm?.temperature ?? 0.7;
       $('cfgMaxTokens').value = cfg.llm?.max_tokens ?? 8000;
       $('cfgExportDir').value = cfg.app?.export_dir || '';
       $('cfgTavilyApiKey').value = cfg.tavily?.api_key || '';
-      settingsSnapshot = getSettingsSnapshot();
+      captureFixedBaseline();
       updateSettingsDirtyState();
     }
   } catch (e) {
@@ -1669,16 +1839,21 @@ async function testLLMConnection() {
 }
 
 async function saveSettings() {
+  const provider = $('cfgProvider').value;
   const apiKey = $('cfgApiKey').value.trim();
   const exportDir = $('cfgExportDir').value.trim();
+  // 当前视图保存进该服务商槽位；顶层字段保持"当前生效服务商"镜像（llm.ts / 测试连接 / 环境变量链路不变）
+  delete providerDrafts[provider];
+  const vaultUpdate = { ...providerVault, [provider]: readProviderFields() };
   const updates = {
     llm: {
-      provider: $('cfgProvider').value,
+      provider,
       base_url: $('cfgBaseUrl').value.trim(),
       api_key: apiKey,
       model: $('cfgModel').value.trim(),
       temperature: parseFloat($('cfgTemperature').value) || 0.7,
       max_tokens: parseInt($('cfgMaxTokens').value) || 8000,
+      providers: vaultUpdate,
     },
     app: { export_dir: exportDir || null },
     tavily: {
@@ -1688,11 +1863,11 @@ async function saveSettings() {
   try {
     const result = await window.api.config.update(updates);
     if (result.success) {
-      const provider = $('cfgProvider').value;
+      providerVault = vaultUpdate;
       const preset = PROVIDER_PRESETS[provider] || PROVIDER_PRESETS.custom;
       state.hasLLMConfig = preset.requiresAuth ? !!apiKey : true;
       updateConfigWarning();
-      settingsSnapshot = getSettingsSnapshot();
+      captureFixedBaseline();
       updateSettingsDirtyState();
       toast('配置已保存', 'success');
       closeSettingsModal();

@@ -76,6 +76,15 @@ describe('getProviderPreset', () => {
     expect(preset.defaultModel).toBe('');
   });
 
+  it('返回 zhipu 预设（新增国内服务商代表）', () => {
+    const preset = getProviderPreset('zhipu');
+    expect(preset.label).toBe('智谱 GLM');
+    expect(preset.requiresAuth).toBe(true);
+    expect(preset.defaultBaseUrl).toBe('https://open.bigmodel.cn/api/paas/v4');
+    expect(preset.defaultModel).toBe('glm-4.6');
+    expect(preset.apiKeyUrl).toBeDefined();
+  });
+
   it('未知 provider 返回 custom 预设作为 fallback', () => {
     const preset = getProviderPreset('nonexistent');
     expect(preset.label).toBe('自定义');
@@ -87,7 +96,20 @@ describe('getProviderPreset', () => {
 // ============================================================================
 
 describe('isValidProvider', () => {
-  const validProviders: ProviderType[] = ['deepseek', 'openai', 'ollama', 'custom'];
+  const validProviders: ProviderType[] = [
+    'deepseek',
+    'zhipu',
+    'moonshot',
+    'qwen',
+    'doubao',
+    'siliconflow',
+    'openai',
+    'gemini',
+    'xai',
+    'openrouter',
+    'ollama',
+    'custom',
+  ];
 
   it.each(validProviders)('"%s" 是合法 provider', (provider) => {
     expect(isValidProvider(provider)).toBe(true);
@@ -107,8 +129,8 @@ describe('isValidProvider', () => {
 // ============================================================================
 
 describe('PROVIDER_PRESETS 注册表不变式', () => {
-  it('包含 4 种 provider', () => {
-    expect(Object.keys(PROVIDER_PRESETS)).toHaveLength(4);
+  it('包含 12 种 provider', () => {
+    expect(Object.keys(PROVIDER_PRESETS)).toHaveLength(12);
   });
 
   it('所有预设都有 label 字段', () => {
@@ -147,10 +169,21 @@ describe('PROVIDER_PRESETS 注册表不变式', () => {
     }
   });
 
-  it('deepseek 和 openai 有 apiKeyUrl，ollama 和 custom 没有', () => {
-    expect(PROVIDER_PRESETS.deepseek.apiKeyUrl).toBeDefined();
-    expect(PROVIDER_PRESETS.openai.apiKeyUrl).toBeDefined();
-    expect(PROVIDER_PRESETS.ollama.apiKeyUrl).toBeUndefined();
-    expect(PROVIDER_PRESETS.custom.apiKeyUrl).toBeUndefined();
+  it('除 ollama/custom 外都有 apiKeyUrl', () => {
+    for (const [key, preset] of Object.entries(PROVIDER_PRESETS)) {
+      if (key === 'ollama' || key === 'custom') {
+        expect(preset.apiKeyUrl).toBeUndefined();
+      } else {
+        expect(preset.apiKeyUrl).toBeDefined();
+      }
+    }
+  });
+
+  it('所有 defaultBaseUrl 为合法 http(s) URL 或空字符串（custom）', () => {
+    for (const preset of Object.values(PROVIDER_PRESETS)) {
+      if (preset.defaultBaseUrl === '') continue;
+      expect(preset.defaultBaseUrl.startsWith('http')).toBe(true);
+      expect(() => new URL(preset.defaultBaseUrl)).not.toThrow();
+    }
   });
 });

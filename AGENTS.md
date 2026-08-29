@@ -115,7 +115,8 @@
 ```
 
 ### 配置文件 Schema（config.yaml，Zod 验证）
-- `llm.provider`: `deepseek` | `openai` | `ollama` | `custom`（默认 `deepseek`）
+- `llm.provider`: `deepseek` | `zhipu` | `moonshot` | `qwen` | `doubao` | `siliconflow` | `openai` | `gemini` | `xai` | `openrouter` | `ollama` | `custom`（默认 `deepseek`；预设注册表在 `src/services/providers.ts`，UI 镜像表在 `renderer/ui.js` PROVIDER_PRESETS，两处需同步维护）
+- `llm.providers`: **每服务商独立凭据 vault**（record：provider id → `{api_key, base_url, model}`，schema 不锁键名）。**镜像不变式**：顶层 `llm.api_key/base_url/model` 始终 = 当前生效服务商的值（设置保存时由 renderer 同步写入），`llm.ts`/`config:testConnection`/环境变量覆盖只读顶层字段、不做 vault 解析。设置 UI 切换服务商时按 `草稿 > vault > 预设默认值` 换装各自凭据（`renderer/ui.js` 的 providerVault/providerDrafts，未保存编辑暂存为草稿）；首次升级时 renderer 把顶层凭据种入当前服务商槽位防丢失
 - `llm.api_key` / `llm.base_url` / `llm.model` / `llm.temperature`(0.7) / `llm.max_tokens`(8000)
 - `llm.context_window`(256000) / `llm.context_reserve_ratio`(0.25)：上下文窗口 token 数与预留比例，历史消息预算 = context_window × (1 - context_reserve_ratio)
 - `app.theme`(`auto`) / `app.last_project_id`(null) / `app.window_size`(1200x800)
@@ -215,7 +216,7 @@
 ### 设计拆解系统（Design Breakdown）
 - **定位**：Agent 系统性引导用户完整拆解游戏设计，保证维度覆盖完整。详见 [docs/DESIGN-BREAKDOWN.md](docs/DESIGN-BREAKDOWN.md)
 - **核心原则**：设计树是文档的"骨架视图"，不独立存储（单一数据源原则）；覆盖度是文档的投影，永不脱节
-- **维度骨架**：`src/config/design-framework.yaml`（6 固定基线维度 + 5 品类扩展 roguelike/mmo/card/strategy/casual）；Zod schema 验证
+- **维度骨架**：`src/config/design-framework.yaml`（6 固定基线维度 + 5 品类扩展 roguelike/mmo/card/strategy/casual）；Zod schema 验证；core_gameplay 含 must_answer 的 `unique_hook` 问题（Unique Hook 删除测试："删掉它游戏还成立吗"，2026-08-29 加入——存量文档该项会显示未答，属预期行为）
 - **parseDesignCoverage()**：纯函数，输入文档内容 + 框架 → 输出覆盖度报告。章节标题归一化匹配（带编号/不带编号）；2-gram 模糊匹配子章节到 key_question；未识别章节降级为"未分类"；充分性初判（<30 字 vague，≥30 字 sufficient）
 - **parseMultiDocCoverage()**：跨文档聚合版本，输入 `MultiDocInput[]`（id+title+content）→ 聚合所有文档章节后统一分析。`DocSection` 带 `docId`/`docTitle` 来源标注；同维度多文档命中全部保留（不去重，重复本身是冗余信号）；输出 `sections_by_doc` 按文档分组便于前端展示来源
 - **analyze_coverage 工具**：READ_ONLY_TOOLS。`doc_id`（单文档）或 `project_id`（项目级聚合，二选一）+ 可选 `exclude_doc_ids`（临时排除废弃草稿/笔记，不持久化）+ 可选 `genre`/`project_description`。Agent 据此引导用户补全缺失维度和未答必答问题
@@ -313,7 +314,7 @@
 - 图标：lucide，`data-lucide` 属性统一渲染
 - 模态框：`.modal-overlay` + `.modal-container`，支持点击遮罩 / Esc 关闭
 - 消息提示：统一 `toast()`
-- 主题：仅暗色，背景 `#0B0E14`
+- 主题：仅暗色（Draft Desk 暖棕画布 `#1A1510` + 黄铜强调 `#D4A853`，详见 docs/UI-UX-DESIGN.md §9 裁决）；**界面禁止终端符号装饰（`//`、`$`）**；等宽字体仅用于代码块/斜杠命令/数值等技术标识，UI 文案一律 `--font-body`；reasoning-card 低饱和冷灰蓝是单强调色铁律的唯一显式例外（2026-08-29 裁决）
 - 窗口：无边框，自定义标题栏
 
 ### 初始化顺序（强制）

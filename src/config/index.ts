@@ -7,7 +7,22 @@ const ConfigSchema = z
   .object({
     llm: z
       .object({
-        provider: z.enum(['deepseek', 'openai', 'ollama', 'custom']).default('deepseek'),
+        provider: z
+          .enum([
+            'deepseek',
+            'zhipu',
+            'moonshot',
+            'qwen',
+            'doubao',
+            'siliconflow',
+            'openai',
+            'gemini',
+            'xai',
+            'openrouter',
+            'ollama',
+            'custom',
+          ])
+          .default('deepseek'),
         api_key: z.string().default(''),
         base_url: z.string().default('https://api.deepseek.com'),
         model: z.string().default('deepseek-chat'),
@@ -17,6 +32,17 @@ const ConfigSchema = z
         context_window: z.number().int().positive().default(256000),
         // 预留给输出与动态注入（附件文档/当前文档/工具结果缓存）的比例，输入历史消息预算 = context_window * (1 - ratio)
         context_reserve_ratio: z.number().min(0.1).max(0.8).default(0.25),
+        // 每服务商独立凭据 vault：键为 provider id。顶层 api_key/base_url/model 始终镜像"当前生效服务商"的值，
+        // llm.ts / testConnection / 环境变量覆盖链路只读顶层字段，不做 vault 解析。
+        providers: z
+          .record(
+            z.object({
+              api_key: z.string().default(''),
+              base_url: z.string().default(''),
+              model: z.string().default(''),
+            }),
+          )
+          .default({}),
       })
       .default({}),
     app: z
@@ -54,6 +80,7 @@ const ConfigSchema = z
   .default({});
 
 export type Config = z.infer<typeof ConfigSchema>;
+export { ConfigSchema };
 
 let configInstance: Config | null = null;
 let dataPath: string = '';
