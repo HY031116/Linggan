@@ -1,0 +1,18 @@
+# 统一换行符：仓库规范存储为 LF，所有平台签出也保持 LF
+# 原因：prettier 配置 endOfLine: lf；Windows CI 全新 clone 若按 autocrlf=true
+# 签出为 CRLF，会导致 prettier 对每一行报 `Delete ␍` 误报
+* text=auto eol=lf
+
+# 明确的二进制文件（防止任何换行符转换）
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.exe binary
+*.dll binary
+*.7z binary
+*.zip binary
+*.node binary
+*.wasm binary
