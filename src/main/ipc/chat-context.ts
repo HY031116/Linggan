@@ -13,7 +13,8 @@ import { buildConstraintsContext } from '../../services/doc-summary.js';
 import { buildHardKeySettingsContext } from '../../services/key-settings.js';
 import { buildMemoryContext } from '../../services/memory.js';
 import { logger } from '../../utils/logger.js';
-import { resolveForConversation } from '../../agents/skills/skill-registry.js';
+import { resolveConversationSkillContext } from '../../agents/skills/skill-registry.js';
+import type { Skill } from '../../agents/skills/skill-types.js';
 import { getConfig } from '../../config/index.js';
 
 /**
@@ -293,11 +294,13 @@ export const buildContextMessages = (
   // 策略：根据挂接 skills 总正文字数自动选择
   // - 总正文 ≤ LAZY_LOAD_THRESHOLD：直接注入正文（原 B1 改造前行为）
   // - 总正文 > LAZY_LOAD_THRESHOLD：懒加载（只注入目录，Agent 用 use_skill 读取）
-  const allSkills = resolveForConversation();
-  if (allSkills.length > 0) {
-    const activeIdSet = new Set(conv.activeSkillIds);
-    const activeSkills = allSkills.filter((s) => activeIdSet.has(s.id));
-    const recommendableSkills = allSkills.filter((s) => !activeIdSet.has(s.id));
+  const { active: activeSkills, recommendable: recommendableSkills } =
+    resolveConversationSkillContext(conv.conversationId, conv.activeSkillIds);
+  if (activeSkills.length > 0 || recommendableSkills.length > 0) {
+    const catalogLine = (status: '已挂接' | '可推荐', s: Skill): string => {
+      const sourceLabel = s.source === 'third-party' ? 'third-party' : 'user-created';
+      return `[${status}] ${s.id} | ${s.name} | ${sourceLabel} | ${s.description}`;
+    };
     const totalActiveContentLength = activeSkills.reduce((sum, s) => sum + s.content.length, 0);
 
     if (totalActiveContentLength <= LAZY_LOAD_THRESHOLD && activeSkills.length > 0) {
@@ -313,21 +316,15 @@ export const buildContextMessages = (
       }
       // 可推荐 skill 仍以目录形式注入（S2 修复：格式与懒加载模式保持一致）
       if (recommendableSkills.length > 0) {
-        const catalog = recommendableSkills
-          .map((s) => {
-            const sourceLabel = s.source === 'third-party' ? 'third-party' : 'user-created';
-            return `[可推荐] ${s.id} | ${s.name} | ${sourceLabel} | ${s.description}`;
-          })
-          .join('\n');
+        const catalog = recommendableSkills.map((s) => catalogLine('可推荐', s)).join('\n');
         contextAdditions += `\n\n以下技能可能对当前对话有帮助，你可以使用 use_skill 工具读取其完整内容：\n${catalog}`;
       }
     } else {
-      // 懒加载模式（多量 skills 更优）
-      const lines = allSkills.map((s) => {
-        const status = activeIdSet.has(s.id) ? '已挂接' : '可推荐';
-        const sourceLabel = s.source === 'third-party' ? 'third-party' : 'user-created';
-        return `[${status}] ${s.id} | ${s.name} | ${sourceLabel} | ${s.description}`;
-      });
+      // 懒加载模式（多量 skills 更优）；已挂接排前、可推荐排后
+      const lines = [
+        ...activeSkills.map((s) => catalogLine('已挂接', s)),
+        ...recommendableSkills.map((s) => catalogLine('可推荐', s)),
+      ];
       contextAdditions +=
         '\n\n# 可用技能目录\n\n以下技能可供使用。如果某个技能与当前任务相关，请使用 use_skill 工具读取其完整内容（完整正文会作为工具结果返回，仅对当前轮次生效）。已挂接的技能表示用户希望你优先考虑，但 Agent 仍需主动调用 use_skill 获取详细指导：\n' +
         lines.join('\n');

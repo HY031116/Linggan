@@ -5,5 +5,10 @@
  * 仅创建空目录，不预扫描（惰性扫描模式）。
  */
 export { initSkillRegistry } from './skill-registry.js';
-export { resolveForConversation, listSkills, getSkillContent } from './skill-registry.js';
+export {
+  resolveForConversation,
+  resolveConversationSkillContext,
+  listSkills,
+  getSkillContent,
+} from './skill-registry.js';
 export type { Skill, SkillMeta, SkillSource } from './skill-types.js';

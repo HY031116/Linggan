@@ -155,6 +155,7 @@ import {
   getConversationSkillIds,
   getDefaultAttachedSkillIds,
   resolveForConversation,
+  resolveConversationSkillContext,
   registerConvStateUpdater,
   initSkillRegistry,
 } from '../src/agents/skills/skill-registry.js';
@@ -759,5 +760,83 @@ describe('initSkillRegistry', () => {
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+});
+
+// ============================================================================
+// resolveConversationSkillContext — 挂接组 + 可推荐组组合解析
+//
+// 历史 bug（a29d448）：chat-context 用无参 resolveForConversation() 当「全量技能池」，
+// 无参语义 = 只返回默认挂接集 → 对话级挂接的技能从未注入。本组锁定组合语义：
+// 挂接与否由对话挂接集决定，与是否默认挂接无关。
+// ============================================================================
+
+describe('resolveConversationSkillContext', () => {
+  /** 构造 scanSkills 返回的 meta（仅需 id 参与组合逻辑） */
+  const meta = (id: string) => ({
+    id,
+    name: `Skill ${id}`,
+    description: `${id} 描述`,
+    containsScripts: false,
+    defaultAttached: false,
+    fileMtime: 0,
+    updatedAt: 0,
+  });
+
+  it('对话级挂接但非默认挂接的技能 → 进入 active 组（核心回归场景）', () => {
+    stubLoadSkillContent([
+      { id: 'conv-skill', name: 'Conv', description: '对话挂接', content: '对话挂接的正文' },
+    ]);
+    mocks.scanSkillsImpl = () => [meta('conv-skill')];
+
+    const { active, recommendable } = resolveConversationSkillContext('conv-1', ['conv-skill']);
+
+    expect(active.map((s) => s.id)).toEqual(['conv-skill']);
+    expect(active[0].content).toBe('对话挂接的正文');
+    expect(recommendable).toEqual([]);
+  });
+
+  it('未挂接技能 → 进入 recommendable 组（完整正文，供目录行取 source 标注）', () => {
+    stubLoadSkillContent([
+      { id: 'other', name: 'Other', description: '未挂接', content: 'other 正文' },
+    ]);
+    mocks.scanSkillsImpl = () => [meta('other')];
+
+    const { active, recommendable } = resolveConversationSkillContext('conv-1', []);
+
+    expect(active).toEqual([]);
+    expect(recommendable.map((s) => s.id)).toEqual(['other']);
+  });
+
+  it('activeSkillIds 为空数组时挂接组兜底查 conversation_skills 表', () => {
+    stubLoadSkillContent([{ id: 'db-mounted', name: 'DB', description: 'D', content: 'db 正文' }]);
+    mocks.convSkills.set('conv-1', new Set(['db-mounted']));
+    mocks.scanSkillsImpl = () => [];
+
+    const { active, recommendable } = resolveConversationSkillContext('conv-1', []);
+
+    expect(active.map((s) => s.id)).toEqual(['db-mounted']);
+    expect(recommendable).toEqual([]);
+  });
+
+  it('挂接集中文件已删除的 id 也不出现在 recommendable（排除集取并集）', () => {
+    // 'deleted' 磁盘上已不存在：loadSkillContent 返回 null、scanSkills 也不返回它，
+    // 但仍需从挂接集排除，防止其残留在可推荐目录
+    stubLoadSkillContent([{ id: 'kept', name: 'K', description: 'D', content: 'kept 正文' }]);
+    mocks.scanSkillsImpl = () => [meta('kept')];
+
+    const { active, recommendable } = resolveConversationSkillContext('conv-1', ['deleted']);
+
+    expect(active).toEqual([]);
+    expect(recommendable.map((s) => s.id)).toEqual(['kept']);
+  });
+
+  it('recommendable 中内容加载失败（扫描后文件被删）→ 跳过该 skill', () => {
+    mocks.scanSkillsImpl = () => [meta('ghost')];
+    mocks.loadSkillContentImpl = () => null;
+
+    const { recommendable } = resolveConversationSkillContext('conv-1', []);
+
+    expect(recommendable).toEqual([]);
   });
 });

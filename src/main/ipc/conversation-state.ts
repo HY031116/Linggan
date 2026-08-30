@@ -9,6 +9,7 @@ import type { GuideState } from '../../agents/gdd-generator.js';
 import {
   registerConvStateUpdater,
   getDefaultAttachedSkillIds,
+  getConversationSkillIds,
 } from '../../agents/skills/skill-registry.js';
 
 type GuideMode = 'none' | 'guide';
@@ -99,6 +100,10 @@ export const getOrCreateConvState = (
     return existing;
   }
 
+  // 恢复已有对话时以 DB 挂接集为准（跨重启保留用户手动挂接的技能）；
+  // 无挂接记录时播种默认挂接集，保持新建对话的初始挂接语义
+  const mountedSkillIds = getConversationSkillIds(convData.conversation.id);
+
   const state: ConversationState = {
     messages: convData.messages.length > 0 ? [systemPrompt, ...convData.messages] : [systemPrompt],
     guideState: null,
@@ -112,7 +117,7 @@ export const getOrCreateConvState = (
     lastCreatedDocId: null,
     lastUpdatedDocIds: [],
     recentToolResults: [],
-    activeSkillIds: getDefaultAttachedSkillIds(),
+    activeSkillIds: mountedSkillIds.length > 0 ? mountedSkillIds : getDefaultAttachedSkillIds(),
   };
   conversations.set(convData.conversation.id, state);
   return state;

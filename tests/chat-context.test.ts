@@ -20,10 +20,10 @@ vi.mock('../src/config/index.js', () => ({
   getConfig: () => mockGetConfig(),
 }));
 
-// Mock skill-registry（避免 resolveForConversation 访问未初始化的 DB）
-const mockResolveForConversation = vi.fn(() => []);
+// Mock skill-registry（chat-context 通过 resolveConversationSkillContext 获取挂接/可推荐两组技能）
+const mockResolveSkillContext = vi.fn(() => ({ active: [], recommendable: [] }));
 vi.mock('../src/agents/skills/skill-registry.js', () => ({
-  resolveForConversation: (...args: unknown[]) => mockResolveForConversation(...args),
+  resolveConversationSkillContext: (...args: unknown[]) => mockResolveSkillContext(...args),
   registerConvStateUpdater: vi.fn(),
   getDefaultAttachedSkillIds: vi.fn(() => []),
 }));
@@ -81,8 +81,8 @@ beforeEach(() => {
   mockGetConfig.mockReturnValue({
     llm: { context_window: 200, context_reserve_ratio: 0.3 },
   });
-  // 默认 resolveForConversation 返回空数组（无 skill 注入）
-  mockResolveForConversation.mockReturnValue([]);
+  // 默认无 skill 注入：挂接组与可推荐组均为空
+  mockResolveSkillContext.mockReturnValue({ active: [], recommendable: [] });
 });
 
 describe('buildContextMessages — 基础', () => {
@@ -418,6 +418,7 @@ describe('buildContextMessages — 无 system 退化分支', () => {
 
 // ============================================================================
 // Skills 注入（B1 自适应策略）
+// - 解析层 resolveConversationSkillContext 返回挂接组（active）+ 可推荐组（recommendable）
 // - 总正文 ≤ 4000 字：直接注入正文（少量 skills 更省 token）
 // - 总正文 > 4000 字：懒加载（只注入目录，Agent 用 use_skill 读取）
 // 测量依据：scripts/measure-b1-tokens.ts
@@ -438,9 +439,10 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
   it('J1: 少量 skills（总正文 ≤ 4000 字）直接注入正文', () => {
     // 1 个 skill，正文 1000 字 ≤ 4000 → 直接注入
-    mockResolveForConversation.mockReturnValue([
-      makeSkill('roguelike', 'Roguelike', 'Roguelike 详细正文内容'),
-    ]);
+    mockResolveSkillContext.mockReturnValue({
+      active: [makeSkill('roguelike', 'Roguelike', 'Roguelike 详细正文内容')],
+      recommendable: [],
+    });
 
     const conv = makeConv({
       activeSkillIds: ['roguelike'],
@@ -458,13 +460,16 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
   it('J2: 多量 skills（总正文 > 4000 字）走懒加载目录模式', () => {
     // 5 个 skill，每个 1000 字 = 5000 字 > 4000 → 懒加载
-    mockResolveForConversation.mockReturnValue([
-      makeSkill('s1', '技能1', 'A'.repeat(1000)),
-      makeSkill('s2', '技能2', 'B'.repeat(1000)),
-      makeSkill('s3', '技能3', 'C'.repeat(1000)),
-      makeSkill('s4', '技能4', 'D'.repeat(1000)),
-      makeSkill('s5', '技能5', 'E'.repeat(1000)),
-    ]);
+    mockResolveSkillContext.mockReturnValue({
+      active: [
+        makeSkill('s1', '技能1', 'A'.repeat(1000)),
+        makeSkill('s2', '技能2', 'B'.repeat(1000)),
+        makeSkill('s3', '技能3', 'C'.repeat(1000)),
+        makeSkill('s4', '技能4', 'D'.repeat(1000)),
+        makeSkill('s5', '技能5', 'E'.repeat(1000)),
+      ],
+      recommendable: [],
+    });
 
     const conv = makeConv({
       activeSkillIds: ['s1', 's2', 's3', 's4', 's5'],
@@ -483,14 +488,16 @@ describe('buildContextMessages — Skills 自适应注入', () => {
   it('J3: 懒加载模式下挂接 skill 标注 [已挂接]，未挂接标注 [可推荐]', () => {
     // 6 个 skill 每个 1000 字，前 5 个 active = 5000 字 > 4000 → 走懒加载
     // 第 6 个 skill 不挂接，用于验证 [可推荐] 标注
-    mockResolveForConversation.mockReturnValue([
-      makeSkill('s1', '技能1', 'A'.repeat(1000)),
-      makeSkill('s2', '技能2', 'B'.repeat(1000)),
-      makeSkill('s3', '技能3', 'C'.repeat(1000)),
-      makeSkill('s4', '技能4', 'D'.repeat(1000)),
-      makeSkill('s5', '技能5', 'E'.repeat(1000)),
-      makeSkill('s6', '技能6', 'F'.repeat(1000)),
-    ]);
+    mockResolveSkillContext.mockReturnValue({
+      active: [
+        makeSkill('s1', '技能1', 'A'.repeat(1000)),
+        makeSkill('s2', '技能2', 'B'.repeat(1000)),
+        makeSkill('s3', '技能3', 'C'.repeat(1000)),
+        makeSkill('s4', '技能4', 'D'.repeat(1000)),
+        makeSkill('s5', '技能5', 'E'.repeat(1000)),
+      ],
+      recommendable: [makeSkill('s6', '技能6', 'F'.repeat(1000))],
+    });
 
     const conv = makeConv({
       activeSkillIds: ['s1', 's2', 's3', 's4', 's5'], // s1-s5 已挂接，s6 未挂接
@@ -506,13 +513,12 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
   it('J4: 直接注入模式下可推荐 skill 仍以目录形式附加（含 sourceLabel）', () => {
     // 1 个挂接 skill（1000 字）+ 1 个第三方可推荐 skill
-    mockResolveForConversation.mockReturnValue([
-      makeSkill('active1', '挂接技能', 'A'.repeat(1000)),
-      {
-        ...makeSkill('rec1', '推荐技能', 'B'.repeat(1000)),
-        source: 'third-party' as const,
-      },
-    ]);
+    mockResolveSkillContext.mockReturnValue({
+      active: [makeSkill('active1', '挂接技能', 'A'.repeat(1000))],
+      recommendable: [
+        { ...makeSkill('rec1', '推荐技能', 'B'.repeat(1000)), source: 'third-party' as const },
+      ],
+    });
 
     const conv = makeConv({
       activeSkillIds: ['active1'], // 只挂接 active1
@@ -530,7 +536,10 @@ describe('buildContextMessages — Skills 自适应注入', () => {
   });
 
   it('J5: 无挂接 skills 但有可推荐 skills 时仍以目录形式注入', () => {
-    mockResolveForConversation.mockReturnValue([makeSkill('rec1', '推荐技能', 'B'.repeat(1000))]);
+    mockResolveSkillContext.mockReturnValue({
+      active: [],
+      recommendable: [makeSkill('rec1', '推荐技能', 'B'.repeat(1000))],
+    });
 
     const conv = makeConv({ activeSkillIds: [], recentToolResults: [] });
     const result = buildContextMessages(conv, 'proj_test', undefined);
@@ -543,8 +552,8 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
   it('J5b: 完全无 skills 时不注入任何 skills 相关内容', () => {
     // S1 修复：原 J5 测试名与断言矛盾，真实意图被丢失
-    // 补充：完全无 skills 时（allSkills.length === 0）不进入任何分支
-    mockResolveForConversation.mockReturnValue([]);
+    // 补充：挂接组与可推荐组均为空时不进入任何分支
+    mockResolveSkillContext.mockReturnValue({ active: [], recommendable: [] });
 
     const conv = makeConv({ activeSkillIds: [], recentToolResults: [] });
     const result = buildContextMessages(conv, 'proj_test', undefined);
@@ -555,12 +564,15 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
   it('J6: 阈值边界——总正文恰好 4000 字走直接注入', () => {
     // 4 个 skill × 1000 字 = 4000 字 = 阈值，应走直接注入（≤ 判断）
-    mockResolveForConversation.mockReturnValue([
-      makeSkill('s1', '技能1', 'A'.repeat(1000)),
-      makeSkill('s2', '技能2', 'B'.repeat(1000)),
-      makeSkill('s3', '技能3', 'C'.repeat(1000)),
-      makeSkill('s4', '技能4', 'D'.repeat(1000)),
-    ]);
+    mockResolveSkillContext.mockReturnValue({
+      active: [
+        makeSkill('s1', '技能1', 'A'.repeat(1000)),
+        makeSkill('s2', '技能2', 'B'.repeat(1000)),
+        makeSkill('s3', '技能3', 'C'.repeat(1000)),
+        makeSkill('s4', '技能4', 'D'.repeat(1000)),
+      ],
+      recommendable: [],
+    });
 
     const conv = makeConv({
       activeSkillIds: ['s1', 's2', 's3', 's4'],
@@ -576,13 +588,16 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
   it('J6b: 阈值边界——5 个 skill × 800 字 = 4000 字走直接注入', () => {
     // B1 建议：覆盖不同 skill 数量 × 不同单量的组合
-    mockResolveForConversation.mockReturnValue([
-      makeSkill('s1', '技能1', 'A'.repeat(800)),
-      makeSkill('s2', '技能2', 'B'.repeat(800)),
-      makeSkill('s3', '技能3', 'C'.repeat(800)),
-      makeSkill('s4', '技能4', 'D'.repeat(800)),
-      makeSkill('s5', '技能5', 'E'.repeat(800)),
-    ]);
+    mockResolveSkillContext.mockReturnValue({
+      active: [
+        makeSkill('s1', '技能1', 'A'.repeat(800)),
+        makeSkill('s2', '技能2', 'B'.repeat(800)),
+        makeSkill('s3', '技能3', 'C'.repeat(800)),
+        makeSkill('s4', '技能4', 'D'.repeat(800)),
+        makeSkill('s5', '技能5', 'E'.repeat(800)),
+      ],
+      recommendable: [],
+    });
 
     const conv = makeConv({
       activeSkillIds: ['s1', 's2', 's3', 's4', 's5'],
@@ -601,7 +616,10 @@ describe('buildContextMessages — Skills 自适应注入', () => {
     // 用户挂接 1 个 3000 字 skill，总量 3000 ≤ 4000 走直接注入
     // 原行为会截断到 2000 字静默丢失 1000 字——修复后应完整注入
     const longContent = '详细内容'.repeat(750); // 3000 字
-    mockResolveForConversation.mockReturnValue([makeSkill('long1', '长技能', longContent)]);
+    mockResolveSkillContext.mockReturnValue({
+      active: [makeSkill('long1', '长技能', longContent)],
+      recommendable: [],
+    });
 
     const conv = makeConv({
       activeSkillIds: ['long1'],
@@ -619,12 +637,12 @@ describe('buildContextMessages — Skills 自适应注入', () => {
   });
 
   it('J7: 第三方 skill 在直接注入模式下标注 source', () => {
-    mockResolveForConversation.mockReturnValue([
-      {
-        ...makeSkill('external', 'External', 'E'.repeat(1000)),
-        source: 'third-party' as const,
-      },
-    ]);
+    mockResolveSkillContext.mockReturnValue({
+      active: [
+        { ...makeSkill('external', 'External', 'E'.repeat(1000)), source: 'third-party' as const },
+      ],
+      recommendable: [],
+    });
 
     const conv = makeConv({
       activeSkillIds: ['external'],
@@ -633,5 +651,53 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
     const result = buildContextMessages(conv, 'proj_test', undefined);
     expect(result[0].content).toContain('source="third-party"');
+  });
+});
+
+// ============================================================================
+// 技能解析调用契约（回归保护）
+//
+// 历史 bug（a29d448 引入）：chat-context 用无参 resolveForConversation() 取技能池，
+// 无参语义 = 只返回「默认挂接集」，导致对话技能对话框手动挂载的技能从未注入
+// system prompt，Agent 回答「可用技能目录为空」。单元测试因 mock 掉了解析层而全绿。
+// R1 锁定调用参数（防止再次退化为无参/漏参调用），R2 锁定挂接组消费。
+// ============================================================================
+
+describe('buildContextMessages — 技能解析调用契约', () => {
+  const makeSkill = (id: string, name: string, content: string) => ({
+    id,
+    name,
+    description: `${name} 描述`,
+    content,
+    source: 'user-created' as const,
+    containsScripts: false,
+    defaultAttached: false,
+    fileMtime: 0,
+    updatedAt: 0,
+  });
+
+  it('R1: 必须把 conversationId + activeSkillIds 传给解析层', () => {
+    mockResolveSkillContext.mockReturnValue({
+      active: [makeSkill('mounted', '挂接技能', 'M 内容')],
+      recommendable: [],
+    });
+
+    const conv = makeConv({ activeSkillIds: ['mounted'] });
+    buildContextMessages(conv, 'proj_test', undefined);
+
+    expect(mockResolveSkillContext).toHaveBeenCalledWith('conv_test', ['mounted']);
+  });
+
+  it('R2: 对话级挂接（非默认挂接）的技能正文必须注入 system prompt', () => {
+    mockResolveSkillContext.mockReturnValue({
+      active: [makeSkill('conv-only', '对话挂接技能', '对话挂接技能的独有正文')],
+      recommendable: [],
+    });
+
+    const conv = makeConv({ activeSkillIds: ['conv-only'] });
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    expect(result[0].content).toContain('参考技能');
+    expect(result[0].content).toContain('对话挂接技能的独有正文');
   });
 });

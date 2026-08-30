@@ -4,6 +4,7 @@
  * 职责：
  * - 管理默认挂接集（新对话自动挂接的 skill）
  * - resolveForConversation：返回对话级 active skill 的完整内容
+ * - resolveConversationSkillContext：返回挂接组 + 可推荐组（上下文注入用）
  * - getContent：获取单个 skill 正文用于注入
  */
 import type { Skill, SkillMeta } from './skill-types.js';
@@ -145,6 +146,29 @@ export const resolveForConversation = (
 /** 获取单个 skill 完整内容 */
 export const getSkillContent = (skillId: string): Skill | null => {
   return loadSkillContent(skillId);
+};
+
+/**
+ * 解析对话技能上下文：挂接组（active）+ 可推荐组（recommendable）
+ *
+ * 挂接组必须按对话挂接集解析（activeSkillIds 优先，兜底查 conversation_skills 表），
+ * 不能退化为无参 resolveForConversation()——那只返回默认挂接集，对话级挂接会全部丢失。
+ * 可推荐组 = 全量技能减去挂接集，加载完整正文（目录行需要 source 标注，SkillMeta 上没有）。
+ */
+export const resolveConversationSkillContext = (
+  conversationId: string,
+  activeSkillIds: string[],
+): { active: Skill[]; recommendable: Skill[] } => {
+  const active = resolveForConversation(conversationId, activeSkillIds);
+  // 排除集取并集：activeSkillIds 中文件已删除的 id 虽解析不出正文，也不应出现在可推荐目录
+  const activeIds = new Set([...activeSkillIds, ...active.map((s) => s.id)]);
+  const recommendable: Skill[] = [];
+  for (const meta of scanSkills()) {
+    if (activeIds.has(meta.id)) continue;
+    const skill = loadSkillContent(meta.id);
+    if (skill) recommendable.push(skill);
+  }
+  return { active, recommendable };
 };
 
 /** 创建新 skill */

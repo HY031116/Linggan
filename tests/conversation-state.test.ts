@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock 数据库服务：getOrCreateConversationById 透传 id 和 projectId
 let autoCounter = 0;
@@ -37,10 +37,13 @@ vi.mock('../src/utils/logger.js', () => ({
   },
 }));
 
-// Mock skill-registry 避免 DB 查询
+// Mock skill-registry 避免 DB 查询（句柄导出以便按用例重编程）
+const mockGetConversationSkillIds = vi.fn(() => [] as string[]);
+const mockGetDefaultAttachedSkillIds = vi.fn(() => [] as string[]);
 vi.mock('../src/agents/skills/skill-registry.js', () => ({
   registerConvStateUpdater: vi.fn(),
-  getDefaultAttachedSkillIds: vi.fn(() => []),
+  getDefaultAttachedSkillIds: () => mockGetDefaultAttachedSkillIds(),
+  getConversationSkillIds: (conversationId: string) => mockGetConversationSkillIds(conversationId),
   resolveForConversation: vi.fn(() => []),
 }));
 
@@ -56,6 +59,11 @@ const SYSTEM_PROMPT = { role: 'system' as const, content: 'You are a helpful ass
 // 每个测试使用唯一 ID 避免状态污染
 let idCounter = 0;
 const uniqueConvId = () => `test-conv-${++idCounter}`;
+
+beforeEach(() => {
+  mockGetConversationSkillIds.mockReturnValue([]);
+  mockGetDefaultAttachedSkillIds.mockReturnValue([]);
+});
 
 // ============================================================================
 // getOrCreateConvState 不变式
@@ -223,5 +231,48 @@ describe('removeProjectConversationStates', () => {
 
   it('删除不存在的项目不报错', () => {
     expect(() => removeProjectConversationStates('nonexistent-proj')).not.toThrow();
+  });
+});
+
+// ============================================================================
+// activeSkillIds 恢复语义
+//
+// 历史 bug 伴随修复：getOrCreateConvState 原来无条件用默认挂接集初始化，
+// 重启后用户手动挂载的技能（conversation_skills 表）会被默认集覆盖丢失。
+// ============================================================================
+
+describe('getOrCreateConvState — activeSkillIds 恢复', () => {
+  it('恢复已有对话时以 DB conversation_skills 挂接集为准（跨重启保留手动挂接）', () => {
+    mockGetConversationSkillIds.mockReturnValue(['user-mounted-skill']);
+
+    const state = getOrCreateConvState(uniqueConvId(), 'proj-1', SYSTEM_PROMPT);
+
+    expect(state.activeSkillIds).toEqual(['user-mounted-skill']);
+  });
+
+  it('DB 无挂接记录时播种默认挂接集（新建对话初始挂接语义）', () => {
+    mockGetConversationSkillIds.mockReturnValue([]);
+    mockGetDefaultAttachedSkillIds.mockReturnValue(['default-skill']);
+
+    const state = getOrCreateConvState(uniqueConvId(), 'proj-1', SYSTEM_PROMPT);
+
+    expect(state.activeSkillIds).toEqual(['default-skill']);
+  });
+
+  it('getConversationSkillIds 收到的是会话真实 ID', () => {
+    const convId = uniqueConvId();
+    getOrCreateConvState(convId, 'proj-1', SYSTEM_PROMPT);
+
+    expect(mockGetConversationSkillIds).toHaveBeenCalledWith(convId);
+  });
+});
+
+describe('createNewConvState — activeSkillIds 初始化', () => {
+  it('新对话播种默认挂接集', () => {
+    mockGetDefaultAttachedSkillIds.mockReturnValue(['default-skill']);
+
+    const state = createNewConvState('proj-1', SYSTEM_PROMPT);
+
+    expect(state.activeSkillIds).toEqual(['default-skill']);
   });
 });
