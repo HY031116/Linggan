@@ -68,5 +68,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
   syncSidebarLayout(true);
-  window.addEventListener('resize', () => syncSidebarLayout(false));
+  syncPreviewPanelLayout();
+  window.addEventListener('resize', () => {
+    syncSidebarLayout(false);
+    syncPreviewPanelLayout();
+  });
 });

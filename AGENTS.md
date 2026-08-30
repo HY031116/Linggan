@@ -342,7 +342,7 @@
 中英文混合：中文字符（`\u4e00-\u9fa5`）每字算 1，英文连续字母串每词算 1。
 
 ### 快捷键
-`Ctrl/Cmd+K`（聚焦搜索 / 选区编辑触发器，有选区时触发选区编辑）· `Ctrl/Cmd+B`（侧边栏）· `Ctrl/Cmd+N`（新对话）· `Ctrl/Cmd+E`（切换 Ask/Edit）· `Ctrl/Cmd+Shift+E`（选区编辑备选）· `Esc`（关闭模态框/取消编辑/清除搜索）
+`Ctrl/Cmd+K`（聚焦搜索 / 选区编辑触发器，有选区时触发选区编辑）· `Ctrl/Cmd+B`（侧边栏）· `Ctrl/Cmd+Shift+B`（文档面板/右预览栏，隐藏时打开文档或选区编辑会自动展开）· `Ctrl/Cmd+N`（新对话）· `Ctrl/Cmd+E`（切换 Ask/Edit）· `Ctrl/Cmd+Shift+E`（选区编辑备选）· `Esc`（关闭模态框/取消编辑/清除搜索）
 
 ### 日志
 - 主进程用 `pino`，必须监听 `uncaughtException` / `unhandledRejection`

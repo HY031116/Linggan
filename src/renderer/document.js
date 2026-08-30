@@ -14,6 +14,7 @@ function setupDocumentStreaming() {
     else state.documents.unshift(tempDoc);
     state.currentDocumentId = documentId;
     state.editingDocId = null;
+    showPreviewPanel();
     renderDocTree(); renderDocPreview();
   });
 
@@ -66,6 +67,7 @@ function setupDocumentStreaming() {
   window.api.document.onAiPreview((data) => {
     const { documentId, content, title } = data;
     if (!documentId) return;
+    showPreviewPanel();
     state.aiPreviewDocId = documentId;
     state.aiPreviewContent = content || '';
     if (title) state.aiPreviewTitle = title;
@@ -807,6 +809,7 @@ async function selectDocument(docId) {
 async function doSelectDocument(docId) {
   if (state.selectionEdit.active) closeSelectionEdit();
   state.currentDocumentId = docId;
+  showPreviewPanel();
   renderDocTree();
   renderAttachmentChips();
   try {
@@ -860,6 +863,7 @@ function startEditDoc() {
   if (!state.currentDocumentId) return;
   if (state.isLoading) { toast('请等待AI生成完成', 'error'); return; }
   if (state.selectionEdit.active) closeSelectionEdit();
+  showPreviewPanel();
   const doc = state.documents.find(d => d.id === state.currentDocumentId);
   state.editingDocId = state.currentDocumentId;
   state.editOriginalContent = doc ? doc.content : '';

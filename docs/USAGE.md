@@ -318,6 +318,7 @@ AI 修改时你会看到：
 | `Shift + Enter` | 输入框换行 |
 | `Ctrl/Cmd + K` | 聚焦搜索框 |
 | `Ctrl/Cmd + B` | 切换侧边栏显示/隐藏 |
+| `Ctrl/Cmd + Shift + B` | 切换文档面板（右侧预览栏）显示/隐藏 |
 | `Ctrl/Cmd + N` | 新建对话 |
 | `Ctrl/Cmd + E` | 切换 Ask/Edit 权限模式 |
 | `Esc` | 关闭模态框 / 退出编辑模式 / 清除搜索 |

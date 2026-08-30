@@ -2203,7 +2203,31 @@ textarea {
   background: var(--color-bg-secondary);
   position: relative;
   border-left: 1px solid var(--color-border-subtle);
-  transition: background var(--transition-normal);
+  transition:
+    background var(--transition-normal),
+    flex-grow var(--transition-normal),
+    min-width var(--transition-normal),
+    opacity var(--transition-normal),
+    border-left-width var(--transition-normal),
+    visibility 0s;
+}
+
+.workspace-preview.collapsed {
+  flex-grow: 0;
+  min-width: 0;
+  width: 0;
+  overflow: hidden;
+  border-left-width: 0;
+  opacity: 0;
+  visibility: hidden;
+  /* 展开动画结束后才真正从可聚焦树移除；visibility 逐属性带时长（transition 铁律） */
+  transition:
+    background var(--transition-normal),
+    flex-grow var(--transition-normal),
+    min-width var(--transition-normal),
+    opacity var(--transition-normal),
+    border-left-width var(--transition-normal),
+    visibility 0s var(--transition-normal);
 }
 
 .workspace-preview.editing-mode {
@@ -4048,6 +4072,9 @@ textarea {
   .workspace-preview {
     display: none;
   }
+  #previewToggle {
+    display: none;
+  }
 }
 
 /* ====== DRAFT DESK MICRO-INTERACTIONS ====== */
@@ -4711,6 +4738,9 @@ textarea {
     transition: none;
   }
   .workspace-sidebar {
+    transition: none;
+  }
+  .workspace-preview {
     transition: none;
   }
 }

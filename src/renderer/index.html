@@ -39,7 +39,7 @@
             class="icon-btn"
             id="sidebarToggle"
             onclick="toggleSidebar()"
-            title="切换侧边栏"
+            title="隐藏侧边栏"
             aria-label="切换侧边栏"
             aria-expanded="true"
           >
@@ -94,6 +94,16 @@
           </div>
         </div>
         <div class="titlebar-right">
+          <button
+            class="icon-btn"
+            id="previewToggle"
+            onclick="togglePreviewPanel()"
+            title="隐藏文档面板"
+            aria-label="切换文档面板"
+            aria-expanded="true"
+          >
+            <i aria-hidden="true" data-lucide="panel-right" class="icon-18"></i>
+          </button>
           <button
             class="icon-btn"
             onclick="openProjectSummaryDrawer()"

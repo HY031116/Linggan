@@ -304,6 +304,7 @@ function startSelectionEdit() {
 function triggerSelectionEditFromShortcut() {
   const ctx = captureSelectionFromDOM();
   if (!ctx) { toast('请先在文档区域选中文本', 'info'); return; }
+  showPreviewPanel();
   hideSelectionBubble();
   state.selectionEdit.selectedText = ctx.selectedText;
   state.selectionEdit.prefix = ctx.prefix;

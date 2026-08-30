@@ -29,6 +29,7 @@ const state = {
   confirmCallback: null,
   confirmCancelCallback: null,
   sidebarOpen: true,
+  previewOpen: true,
   isMaximized: false,
   searchQuery: '',
   tocVisible: false,

@@ -120,7 +120,10 @@ function syncSidebarLayout(isInit) {
     sidebar.classList.toggle('collapsed', !state.sidebarOpen);
     if (overlay) overlay.classList.remove('show');
   }
-  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(state.sidebarOpen));
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-expanded', String(state.sidebarOpen));
+    toggleBtn.title = state.sidebarOpen ? '隐藏侧边栏' : '显示侧边栏';
+  }
 }
 
 async function minimizeWindow() {
@@ -156,7 +159,10 @@ function toggleSidebar() {
     if (overlay) overlay.classList.remove('show');
   }
   const toggleBtn = $('sidebarToggle');
-  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(state.sidebarOpen));
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-expanded', String(state.sidebarOpen));
+    toggleBtn.title = state.sidebarOpen ? '隐藏侧边栏' : '显示侧边栏';
+  }
 }
 
 function closeMobileSidebar() {
@@ -168,6 +174,32 @@ function closeMobileSidebar() {
   if (overlay) overlay.classList.remove('show');
   const toggleBtn = $('sidebarToggle');
   if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+}
+
+function syncPreviewPanelLayout() {
+  const preview = $('docPreviewCard');
+  const toggleBtn = $('previewToggle');
+  if (!preview) return;
+  // ≤900px 右栏由媒体查询整体隐藏，collapsed 类保留以便恢复桌面尺寸时还原用户选择
+  preview.classList.toggle('collapsed', !state.previewOpen);
+  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(state.previewOpen));
+}
+
+function togglePreviewPanel() {
+  if (window.innerWidth <= 900) return; // 移动端右栏恒隐藏，无需切换
+  state.previewOpen = !state.previewOpen;
+  syncPreviewPanelLayout();
+  const toggleBtn = $('previewToggle');
+  if (toggleBtn) toggleBtn.title = state.previewOpen ? '隐藏文档面板' : '显示文档面板';
+}
+
+// 用户主动查看右栏内容（打开文档/选区编辑/AI 预览）时自动展开，避免面板隐藏时操作无反馈
+function showPreviewPanel() {
+  if (state.previewOpen || window.innerWidth <= 900) return;
+  state.previewOpen = true;
+  syncPreviewPanelLayout();
+  const toggleBtn = $('previewToggle');
+  if (toggleBtn) toggleBtn.title = '隐藏文档面板';
 }
 
 function setupGlobalClick() {
@@ -239,6 +271,11 @@ function setupGlobalKeyboard() {
     if ((e.ctrlKey || e.metaKey) && e.key === 'b') {
       e.preventDefault();
       toggleSidebar();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'B') {
+      e.preventDefault();
+      togglePreviewPanel();
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key === 'e') {

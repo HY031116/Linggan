@@ -416,6 +416,7 @@ function showHelpMessage() {
 - \`Ctrl+K\` 聚焦文档搜索（选中文字时启动 AI 选区编辑）
 - \`Ctrl+Shift+E\` AI 选区编辑
 - \`Ctrl+B\` 切换侧边栏
+- \`Ctrl+Shift+B\` 切换文档面板（右侧预览栏）
 - \`Ctrl+N\` 新对话
 - \`Esc\` 关闭模态框/取消编辑
 `;
