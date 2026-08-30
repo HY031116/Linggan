@@ -856,6 +856,56 @@ abort当前对话的AbortController，停止LLM生成和工具执行。
 { success: false, error: "连接失败: ..." }
 ```
 
+### 7.4 config:listSwitchable — 列出可切换的模型供应商
+
+**请求参数**：无
+
+供模型快速切换器渲染分组。仅返回凭据完整（API Key / Base URL 齐备，Ollama 免 Key）的供应商，判定规则在主进程 `resolveProviderCredentials`（`src/services/llm.ts`）。
+
+**响应数据**：
+```typescript
+{
+  success: true,
+  data: {
+    current: { provider: string; model: string },  // 当前生效供应商与模型
+    providers: [
+      { provider: string; model: string; base_url: string }  // model 为该供应商记录的最后使用模型
+    ];
+  }
+}
+```
+
+### 7.5 config:listModels — 拉取供应商模型列表
+
+**请求参数**：
+```typescript
+{ provider: string }  // 供应商 id
+```
+
+主进程解析该供应商凭据后请求 OpenAI 兼容 `GET {base_url}/models`（10s 超时），返回去重排序的模型名列表。未配置凭据返回 `code: 'NOT_CONFIGURED'`；HTTP 401/404/429/超时等映射为中文错误提示。
+
+**响应数据**：
+```typescript
+{ success: true, data: { models: string[] } }
+```
+
+### 7.6 config:switchModel — 切换生效模型
+
+**请求参数**：
+```typescript
+{
+  provider: string;   // 供应商 id
+  model?: string;     // 模型名（省略则用该供应商已记录的模型）
+}
+```
+
+全局生效：更新 config 顶层镜像四字段（`provider/api_key/base_url/model`），下一条消息即刻生效；同时写入该供应商 vault 槽位 `model` 字段记住最后使用模型，并重置 LLM 单例。未配置供应商返回 `code: 'NOT_CONFIGURED'`。
+
+**响应数据**：
+```typescript
+{ success: true, data: { provider: string; model: string; base_url: string } }
+```
+
 ---
 
 ## 8. GDD 模板（template）

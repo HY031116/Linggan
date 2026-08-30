@@ -4,7 +4,7 @@
 - **项目名称**: 灵感 Linggan
 - **一句话简介**: 面向游戏制作人/主策划的本地桌面端 AI 助手，用于生成、管理和迭代游戏设计文档（GDD）。
 - **阶段定位（2026-07 决策）**: 分阶段演进。**Phase 1（当前）** 聚焦个人 AI Agent 助手（GDD 生成、文档管理、知识库问答、文档迭代、选区级编辑、Skills 复用）；**Phase 2（未来）** 叠加团队协作（GDD 流转、多人评审、任务联动）。详见 [docs/ARCHITECTURE.md §9](docs/ARCHITECTURE.md)。
-- **当前重点**: 选区级 AI 编辑（对标 Cursor Inline Edit）已落地；Skills 系统（可复用 Prompt 模板，默认挂接到新对话）已落地；关键设定数值池（KeySettings，项目级硬约束数值，LLM 提取 + 用户审核）已落地；设计拆解系统（Design Breakdown，维度骨架 + 覆盖度分析 + Agent 副驾引导 + 跨文档项目级聚合）已落地；游戏拆解系统（Game Breakdown，逆向还原已上线游戏设计决策，双层维度 + 混合驱动 + 信息源标注）已落地 Phase 1；**长期记忆系统（Agent Memory，跨会话累积用户偏好/设计决策/历史教训/项目脉络，Agent 主动保存 + 用户审核 + 三层优先级召回）已落地**；**备份与导出系统（启动/每 2h 定时/手动三触发，保留最近 7 份，支持按项目导出）已落地**；**Tavily 联网搜索（web_search / fetch_url 工具，突破 LLM 知识截止）已落地**；**check_terminology 术语一致性校验（命名同义对，与 check_consistency 数值校验互补）已落地**；**Embedding ONNX 推理已隔离到 Worker Thread（根治主进程 4.7G 内存占用）**。
+- **当前重点**: 选区级 AI 编辑（对标 Cursor Inline Edit）已落地；Skills 系统（可复用 Prompt 模板，默认挂接到新对话）已落地；关键设定数值池（KeySettings，项目级硬约束数值，LLM 提取 + 用户审核）已落地；设计拆解系统（Design Breakdown，维度骨架 + 覆盖度分析 + Agent 副驾引导 + 跨文档项目级聚合）已落地；游戏拆解系统（Game Breakdown，逆向还原已上线游戏设计决策，双层维度 + 混合驱动 + 信息源标注）已落地 Phase 1；**长期记忆系统（Agent Memory，跨会话累积用户偏好/设计决策/历史教训/项目脉络，Agent 主动保存 + 用户审核 + 三层优先级召回）已落地**；**备份与导出系统（启动/每 2h 定时/手动三触发，保留最近 7 份，支持按项目导出）已落地**；**Tavily 联网搜索（web_search / fetch_url 工具，突破 LLM 知识截止）已落地**；**check_terminology 术语一致性校验（命名同义对，与 check_consistency 数值校验互补）已落地**；**AI 生图工具（generate_image，智谱 CogView + 通义万相，用户自带 API Key，图片转存项目 assets 并可插入文档）已落地**；**模型快速切换器（输入区工具栏按供应商分组切换模型，在线拉取模型列表 + 手动兜底，全局即时生效）已落地**；**Embedding ONNX 推理已隔离到 Worker Thread（根治主进程 4.7G 内存占用）**。
 - **主要业务目标**: 对话为核心交互（生成），选区编辑为迭代一等交互（迭代），三栏统一工作台；多对话管理、Ask/Edit 双权限模式、文档附件上下文；所有数据本地存储，仅调用 LLM API 时联网。
 
 ## 2. 技术栈明细 (Tech Stack)
@@ -31,7 +31,8 @@
   - `preload.ts`: 预加载脚本，通过 contextBridge 安全暴露 `window.api`
   - `db.ts`: SQLite 初始化、迁移、query/queryOne/run 封装、原子写
   - `/ipc/`: **10 个 IPC 模块**（`index.ts` 统一注册）
-    - `project.ts` / `document.ts` / `conversation.ts` / `config.ts` / `template.ts` / `skill.ts` / `key-settings.ts` / `memory.ts` / `backup.ts`（备份创建/列表/项目导出，通道 `backup:create` / `backup:list` / `backup:export-project`）
+    - `project.ts` / `document.ts` / `conversation.ts` / `template.ts` / `skill.ts` / `key-settings.ts` / `memory.ts` / `backup.ts`（备份创建/列表/项目导出，通道 `backup:create` / `backup:list` / `backup:export-project`）
+    - `config.ts`: 配置读写与连接测试（`config:get` / `config:update` / `config:testConnection` / `config:pickExportDir`）+ **模型快速切换通道**（`config:listSwitchable` 列凭据完整供应商 / `config:listModels` 拉取 OpenAI 兼容模型列表 / `config:switchModel` 切换生效模型）
     - `chat.ts`: 聊天主入口（拆分为 `chat-context.ts` 上下文构建 / `chat-gdd.ts` GDD 流程 / `chat-shared.ts` 共享 / `dialog-helper.ts` 模态框 / `validate.ts` Zod 校验）
     - `conversation-state.ts`: **对话内存状态管理**（核心模块）
   - `/services/`: 持久化层
@@ -42,7 +43,7 @@
 - `/src/agents/`: Agent 编排层（ReAct 模式）
   - `agent.ts`: ReAct 循环、工具调度、流式回调
   - `tools.ts`: 工具注册系统、Function Calling Schema
-  - `builtin-tools.ts`: 内置工具**注册门面**（`registerBuiltinTools` 导出不变）；实现在 `/builtin-tools/` 目录按工具域拆分（doc-read / doc-write / skill-tool / consistency / breakdown / coverage / memory-tools / web-tools + shared）；READ_ONLY_TOOLS / WRITE_TOOLS 分组在 `tools.ts`
+  - `builtin-tools.ts`: 内置工具**注册门面**（`registerBuiltinTools` 导出不变）；实现在 `/builtin-tools/` 目录按工具域拆分（doc-read / doc-write / skill-tool / consistency / breakdown / coverage / memory-tools / web-tools / image-tools + shared）；READ_ONLY_TOOLS / WRITE_TOOLS 分组在 `tools.ts`
   - `gdd-generator.ts`: GDD 快速/引导式生成、模板渲染
   - `/skills/`: **Skills 系统**（`index.ts` / `skill-loader.ts` / `skill-registry.ts` / `skill-types.ts`）：用户可复用 Prompt 模板，frontmatter + markdown 正文
 - `/src/services/`: 跨进程共享服务
@@ -52,6 +53,7 @@
   - `design-coverage.ts`: 设计覆盖度解析（`parseDesignCoverage` / `parseMultiDocCoverage` 纯函数）
   - `project-summary.ts`: 项目级总览摘要（缓存 + 异步 LLM 提取）
   - `tavily.ts`: **Tavily 联网搜索 API 层**（`web_search` / `fetch_url` 工具后端；免费额度 1000 次/月）
+  - `image-gen.ts`: **AI 生图服务层**（`generate_image` 工具后端；智谱 CogView 同步 + 通义万相 DashScope 异步轮询；远端临时 URL 强制下载转存本地 `projects/<projectId>/assets/`）
   - `doc-summary.ts`: 文档摘要生成与缓存（LLM 自治，软约束）
   - `key-settings.ts`: **项目级硬约束数值池**（LLM 提取候选 + 用户审核入库，硬约束；与 doc-summary 软/硬区分）
   - `template.ts`: GDD 模板管理与变量替换
@@ -73,13 +75,13 @@
 - `/src/templates/`: GDD 文档模板（mini-gdd / standard-gdd）
 - `/src/utils/`: `logger.ts`（Pino 结构化日志）、`error.ts`（错误处理工具）、`escape.ts`（HTML 转义防 XSS）、`memory-sampler.ts`（主进程内存诊断采样，配合 embedding Worker 化验证）
 - `/src/types/`: TypeScript 类型声明（`sql.js.d.ts`）
-- `/tests/`: **Vitest 单元测试**（30 个文件）
+- `/tests/`: **Vitest 单元测试**（37 个文件）
   - 核心安全路径：`tools-permission.test.ts`（权限隔离）、`providers.test.ts`（Provider 适配）
   - 状态机：`conversation-state.test.ts`
   - 选区匹配：`selection-edit-matcher.test.ts`
   - 上下文构建：`chat-context.test.ts`
   - 持久化：`tool-message-persistence.test.ts`、`db-migrate.test.ts`
-  - Skills：`skill-loader.test.ts`、`skill-registry.test.ts`、`use-skill-tool.test.ts`
+  - Skills：`skill-loader.test.ts`、`skill-registry.test.ts`、`use-skill-tool.test.ts`、`skill-context-resolution.test.ts`（真实 fs + 真实 DB：对话级挂接注入回归）
   - 关键设定：`key-settings.test.ts`
   - 流式思考：`agent-thought-stream.test.ts`
   - Agent 调度：`agent-sequential-execution.test.ts`（B5 sequential 调度）
@@ -90,6 +92,7 @@
   - 备份：`backup.test.ts`（触发/保留策略/项目导出）
   - 术语一致性：`check-terminology-tool.test.ts`（命名同义对候选 + sequential 执行）
   - 联网搜索：`web-search-tool.test.ts`（web_search / fetch_url 工具）
+  - AI 生图：`image-gen.test.ts`（服务层：双 provider 请求形状 + 异步轮询 + 落盘 + 路径穿越防御）、`generate-image-tool.test.ts`（agent 工具：WRITE 权限隔离 + 参数校验）
   - 向量嵌入：`embedding.test.ts`（cosineSimilarity 纯计算）
   - 项目总览：`project-summary.test.ts`
 - `/scripts/`: 辅助脚本（`smoke-chat.ts` 冒烟测试、`smoke-memory.ts` 记忆冒烟、`measure-b1-tokens.ts` Skills 懒加载 token 测量、`add-aria-hidden.*` / `fix-transition-all.cjs` 一次性修复脚本）
@@ -107,6 +110,7 @@
 ├── config.yaml              # 应用配置
 ├── linggan.db               # SQLite 数据库
 ├── projects/<projectId>/<safeTitle>.md   # Markdown 文档
+│            └── assets/     # AI 生图输出（generate_image 落盘，随 projects/ 整体备份/导出）
 ├── indexes/                 # 向量索引目录
 ├── backups/                 # 备份目录（startup/scheduled/manual 三触发，保留最近 7 份）
 ├── exports/                 # 项目导出目录
@@ -117,11 +121,13 @@
 ### 配置文件 Schema（config.yaml，Zod 验证）
 - `llm.provider`: `deepseek` | `zhipu` | `moonshot` | `qwen` | `doubao` | `siliconflow` | `openai` | `gemini` | `xai` | `openrouter` | `ollama` | `custom`（默认 `deepseek`；预设注册表在 `src/services/providers.ts`，UI 镜像表在 `renderer/ui.js` PROVIDER_PRESETS，两处需同步维护）
 - `llm.providers`: **每服务商独立凭据 vault**（record：provider id → `{api_key, base_url, model}`，schema 不锁键名）。**镜像不变式**：顶层 `llm.api_key/base_url/model` 始终 = 当前生效服务商的值（设置保存时由 renderer 同步写入），`llm.ts`/`config:testConnection`/环境变量覆盖只读顶层字段、不做 vault 解析。设置 UI 切换服务商时按 `草稿 > vault > 预设默认值` 换装各自凭据（`renderer/ui.js` 的 providerVault/providerDrafts，未保存编辑暂存为草稿）；首次升级时 renderer 把顶层凭据种入当前服务商槽位防丢失
+- **模型快速切换器（2026-08-30 落地）**：输入框工具栏「当前模型」按钮（`renderer/model-switcher.js`）→ 按供应商分组切换。凭据解析唯一权威规则 = `resolveProviderCredentials`（`llm.ts`：vault 槽位 > 当前生效服务商顶层镜像 > 预设字段级兜底；ollama 免 Key、custom 须 Key+BaseURL），`config:listSwitchable`/`listModels`/`switchModel` 三通道共用；切换走 `applyModelSwitch`（顶层四字段 + 该供应商槽位 model 一次写入 + `resetLLMProvider()`，下一条消息即刻生效）；模型列表 = 主进程 `fetchProviderModels` 请求 `GET {base_url}/models`（10s 超时、401/404/429/超时映射中文），渲染层会话内缓存，拉取失败可手动输入模型名兜底。回归测试 `tests/model-switch.test.ts`
 - `llm.api_key` / `llm.base_url` / `llm.model` / `llm.temperature`(0.7) / `llm.max_tokens`(8000)
 - `llm.context_window`(256000) / `llm.context_reserve_ratio`(0.25)：上下文窗口 token 数与预留比例，历史消息预算 = context_window × (1 - context_reserve_ratio)
 - `app.theme`(`auto`) / `app.last_project_id`(null) / `app.window_size`(1200x800)
 - `feishu.enabled`(false) / `feishu.app_id` / `feishu.app_secret`
 - `tavily.api_key`：Tavily 联网搜索密钥（可选，无则 web_search/fetch_url 工具报未配置）
+- `imageGen.provider`(`zhipu` | `dashscope`，默认 `zhipu`) / `imageGen.api_key` / `imageGen.model`(留空用服务商默认：`cogview-3-flash` / `wanx2.1-t2i-turbo`)：AI 生图配置（设置 UI 独立区块；预设默认值在 `src/services/image-gen.ts` 的 `IMAGE_GEN_PROVIDER_DEFAULTS` 与 renderer `ui.js` 的 IMAGEGEN_PRESETS 两处需同步维护）
 - `logging.level`(`info`) / `logging.pretty`(true)
 
 ### 环境变量覆盖
@@ -203,13 +209,14 @@
 
 ### Agent 工具分组
 - **READ_ONLY_TOOLS**（ask 模式可用）：search_docs、get_document、list_documents、get_current_project、use_skill、check_consistency、check_terminology、analyze_coverage、recall_memory、web_search、fetch_url
-- **WRITE_TOOLS**（edit 模式可用）：上述 + create_document、edit_document、update_document、update_project、breakdown_game、save_memory
+- **WRITE_TOOLS**（edit 模式可用）：上述 + create_document、edit_document、update_document、update_project、breakdown_game、save_memory、generate_image
 - **Tool executionMode**：Tool 接口含 `executionMode` 字段（`parallel` 默认 / `sequential`），Agent 据此决定并行或串行执行
 - **check_consistency**：主动一致性自检工具，复用 `scanExactConflicts`（硬约束冲突）+ `buildConstraintsContext`（软约束摘要）。补齐 agent "能改也能审"闭环——edit_document/update_document 修改后可主动调用自检跨文档矛盾。归入 READ_ONLY_TOOLS，`executionMode: 'sequential'`（与同轮写工具串行，保证读到写入后的最新内容）
 - **check_terminology**：术语/命名一致性校验（如"血量"vs"生命值"同义对候选），与 check_consistency（数值硬约束）互补；工具准备候选，Agent 用 LLM 判断同义关系后输出报告。归入 READ_ONLY_TOOLS，`executionMode: 'sequential'`
 - **web_search / fetch_url**：READ_ONLY_TOOLS，Ask/Edit 均可用。基于 Tavily API（`src/services/tavily.ts`），突破 LLM 知识截止日期（典型场景：游戏拆解时搜集已上线游戏资料）。`executionMode: 'parallel'`；未配置 `tavily.api_key` 时返回明确错误
 - **recall_memory**：READ_ONLY_TOOLS，Ask/Edit 模式均可用。Agent 检索长期记忆（用户偏好/设计决策/历史教训/项目脉络），支持 type/keyword/limit 过滤。默认只召回已确认记忆（includeUnverified=false）。归入 READ_ONLY_TOOLS
 - **save_memory**：WRITE_TOOLS，仅 Edit 模式可用。Agent 主动保存值得记忆的信息（候选状态 verified_by_user=0，需用户审核）。防滥用：单对话上限 MAX_SAVE_PER_CONVERSATION=5。preference 类型强制 project_id=NULL（服务层 + 工具层双重保障）。归入 WRITE_TOOLS
+- **generate_image**：AI 生图（智谱 CogView 同步 + 通义万相 DashScope 异步任务轮询，`src/services/image-gen.ts`），参数 prompt（≤800 字符）+ orientation（square/landscape/portrait，各 provider 尺寸预设映射）。按张计费——仅限用户明确要求时调用（工具描述防滥用软约束）。生成后强制下载转存 `projects/<projectId>/assets/`（远端 URL 临时链接会过期），返回相对引用 `assets/<file>` 供 edit_document 插入文档；渲染端 `renderMarkdown` 的 `resolveAssetImages` 将相对引用升级为 file:// URL 显示（文件名白名单防路径穿越，projectId 服务端白名单校验）。归入 WRITE_TOOLS，`executionMode: 'parallel'`；未配置 `imageGen.api_key` 时返回明确错误
 - **get_document 分页**：`max_length` 默认 8000（max 20000），支持 `offset` 参数分页读取超长文档；工具结果缓存上限 8000 字（agent.ts `MAX_TOOL_RESULT_CACHE`）
 - **maxIterations 默认值**：10（原 5）。Agent ReAct 循环最多迭代 10 轮，配合 get_document 分页能力让 Agent 有更多轮次读取长文档和自检一致性。注意：最坏情况下 maxIterations × max_length = 10 × 20000 = 200K 字工具结果可能入上下文，逼近中文场景 context_window 上限，需监控长对话 token 消耗
 
@@ -243,6 +250,7 @@
 - 用户可创建可复用 Prompt 模板（frontmatter + markdown 正文），支持 `defaultAttached`（新对话默认挂接）和 `conversation_skills`（按对话启用）
 - frontmatter Zod schema：`name` / `description`（必填）+ `version` / `author` / `tags`（可选）
 - 无 `trigger` / `enabled` 字段（v1 决策：自动挂接是用户偏好非 skill 属性）
+- **上下文注入解析契约**：chat-context 经 `resolveConversationSkillContext(conversationId, activeSkillIds)` 获取「挂接组 + 可推荐组」——挂接组按对话挂接集解析（activeSkillIds 优先，兜底查 conversation_skills 表），**不可退化为无参 `resolveForConversation()`**（无参 = 只返回默认挂接集，对话级挂接会全部丢失，2026-08-29 修复的回归）；可推荐组 = 全量技能减挂接集，以目录形式注入供 use_skill 读取。恢复已有对话时 activeSkillIds 以 DB 挂接集为准（跨重启保留手动挂接），无记录时播种默认挂接集
 
 ### 长期记忆系统（Agent Memory，跨会话累积）
 - **定位**：Agent 跨会话累积用户偏好/设计决策/历史教训/项目脉络，区别于 KeySettings（硬约束数值）与 doc_summaries（文档摘要软约束）。Memory 为"软背景"，影响生成风格/方向，不参与冲突检测，注入 prompt 时标注"参考背景，非硬约束"
@@ -350,6 +358,6 @@
 - 数据库保存失败记 error 但不崩溃（重试机制）
 
 ### 测试策略
-- 核心安全路径必须有回归保护：权限隔离、Provider 适配、选区匹配器、对话状态机、上下文构建、孤儿消息清理、DB 迁移、Skills 加载/注册、流式思考、HTML 转义、关键设定提取、设计覆盖度解析、Agent sequential 调度、**长期记忆（CRUD/召回/提取/防滥用/recall_memory 工具/save_memory 工具权限隔离）**、**备份（触发/保留/导出）、术语一致性、联网搜索工具、Embedding 纯计算**
+- 核心安全路径必须有回归保护：权限隔离、Provider 适配、选区匹配器、对话状态机、上下文构建、孤儿消息清理、DB 迁移、Skills 加载/注册、流式思考、HTML 转义、关键设定提取、设计覆盖度解析、Agent sequential 调度、**长期记忆（CRUD/召回/提取/防滥用/recall_memory 工具/save_memory 工具权限隔离）**、**备份（触发/保留/导出）、术语一致性、联网搜索工具、生图服务与 generate_image 工具、Embedding 纯计算**
 - **跨平台测试铁律（2026-08-29 CI 首跑教训）**：被 mock 的路径若被被测代码用真实 fs 消费，Windows 会按"当前盘符相对路径"解析（`/mock/skills` → `E:\mock\skills` 静默创建成功 = 假通过 + 污染磁盘），Linux CI 上则 EACCES 失败。需要真实 fs 的测试一律用 `os.tmpdir()` 下唯一临时目录（拼 pid + 时间戳），断言目录真实创建，finally 中清理。**换行符同理**：仓库 LF 由 `.gitattributes eol=lf` 保证，测试不要假设工作区换行符
 - 新增功能涉及上述路径时，必须同步补测试；CI 红 = 阻塞合并

@@ -348,6 +348,27 @@
                     >0</span
                   >
                 </button>
+                <div class="model-switcher" id="modelSwitcher">
+                  <button
+                    class="mode-lock-btn model-switch-btn"
+                    id="modelSwitchBtn"
+                    onclick="toggleModelSwitcher()"
+                    title="切换模型"
+                    aria-label="切换模型"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                  >
+                    <i data-lucide="layers" class="icon-14"></i>
+                    <span id="modelSwitchLabel" class="model-switch-label">模型</span>
+                    <i data-lucide="chevron-up" class="icon-12"></i>
+                  </button>
+                  <div
+                    class="model-dropdown"
+                    id="modelDropdown"
+                    role="menu"
+                    aria-label="模型切换面板"
+                  ></div>
+                </div>
               </div>
               <div class="command-suggestions" id="commandSuggestions">
                 <div class="command-suggestions-header">可用命令</div>
@@ -1067,6 +1088,7 @@
     <script src="memory.js"></script>
     <script src="coverage-panel.js"></script>
     <script src="project-summary-panel.js"></script>
+    <script src="model-switcher.js"></script>
     <script src="main.js"></script>
   </body>
 </html>

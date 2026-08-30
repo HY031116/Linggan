@@ -161,6 +161,10 @@ contextBridge.exposeInMainWorld('api', {
     testConnection: (llmConfig?: { api_key?: string; base_url?: string; model?: string }) =>
       safeInvoke('config:testConnection', llmConfig),
     pickExportDir: (current?: string) => safeInvoke('config:pickExportDir', { current }),
+    switchModel: (payload: { provider: string; model?: string }) =>
+      safeInvoke('config:switchModel', payload),
+    listModels: (payload: { provider: string }) => safeInvoke('config:listModels', payload),
+    listSwitchable: () => safeInvoke('config:listSwitchable'),
   },
   template: {
     list: () => safeInvoke('template:list'),

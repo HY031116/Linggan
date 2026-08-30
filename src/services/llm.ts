@@ -1,6 +1,6 @@
-import { getConfig } from '../config/index.js';
+import { getConfig, saveConfig, type Config } from '../config/index.js';
 import { logger } from '../utils/logger.js';
-import { isAuthProvider } from './providers.js';
+import { getProviderPreset, isAuthProvider, isValidProvider } from './providers.js';
 
 export type LLMMessageRole = 'system' | 'user' | 'assistant' | 'tool';
 
@@ -561,6 +561,194 @@ export const getLLMProvider = (): LLMProvider => {
 
 export const resetLLMProvider = (): void => {
   llmProviderInstance = null;
+};
+
+// ===== 模型快速切换器（Model Switcher）后端逻辑 =====
+
+export interface ResolvedProviderCredentials {
+  /** 该服务商是否已具备切换条件（凭据完整） */
+  configured: boolean;
+  api_key: string;
+  base_url: string;
+  model: string;
+}
+
+/**
+ * 解析指定服务商的生效凭据（模型切换器的唯一权威规则，listSwitchable/listModels/switchModel 共用）。
+ * 优先级：vault 槽位 > 当前生效服务商的顶层镜像字段（兼容未迁移 vault 的存量配置）> 预设默认值（字段级兜底）。
+ */
+export const resolveProviderCredentials = (
+  config: Config,
+  providerId: string,
+): ResolvedProviderCredentials => {
+  const preset = getProviderPreset(providerId);
+  const slot = config.llm.providers?.[providerId];
+  const isActive = config.llm.provider === providerId;
+
+  const apiKey =
+    (slot?.api_key ?? '').trim() || (isActive ? (config.llm.api_key || '').trim() : '');
+  const baseUrl =
+    (slot?.base_url ?? '').trim() ||
+    (isActive ? (config.llm.base_url || '').trim() : '') ||
+    preset.defaultBaseUrl;
+  const model =
+    (slot?.model ?? '').trim() ||
+    (isActive ? (config.llm.model || '').trim() : '') ||
+    preset.defaultModel;
+
+  let configured: boolean;
+  if (!isAuthProvider(providerId)) {
+    // Ollama 等免鉴权服务商：无 Key 可校验，仅当正在使用或保存过槽位配置时视为已配置
+    configured =
+      isActive || Object.values(slot ?? {}).some((value) => (value || '').trim().length > 0);
+  } else if (providerId === 'custom') {
+    // 自定义服务商必须同时具备 Key 与 Base URL（预设默认值两者皆空，无法兜底）
+    configured = apiKey.length > 0 && baseUrl.trim().length > 0;
+  } else {
+    configured = apiKey.length > 0;
+  }
+
+  return { configured, api_key: apiKey, base_url: baseUrl, model };
+};
+
+export interface ModelSwitchResult {
+  success: boolean;
+  code?: string;
+  error?: string;
+  provider?: string;
+  model?: string;
+  base_url?: string;
+}
+
+/**
+ * 应用模型切换：更新顶层镜像四字段（provider/api_key/base_url/model，下一条消息即刻生效），
+ * 并同步写入该服务商 vault 槽位记住最后使用的模型。
+ */
+export const applyModelSwitch = (providerId: string, model?: string): ModelSwitchResult => {
+  if (!isValidProvider(providerId)) {
+    return { success: false, error: `未知的模型供应商：${providerId}` };
+  }
+  const config = getConfig();
+  const resolved = resolveProviderCredentials(config, providerId);
+  if (!resolved.configured) {
+    return {
+      success: false,
+      code: 'NOT_CONFIGURED',
+      error: '该供应商尚未配置完整凭据（API Key / Base URL），请先在设置 → AI 服务中完善后再切换',
+    };
+  }
+  const nextModel = (model || '').trim() || resolved.model;
+  if (!nextModel) {
+    return {
+      success: false,
+      error: '缺少模型名称：该供应商没有默认模型，请在切换面板手动输入模型名',
+    };
+  }
+
+  saveConfig({
+    llm: {
+      ...config.llm,
+      provider: providerId,
+      api_key: resolved.api_key,
+      base_url: resolved.base_url,
+      model: nextModel,
+      providers: {
+        ...config.llm.providers,
+        [providerId]: {
+          api_key: resolved.api_key,
+          base_url: resolved.base_url,
+          model: nextModel,
+        },
+      },
+    },
+  });
+  resetLLMProvider();
+  logger.info({ provider: providerId, model: nextModel }, '已切换生效模型');
+  return { success: true, provider: providerId, model: nextModel, base_url: resolved.base_url };
+};
+
+/**
+ * 解析 OpenAI 兼容协议的模型列表响应（GET /models → { data: [{ id }] }）。
+ * 返回去重并按字典序排序的模型名列表。
+ */
+export const parseModelsResponse = (json: unknown): string[] => {
+  const data = (json as { data?: unknown } | null)?.data;
+  if (!Array.isArray(data)) {
+    throw new Error('响应格式不符合 OpenAI 兼容协议（缺少 data 数组）');
+  }
+  const models = data
+    .map((item) => {
+      if (typeof item === 'string') return item;
+      const id = (item as { id?: unknown } | null)?.id;
+      return typeof id === 'string' ? id : '';
+    })
+    .filter((id) => id.trim().length > 0);
+  return Array.from(new Set(models)).sort((a, b) => a.localeCompare(b));
+};
+
+export interface FetchModelsParams {
+  provider: string;
+  base_url: string;
+  api_key: string;
+  /** 超时毫秒数，默认 10s */
+  timeoutMs?: number;
+}
+
+const humanizeModelsError = (error: unknown): string => {
+  const err = error as { name?: string; message?: string };
+  const message = err?.message || String(error);
+  if (
+    err?.name === 'TimeoutError' ||
+    message.includes('timeout') ||
+    message.includes('timed out')
+  ) {
+    return '获取模型列表超时，请检查网络后重试';
+  }
+  if (isAbortError(error)) {
+    return '获取模型列表超时，请检查网络后重试';
+  }
+  if (message.includes('401')) return 'API Key 无效或未授权 (401)，请检查该服务商的 Key';
+  if (message.includes('404')) return '该服务商不支持模型列表接口 (404)，可改用手动输入模型名';
+  if (message.includes('429')) return '请求过于频繁或额度不足 (429)，请稍后再试';
+  if (
+    message.includes('ENOTFOUND') ||
+    message.includes('ECONNREFUSED') ||
+    message.includes('ECONNRESET')
+  ) {
+    return '无法连接到服务器，请检查网络和该服务商的 Base URL';
+  }
+  return `获取模型列表失败：${message}`;
+};
+
+/**
+ * 拉取服务商的可用模型列表（OpenAI 兼容 GET {base_url}/models）。
+ * 鉴权头规则与 chat 一致：requiresAuth 或显式填写了 key 才携带 Bearer。
+ */
+export const fetchProviderModels = async (params: FetchModelsParams): Promise<string[]> => {
+  const { provider, base_url, api_key, timeoutMs = 10000 } = params;
+  const url = `${base_url.trim().replace(/\/+$/, '')}/models`;
+  const headers: Record<string, string> = {};
+  if (isAuthProvider(provider) || api_key.trim()) {
+    headers['Authorization'] = `Bearer ${api_key}`;
+  }
+
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => '');
+      throw new Error(`API 请求失败: ${response.status} ${response.statusText} - ${errorText}`);
+    }
+    const json = await response.json();
+    return parseModelsResponse(json);
+  } catch (error) {
+    const humanized = humanizeModelsError(error);
+    logger.warn({ provider, url, error: humanized }, '拉取模型列表失败');
+    throw new Error(humanized);
+  }
 };
 
 export default LLMProvider;

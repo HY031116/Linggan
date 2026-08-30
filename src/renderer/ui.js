@@ -2005,6 +2005,10 @@ async function saveSettings() {
       const preset = PROVIDER_PRESETS[provider] || PROVIDER_PRESETS.custom;
       state.hasLLMConfig = preset.requiresAuth ? !!apiKey : true;
       updateConfigWarning();
+      // 设置里可能改了当前生效模型/凭据，同步刷新输入区切换按钮的标签
+      if (typeof window.refreshModelSwitcherLabel === 'function') {
+        window.refreshModelSwitcherLabel();
+      }
       captureFixedBaseline();
       updateSettingsDirtyState();
       toast('配置已保存', 'success');

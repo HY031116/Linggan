@@ -3,8 +3,14 @@ import { z } from 'zod';
 import { getConfig, saveConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
 import { toErrorMessage } from '../../utils/error.js';
-import { LLMProvider, resetLLMProvider } from '../../services/llm.js';
-import { isAuthProvider } from '../../services/providers.js';
+import {
+  LLMProvider,
+  applyModelSwitch,
+  fetchProviderModels,
+  resetLLMProvider,
+  resolveProviderCredentials,
+} from '../../services/llm.js';
+import { PROVIDER_PRESETS, isAuthProvider, isValidProvider } from '../../services/providers.js';
 import { validateIpcInput } from './validate.js';
 import { pickDirectory } from './dialog-helper.js';
 
@@ -148,6 +154,85 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
       return { success: true, data: { path: picked.data.path } };
     } catch (error) {
       logger.error({ error }, '选择导出目录失败');
+      return { success: false, error: toErrorMessage(error) };
+    }
+  });
+
+  // ===== 模型快速切换器 =====
+
+  // 列出可切换的供应商（仅凭据完整者），供切换面板渲染分组；含当前生效供应商与模型
+  ipcMain.handle('config:listSwitchable', async () => {
+    try {
+      const config = getConfig();
+      const providers = Object.keys(PROVIDER_PRESETS)
+        .map((id) => ({ id, ...resolveProviderCredentials(config, id) }))
+        .filter((entry) => entry.configured)
+        .map((entry) => ({ provider: entry.id, model: entry.model, base_url: entry.base_url }));
+      return {
+        success: true,
+        data: {
+          current: { provider: config.llm.provider, model: config.llm.model },
+          providers,
+        },
+      };
+    } catch (error) {
+      logger.error({ error }, '获取可切换供应商失败');
+      return { success: false, error: toErrorMessage(error) };
+    }
+  });
+
+  // 在线拉取指定供应商的模型列表（OpenAI 兼容 GET {base_url}/models）
+  ipcMain.handle('config:listModels', async (_event, raw) => {
+    const result = validateIpcInput(z.object({ provider: z.string().min(1) }), raw);
+    if (!result.success) return result;
+    const { provider } = result.data;
+    try {
+      if (!isValidProvider(provider)) {
+        return { success: false, error: `未知的模型供应商：${provider}` };
+      }
+      const resolved = resolveProviderCredentials(getConfig(), provider);
+      if (!resolved.configured) {
+        return {
+          success: false,
+          code: 'NOT_CONFIGURED',
+          error: '该供应商尚未配置完整凭据（API Key / Base URL），请先在设置中完善',
+        };
+      }
+      const models = await fetchProviderModels({
+        provider,
+        base_url: resolved.base_url,
+        api_key: resolved.api_key,
+      });
+      return { success: true, data: { models } };
+    } catch (error) {
+      logger.warn({ provider, error }, '拉取模型列表失败');
+      return { success: false, error: toErrorMessage(error) };
+    }
+  });
+
+  // 切换生效模型：更新顶层镜像字段（下一条消息即刻生效）+ 该供应商槽位记住最后使用的模型
+  ipcMain.handle('config:switchModel', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        provider: z.string().min(1),
+        model: z.string().min(1).optional(),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { provider, model } = result.data;
+    try {
+      const outcome = applyModelSwitch(provider, model);
+      if (!outcome.success) {
+        logger.warn({ provider, model }, '切换模型被拒绝');
+        return { success: false, code: outcome.code, error: outcome.error };
+      }
+      return {
+        success: true,
+        data: { provider: outcome.provider, model: outcome.model, base_url: outcome.base_url },
+      };
+    } catch (error) {
+      logger.error({ error }, '切换模型失败');
       return { success: false, error: toErrorMessage(error) };
     }
   });

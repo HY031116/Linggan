@@ -70,3 +70,6 @@ dist-build-new
 handle_out.txt
 db-missing/
 .uploads/
+
+# ZCode CLI session metadata
+.zcode/

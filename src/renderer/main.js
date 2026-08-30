@@ -21,6 +21,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupKeySettings();
   setupMemory();
   setupProjectSummary();
+  setupModelSwitcher();
   setupModalBackdropClose();
   document.addEventListener('click', (e) => {
     const wrapper = $('chatInputWrapper');
@@ -28,6 +29,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const switcher = $('projectSwitcher');
     const dropdown = $('projectDropdown');
     if (switcher && dropdown && !switcher.contains(e.target)) dropdown.classList.remove('show');
+    const modelSwitcher = $('modelSwitcher');
+    if (modelSwitcher && !modelSwitcher.contains(e.target)) closeModelSwitcher();
   });
   const projectSwitcher = $('projectSwitcher');
   if (projectSwitcher) {
