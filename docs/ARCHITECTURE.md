@@ -642,17 +642,17 @@ Agent ReAct循环启动（流式思考可见）
 
 ### 6.2 设计风格与 UI 规范
 
-**主题**：暗色主题（深色背景 `#0B0E14`），当前仅支持暗色模式。
+**主题**：Draft Desk 暗色主题（暖深棕画布 `#1A1510` + 黄铜强调 `#D4A853`，单强调色铁律；唯一显式例外为 reasoning-card 低饱和冷灰蓝），当前仅支持暗色模式。详见 [UI-UX-DESIGN.md §2.3/§9](UI-UX-DESIGN.md)。（2026-08-29 修正：本节此前残留旧 Neon Codex 主题色 `#0B0E14`/`#00D4AA`）
 
-**设计 Token 系统**（CSS 变量）：
-- **颜色**：`--color-bg-primary` / `--color-bg-secondary` / `--color-bg-tertiary`（三级灰阶背景）；`--color-accent`（青绿主色 `#00D4AA`，象征灵感与创意）；`--color-text-primary` / `--color-text-secondary` / `--color-text-tertiary`（三级文字）；`--color-border`（统一边框色）；`--color-success` / `--color-danger` / `--color-warning`（语义色）
+**设计 Token 系统**（CSS 变量，2026-08-29 与代码实态对齐）：
+- **颜色**：`--color-bg-primary`(#1A1510) / `--color-bg-secondary` / `--color-bg-tertiary` / `--color-bg-elevated` / `--color-bg-hover`（五级暖棕背景）；`--color-accent`（黄铜 `#D4A853` + 8 个 alpha 变体）；`--color-text-primary` / `--color-text-secondary` / `--color-text-tertiary`（三级暖灰文字，实测全部 ≥4.5:1）；`--color-border`（统一边框色）；`--color-success` / `--color-error`（`--color-danger` 为其别名）/ `--color-warning`（语义色；error 作深底文字用 `--color-error-text`，error 背景上的文字用 `--color-on-error`）
 - **便签纸系统**（选区编辑 Draft Desk 美学）：`--color-note-bg`(#F2E8D5 米黄) / `--color-note-text`(#2C2520 深棕墨迹) / `--color-note-tape`(半透明黄铜色胶带) / `--color-note-shadow` / `--color-note-old-bg` / `--color-note-new-bg` / `--color-note-old-border`(砖红删除线) / `--color-note-new-border`(墨绿新增线)
 - **动效变量**：`--dur-instant(100ms)` / `--dur-fast(150ms)` / `--dur-normal(200ms)` / `--dur-slow(250ms)`；`--ease-standard`(cubic-bezier(0.16,1,0.3,1)) / `--ease-entrance`(0,0,0,1) / `--ease-exit`(0.16,1,0,1)
-- **圆角**：`--radius-sm`(4px) / `--radius-md`(8px) / `--radius-lg`(12px)，基于 4px 倍数
-- **间距**：使用 CSS `gap` 属性（如 `var(--space-2)`）而非 inline margin
-- **字号**：`--font-size-xs`(11px) ~ `--font-size-xl`(18px)
-- **过渡**：`--transition-fast`(150ms) / `--transition-normal`(200ms)
-- **阴影**：`--shadow-sm` / `--shadow-md` / `--shadow-lg`
+- **圆角**：`--radius-sm`(3px) / `--radius-md`(4px) / `--radius-lg`(6px) / `--radius-xl`(8px)，基于 4px 倍数
+- **间距**：`--space-1`(4px) ~ `--space-12`(72px)；使用 CSS `gap` 属性（如 `var(--space-2)`）而非 inline margin
+- **字号**：`--text-xs`(11px) / `--text-sm`(13px) / `--text-base`(14px) / `--text-lg`(16px) / `--text-xl`(20px) / `--text-2xl`(26px) / `--text-3xl`(34px)；正文 UI 最小 11px
+- **过渡**：`--transition-fast`(120ms) / `--transition-normal`(180ms) / `--transition-slow`(280ms)；多属性 transition 必须逐属性带时长（裸属性列表不生效）
+- **阴影**：`--shadow-sm` / `--shadow-md` / `--shadow-lg` / `--shadow-modal`
 
 **窗口装饰**：无边框窗口（`frame: false`）+ 自定义标题栏，支持最小化/最大化/关闭按钮和窗口拖拽。
 

@@ -42,8 +42,8 @@
       hideCoveragePanel();
       return;
     }
-    if (!window.state || !window.state.currentProjectId) {
-      window.toast('请先选择项目', 'warning');
+    if (!state || !state.currentProjectId) {
+      toast('请先选择项目', 'warning');
       return;
     }
     isProjectMode = true;
@@ -55,12 +55,12 @@
    * 显示覆盖度面板
    */
   async function showCoveragePanel() {
-    if (!isProjectMode && (!window.state || !window.state.currentDocumentId)) {
-      window.toast('请先选择文档', 'warning');
+    if (!isProjectMode && (!state || !state.currentDocumentId)) {
+      toast('请先选择文档', 'warning');
       return;
     }
-    if (isProjectMode && !window.state.currentProjectId) {
-      window.toast('请先选择项目', 'warning');
+    if (isProjectMode && !state.currentProjectId) {
+      toast('请先选择项目', 'warning');
       return;
     }
 
@@ -96,20 +96,20 @@
 
     // 调用 IPC
     try {
-      const project = window.state.projects.find(p => p.id === window.state.currentProjectId);
+      const project = state.projects.find(p => p.id === state.currentProjectId);
       const projectDesc = project ? project.description : '';
 
       let result;
       if (isProjectMode) {
         result = await window.api.document.analyzeProjectCoverage(
-          window.state.currentProjectId,
+          state.currentProjectId,
           undefined,
           projectDesc,
           excludedDocIds.length > 0 ? excludedDocIds : undefined,
         );
       } else {
         result = await window.api.document.analyzeCoverage(
-          window.state.currentDocumentId,
+          state.currentDocumentId,
           undefined,
           projectDesc,
         );
@@ -285,7 +285,7 @@
           // 只有 1 篇可用时禁止排除（避免空集后端报错）
           const totalDocs = report.source_docs?.length || 0;
           if (!cb.checked && totalDocs <= 1) {
-            window.toast('不能排除所有文档', 'warning');
+            toast('不能排除所有文档', 'warning');
             cb.checked = true;
             excludedDocIds = excludedDocIds.filter(id => id !== docId);
             return;
@@ -302,12 +302,12 @@
    * 项目级模式：排除文档变更后重新分析
    */
   async function refreshProjectCoverage() {
-    if (!isProjectMode || !window.state.currentProjectId) return;
-    const project = window.state.projects.find(p => p.id === window.state.currentProjectId);
+    if (!isProjectMode || !state.currentProjectId) return;
+    const project = state.projects.find(p => p.id === state.currentProjectId);
     const projectDesc = project ? project.description : '';
     try {
       const result = await window.api.document.analyzeProjectCoverage(
-        window.state.currentProjectId,
+        state.currentProjectId,
         undefined,
         projectDesc,
         excludedDocIds.length > 0 ? excludedDocIds : undefined,
@@ -315,10 +315,10 @@
       if (result.success) {
         renderCoverageReport(result.data);
       } else {
-        window.toast('重新分析失败：' + (result.error || ''), 'error');
+        toast('重新分析失败：' + (result.error || ''), 'error');
       }
     } catch (err) {
-      window.toast('重新分析失败：' + (err.message || err), 'error');
+      toast('重新分析失败：' + (err.message || err), 'error');
     }
   }
 
@@ -350,7 +350,7 @@
         return;
       }
     }
-    window.toast('未找到对应章节', 'info');
+    toast('未找到对应章节', 'info');
   };
 
   /**

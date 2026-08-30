@@ -21,34 +21,20 @@ let psumUnsubExtracted = null;
  * 先 open + 显示 loading，再异步读取缓存
  */
 async function openProjectSummaryDrawer() {
-  // M6：关闭其他面板
-  if (state.selectionEdit?.active && typeof closeSelectionEdit === 'function') {
-    closeSelectionEdit();
-  }
-  if (typeof closeConfirmModal === 'function') closeConfirmModal();
-  if (typeof closeKeySettingsDrawer === 'function') closeKeySettingsDrawer();
-  if (typeof closeMemoryDrawer === 'function') closeMemoryDrawer();
-
   if (!state.currentProjectId) {
     toast('请先选择项目', 'warning');
     return;
   }
 
+  openDrawerPanel('projectSummaryDrawer', 'projectSummaryDrawerOverlay');
   psumDrawerOpen = true;
 
-  const drawer = $('projectSummaryDrawer');
-  const overlay = $('projectSummaryDrawerOverlay');
-  if (drawer) {
-    drawer.classList.add('open');
-    drawer.setAttribute('aria-hidden', 'false');
-  }
-  if (overlay) overlay.classList.add('open');
 
   // 渲染 loading
   const body = $('projectSummaryBody');
   if (body) {
     body.innerHTML =
-      '<div class="ks-empty"><i data-lucide="loader-2" class="icon-32" style="animation:spin 1s linear infinite;"></i><p>加载中...</p></div>';
+      '<div class="ks-empty"><div class="thinking-indicator ks-loading-dots"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div><p>加载中...</p></div>';
     if (window.lucide) lucide.createIcons({ root: body });
   }
 
@@ -59,13 +45,7 @@ async function openProjectSummaryDrawer() {
  * 关闭项目总览抽屉
  */
 function closeProjectSummaryDrawer() {
-  const drawer = $('projectSummaryDrawer');
-  const overlay = $('projectSummaryDrawerOverlay');
-  if (drawer) {
-    drawer.classList.remove('open');
-    drawer.setAttribute('aria-hidden', 'true');
-  }
-  if (overlay) overlay.classList.remove('open');
+  closeDrawerPanel('projectSummaryDrawer', 'projectSummaryDrawerOverlay');
   psumDrawerOpen = false;
   psumExtracting = false;
 }
@@ -187,7 +167,7 @@ function renderProjectSummaryError(message) {
   body.innerHTML = `
     <div class="ks-empty">
       <i data-lucide="alert-circle" class="icon-32" style="color: var(--color-danger);"></i>
-      <p>加载失败</p>
+      <p>项目总览加载失败</p><p style="font-size: var(--text-xs); opacity: 0.7;">请点击下方按钮重新生成</p>
       <p style="font-size: var(--text-xs); color: var(--color-text-secondary); word-break: break-all;">
         ${escapeHtml(String(message || '未知错误'))}
       </p>
@@ -215,7 +195,7 @@ function renderProjectSummaryExtracting() {
   if (!body) return;
   body.innerHTML = `
     <div class="ks-empty">
-      <i data-lucide="loader-2" class="icon-32" style="animation:spin 1s linear infinite;"></i>
+      <div class="thinking-indicator ks-loading-dots"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>
       <p>AI 正在生成项目总览...</p>
       <p style="font-size: var(--text-xs); opacity: 0.7;">
         综合所有文档生成项目整体蓝图，请稍候

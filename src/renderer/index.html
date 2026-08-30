@@ -389,6 +389,9 @@
       aria-labelledby="newProjectTitle"
     >
       <div class="modal">
+        <button class="modal-close" onclick="closeNewProjectModal()" aria-label="关闭">
+          <i aria-hidden="true" data-lucide="x" class="icon-16"></i>
+        </button>
         <h3 class="modal-title" id="newProjectTitle">新建项目</h3>
         <div class="form-group">
           <label for="projectName">项目名称</label>
@@ -434,6 +437,9 @@
       aria-labelledby="settingsTitle"
     >
       <div class="modal modal--large modal--settings">
+        <button class="modal-close" onclick="closeSettingsModal()" aria-label="关闭">
+          <i aria-hidden="true" data-lucide="x" class="icon-16"></i>
+        </button>
         <h3 class="modal-title modal-title--icon" id="settingsTitle">
           <i aria-hidden="true" data-lucide="settings" class="icon-18"></i>
           设置
@@ -674,13 +680,16 @@
     </div>
 
     <div
-      class="modal-overlay modal--large"
+      class="modal-overlay"
       id="versionHistoryModal"
       role="dialog"
       aria-modal="true"
       aria-labelledby="versionHistoryTitle"
     >
-      <div class="modal">
+      <div class="modal modal--large">
+        <button class="modal-close" onclick="closeVersionHistory()" aria-label="关闭">
+          <i aria-hidden="true" data-lucide="x" class="icon-16"></i>
+        </button>
         <h3 class="modal-title modal-title--icon" id="versionHistoryTitle">
           <i aria-hidden="true" data-lucide="history" class="icon-18"></i>
           版本历史
@@ -743,6 +752,9 @@
       aria-labelledby="projectManagerTitle"
     >
       <div class="modal modal--large">
+        <button class="modal-close" onclick="closeProjectManager()" aria-label="关闭">
+          <i aria-hidden="true" data-lucide="x" class="icon-16"></i>
+        </button>
         <h3 class="modal-title modal-title--icon" id="projectManagerTitle">
           <i aria-hidden="true" data-lucide="folder-open" class="icon-18"></i>
           项目管理
@@ -772,6 +784,9 @@
       aria-labelledby="editProjectTitle"
     >
       <div class="modal">
+        <button class="modal-close" onclick="closeEditProjectModal()" aria-label="关闭">
+          <i aria-hidden="true" data-lucide="x" class="icon-16"></i>
+        </button>
         <h3 class="modal-title" id="editProjectTitle">编辑项目</h3>
         <div class="form-group">
           <label>项目名称</label>
@@ -796,6 +811,9 @@
       aria-labelledby="skillEditorTitle"
     >
       <div class="modal modal--large">
+        <button class="modal-close" onclick="closeSkillEditor()" aria-label="关闭">
+          <i aria-hidden="true" data-lucide="x" class="icon-16"></i>
+        </button>
         <h3 class="modal-title modal-title--icon" id="skillEditorTitle">
           <i aria-hidden="true" data-lucide="bookmark" class="icon-18"></i>
           <span id="skillEditorMode">新建技能</span>
@@ -845,6 +863,9 @@
       aria-labelledby="skillPickerTitle"
     >
       <div class="modal">
+        <button class="modal-close" onclick="closeSkillPicker()" aria-label="关闭">
+          <i aria-hidden="true" data-lucide="x" class="icon-16"></i>
+        </button>
         <h3 class="modal-title modal-title--icon" id="skillPickerTitle">
           <i aria-hidden="true" data-lucide="bookmark" class="icon-18"></i>
           对话技能
@@ -879,6 +900,9 @@
       aria-labelledby="skillManagerTitle"
     >
       <div class="modal modal--large">
+        <button class="modal-close" onclick="closeSkillManager()" aria-label="关闭">
+          <i aria-hidden="true" data-lucide="x" class="icon-16"></i>
+        </button>
         <h3 class="modal-title modal-title--icon" id="skillManagerTitle">
           <i aria-hidden="true" data-lucide="bookmark" class="icon-18"></i>
           技能管理

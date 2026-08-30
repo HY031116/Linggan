@@ -311,6 +311,13 @@
 ### UI 规范（渲染进程）
 - CSS 变量优先：`--color-*` / `--radius-*` / `--space-*`，禁止硬编码颜色
 - 按钮类名：`.btn-primary` / `.btn-secondary` / `.btn-danger` / `.btn-ghost`，小按钮加 `-sm`
+- **按钮执行细则（2026-08-29 评审确立）**：`.btn-danger` 必须自足完整（不得依赖与 `.btn-primary` 组合生效，曾致确认模态主按钮样式整体失效）；danger 文字用 `--color-on-error`、hover 用 `--color-error-hover`（加深而非变浅，保对比度）；`.btn-sm` 为通用小尺寸修饰符（与其他按钮类组合，写在 class 末位）；error 作深底文字一律 `--color-error-text`
+- **对比度红线（WCAG AA）**：正文/控件文字对实际渲染背景 ≥4.5:1，改色后必须跑 `node scripts/contrast-check.mjs` 复测；UI 最小字号 11px（`--text-xs`），禁止 8-10px
+- **transition 铁律**：多属性 transition 必须逐属性带时长（`transition: a var(--x), b var(--x)`），裸属性列表不产生过渡（2026-08-29 已修 42 处）
+- **模态规范**：右上角 `.modal-close` 关闭按钮 + Esc 双通道；确认按钮文案须复述动作（showConfirm 按标题自动推导，可用 `options.okLabel` 覆盖）
+- **抽屉规范**：新抽屉一律用 `openDrawerPanel(id, overlayId)` / `closeDrawerPanel()`（utils.js，含 M6 互斥；projectId 校验须在 helper 之前），禁止复制开关逻辑；加载态用 `.thinking-indicator` 三点（禁 spinner/永久动效）
+- **错误文案公式**：发生了什么 → 为什么 → 怎么办，禁止裸「操作失败/加载失败」
+- **UI 评审基线**：docs/UI-UX-REVIEW.md（2026-08-29，P0-P3 分级发现 + 证据截图 docs/ui-review-2026-08/screens/）；styles.css 拆分（tokens/base/components/panels 多 link）已评估、因分节标记稀疏有级联顺序风险而推迟，拆分前先补分节注释
 - 图标：lucide，`data-lucide` 属性统一渲染
 - 模态框：`.modal-overlay` + `.modal-container`，支持点击遮罩 / Esc 关闭
 - 消息提示：统一 `toast()`

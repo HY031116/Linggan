@@ -246,6 +246,12 @@ function setupGlobalKeyboard() {
       toggleReadOnlyMode();
       return;
     }
+    if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+      // 评审 P1-11：USAGE.md 承诺的设置快捷键此前无实现
+      e.preventDefault();
+      openSettingsModal();
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'E') {
       e.preventDefault();
       triggerSelectionEditFromShortcut();
@@ -348,8 +354,8 @@ function updateEmptyState() {
     `;
   } else {
     const projectDocs = state.documents.filter((d) => d.project_id === state.currentProjectId);
+    const projectName = state.projects.find((p) => p.id === state.currentProjectId)?.name || '';
     if (projectDocs.length === 0) {
-      const projectName = state.projects.find((p) => p.id === state.currentProjectId)?.name || '';
       emptyContent.innerHTML = `
         <div class="welcome-mark">✧</div>
         <h2 class="welcome-title">${escapeHtml(projectName)}</h2>
@@ -366,6 +372,25 @@ function updateEmptyState() {
           </button>
           <button class="prompt-btn" onclick="useQuickPrompt('设计一款2D平台跳跃游戏，核心机制是时间倒流')">
             时间倒流平台跳跃
+          </button>
+        </div>
+      `;
+    } else {
+      // 评审 P1-1：有文档的项目此前空态完全空白，补引导（value → action）
+      const docCount = projectDocs.length;
+      emptyContent.innerHTML = `
+        <div class="welcome-mark">✧</div>
+        <h2 class="welcome-title">继续构思</h2>
+        <p class="welcome-desc">「${escapeHtml(projectName)}」已有 ${docCount} 篇设计文档。描述你的想法继续迭代，输入 /gdd 直接生成，或在右侧打开文档编辑。</p>
+        <div class="quick-prompts">
+          <button class="prompt-btn" onclick="useQuickPrompt('基于现有文档，找出演变系统之间的设计矛盾并给出修复建议')">
+            检查设计矛盾
+          </button>
+          <button class="prompt-btn" onclick="useQuickPrompt('为当前项目补充一个还没覆盖到的系统设计')">
+            补全缺失系统
+          </button>
+          <button class="prompt-btn" onclick="useQuickPrompt('从玩家体验出发，评审当前核心循环的节奏是否成立')">
+            评审核心循环
           </button>
         </div>
       `;
@@ -1949,6 +1974,15 @@ function showConfirm(title, message, callback, options = {}) {
   const iconEl = $('confirmIcon');
   const iconWrapper = iconEl.parentElement;
   const isDanger = options.danger !== false;
+  // 评审 P1-8：确认按钮须复述动作与对象，不用笼统的「确定」。
+  // 默认从标题推导（删除对话→「删除对话」），调用方可用 options.okLabel 显式覆盖。
+  const derived =
+    /删除/.test(title) ? title :
+    /清空/.test(title) ? title :
+    /回滚/.test(title) ? '回滚到此版本' :
+    /放弃/.test(title) ? '放弃修改' :
+    null;
+  okBtn.textContent = options.okLabel || derived || '确认';
   okBtn.classList.toggle('btn-danger', isDanger);
   okBtn.classList.toggle('btn-primary', !isDanger);
   iconEl.setAttribute('data-lucide', isDanger ? 'alert-triangle' : 'help-circle');

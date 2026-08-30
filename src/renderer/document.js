@@ -492,6 +492,11 @@ function renderDocPreview(onComplete) {
               <i aria-hidden="true" data-lucide="download" class="icon-14"></i>
               <span>导出</span>
             </button>
+            <button class="doc-actions-item" onclick="closeDocActionsMenu(); openKeySettingsDrawer('pending');" ${disableActions ? 'disabled' : ''}>
+              <!-- 评审 P1-12：KeySettings 此前仅有同步徽标/审核提醒两个动态入口 -->
+              <i aria-hidden="true" data-lucide="sliders-horizontal" class="icon-14"></i>
+              <span>关键设定</span>
+            </button>
             <div class="doc-actions-divider"></div>
             <button class="doc-actions-item doc-actions-item--danger" onclick="closeDocActionsMenu(); deleteCurrentDoc();" ${disableActions ? 'disabled' : ''}>
               <i aria-hidden="true" data-lucide="trash-2" class="icon-14"></i>

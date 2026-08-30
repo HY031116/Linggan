@@ -55,7 +55,7 @@ async function loadSkillList() {
     `).join('');
     lucide.createIcons();
   } catch (error) {
-    container.innerHTML = '<div class="form-hint" style="color:var(--color-danger);">加载失败</div>';
+    container.innerHTML = '<div class="form-hint" style="color:var(--color-error-text, var(--color-danger));">技能加载失败，请点击「管理技能」检查技能文件</div>';
   }
 }
 
@@ -225,7 +225,7 @@ async function openSkillPicker() {
       `).join('');
     }
   } catch (error) {
-    listContainer.innerHTML = '<div class="form-hint" style="color:var(--color-danger);">加载失败</div>';
+    listContainer.innerHTML = '<div class="form-hint" style="color:var(--color-error-text, var(--color-danger));">技能加载失败，请点击「管理技能」检查技能文件</div>';
   }
   openModal('skillPickerModal');
 }
@@ -252,10 +252,11 @@ async function applyConversationSkills() {
       toast(`已挂载 ${skillIds.length} 个技能`, 'success');
       updateSkillBadge(skillIds.length);
     } else {
-      toast('操作失败', 'error');
+      // 评审 P1-10：错误须给原因与下一步，不留 dead-end
+      toast('技能挂载保存失败，请重试；若持续失败请重启应用', 'error');
     }
   } catch (error) {
-    toast('操作失败', 'error');
+    toast('技能挂载保存失败，请重试；若持续失败请重启应用', 'error');
   }
   closeSkillPicker();
 }

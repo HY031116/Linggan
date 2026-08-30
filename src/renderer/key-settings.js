@@ -108,29 +108,13 @@ async function openKeySettingsDrawer(tab) {
     toast('请先选择项目', 'error');
     return;
   }
-  // M6：关闭其他面板
-  if (state.selectionEdit?.active && typeof closeSelectionEdit === 'function') {
-    closeSelectionEdit();
-  }
-  // 关闭 confirm 模态框（若打开）
-  if (typeof closeConfirmModal === 'function') {
-    closeConfirmModal();
-  }
+  openDrawerPanel('ksDrawer', 'ksDrawerOverlay');
 
   ksCurrentTab = tab || 'pending';
   ksDrawerOpen = true;
-
-  // 先打开抽屉 + 显示 loading
-  const drawer = $('ksDrawer');
-  const overlay = $('ksDrawerOverlay');
-  if (drawer) {
-    drawer.classList.add('open');
-    drawer.setAttribute('aria-hidden', 'false');
-  }
-  if (overlay) overlay.classList.add('open');
   const body = $('ksDrawerBody');
   if (body) {
-    body.innerHTML = `<div class="ks-empty"><i data-lucide="loader-2" class="icon-32" style="animation:spin 1s linear infinite;"></i><p>加载中...</p></div>`;
+    body.innerHTML = `<div class="ks-empty"><div class="thinking-indicator ks-loading-dots"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div><p>加载中...</p></div>`;
     if (window.lucide) lucide.createIcons({ root: body });
   }
 
@@ -145,13 +129,7 @@ async function openKeySettingsDrawer(tab) {
  * M3：清理编辑表单，但保留 ksCurrentTab（用户体验：下次打开记住上次 Tab）
  */
 function closeKeySettingsDrawer() {
-  const drawer = $('ksDrawer');
-  const overlay = $('ksDrawerOverlay');
-  if (drawer) {
-    drawer.classList.remove('open');
-    drawer.setAttribute('aria-hidden', 'true');
-  }
-  if (overlay) overlay.classList.remove('open');
+  closeDrawerPanel('ksDrawer', 'ksDrawerOverlay');
   // M3：清理所有展开的编辑表单
   document.querySelectorAll('.ks-edit-form').forEach((f) => f.remove());
   ksDrawerOpen = false;

@@ -252,3 +252,34 @@ function truncateText(text, maxLen) {
   return str.length > maxLen ? str.substring(0, maxLen) + '...' : str;
 }
 
+
+/**
+ * 抽屉开关公共实现（2026-08-29 评审 P2-5：三个抽屉此前各自复制 ~35 行开关逻辑）
+ * openDrawerPanel 先互斥关闭所有面板（M6），再打开目标抽屉；
+ * 各模块的 open/close 收敛为「调 helper + 各自的清理与取数」。
+ */
+function openDrawerPanel(drawerId, overlayId) {
+  if (state.selectionEdit?.active && typeof closeSelectionEdit === 'function') closeSelectionEdit();
+  if (typeof closeConfirmModal === 'function') closeConfirmModal();
+  for (const name of ['closeKeySettingsDrawer', 'closeMemoryDrawer', 'closeProjectSummaryDrawer']) {
+    const fn = window[name];
+    if (typeof fn === 'function') fn();
+  }
+  const drawer = $(drawerId);
+  const overlay = $(overlayId);
+  if (drawer) {
+    drawer.classList.add('open');
+    drawer.setAttribute('aria-hidden', 'false');
+  }
+  if (overlay) overlay.classList.add('open');
+}
+
+function closeDrawerPanel(drawerId, overlayId) {
+  const drawer = $(drawerId);
+  const overlay = $(overlayId);
+  if (drawer) {
+    drawer.classList.remove('open');
+    drawer.setAttribute('aria-hidden', 'true');
+  }
+  if (overlay) overlay.classList.remove('open');
+}
