@@ -107,6 +107,29 @@ if (window.DOMPurify) {
 }
 
 
+// ===== 生图相对引用解析 =====
+// generate_image 工具把图片保存到 projects/<projectId>/assets/，文档中以相对路径
+// assets/<file> 引用。渲染 Markdown 时把相对引用升级为 file:// 绝对 URL；
+// 文件名白名单校验防路径穿越，数据目录或当前项目未知时保持原样。
+const ASSET_SRC_RE = /^assets\/[A-Za-z0-9_-]+\.(png|jpe?g|webp)$/i;
+
+const resolveAssetSrc = (src) => {
+  if (!ASSET_SRC_RE.test(src)) return src;
+  const dataPath = window.__dataPath;
+  const projectId = typeof state !== 'undefined' ? state.currentProjectId : null;
+  if (!dataPath || !projectId) return src;
+  const abs =
+    dataPath.replace(/\\/g, '/').replace(/\/+$/, '') + '/projects/' + projectId + '/' + src;
+  return 'file:///' + encodeURI(abs);
+};
+
+const resolveAssetImages = (html) => {
+  if (!html || html.indexOf('src="assets/') === -1) return html;
+  return html.replace(/(src=")(assets\/[^"]+)(")/g, (match, lead, src, tail) => {
+    return lead + resolveAssetSrc(src) + tail;
+  });
+};
+
 const renderMarkdown = (text) => {
   if (!text) return '';
   try {
@@ -117,6 +140,7 @@ const renderMarkdown = (text) => {
     if (window.DOMPurify) {
       html = DOMPurify.sanitize(html, { ADD_ATTR: ['target'] });
     }
+    html = resolveAssetImages(html);
     return html;
   } catch (e) {
     return '<p>' + escapeHtml(sanitizeDsml(text)) + '</p>';

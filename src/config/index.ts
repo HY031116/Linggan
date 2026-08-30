@@ -70,6 +70,14 @@ const ConfigSchema = z
         api_key: z.string().default(''),
       })
       .default({}),
+    // AI 生图：provider 预设见 src/services/image-gen.ts，model 留空用服务商默认
+    imageGen: z
+      .object({
+        provider: z.enum(['zhipu', 'dashscope']).default('zhipu'),
+        api_key: z.string().default(''),
+        model: z.string().default(''),
+      })
+      .default({}),
     logging: z
       .object({
         level: z.string().default('info'),
@@ -189,6 +197,7 @@ export const saveConfig = (updates: Partial<Config>): Config => {
     app: { ...current.app, ...(updates.app || {}) },
     feishu: { ...current.feishu, ...(updates.feishu || {}) },
     tavily: { ...current.tavily, ...(updates.tavily || {}) },
+    imageGen: { ...current.imageGen, ...(updates.imageGen || {}) },
     logging: { ...current.logging, ...(updates.logging || {}) },
   };
 

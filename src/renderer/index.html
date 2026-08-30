@@ -658,6 +658,46 @@
 
           <div class="settings-divider"></div>
 
+          <!-- 图像生成 API 配置 -->
+          <div class="settings-section" id="imageGenSettingsSection">
+            <div class="settings-section-title">图像生成（AI 生图）</div>
+            <div class="settings-section-desc">用于 Agent 为设计文档生成概念图/氛围图，图片保存到项目 assets 目录并可插入文档（按张计费）。<a href="#" class="settings-link" onclick="window.api.app.openExternal('https://open.bigmodel.cn')">智谱开放平台</a>（CogView-3-Flash 免费）或 <a href="#" class="settings-link" onclick="window.api.app.openExternal('https://bailian.console.aliyun.com')">阿里云百炼</a>（通义万相）获取 API Key</div>
+            <div class="form-group">
+              <label for="cfgImageGenProvider">服务商</label>
+              <select
+                id="cfgImageGenProvider"
+                onchange="onImageGenProviderChange()"
+                autocomplete="off"
+              >
+                <option value="zhipu">智谱 CogView</option>
+                <option value="dashscope">通义万相（阿里云百炼）</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="cfgImageGenApiKey">API Key</label>
+              <input
+                type="password"
+                id="cfgImageGenApiKey"
+                class="form-input"
+                placeholder="粘贴服务商 API Key"
+                autocomplete="off"
+              />
+            </div>
+            <div class="form-group">
+              <label for="cfgImageGenModel">模型</label>
+              <input
+                type="text"
+                id="cfgImageGenModel"
+                class="form-input"
+                placeholder="cogview-3-flash"
+                autocomplete="off"
+              />
+              <div class="form-hint">留空使用服务商默认模型；切换服务商时自动填入默认模型。</div>
+            </div>
+          </div>
+
+          <div class="settings-divider"></div>
+
           <div class="settings-section">
             <h4 class="settings-section-title">数据</h4>
             <div class="settings-info-card">

@@ -19,6 +19,7 @@ import { registerBreakdownGameTool } from './builtin-tools/breakdown.js';
 import { registerAnalyzeCoverageTool } from './builtin-tools/coverage.js';
 import { registerRecallMemoryTool, registerSaveMemoryTool } from './builtin-tools/memory-tools.js';
 import { registerWebSearchTool, registerFetchUrlTool } from './builtin-tools/web-tools.js';
+import { registerGenerateImageTool } from './builtin-tools/image-tools.js';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -43,6 +44,7 @@ export const registerBuiltinTools = (): void => {
   registerSaveMemoryTool();
   registerWebSearchTool();
   registerFetchUrlTool();
+  registerGenerateImageTool();
 
   logger.info('内置工具已注册');
 };

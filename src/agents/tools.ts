@@ -22,6 +22,7 @@ export const WRITE_TOOLS = [
   'update_project',
   'breakdown_game',
   'save_memory',
+  'generate_image',
 ];
 
 export interface ToolParameter {

@@ -5,9 +5,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   loadProjects();
   try {
     const info = await window.api.app.info();
-    if (info?.success && info.data?.version) {
+    if (info?.success && info.data) {
       const verEl = document.getElementById('appVersion');
-      if (verEl) verEl.textContent = 'v' + info.data.version;
+      if (verEl && info.data.version) verEl.textContent = 'v' + info.data.version;
+      // 数据根目录：renderMarkdown 解析生图相对引用（assets/...）时需要
+      window.__dataPath = info.data.dataPath || '';
     }
   } catch (_) {}
   setupCommandSuggestions();

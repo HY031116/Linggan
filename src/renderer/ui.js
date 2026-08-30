@@ -1543,12 +1543,33 @@ function stashProviderDraft(providerId) {
   }
 }
 
+// ===== 图像生成（AI 生图）=====
+// 服务商预设镜像表（与 src/services/image-gen.ts 的 IMAGE_GEN_PROVIDER_DEFAULTS 同步维护）
+const IMAGEGEN_PRESETS = {
+  zhipu: { defaultModel: 'cogview-3-flash' },
+  dashscope: { defaultModel: 'wanx2.1-t2i-turbo' },
+};
+
+// 切换生图服务商：模型为空或仍是某家预设默认值时，自动换成新服务商的默认模型
+function onImageGenProviderChange() {
+  const modelInput = $('cfgImageGenModel');
+  const current = modelInput.value.trim();
+  const untouched =
+    !current || Object.values(IMAGEGEN_PRESETS).some((p) => p.defaultModel === current);
+  if (untouched) {
+    modelInput.value = (IMAGEGEN_PRESETS[$('cfgImageGenProvider').value] || {}).defaultModel || '';
+  }
+}
+
 function captureFixedBaseline() {
   fixedBaseline = {
     temperature: $('cfgTemperature').value,
     maxTokens: $('cfgMaxTokens').value,
     exportDir: $('cfgExportDir').value,
     tavily: $('cfgTavilyApiKey').value,
+    imageGenProvider: $('cfgImageGenProvider').value,
+    imageGenApiKey: $('cfgImageGenApiKey').value,
+    imageGenModel: $('cfgImageGenModel').value,
   };
 }
 
@@ -1561,6 +1582,9 @@ function fullSettingsState() {
     maxTokens: $('cfgMaxTokens').value,
     exportDir: $('cfgExportDir').value,
     tavily: $('cfgTavilyApiKey').value,
+    imageGenProvider: $('cfgImageGenProvider').value,
+    imageGenApiKey: $('cfgImageGenApiKey').value,
+    imageGenModel: $('cfgImageGenModel').value,
     drafts: providerDrafts,
   };
 }
@@ -1578,6 +1602,9 @@ function cleanSettingsState() {
     maxTokens: fixedBaseline?.maxTokens ?? '',
     exportDir: fixedBaseline?.exportDir ?? '',
     tavily: fixedBaseline?.tavily ?? '',
+    imageGenProvider: fixedBaseline?.imageGenProvider ?? '',
+    imageGenApiKey: fixedBaseline?.imageGenApiKey ?? '',
+    imageGenModel: fixedBaseline?.imageGenModel ?? '',
     drafts: {},
   };
 }
@@ -1882,6 +1909,9 @@ async function loadConfigForSettings() {
       $('cfgMaxTokens').value = cfg.llm?.max_tokens ?? 8000;
       $('cfgExportDir').value = cfg.app?.export_dir || '';
       $('cfgTavilyApiKey').value = cfg.tavily?.api_key || '';
+      $('cfgImageGenProvider').value = cfg.imageGen?.provider || 'zhipu';
+      $('cfgImageGenApiKey').value = cfg.imageGen?.api_key || '';
+      $('cfgImageGenModel').value = cfg.imageGen?.model || '';
       captureFixedBaseline();
       updateSettingsDirtyState();
     }
@@ -1961,6 +1991,11 @@ async function saveSettings() {
     app: { export_dir: exportDir || null },
     tavily: {
       api_key: $('cfgTavilyApiKey').value.trim(),
+    },
+    imageGen: {
+      provider: $('cfgImageGenProvider').value,
+      api_key: $('cfgImageGenApiKey').value.trim(),
+      model: $('cfgImageGenModel').value.trim(),
     },
   };
   try {
