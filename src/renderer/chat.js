@@ -111,8 +111,10 @@ let toolSteps = [];
 
 let docEdits = [];
 
-// ReAct Round 状态：每个 round = { thought: '', thoughtDone: false, toolIds: [] }
-// thinking_start 时 push 新 round；thinking_token 追加到当前 round.thought；
+// ReAct Round 状态：每个 round = { reasoning: '', reasoningDone: false, thought: '', thoughtDone: false, toolIds: [] }
+// thinking_start 时 push 新 round；reasoning_token 追加到当前 round.reasoning（按轮分块，
+// 深度推理跟随各轮 thought/tool-steps 穿插显示，无 round 时退回全局 reasoningContent）；
+// thinking_token 追加到当前 round.thought；
 // tool_start 时把 toolId 关联到当前 round；responding 时若 thought 非空且无 tools 则提升为最终回答
 let reactRounds = [];
 
@@ -588,6 +590,8 @@ async function sendMessage(presetText) {
     if (reactRounds.length === 0) return;
     if (thoughtDsmlHit) return; // DSML 已检出，后续 token 丢弃
     const currentRound = reactRounds[reactRounds.length - 1];
+    // content 开始到达说明本轮 reasoning 已结束（推理模型 reasoning_content 先于 content）
+    if (currentRound.reasoning && !currentRound.reasoningDone) currentRound.reasoningDone = true;
     const testContent = currentRound.thought + thoughtDsmlPendingPrefix + data.token;
     thoughtDsmlPendingPrefix = '';
     // 检查完整 DSML 标记
@@ -610,19 +614,23 @@ async function sendMessage(presetText) {
     currentRound.thought = testContent;
     scheduleRender();
   });
-  // 推理模型原生思考链（reasoning_content 字段）：独立于 ReAct thought，直接累积
+  // 推理模型原生思考链（reasoning_content 字段）：按 ReAct 轮次分块挂到当前 round，
+  // 深度推理跟随各轮 thought/tool-steps 穿插显示；无 round（无工具单轮直答路径）时退回全局 reasoningContent。
   // 同步应用 DSML 防御层（与 stream-token/thinking-token 一致，纵深防御）
   const offReasoningToken = window.api.chat.onReasoningToken((data) => {
     if (hasError) return;
     if (!data.token) return;
     if (reasoningDsmlHit) return; // DSML 已检出，后续 token 丢弃
-    const testContent = reasoningContent + reasoningDsmlPendingPrefix + data.token;
+    const target = reactRounds.length > 0 ? reactRounds[reactRounds.length - 1] : null;
+    const base = target ? target.reasoning : reasoningContent;
+    const testContent = base + reasoningDsmlPendingPrefix + data.token;
     reasoningDsmlPendingPrefix = '';
     // 检查完整 DSML 标记
     const dsmlMatch = RENDERER_DSML_PATTERN.exec(testContent);
     if (dsmlMatch) {
       reasoningDsmlHit = true;
-      reasoningContent = testContent.substring(0, dsmlMatch.index);
+      if (target) target.reasoning = testContent.substring(0, dsmlMatch.index);
+      else reasoningContent = testContent.substring(0, dsmlMatch.index);
       console.warn('[DSML] reasoning 检测到DSML标记，已截断');
       scheduleRender();
       return;
@@ -630,12 +638,14 @@ async function sendMessage(presetText) {
     // 检查尾部 DSML 前缀（跨 token 保护）
     const prefixMatch = RENDERER_DSML_PREFIX.exec(testContent);
     if (prefixMatch) {
-      reasoningContent = testContent.substring(0, prefixMatch.index);
+      if (target) target.reasoning = testContent.substring(0, prefixMatch.index);
+      else reasoningContent = testContent.substring(0, prefixMatch.index);
       reasoningDsmlPendingPrefix = testContent.substring(prefixMatch.index);
       scheduleRender();
       return;
     }
-    reasoningContent = testContent;
+    if (target) target.reasoning = testContent;
+    else reasoningContent = testContent;
     scheduleRender();
   });
   const offThinking = window.api.chat.onThinkingUpdate((data) => {
@@ -643,7 +653,7 @@ async function sendMessage(presetText) {
 
     // ReAct Round 边界事件
     if (data.phase === 'thinking_start') {
-      reactRounds.push({ thought: '', thoughtDone: false, toolIds: [] });
+      reactRounds.push({ reasoning: '', reasoningDone: false, thought: '', thoughtDone: false, toolIds: [] });
       scheduleRender();
       return;
     }
@@ -660,7 +670,11 @@ async function sendMessage(presetText) {
         const currentRound = reactRounds[reactRounds.length - 1];
         if (currentRound.thought && currentRound.toolIds.length === 0) {
           fullResponse = currentRound.thought;
-          reactRounds.pop();
+          // thought 提升为最终回答：本轮有按轮 reasoning 时保留 round（仅清空 thought），
+          // 让 reasoning 卡片继续显示在最终回答上方；无 reasoning 则维持旧行为 pop，
+          // 避免非推理模型留下空轮次（空白容器）
+          if (currentRound.reasoning) currentRound.thought = '';
+          else reactRounds.pop();
           // thought 已提升为最终回答，agent 不再推 stream-token（见 agent.ts:337-341）
           // 立即标记流式完成，避免 message-bubble 末尾出现短暂 cursor（m2 修复）
           isStreamingDone = true;
@@ -685,8 +699,8 @@ async function sendMessage(presetText) {
       } else {
         toolSteps[existingIdx].args = data.data?.arguments;
       }
-      // 关联到当前 ReAct Round
-      if (reactRounds.length > 0) {
+      // 关联到当前 ReAct Round（tool_start 会因 onToolCallStart/onToolCallReady 各发一次，按 stepId 去重）
+      if (reactRounds.length > 0 && !reactRounds[reactRounds.length - 1].toolIds.includes(stepId)) {
         reactRounds[reactRounds.length - 1].toolIds.push(stepId);
       }
     } else if (data.phase === 'tool_call' && data.tool) {

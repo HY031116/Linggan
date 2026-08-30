@@ -843,11 +843,12 @@ function flushRender() {
 }
 
 /**
- * 增量同步 reasoning-card：首次创建时播放 thoughtIn 动画，后续只更新 body 文本
- * 折叠状态自然保持（不重建 DOM，class 不丢）
+ * 增量同步 reasoning-card（全局兜底）：仅覆盖无 ReAct round 的场景（无工具单轮直答路径）。
+ * 有 round 时推理模型深度推理按轮分块，由 syncRoundReasoningCard 渲染在各轮位置。
+ * 首次创建时播放 thoughtIn 动画，后续只更新 body 文本
  */
 function syncReasoningCard(thinking) {
-  const card = thinking.querySelector(':scope > .reasoning-card');
+  const card = thinking.querySelector(':scope > .reasoning-card:not([data-round])');
 
   if (!reasoningContent) {
     if (card) card.remove();
@@ -855,8 +856,8 @@ function syncReasoningCard(thinking) {
   }
 
   if (!card) {
-    // 首次创建：插入到 thinking 最前面（reasoning-card 优先显示）
-    thinking.insertAdjacentHTML('afterbegin', buildReasoningCardHtml());
+    // 首次创建：插入到 thinking 最前面（兜底卡优先显示）
+    thinking.insertAdjacentHTML('afterbegin', buildReasoningCardHtml(reasoningContent));
     return;
   }
 
@@ -873,6 +874,10 @@ function syncReasoningCard(thinking) {
  * 按 data-round 定位现有元素，新 round 才创建 DOM，老 round 只更新内容
  */
 function syncReactRounds(thinking) {
+  // 防御性清理：超出 round 数量的残留按轮 reasoning-card（正常不会发生）
+  thinking.querySelectorAll(':scope > .reasoning-card[data-round]').forEach((el) => {
+    if (parseInt(el.dataset.round || '0', 10) >= reactRounds.length) el.remove();
+  });
   // 移除多余的 thought-card / tool-steps（防御性，正常不会发生）
   const allCards = thinking.querySelectorAll(':scope > .thought-card');
   if (allCards.length > reactRounds.length) {
@@ -888,9 +893,39 @@ function syncReactRounds(thinking) {
   }
 
   reactRounds.forEach((round, i) => {
+    syncRoundReasoningCard(thinking, round, i);
     syncThoughtCard(thinking, round, i);
     syncToolSteps(thinking, round, i);
   });
+}
+
+/**
+ * 增量同步单个 round 的 reasoning-card（推理模型该轮原生思考链）
+ * 轮内顺序：reasoning-card → thought-card → tool-steps，随轮次位置穿插显示
+ */
+function syncRoundReasoningCard(thinking, round, roundIndex) {
+  const card = thinking.querySelector(`:scope > .reasoning-card[data-round="${roundIndex}"]`);
+
+  if (!round.reasoning) {
+    if (card) card.remove();
+    return;
+  }
+
+  if (!card) {
+    // 新建：插到本轮 thought-card 之前（若已存在），否则追加到末尾
+    const html = buildReasoningCardHtml(round.reasoning, roundIndex);
+    if (!html) return;
+    const thoughtCard = thinking.querySelector(`:scope > .thought-card[data-round="${roundIndex}"]`);
+    if (thoughtCard) thoughtCard.insertAdjacentHTML('beforebegin', html);
+    else thinking.insertAdjacentHTML('beforeend', html);
+  } else {
+    // 已存在：只更新 body
+    const body = card.querySelector('.reasoning-card-body');
+    const bodyHtml = round.thoughtDone || round.reasoningDone || isStreamingDone
+      ? renderMarkdown(round.reasoning)
+      : escapeHtml(round.reasoning) + '<span class="streaming-cursor"></span>';
+    body.innerHTML = bodyHtml;
+  }
 }
 
 /**
@@ -1030,24 +1065,30 @@ function syncThinkingIndicator(thinking) {
 /**
  * 构建 reasoning-card HTML（推理模型原生思考链）
  * 与 thought-card 视觉区分：冷紫蓝色调 + flask-conical 图标
+ * @param text 思考链文本（全局兜底卡传 reasoningContent，按轮卡传 round.reasoning）
+ * @param roundIndex 非空时构建按轮卡片（带 data-round 供增量同步定位）
  * 折叠状态从 DOM 读取（避免 flushRender 重建时丢失用户展开状态）
  */
-function buildReasoningCardHtml() {
-  if (!reasoningContent) return '';
+function buildReasoningCardHtml(text, roundIndex = null) {
+  if (!text) return '';
 
   // 读取当前 DOM 的展开状态（限定在 streamingMessage 内）
   const streamingMsg = $('streamingMessage');
-  const existingCard = streamingMsg?.querySelector('.reasoning-card');
+  const selector = roundIndex === null
+    ? '.reasoning-card:not([data-round])'
+    : `.reasoning-card[data-round="${roundIndex}"]`;
+  const existingCard = streamingMsg?.querySelector(selector);
   const isExpanded = existingCard && !existingCard.classList.contains('collapsed');
   const collapsedClass = isExpanded ? '' : 'collapsed';
   const toggleText = isExpanded ? '收起 ▴' : '展开全部 ▾';
+  const roundAttr = roundIndex === null ? '' : ` data-round="${roundIndex}"`;
 
   // 流式中纯文本 + cursor，完成后 markdown 渲染
   const bodyHtml = isStreamingDone
-    ? renderMarkdown(reasoningContent)
-    : escapeHtml(reasoningContent) + '<span class="streaming-cursor"></span>';
+    ? renderMarkdown(text)
+    : escapeHtml(text) + '<span class="streaming-cursor"></span>';
 
-  return `<div class="reasoning-card ${collapsedClass}">
+  return `<div class="reasoning-card ${collapsedClass}"${roundAttr}>
       <div class="reasoning-card-header">
         <i aria-hidden="true" data-lucide="flask-conical" class="icon-14"></i>
         <span>深度推理</span>
