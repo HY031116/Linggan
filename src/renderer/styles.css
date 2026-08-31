@@ -806,6 +806,82 @@ textarea {
   color: var(--color-text-primary);
   font-family: var(--font-body);
 }
+/* 模板行：选择即预填，▶ 一键召开；「存为模板」收纳当前配置 */
+.roundtable-templates {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1) var(--space-2);
+}
+.roundtable-template-select {
+  flex: 1;
+  min-width: 0;
+  padding: 3px var(--space-2);
+  font-size: var(--text-xs);
+  font-family: var(--font-body);
+  color: var(--color-text-primary);
+  background: var(--color-code-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  outline: none;
+  transition: border 0.15s ease-out;
+}
+.roundtable-template-select:focus {
+  border-color: var(--color-accent);
+}
+.roundtable-template-run,
+.roundtable-template-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  flex-shrink: 0;
+  background: var(--color-code-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: background 0.15s ease-out, color 0.15s ease-out, border 0.15s ease-out;
+}
+.roundtable-template-run:hover {
+  color: var(--color-text-inverse);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+.roundtable-template-delete:hover {
+  color: var(--color-on-error, #fff);
+  background: var(--color-error);
+  border-color: var(--color-error);
+}
+.roundtable-template-run .icon-12,
+.roundtable-template-delete .icon-12 {
+  width: 12px;
+  height: 12px;
+}
+.roundtable-template-save {
+  padding: 3px var(--space-2);
+  font-size: var(--text-xs);
+  font-family: var(--font-body);
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease-out, color 0.15s ease-out, border 0.15s ease-out;
+}
+.roundtable-template-save:hover {
+  color: var(--color-text-primary);
+  border-color: var(--color-accent);
+}
+.roundtable-template-save-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1) var(--space-2);
+}
 /* 模式切换（专家圆桌 / 玩家试玩） */
 .roundtable-mode-toggle {
   display: flex;

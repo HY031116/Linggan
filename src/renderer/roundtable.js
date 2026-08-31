@@ -11,7 +11,154 @@ const roundtableState = {
   experts: null, // [{id, name, description, icon}]
   selected: {}, // expertId -> bool（默认全选，上限 4 位）
   rounds: 2, // 2 = 首轮发言 + 一轮互相回应（run_roundtable 默认语义）
+  userTemplates: [], // 用户保存的会议模板（localStorage）
+  appliedTemplateId: '', // 当前已应用的模板（供高亮/删除）
+  savingTemplate: false, // 「存为模板」行展开中
 };
+
+// ============================================================================
+// 会议模板（参会者 + 轮数 + 议题骨架）：内置预设 + 用户自定义（localStorage 持久化）
+// ============================================================================
+const TEMPLATE_STORAGE_KEY = 'linggan.teamTemplates';
+
+const BUILTIN_TEMPLATES = [
+  {
+    id: 'builtin-kickoff',
+    name: '立项会 · 灵感可行性评估',
+    mode: 'expert',
+    participants: ['idea-divergence', 'devils-advocate'],
+    rounds: 2,
+    topic: '评估「（在此替换为你的灵感）」是否值得立项：独特钩子成立吗？最可能死于什么？',
+  },
+  {
+    id: 'builtin-system-review',
+    name: '系统评审会 · 核心循环体检',
+    mode: 'expert',
+    participants: ['system-five-questions', 'devils-advocate'],
+    rounds: 2,
+    topic: '评审当前核心循环：系统之间有真实交互吗？孤立系统和弱连接在哪里？',
+  },
+  {
+    id: 'builtin-playtest-review',
+    name: '试玩复盘会 · 流失归因',
+    mode: 'expert',
+    participants: ['playtest-analyst', 'devils-advocate'],
+    rounds: 2,
+    topic: '根据试玩观察诊断流失原因：候选原因排序，并为头号假设设计单变量实验',
+  },
+  {
+    id: 'builtin-player-sim',
+    name: '玩家试玩 · 上线首月推演',
+    mode: 'playtest',
+    participants: ['hardcore', 'casual', 'f2p', 'social'],
+    rounds: 2,
+    topic: '（在此替换为设计要点：核心循环/卖点/付费模型）模拟上线首月玩家的真实反应',
+  },
+];
+
+function loadUserTemplates() {
+  try {
+    const raw = localStorage.getItem(TEMPLATE_STORAGE_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((t) => t && t.id && t.name) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function persistUserTemplates(list) {
+  try {
+    localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify(list));
+  } catch (_) {
+    // 存储失败（隐私模式等）：模板仅本次会话内可用
+  }
+}
+
+function allTemplates() {
+  return [...BUILTIN_TEMPLATES, ...roundtableState.userTemplates];
+}
+
+function findTemplate(id) {
+  return allTemplates().find((t) => t.id === id) || null;
+}
+
+/** 应用模板：切换模式、按模板勾选参会者（交集为空则回退全选）、轮数与议题骨架预填 */
+function applyRoundtableTemplate(id) {
+  const t = findTemplate(id);
+  if (!t) return;
+  roundtableState.appliedTemplateId = id;
+  roundtableState.mode = t.mode === 'playtest' ? 'playtest' : 'expert';
+  const list = roundtableActiveList();
+  const matched = list.filter((e) => (t.participants || []).includes(e.id)).slice(0, 4);
+  roundtableState.selected = {};
+  (matched.length ? matched : list.slice(0, 4)).forEach((e) => {
+    roundtableState.selected[e.id] = true;
+  });
+  roundtableState.rounds = t.rounds === 3 ? 3 : 2;
+  renderRoundtablePanel({ topicArg: t.topic || '' });
+}
+
+/** 一键召开：应用模板后直接发送（议题骨架可在发送前于输入框修改） */
+function runRoundtableTemplate() {
+  const select = $('roundtableTemplateSelect');
+  const id = select?.value || roundtableState.appliedTemplateId;
+  if (!id || !findTemplate(id)) {
+    toast('请先选择一个会议模板', 'error');
+    return;
+  }
+  applyRoundtableTemplate(id);
+  startRoundtable();
+}
+
+/** 把当前面板配置（模式+参会者+轮数+议题）保存为用户模板 */
+function toggleSaveRoundtableTemplate() {
+  roundtableState.savingTemplate = !roundtableState.savingTemplate;
+  renderRoundtablePanel();
+}
+
+function confirmSaveRoundtableTemplate() {
+  const nameInput = $('roundtableTemplateName');
+  const name = nameInput?.value.trim() || '';
+  if (!name) {
+    toast('请先给模板起个名字', 'error');
+    return;
+  }
+  const participants = roundtableActiveList()
+    .filter((e) => roundtableState.selected[e.id])
+    .slice(0, 4)
+    .map((e) => e.id);
+  if (participants.length === 0) {
+    toast('当前没有勾选任何参会者，无法保存模板', 'error');
+    return;
+  }
+  const topicInput = $('roundtableTopic');
+  const template = {
+    id: `tpl_${Date.now()}`,
+    name,
+    mode: roundtableState.mode,
+    participants,
+    rounds: roundtableState.rounds,
+    topic: topicInput?.value.trim() || '',
+  };
+  roundtableState.userTemplates.push(template);
+  persistUserTemplates(roundtableState.userTemplates);
+  roundtableState.savingTemplate = false;
+  roundtableState.appliedTemplateId = template.id;
+  toast(`模板「${name}」已保存`, 'success');
+  renderRoundtablePanel();
+}
+
+function deleteRoundtableTemplate() {
+  const id = roundtableState.appliedTemplateId;
+  const idx = roundtableState.userTemplates.findIndex((t) => t.id === id);
+  if (idx < 0) return;
+  const name = roundtableState.userTemplates[idx].name;
+  roundtableState.userTemplates.splice(idx, 1);
+  persistUserTemplates(roundtableState.userTemplates);
+  roundtableState.appliedTemplateId = '';
+  toast(`模板「${name}」已删除`, 'success');
+  renderRoundtablePanel();
+}
 
 // 玩家画像镜像（与 src/agents/team/player-personas.ts 的 id/name/icon 保持同步）
 const PLAYER_PROFILES = [
@@ -40,6 +187,7 @@ async function openRoundtablePanel(topicArg) {
   // 与模型切换器互斥（M6 弹层互斥约定）
   if (typeof closeModelSwitcher === 'function') closeModelSwitcher();
   roundtableState.open = true;
+  roundtableState.userTemplates = loadUserTemplates();
   panel.classList.add('show');
   btn.setAttribute('aria-expanded', 'true');
   renderRoundtablePanel({ loading: true });
@@ -145,6 +293,43 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
     ? '设计要点：核心循环/卖点/付费模型（越具体推演越准）'
     : '议题：要推演的设计问题（留空则取输入框内容）';
 
+  // 模板选择器（内置预设 + 用户模板；选中即预填，▶ 一键按模板召开）
+  const templates = allTemplates();
+  const builtinOpts = BUILTIN_TEMPLATES.map(
+    (t) =>
+      `<option value="${escapeHtmlAttr(t.id)}"${t.id === roundtableState.appliedTemplateId ? ' selected' : ''}>${escapeHtml(t.name)}</option>`,
+  ).join('');
+  const userOpts =
+    roundtableState.userTemplates.length > 0
+      ? roundtableState.userTemplates
+          .map(
+            (t) =>
+              `<option value="${escapeHtmlAttr(t.id)}"${t.id === roundtableState.appliedTemplateId ? ' selected' : ''}>${escapeHtml(t.name)}</option>`,
+          )
+          .join('')
+      : '';
+  const templateSelect = `<select class="roundtable-template-select" id="roundtableTemplateSelect" title="选择会议模板（参会者+轮数+议题骨架）">
+      <option value="">选择模板…</option>
+      <optgroup label="内置模板">${builtinOpts}</optgroup>
+      ${userOpts ? `<optgroup label="我的模板">${userOpts}</optgroup>` : ''}
+    </select>`;
+  const isUserTemplate = !!findTemplate(roundtableState.appliedTemplateId)?.id?.startsWith('tpl_');
+  const templateRow = `<div class="roundtable-templates">
+      ${templateSelect}
+      <button type="button" class="roundtable-template-run" id="roundtableTemplateRun" title="按模板一键召开（发送前可在下方修改议题）" aria-label="按模板一键召开">
+        <i aria-hidden="true" data-lucide="play" class="icon-12"></i>
+      </button>
+      <button type="button" class="roundtable-template-save" id="roundtableTemplateSave" title="把当前配置存为模板">存为模板</button>
+      ${isUserTemplate ? '<button type="button" class="roundtable-template-delete" id="roundtableTemplateDelete" title="删除当前选中的我的模板"><i aria-hidden="true" data-lucide="trash-2" class="icon-12"></i></button>' : ''}
+    </div>`;
+  const saveRow = roundtableState.savingTemplate
+    ? `<div class="roundtable-template-save-row">
+        <input type="text" id="roundtableTemplateName" class="roundtable-topic-input" placeholder="模板名称，如：周五系统评审会" />
+        <button type="button" class="btn-secondary-sm" id="roundtableTemplateNameConfirm">保存</button>
+        <button type="button" class="btn-secondary-sm" id="roundtableTemplateNameCancel">取消</button>
+      </div>`
+    : '';
+
   panel.innerHTML = `
     <div class="roundtable-header">
       <div class="roundtable-mode-toggle">
@@ -153,6 +338,8 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
       </div>
       <span class="roundtable-header-hint">多轮互相讨论 · 消耗较高</span>
     </div>
+    ${templateRow}
+    ${saveRow}
     <div class="roundtable-experts">${expertRows}</div>
     <div class="roundtable-rounds">
       <span class="roundtable-rounds-label">轮数</span>
@@ -248,11 +435,31 @@ function setupRoundtablePanel() {
   const panel = $('roundtablePanel');
   if (!btn || !panel) return;
 
-  // 事件委托：模式切换 / 专家勾选 / 轮数切换 / 召开按钮 / 议题回车
+  // 事件委托：模式切换 / 模板操作 / 专家勾选 / 轮数切换 / 召开按钮 / 议题回车
   panel.addEventListener('click', (e) => {
     const modeBtn = e.target.closest('.roundtable-mode-btn');
     if (modeBtn) {
       setRoundtableMode(modeBtn.dataset.mode === 'playtest' ? 'playtest' : 'expert');
+      return;
+    }
+    if (e.target.closest('#roundtableTemplateRun')) {
+      runRoundtableTemplate();
+      return;
+    }
+    if (e.target.closest('#roundtableTemplateSave')) {
+      toggleSaveRoundtableTemplate();
+      return;
+    }
+    if (e.target.closest('#roundtableTemplateDelete')) {
+      deleteRoundtableTemplate();
+      return;
+    }
+    if (e.target.closest('#roundtableTemplateNameConfirm')) {
+      confirmSaveRoundtableTemplate();
+      return;
+    }
+    if (e.target.closest('#roundtableTemplateNameCancel')) {
+      toggleSaveRoundtableTemplate();
       return;
     }
     const expertRow = e.target.closest('.roundtable-expert-row');
@@ -269,8 +476,19 @@ function setupRoundtablePanel() {
       startRoundtable();
     }
   });
+  // 模板选择：选中即预填面板（mode/参会者/轮数/议题骨架）
+  panel.addEventListener('change', (e) => {
+    if (e.target.id === 'roundtableTemplateSelect' && e.target.value) {
+      applyRoundtableTemplate(e.target.value);
+    }
+  });
   panel.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
+    if (e.target.id === 'roundtableTemplateName') {
+      e.preventDefault();
+      confirmSaveRoundtableTemplate();
+      return;
+    }
     if (e.target.closest('.roundtable-topic-input')) {
       e.preventDefault();
       startRoundtable();
