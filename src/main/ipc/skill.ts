@@ -72,13 +72,16 @@ export const registerSkillIpc = (ipcMain: IpcMain): void => {
         version: z.string().optional(),
         author: z.string().optional(),
         tags: z.array(z.string()).optional(),
+        // 多智能体扩展：role: agent = 创建即可派发专家；icon 为 lucide 图标名
+        role: z.string().max(30).optional(),
+        icon: z.string().max(40).optional(),
       }),
       raw,
     );
     if (!result.success) return result;
     try {
-      const { name, description, content, version, author, tags } = result.data;
-      const created = createSkill(name, description, content, version, author, tags);
+      const { name, description, content, version, author, tags, role, icon } = result.data;
+      const created = createSkill(name, description, content, version, author, tags, role, icon);
       return { success: true, data: created.meta };
     } catch (error) {
       logger.error({ error }, 'skill:create 失败');
@@ -94,6 +97,8 @@ export const registerSkillIpc = (ipcMain: IpcMain): void => {
         name: z.string().min(1).max(200).optional(),
         description: z.string().min(1).max(500).optional(),
         content: z.string().optional(),
+        role: z.string().max(30).optional(),
+        icon: z.string().max(40).optional(),
       }),
       raw,
     );
@@ -103,6 +108,8 @@ export const registerSkillIpc = (ipcMain: IpcMain): void => {
         name: result.data.name,
         description: result.data.description,
         content: result.data.content,
+        role: result.data.role,
+        icon: result.data.icon,
       });
       if (!meta) {
         return { success: false, error: '技能不存在', code: 'NOT_FOUND' };

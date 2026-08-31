@@ -93,7 +93,7 @@
   - 备份：`backup.test.ts`（触发/保留策略/项目导出）
   - 术语一致性：`check-terminology-tool.test.ts`（命名同义对候选 + sequential 执行）
   - 联网搜索：`web-search-tool.test.ts`（web_search / fetch_url 工具）
-  - 多智能体：`agent-team.test.ts`（专家注册 + SUB_AGENT 权限隔离/递归防护 + spawn_agent 派发 + run_roundtable 圆桌编排/快照注入 + post_message 入板 + 会议纪要提取/降级 + 玩家群像云试玩 + session 生命周期，集成真实 ReAct 循环与工具注册表）
+  - 多智能体：`agent-team.test.ts`（专家注册 + SUB_AGENT 权限隔离/递归防护 + spawn_agent 派发 + run_roundtable 圆桌编排/快照注入 + post_message 入板 + 会议纪要提取/降级 + 玩家群像云试玩 + session 生命周期 + role/icon 写入往返，集成真实 ReAct 循环与工具注册表）
   - AI 生图：`image-gen.test.ts`（服务层：双 provider 请求形状 + 异步轮询 + 落盘 + 路径穿越防御）、`generate-image-tool.test.ts`（agent 工具：WRITE 权限隔离 + 参数校验）
   - 向量嵌入：`embedding.test.ts`（cosineSimilarity 纯计算）
   - 项目总览：`project-summary.test.ts`
@@ -261,6 +261,8 @@
 - **前端**：内嵌讨论时间线（chat.js `teamPanels` + ui.js `syncTeamPanels` 增量同步，`.team-panel`/`.team-msg` 暖棕系样式守单强调色铁律）；发言按"完成即整条上屏"，不做并行交错逐 token 流
 - **结构化会议纪要（Phase ①）**：圆桌结束后 `run_roundtable` 同步 await `extractTeamMinutes`（`minutes.ts`，llm.chat + Zod 校验，失败降级无纪要），纪要随快照持久化到 agent_meta 并经 minutes 事件上屏；前端纪要卡三段式（共识/分歧/行动项）+ 一键「保存为文档」（document:create）/「存入记忆」（memory:create，design_decision）；纪要生成后主 Agent 总结保持简短不复述全文
 - **玩家群像云试玩（Phase ③）**：`simulate_players` 工具 + `player-personas.ts` 内置画像（hardcore/casual/f2p/social，第一人称 profile）；runMeetingRounds 共享编排（圆桌/试玩同构：轮次循环+插话加时+纪要）；玩家 sim 模板纪律=玩家不是设计师、口语化真实反应、R2 互相影响后给留存/付费最终判断；圆桌弹层「专家圆桌/玩家试玩」模式切换
+- **会议模板（Phase ④）**：圆桌弹层模板行——内置 4 预设（立项会/系统评审会/试玩复盘会/玩家试玩）+ 用户自定义模板（localStorage `linggan.teamTemplates`，UI 级偏好数据不入 SQLite）；选中即预填（参会者按可用列表取交集）、「▶」按模板一键召开（仍走结构化请求→主 Agent 既有链路）；发送前成本预估确认弹窗（参会者×轮数×1万 tokens/人/轮 粗估）
+- **专家库 UI（Phase ④）**：技能编辑器「作为可派发专家」勾选 + 图标输入（skill:create/update 携带 role/icon 写 frontmatter，update 空串 role=取消身份）；技能面板「图标+专家」徽标（listExperts overlay）+「全部/可派发专家」筛选芯片
 - **会中插话（Phase ②，用户主持人化）**：圆桌进行中经 `chat:interject` IPC 把用户发言以 moderator 角色写入讨论板（`addModeratorInterjection`，署名「主持人（你）」），下一轮专家简报自动携带并优先回应；插话落在计划最后一轮时编排器自动加时 1 轮（rounds+1 封顶）；前端在圆桌活跃期把输入框切到插话模式（Enter 走插话、发送按钮仍是停止）；插话只入讨论板（随 agent_meta 回放），不进对话消息流
 - **UI 快捷入口**：输入区工具栏「圆桌」按钮（`roundtable.js`，模型切换器旁）弹层配置参会专家（勾选，`skill:listExperts` 实时读盘）/ 轮数（2/3）/ 议题（留空取输入框内容）→ 发送结构化请求由主 Agent 调用 run_roundtable（不走独立编排 IPC，保持单一编排入口 + 复用流式/持久化/汇总链路）；`/roundtable [议题]` 斜杠命令与 /help 文案同步
 

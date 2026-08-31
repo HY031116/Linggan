@@ -11,6 +11,31 @@
 let _editingSkillId = null;
 // 对话技能选择器临时状态
 let _skillPickerState = [];
+// 专家库：可派发专家 ID 集合 + 列表筛选（'all' | 'expert'）
+let _expertIds = new Set();
+let _expertIcons = {};
+let _skillListFilter = 'all';
+
+/** 拉取可派发专家清单（skill:listExperts），供徽标/筛选/编辑器预填 */
+async function refreshExpertIds() {
+  try {
+    const result = await window.api.skill.listExperts();
+    const experts = result?.success && result.data ? result.data : [];
+    _expertIds = new Set(experts.map((e) => e.id));
+    _expertIcons = {};
+    experts.forEach((e) => {
+      _expertIcons[e.id] = e.icon || 'user-round';
+    });
+  } catch (_) {
+    _expertIds = new Set();
+    _expertIcons = {};
+  }
+}
+
+function setSkillListFilter(filter) {
+  _skillListFilter = filter === 'expert' ? 'expert' : 'all';
+  loadSkillList();
+}
 
 // ============================================================================
 // 设置面板：技能列表
@@ -25,17 +50,31 @@ async function loadSkillList() {
       container.innerHTML = '<div class="form-hint">暂无技能</div>';
       return;
     }
+    await refreshExpertIds();
     const skills = result.data;
+    const expertCount = skills.filter((s) => _expertIds.has(s.id)).length;
     if (skills.length === 0) {
       container.innerHTML = '<div class="form-hint">暂无技能。点击下方按钮新建，或将技能文件夹放入 data/skills/ 目录。</div>';
       lucide.createIcons();
       return;
     }
-    container.innerHTML = skills.map(s => `
+    const filtered = _skillListFilter === 'expert' ? skills.filter((s) => _expertIds.has(s.id)) : skills;
+    const filterChips = `
+      <div style="display:flex;gap:6px;margin-bottom:8px;">
+        <button class="btn-secondary-sm${_skillListFilter === 'all' ? ' skill-filter-active' : ''}" onclick="setSkillListFilter('all')">全部 ${skills.length}</button>
+        <button class="btn-secondary-sm${_skillListFilter === 'expert' ? ' skill-filter-active' : ''}" onclick="setSkillListFilter('expert')">可派发专家 ${expertCount}</button>
+      </div>`;
+    if (filtered.length === 0) {
+      container.innerHTML = `${filterChips}<div class="form-hint">还没有可派发专家。点击技能右侧「编辑」，勾选「作为可派发专家」即可把技能升级为专家。</div>`;
+      lucide.createIcons();
+      return;
+    }
+    container.innerHTML = `${filterChips}${filtered.map(s => `
       <div class="skill-list-item" data-skill-id="${s.id}" style="display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2);border-radius:var(--radius-md);background:var(--color-bg-secondary);">
         <div style="flex:1;min-width:0;">
           <div style="display:flex;align-items:center;gap:var(--space-1);flex-wrap:wrap;">
             <span style="font-weight:500;font-size:13px;">${escapeHtml(s.name)}</span>
+            ${_expertIds.has(s.id) ? `<span style="font-size:11px;color:var(--color-accent);display:inline-flex;align-items:center;gap:2px;" title="可作为专家被派发/组队"><i data-lucide="${_expertIcons[s.id] || 'user-round'}" class="icon-12"></i>专家</span>` : ''}
             ${s.containsScripts ? '<span style="font-size:11px;color:var(--color-warning);display:inline-flex;align-items:center;gap:2px;"><i data-lucide="alert-triangle" class="icon-12"></i>含脚本</span>' : ''}
             ${s.author ? '<span style="font-size:11px;color:var(--color-text-tertiary);">第三方</span>' : '<span style="font-size:11px;color:var(--color-text-tertiary);">自建</span>'}
           </div>
@@ -52,7 +91,7 @@ async function loadSkillList() {
           <i data-lucide="trash-2" class="icon-12"></i>
         </button>
       </div>
-    `).join('');
+    `).join('')}`;
     lucide.createIcons();
   } catch (error) {
     container.innerHTML = '<div class="form-hint" style="color:var(--color-error-text, var(--color-danger));">技能加载失败，请点击「管理技能」检查技能文件</div>';
@@ -99,23 +138,41 @@ function openSkillEditor(skillId) {
   const descInput = $('skillDescription');
   const contentInput = $('skillContent');
   const modeLabel = $('skillEditorMode');
+  const expertCheck = $('skillIsExpert');
+  const expertIconInput = $('skillExpertIcon');
+  const expertFields = $('skillExpertFields');
+  // 「可派发专家」字段联动显隐
+  if (expertCheck) {
+    expertCheck.onchange = () => {
+      if (expertFields) expertFields.style.display = expertCheck.checked ? '' : 'none';
+    };
+  }
 
   if (skillId) {
     modeLabel.textContent = '编辑技能';
-    window.api.skill.get(skillId).then(result => {
-      if (result && result.success && result.data) {
-        const skill = result.data.meta;
-        nameInput.value = skill.name || '';
-        descInput.value = skill.description || '';
-        contentInput.value = result.data.content || '';
-        setTimeout(() => nameInput.focus(), 50);
-      }
-    });
+    Promise.all([window.api.skill.get(skillId), refreshExpertIds()]).then(
+      ([result]) => {
+        if (result && result.success && result.data) {
+          const skill = result.data.meta;
+          nameInput.value = skill.name || '';
+          descInput.value = skill.description || '';
+          contentInput.value = result.data.content || '';
+          const isExpert = _expertIds.has(skillId);
+          if (expertCheck) expertCheck.checked = isExpert;
+          if (expertIconInput) expertIconInput.value = isExpert ? _expertIcons[skillId] || '' : '';
+          if (expertFields) expertFields.style.display = isExpert ? '' : 'none';
+          setTimeout(() => nameInput.focus(), 50);
+        }
+      },
+    );
   } else {
     modeLabel.textContent = '新建技能';
     nameInput.value = '';
     descInput.value = '';
     contentInput.value = '';
+    if (expertCheck) expertCheck.checked = false;
+    if (expertIconInput) expertIconInput.value = '';
+    if (expertFields) expertFields.style.display = 'none';
   }
   openModal('skillEditorModal', skillId ? null : 'skillName');
   if (!skillId) {
@@ -132,6 +189,10 @@ async function saveSkillFromEditor() {
   const name = $('skillName').value.trim();
   const description = $('skillDescription').value.trim();
   const content = $('skillContent').value.trim();
+  const expertCheck = $('skillIsExpert');
+  const expertIconInput = $('skillExpertIcon');
+  const isExpert = !!(expertCheck && expertCheck.checked);
+  const expertIcon = (expertIconInput?.value.trim() || 'user-round').trim();
 
   if (!name) { toast('请填写技能名称', 'error'); return; }
   if (!description) { toast('请填写描述', 'error'); return; }
@@ -139,16 +200,28 @@ async function saveSkillFromEditor() {
 
   try {
     if (_editingSkillId) {
-      const result = await window.api.skill.update(_editingSkillId, { name, description, content });
+      // role 传空串 = 取消专家身份；icon 传空串 = 恢复默认
+      const result = await window.api.skill.update(_editingSkillId, {
+        name,
+        description,
+        content,
+        role: isExpert ? 'agent' : '',
+        icon: isExpert ? expertIcon : '',
+      });
       if (result && result.success) {
-        toast('技能已更新', 'success');
+        toast(isExpert ? '技能已更新（可派发专家）' : '技能已更新', 'success');
       } else {
         toast('保存失败', 'error'); return;
       }
     } else {
-      const result = await window.api.skill.create({ name, description, content });
+      const result = await window.api.skill.create({
+        name,
+        description,
+        content,
+        ...(isExpert ? { role: 'agent', icon: expertIcon } : {}),
+      });
       if (result && result.success) {
-        toast('技能已创建', 'success');
+        toast(isExpert ? '技能已创建（可派发专家）' : '技能已创建', 'success');
       } else {
         toast('创建失败', 'error'); return;
       }

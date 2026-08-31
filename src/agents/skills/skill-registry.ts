@@ -171,7 +171,7 @@ export const resolveConversationSkillContext = (
   return { active, recommendable };
 };
 
-/** 创建新 skill */
+/** 创建新 skill（role/icon 为多智能体扩展：role: agent = 可派发专家） */
 export const createSkill = (
   name: string,
   description: string,
@@ -179,6 +179,8 @@ export const createSkill = (
   version?: string,
   author?: string,
   tags?: string[],
+  role?: string,
+  icon?: string,
 ): { id: string; meta: SkillMeta } => {
   let skillId = slugify(name);
   // ID 冲突时追加后缀
@@ -187,7 +189,7 @@ export const createSkill = (
     skillId = `${skillId}-${Date.now().toString(36)}`;
   }
 
-  writeSkillFile(skillId, name, description, content, version, author, tags);
+  writeSkillFile(skillId, name, description, content, version, author, tags, role, icon);
 
   // 重新加载获取完整 meta
   const meta = queryOne<SkillDbRow>(
@@ -212,10 +214,16 @@ export const createSkill = (
   };
 };
 
-/** 更新 skill */
+/** 更新 skill（role 传空串表示取消专家身份；不传保持原值） */
 export const updateSkill = (
   skillId: string,
-  updates: { name?: string; description?: string; content?: string },
+  updates: {
+    name?: string;
+    description?: string;
+    content?: string;
+    role?: string;
+    icon?: string;
+  },
 ): SkillMeta | null => {
   const existing = getSkillContent(skillId);
   if (!existing) return null;
@@ -228,6 +236,8 @@ export const updateSkill = (
     existing.version,
     existing.author,
     existing.tags,
+    updates.role !== undefined ? updates.role || undefined : existing.role,
+    updates.icon !== undefined ? updates.icon || undefined : existing.icon,
   );
 
   const meta = queryOne<SkillDbRow>(

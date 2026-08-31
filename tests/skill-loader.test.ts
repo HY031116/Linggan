@@ -513,6 +513,44 @@ describe('writeSkillFile + loadSkillContent', () => {
     expect(loaded!.source).toBe('user-created');
   });
 
+  it('role/icon 写入 frontmatter 并读回（多智能体专家扩展）', () => {
+    writeSkillFile(
+      'expert-skill',
+      'Expert Skill',
+      '专家描述',
+      '专家正文',
+      undefined,
+      undefined,
+      undefined,
+      'agent',
+      'swords',
+    );
+
+    const loaded = loadSkillContent('expert-skill');
+    expect(loaded!.role).toBe('agent');
+    expect(loaded!.icon).toBe('swords');
+    expect(loaded!.content).toContain('专家正文');
+  });
+
+  it('updateSkill 传空串 role → 取消专家身份', async () => {
+    const { createSkill, updateSkill } = await import('../src/agents/skills/skill-registry.js');
+    const created = createSkill(
+      'Roundtrip Expert',
+      '描述',
+      '正文',
+      undefined,
+      undefined,
+      undefined,
+      'agent',
+      'sparkles',
+    );
+    expect(loadSkillContent(created.id)!.role).toBe('agent');
+
+    updateSkill(created.id, { role: '' });
+    const updated = loadSkillContent(created.id);
+    expect(updated!.role).toBeUndefined();
+  });
+
   it('DB 不存在该 skill → loadSkillContent 仍可加载（defaultAttached=false）', () => {
     // 用 writeSkillFile 创建（保证格式正确），然后从内存 DB 删除模拟"DB 缺记录"
     writeSkillFile('db-missing', 'Missing', '不在 DB', '内容');

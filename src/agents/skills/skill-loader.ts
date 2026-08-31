@@ -308,7 +308,7 @@ export const loadSkillContent = (skillId: string): Skill | null => {
   };
 };
 
-/** 创建 SKILL.md 文件 */
+/** 创建 SKILL.md 文件（role/icon 为多智能体扩展：role: agent = 可派发专家） */
 export const writeSkillFile = (
   skillId: string,
   name: string,
@@ -317,6 +317,8 @@ export const writeSkillFile = (
   version?: string,
   author?: string,
   tags?: string[],
+  role?: string,
+  icon?: string,
 ): void => {
   validateSkillId(skillId);
   const skillDir = path.join(getSkillsDir(), skillId);
@@ -328,6 +330,8 @@ export const writeSkillFile = (
   if (version) fmLines.push(`version: ${version}`);
   if (author) fmLines.push(`author: ${author}`);
   if (tags && tags.length > 0) fmLines.push(`tags: [${tags.join(', ')}]`);
+  if (role) fmLines.push(`role: ${role}`);
+  if (icon) fmLines.push(`icon: ${icon}`);
   fmLines.push('---');
   fmLines.push('');
 

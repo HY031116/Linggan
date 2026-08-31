@@ -147,6 +147,19 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 - **交互**：模板下拉选中即预填面板（模式/参会者/轮数/议题骨架）；「▶」按钮按模板一键召开（发送前仍可改议题）；「存为模板」展开命名行，Enter/保存确认
 - **一键召开语义**：模板只是预填面板配置，实际仍走「结构化请求 → 主 Agent 调用 run_roundtable / simulate_players」的既有链路，不新增编排入口
 
+### 4.9 成本预估确认（阶段④ 已落地）
+
+会议是高消耗操作：`startRoundtable` 发送前弹出确认（`showConfirm`，非 danger 样式，确认按钮「召开圆桌/开始推演」），展示估算：`参会者数 × 轮数 × 1 万 tokens/人/轮 + 5000（汇总与纪要）`（`estimateRoundtableCost`），并注明估算值、实际取决于参会者读取文档的量。模板一键召开路径同样经过确认。主 Agent 自主调用协作工具的成本提示由 system prompt 与工具描述承担（不弹窗）。
+
+### 4.10 专家库 UI（阶段④ 已落地）
+
+在技能管理面板内完成专家的创建/识别/筛选，无需手改文件：
+
+- **创建/编辑**：技能编辑器新增「作为可派发专家（多智能体）」勾选 + 头像图标输入（lucide 图标名，默认 user-round）；勾选后 create/update 携带 role/icon 写入 SKILL.md frontmatter（`skill:create`/`skill:update` IPC + `createSkill`/`updateSkill`/`writeSkillFile` 扩展；update 传空串 role = 取消专家身份）
+- **识别**：面板卡片显示「图标+专家」徽标（数据来自 `skill:listExperts` overlay，不经 DB）
+- **筛选**：列表顶部「全部 N / 可派发专家 M」筛选芯片
+- 编辑器预填：编辑已有技能时勾选态与图标来自 listExperts 实时读盘结果
+
 ## 5. Token 成本控制
 
 - 专家 `maxIterations = 6`（低于主 Agent 默认 10）；专家上下文 = persona + 简报 + 快照，天然小。
@@ -170,14 +183,16 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 | `src/main/services/conversation.ts` / `src/main/ipc/chat-shared.ts` | addMessage agentMeta 透传 |
 | `src/main/ipc/chat.ts` | 上下文注入 signal、finalize/cancel 收口、chat:history 回放 zip |
 | `src/main/ipc/chat-context.ts` | SYSTEM_PROMPT 多智能体协作章节 + 可派发专家花名册动态注入 |
-| `src/main/ipc/skill.ts` | `skill:listExperts` 通道（UI 入口的专家清单，元数据不含 persona） |
+| `src/main/ipc/skill.ts` | `skill:listExperts` 通道；`skill:create`/`skill:update` 支持 role/icon（专家库 UI 写入路径） |
 | `src/main/preload.ts` | `onTeamUpdate` + `skill.listExperts` |
 | `src/renderer/chat.js` | teamPanels 状态 + onTeamUpdate 订阅 + `/roundtable` 命令分支 |
-| `src/renderer/roundtable.js` | 工具栏「圆桌」按钮弹层（专家勾选/轮数/议题 → 结构化请求发送） |
+| `src/renderer/roundtable.js` | 工具栏「圆桌」按钮弹层（模式/模板/专家勾选/轮数/议题/成本确认 → 结构化请求发送） |
 | `src/renderer/index.html` / `state.js` | 工具栏按钮与面板容器 + 脚本引入；SLASH_COMMANDS `/roundtable` |
 | `src/renderer/ui.js` | 团队面板构建/增量同步/历史回放 + 工具文案 |
+| `src/renderer/skills.js` | 专家徽标/筛选芯片/编辑器专家字段（专家库 UI） |
 | `src/renderer/styles.css` | `.team-panel*` / `.team-msg*` / `.team-minutes*`（--color-team-* token） |
 | `tests/agent-team.test.ts` | 44 用例（见 §7） |
+| `tests/skill-loader.test.ts` | 含 role/icon 写入与取消身份往返（+2 用例） |
 
 ## 7. 测试（tests/agent-team.test.ts）
 
@@ -192,10 +207,8 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 
 ## 8. 演进路线（未实现部分）
 
-多智能体系统的当前形态不是终点（2026-09-01 评审确立的演进优先级，阶段①②③④ 已落地）：
+多智能体系统的当前形态不是终点（2026-09-01 评审确立的演进优先级，阶段①②③④ 及配套项均已落地）：
 
-- 圆桌前成本预估确认（专家数 × 轮数 → token 估算）
-- 专家库 UI（基于 skills 面板扩展 role 筛选，免改文件系统创建专家）
 - 专家内部工具调用实时上屏（当前只展示发言占位与结果）
 - 专家可写模式（Edit 下直接创建文档 + 写入仲裁）
 - 收敛检测与主持人引导轮（讨论吵透提前结束 / 主 Agent 会中注入引导）

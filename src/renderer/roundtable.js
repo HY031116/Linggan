@@ -359,6 +359,14 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
   lucide.createIcons({ root: panel });
 }
 
+/** 会议成本粗估：单参会者单轮约 1 万 tokens（persona+简报+工具循环+发言）+ 汇总与纪要开销 */
+function estimateRoundtableCost(participants, rounds) {
+  const PER_PARTICIPANT_ROUND = 10000;
+  const OVERHEAD = 5000;
+  const total = participants * rounds * PER_PARTICIPANT_ROUND + OVERHEAD;
+  return { total, text: total >= 10000 ? `${(total / 10000).toFixed(1)} 万` : `${total}` };
+}
+
 function startRoundtable() {
   const topicInput = $('roundtableTopic');
   const panelTopic = topicInput?.value.trim() || '';
@@ -421,13 +429,23 @@ function startRoundtable() {
           '2. 讨论结束后向用户汇总：共识点、分歧点（如实呈现，不替我裁决）、建议的行动项。',
         ].join('\n');
 
-  closeRoundtablePanel();
-  // 议题若来自输入框则清空，避免发送后残留
-  if (chatInput && chatInput.value.trim() === topic) {
-    chatInput.value = '';
-    if (typeof autoResizeTextarea === 'function') autoResizeTextarea(chatInput);
-  }
-  sendMessage(preset);
+  // 成本预估确认：会议是高消耗操作，召开前让用户看到估算并显式确认
+  const isPlaytest = roundtableState.mode === 'playtest';
+  const est = estimateRoundtableCost(selected.length, rounds);
+  showConfirm(
+    isPlaytest ? '召开玩家试玩推演' : '召开专家圆桌',
+    `预计消耗约 ${est.text} tokens（${selected.length} 位${isPlaytest ? '玩家' : '专家'} × ${rounds} 轮 + 汇总与纪要，估算值；实际取决于参会者读取文档的量）。确定召开吗？`,
+    () => {
+      closeRoundtablePanel();
+      // 议题若来自输入框则清空，避免发送后残留
+      if (chatInput && chatInput.value.trim() === topic) {
+        chatInput.value = '';
+        if (typeof autoResizeTextarea === 'function') autoResizeTextarea(chatInput);
+      }
+      sendMessage(preset);
+    },
+    { danger: false, okLabel: isPlaytest ? '开始推演' : '召开圆桌' },
+  );
 }
 
 function setupRoundtablePanel() {

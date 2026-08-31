@@ -938,6 +938,29 @@
             ></textarea>
             <div class="form-hint">这段内容将作为 AI 的参考知识注入对话。建议不超过 2000 字。</div>
           </div>
+          <div class="form-group">
+            <label style="display: flex; align-items: center; gap: 6px; cursor: pointer">
+              <input type="checkbox" id="skillIsExpert" />
+              作为可派发专家（多智能体）
+            </label>
+            <div
+              id="skillExpertFields"
+              style="display: none; margin-top: 8px; padding-left: 22px"
+            >
+              <div class="form-group" style="margin-bottom: 8px">
+                <label style="font-size: 12px">头像图标（lucide 图标名，可留空）</label>
+                <input
+                  type="text"
+                  id="skillExpertIcon"
+                  placeholder="如：swords、sparkles、gamepad-2"
+                  maxlength="40"
+                />
+              </div>
+              <div class="form-hint">
+                勾选后此技能会出现在输入区「圆桌」的专家列表中，可被主 Agent 派发或组队讨论（只读角色）。正文将作为专家的角色剧本。
+              </div>
+            </div>
+          </div>
         </div>
         <div class="modal-actions">
           <button class="btn-secondary" onclick="closeSkillEditor()">取消</button>

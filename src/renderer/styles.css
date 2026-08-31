@@ -6390,3 +6390,10 @@ textarea {
   border-top: 1px solid var(--color-border-subtle);
   margin-top: var(--space-2);
 }
+
+/* 技能面板：专家筛选芯片激活态 */
+.btn-secondary-sm.skill-filter-active {
+  background: var(--color-accent);
+  color: var(--color-text-inverse);
+  border-color: var(--color-accent);
+}

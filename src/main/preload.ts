@@ -185,9 +185,19 @@ contextBridge.exposeInMainWorld('api', {
       version?: string;
       author?: string;
       tags?: string[];
+      role?: string;
+      icon?: string;
     }) => safeInvoke('skill:create', data),
-    update: (id: string, updates: { name?: string; description?: string; content?: string }) =>
-      safeInvoke('skill:update', { id, ...updates }),
+    update: (
+      id: string,
+      updates: {
+        name?: string;
+        description?: string;
+        content?: string;
+        role?: string;
+        icon?: string;
+      },
+    ) => safeInvoke('skill:update', { id, ...updates }),
     delete: (id: string) => safeInvoke('skill:delete', { id }),
     setDefaultAttached: (id: string, attached: boolean) =>
       safeInvoke('skill:setDefaultAttached', { id, attached }),
