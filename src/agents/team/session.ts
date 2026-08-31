@@ -13,6 +13,7 @@
  */
 import { logger } from '../../utils/logger.js';
 import { generateId } from '../../main/services/id.js';
+import type { TeamMinutes } from './minutes.js';
 
 export type TeamSessionKind = 'spawn' | 'roundtable';
 export type TeamMessageRole = 'expert' | 'system';
@@ -54,6 +55,8 @@ export interface TeamSession {
   /** 子 Agent 累计 token 消耗（估算），用于成本提示 */
   totalTokens: number;
   startedAt: number;
+  /** 圆桌结构化纪要（共识/分歧/行动项），run_roundtable 结束时提取；spawn 无纪要 */
+  minutes?: TeamMinutes | null;
 }
 
 /** 持久化到 messages.agent_meta 的可序列化快照 */
@@ -66,11 +69,20 @@ export interface TeamSessionSnapshot {
   status: TeamSessionStatus;
   totalTokens: number;
   transcript: TeamMessage[];
+  minutes?: TeamMinutes | null;
 }
 
 /** 推送到渲染进程的事件载荷（chat:team-update 通道） */
 export interface TeamUpdateEvent {
-  event: 'session_start' | 'expert_spawn' | 'message' | 'round_start' | 'round_end' | 'session_end';
+  event:
+    | 'session_start'
+    | 'expert_spawn'
+    | 'message'
+    | 'round_start'
+    | 'round_end'
+    | 'session_end'
+    | 'minutes_start'
+    | 'minutes';
   sessionId: string;
   kind: TeamSessionKind;
   topic: string;
@@ -78,6 +90,8 @@ export interface TeamUpdateEvent {
   currentRound: number;
   agent?: TeamExpertRef;
   message?: TeamMessage;
+  /** minutes 事件携带的结构化纪要 */
+  minutes?: TeamMinutes;
 }
 
 /** 单 session 发言总数上限（含系统提示），防 token 失控 */
@@ -121,7 +135,7 @@ const emitToRenderer = (channel: string, payload: unknown): void => {
 export const emitTeamUpdate = (
   session: TeamSession,
   event: TeamUpdateEvent['event'],
-  extra?: Pick<TeamUpdateEvent, 'agent' | 'message'>,
+  extra?: Pick<TeamUpdateEvent, 'agent' | 'message' | 'minutes'>,
 ): void => {
   const payload: TeamUpdateEvent = {
     event,
@@ -231,6 +245,7 @@ export const toSessionSnapshot = (session: TeamSession): TeamSessionSnapshot => 
     status: session.status,
     totalTokens: session.totalTokens,
     transcript: session.messages,
+    minutes: session.minutes ?? null,
   };
 };
 

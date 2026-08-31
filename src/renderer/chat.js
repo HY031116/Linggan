@@ -830,7 +830,19 @@ async function sendMessage(presetText) {
     }
     if (data.event === 'session_end') {
       panel.done = true;
+      panel.minutesPending = false;
       panel.messages.forEach(x => { x.pending = false; });
+      scheduleRender();
+      return;
+    }
+    if (data.event === 'minutes_start') {
+      panel.minutesPending = true;
+      scheduleRender();
+      return;
+    }
+    if (data.event === 'minutes') {
+      panel.minutesPending = false;
+      panel.minutes = data.minutes || null;
       scheduleRender();
     }
   });

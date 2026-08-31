@@ -46,7 +46,7 @@
   - `builtin-tools.ts`: 内置工具**注册门面**（`registerBuiltinTools` 导出不变）；实现在 `/builtin-tools/` 目录按工具域拆分（doc-read / doc-write / skill-tool / consistency / breakdown / coverage / memory-tools / web-tools / image-tools / agent-team + shared）；READ_ONLY_TOOLS / WRITE_TOOLS / SUB_AGENT_TOOLS 分组在 `tools.ts`
   - `gdd-generator.ts`: GDD 快速/引导式生成、模板渲染
   - `/skills/`: **Skills 系统**（`index.ts` / `skill-loader.ts` / `skill-registry.ts` / `skill-types.ts`）：用户可复用 Prompt 模板，frontmatter + markdown 正文
-  - `/team/`: **多智能体协作**（`session.ts` TeamSession 共享讨论板 + chat:team-update 事件广播 + 快照/finalize；`experts.ts` 专家注册，role: agent 技能 → 只读专家，详见 docs/MULTI-AGENT.md）
+  - `/team/`: **多智能体协作**（`session.ts` TeamSession 共享讨论板 + chat:team-update 事件广播 + 快照/finalize；`experts.ts` 专家注册，role: agent 技能 → 只读专家；`minutes.ts` 圆桌结构化纪要提取，详见 docs/MULTI-AGENT.md）
 - `/src/services/`: 跨进程共享服务
   - `llm.ts`: 统一大模型接口，流式/非流式
   - `providers.ts`: **Provider 预设注册表**（requiresAuth / defaultBaseUrl / defaultModel）
@@ -72,7 +72,7 @@
   - `memory.js`: **用户记忆管理面板 UI**（抽屉式，列表/筛选/编辑/删除/手动新增/候选审核）
   - `project-summary-panel.js`: **项目级总览摘要面板 UI**（抽屉式，缓存读取/异步提取/Markdown 渲染/重新生成；订阅 `project:summary-extracted` 事件刷新）
   - `error-reporter.js`: 渲染进程错误上报
-- `/src/prompts/`: LLM Prompt 模板（system / gdd-generate / gdd-extract / gdd-guide / consistency-check / doc-summary / key-settings-extract / memory-extract / expert-spawn）
+- `/src/prompts/`: LLM Prompt 模板（system / gdd-generate / gdd-extract / gdd-guide / consistency-check / doc-summary / key-settings-extract / memory-extract / expert-spawn / team-minutes）
 - `/src/templates/`: GDD 文档模板（mini-gdd / standard-gdd）
 - `/src/utils/`: `logger.ts`（Pino 结构化日志）、`error.ts`（错误处理工具）、`escape.ts`（HTML 转义防 XSS）、`memory-sampler.ts`（主进程内存诊断采样，配合 embedding Worker 化验证）
 - `/src/types/`: TypeScript 类型声明（`sql.js.d.ts`）
@@ -93,7 +93,7 @@
   - 备份：`backup.test.ts`（触发/保留策略/项目导出）
   - 术语一致性：`check-terminology-tool.test.ts`（命名同义对候选 + sequential 执行）
   - 联网搜索：`web-search-tool.test.ts`（web_search / fetch_url 工具）
-  - 多智能体：`agent-team.test.ts`（专家注册 + SUB_AGENT 权限隔离/递归防护 + spawn_agent 派发 + run_roundtable 圆桌编排/快照注入 + post_message 入板 + session 生命周期，集成真实 ReAct 循环与工具注册表）
+  - 多智能体：`agent-team.test.ts`（专家注册 + SUB_AGENT 权限隔离/递归防护 + spawn_agent 派发 + run_roundtable 圆桌编排/快照注入 + post_message 入板 + 会议纪要提取/降级 + session 生命周期，集成真实 ReAct 循环与工具注册表）
   - AI 生图：`image-gen.test.ts`（服务层：双 provider 请求形状 + 异步轮询 + 落盘 + 路径穿越防御）、`generate-image-tool.test.ts`（agent 工具：WRITE 权限隔离 + 参数校验）
   - 向量嵌入：`embedding.test.ts`（cosineSimilarity 纯计算）
   - 项目总览：`project-summary.test.ts`
@@ -259,6 +259,7 @@
 - **安全边界**：专家只读（SUB_AGENT_TOOLS，无写工具）；三重递归防护（schema 不暴露 + isSubAgent 权限闸 + handler 校验）；`AbortSignal.any` 级联取消；Ask 模式可派发
 - **成本控制**：专家 maxIterations=6、发言 ≤500 字纪律 + 2000 字硬截断、快照 6000 字符、单 session 发言上限 12 条、圆桌 rounds ≤3 且专家数 ≤4；session.totalTokens 累计并在工具结果中提示
 - **前端**：内嵌讨论时间线（chat.js `teamPanels` + ui.js `syncTeamPanels` 增量同步，`.team-panel`/`.team-msg` 暖棕系样式守单强调色铁律）；发言按"完成即整条上屏"，不做并行交错逐 token 流
+- **结构化会议纪要（Phase ①）**：圆桌结束后 `run_roundtable` 同步 await `extractTeamMinutes`（`minutes.ts`，llm.chat + Zod 校验，失败降级无纪要），纪要随快照持久化到 agent_meta 并经 minutes 事件上屏；前端纪要卡三段式（共识/分歧/行动项）+ 一键「保存为文档」（document:create）/「存入记忆」（memory:create，design_decision）；纪要生成后主 Agent 总结保持简短不复述全文
 - **UI 快捷入口**：输入区工具栏「圆桌」按钮（`roundtable.js`，模型切换器旁）弹层配置参会专家（勾选，`skill:listExperts` 实时读盘）/ 轮数（2/3）/ 议题（留空取输入框内容）→ 发送结构化请求由主 Agent 调用 run_roundtable（不走独立编排 IPC，保持单一编排入口 + 复用流式/持久化/汇总链路）；`/roundtable [议题]` 斜杠命令与 /help 文案同步
 
 ### Skills 系统
@@ -317,7 +318,7 @@
 - 对话自动命名：首条用户消息后，若标题为「新对话」取前 20 字
 
 ### 流式事件通道（主→渲染）
-- chat: `stream-token` / `stream-done` / `stream-error` / `thinking-update` / `thinking-token` / `reasoning-token` / `mode-changed` / `edit-selection:token|done|error` / `team-update`（多智能体协作事件：session_start / expert_spawn / message / round_start / round_end / session_end，由工具 handler 经 emitToRenderer 广播，**emitToRenderer 必须缓存 import promise**——同一 tick 连续 emit 时重复动态 import 有模块加载竞态，只有首条事件能送达）
+- chat: `stream-token` / `stream-done` / `stream-error` / `thinking-update` / `thinking-token` / `reasoning-token` / `mode-changed` / `edit-selection:token|done|error` / `team-update`（多智能体协作事件：session_start / expert_spawn / message / round_start / round_end / session_end / minutes_start / minutes（圆桌结构化纪要），由工具 handler 经 emitToRenderer 广播，**emitToRenderer 必须缓存 import promise**——同一 tick 连续 emit 时重复动态 import 有模块加载竞态，只有首条事件能送达）
 - document: `streaming-start` / `streaming-update` / `streaming-error` / `ai-updating` / `ai-preview` / `ai-done` / `created` / `updated`
 - key-settings: `key-settings:extracted` / `key-settings:sync-status-changed`
 - memory: `memory:extracted`（从对话提取记忆候选完成）/ `memory:changed`（记忆列表变化：create/update/verify/delete/extract）

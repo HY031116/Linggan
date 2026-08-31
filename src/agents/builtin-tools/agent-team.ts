@@ -36,6 +36,7 @@ import {
   MAX_TEAM_MESSAGES,
   type TeamSession,
 } from '../team/session.js';
+import { extractTeamMinutes, type TeamMinutes } from '../team/minutes.js';
 import { handleToolError } from './shared.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -449,9 +450,29 @@ export const registerRunRoundtableTool = (): void => {
 
         const board = renderTranscriptSnapshot(session);
         const failedCount = session.messages.filter((m) => m.role === 'system').length;
+
+        // 会议纪要：同步提取（几秒级），随 session 快照一起持久化到 agent_meta，
+        // 前端在圆桌面板尾部渲染三段式纪要卡（共识/分歧/行动项）并可一键沉淀。
+        emitTeamUpdate(session, 'minutes_start');
+        let minutes: TeamMinutes | null = null;
+        try {
+          minutes = await extractTeamMinutes(session);
+        } catch (error) {
+          // 取消语义向上抛；其他错误已由 extractTeamMinutes 记日志，降级为无纪要
+          if (isAbortError(error)) throw error;
+        }
+        if (minutes) {
+          session.minutes = minutes;
+          emitTeamUpdate(session, 'minutes', { minutes });
+        }
+
         return {
           success: true,
-          content: `<roundtable_board topic="${args.topic}" experts="${capped.map((e) => e.name).join('、')}" rounds="${rounds}">\n${board}\n</roundtable_board>\n\n本次圆桌共 ${session.messages.length} 条发言，约消耗 ${session.totalTokens} tokens（估算）。请向用户汇总结论：共识点、分歧点（如实呈现，不替用户裁决）、建议的行动项；任何落盘修改由你执行。${failedCount > 0 ? `\n注意：有 ${failedCount} 条系统提示，对应专家发言失败，汇总时如实说明。` : ''}`,
+          content: `<roundtable_board topic="${args.topic}" experts="${capped.map((e) => e.name).join('、')}" rounds="${rounds}">\n${board}\n</roundtable_board>\n\n本次圆桌共 ${session.messages.length} 条发言，约消耗 ${session.totalTokens} tokens（估算）。${
+            minutes
+              ? `结构化会议纪要已生成（共识 ${minutes.consensus.length} 条 / 分歧 ${minutes.disagreements.length} 条 / 行动项 ${minutes.actionItems.length} 条），已展示在圆桌面板中，用户可一键保存为文档或存入记忆——你的总结保持简短：一两句点题并提示用户查看纪要卡，不要复述纪要全文。`
+              : '请向用户汇总结论：共识点、分歧点（如实呈现，不替用户裁决）、建议的行动项。'
+          }任何落盘修改由你执行。${failedCount > 0 ? `\n注意：有 ${failedCount} 条系统提示，对应专家发言失败，汇总时如实说明。` : ''}`,
         };
       } catch (error) {
         if (isAbortError(error)) {

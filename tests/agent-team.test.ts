@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   tempDir: '',
   teamEvents: [] as Array<{ channel: string; payload: Record<string, unknown> }>,
   mockChatStream: vi.fn(),
+  mockChat: vi.fn(),
 }));
 
 vi.mock('../src/utils/logger.js', () => ({
@@ -60,9 +61,9 @@ vi.mock('../src/main/main.js', () => ({
   }),
 }));
 
-// llm：脚本化 chatStream（按专家 persona + 轮次路由）+ 估算函数
+// llm：脚本化 chatStream / chat（圆桌专家走 chatStream，纪要提取走非流式 chat）+ 估算函数
 vi.mock('../src/services/llm.js', () => ({
-  getLLMProvider: () => ({ chatStream: mocks.mockChatStream }),
+  getLLMProvider: () => ({ chatStream: mocks.mockChatStream, chat: mocks.mockChat }),
   estimateMessagesTokens: () => 10,
   estimateTokens: () => 5,
   isAbortError: (error: unknown) =>
@@ -80,6 +81,11 @@ import {
   type AgentContext,
 } from '../src/agents/tools.js';
 import { registerAgentTeamTools } from '../src/agents/builtin-tools/agent-team.js';
+import {
+  extractTeamMinutes,
+  renderMinutesAsText,
+  renderMinutesAsMarkdown,
+} from '../src/agents/team/minutes.js';
 import { listExperts, formatExpertRoster, resolveExpert } from '../src/agents/team/experts.js';
 import {
   createTeamSession,
@@ -255,6 +261,7 @@ beforeEach(() => {
   writeSkill('plain-skill', '普通技能', {});
   mocks.teamEvents.length = 0;
   mocks.mockChatStream.mockReset();
+  mocks.mockChat.mockReset();
   resetTools();
   registerAgentTeamTools();
 });
@@ -695,6 +702,153 @@ describe('TeamSession — 生命周期与快照', () => {
     }
     expect(session.messages.length).toBe(MAX_TEAM_MESSAGES);
     finalizeTeamSessions(session.conversationId);
+  });
+});
+
+// ============================================================================
+// 会议纪要（minutes.ts + run_roundtable 集成）
+// ============================================================================
+
+describe('extractTeamMinutes — 圆桌纪要提取', () => {
+  const makeSessionWithTranscript = (): TeamSession => {
+    const session = createTeamSession({
+      conversationId: `conv_minutes_${Math.random().toString(36).slice(2, 8)}`,
+      kind: 'roundtable',
+      topic: '推演核心循环',
+      experts: [{ id: 'e1', name: 'E1' }],
+      rounds: 2,
+    });
+    addExpertMessage(session, 1, '专家发言一：钩子不成立');
+    addExpertMessage(session, 2, '专家发言二：回应并补充数值风险');
+    return session;
+  };
+
+  it('正常提取：解析代码围栏包裹的 JSON 并截断超长条目', async () => {
+    const session = makeSessionWithTranscript();
+    mocks.mockChat.mockResolvedValue({
+      content: `不输出其他文字\n\`\`\`json\n{"consensus":["共识A","${'长'.repeat(250)}"],"disagreements":[],"actionItems":["行动B"]}\n\`\`\``,
+      finishReason: 'stop',
+    });
+    const minutes = await extractTeamMinutes(session);
+    expect(minutes).not.toBeNull();
+    expect(minutes!.consensus[0]).toBe('共识A');
+    // 200 字硬截断 + 省略号
+    expect(minutes!.consensus[1]!.length).toBeLessThanOrEqual(201);
+    expect(minutes!.disagreements).toEqual([]);
+    expect(minutes!.actionItems).toEqual(['行动B']);
+    finalizeTeamSessions(session.conversationId);
+  });
+
+  it('输出无 JSON → 返回 null 不抛错', async () => {
+    const session = makeSessionWithTranscript();
+    mocks.mockChat.mockResolvedValue({
+      content: '抱歉，我无法按要求输出',
+      finishReason: 'stop',
+    });
+    expect(await extractTeamMinutes(session)).toBeNull();
+    finalizeTeamSessions(session.conversationId);
+  });
+
+  it('Zod 校验失败（consensus 不是数组）→ 返回 null', async () => {
+    const session = makeSessionWithTranscript();
+    mocks.mockChat.mockResolvedValue({
+      content: '{"consensus":"不是数组"}',
+      finishReason: 'stop',
+    });
+    expect(await extractTeamMinutes(session)).toBeNull();
+    finalizeTeamSessions(session.conversationId);
+  });
+
+  it('LLM 抛错 → 返回 null；AbortError 向上抛（走取消语义）', async () => {
+    const session = makeSessionWithTranscript();
+    mocks.mockChat.mockRejectedValue(new Error('boom'));
+    expect(await extractTeamMinutes(session)).toBeNull();
+    finalizeTeamSessions(session.conversationId);
+
+    const abortedSession = makeSessionWithTranscript();
+    finalizeTeamSessions(abortedSession.conversationId);
+    mocks.mockChat.mockRejectedValue(new DOMException('Aborted', 'AbortError'));
+    await expect(extractTeamMinutes(abortedSession)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+  });
+
+  it('renderMinutesAsText / renderMinutesAsMarkdown 输出格式', () => {
+    const text = renderMinutesAsText({
+      consensus: ['C1'],
+      disagreements: [],
+      actionItems: ['A1'],
+    });
+    expect(text).toContain('共识：C1');
+    expect(text).toContain('行动项：A1');
+    expect(text).not.toContain('分歧：');
+    const md = renderMinutesAsMarkdown('主题X', {
+      consensus: ['C1'],
+      disagreements: [],
+      actionItems: [],
+    });
+    expect(md).toContain('# 圆桌纪要：主题X');
+    expect(md).toContain('- C1');
+    expect(md).toContain('_（无）_');
+  });
+});
+
+describe('run_roundtable — 纪要集成', () => {
+  it('圆桌结束后提取纪要：minutes 事件 + 快照携带 minutes + 工具结果提示', async () => {
+    scriptRoundtable({
+      alpha: { r1: 'a1', r2: 'a2' },
+      beta: { r1: 'b1', r2: 'b2' },
+    });
+    mocks.mockChat.mockResolvedValue({
+      content:
+        '{"consensus":["钩子需要重做"],"disagreements":["数值曲线存在分歧"],"actionItems":["补充翻盘机制"]}',
+      finishReason: 'stop',
+    });
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'c13',
+        name: 'run_roundtable',
+        arguments: { experts: ['expert-alpha', 'expert-beta'], topic: 'x', rounds: 2 },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('会议纪要已生成');
+    expect(result.content).toContain('共识 1 条');
+    expect(teamEventsOf('minutes_start')).toHaveLength(1);
+    const minutesEvents = teamEventsOf('minutes');
+    expect(minutesEvents).toHaveLength(1);
+    expect(minutesEvents[0].payload.minutes).toMatchObject({
+      consensus: ['钩子需要重做'],
+    });
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(snapshots[0].minutes?.actionItems).toEqual(['补充翻盘机制']);
+  });
+
+  it('纪要提取失败 → 降级为无纪要（工具仍成功，无 minutes 事件）', async () => {
+    scriptRoundtable({
+      alpha: { r1: 'a1', r2: 'a2' },
+      beta: { r1: 'b1', r2: 'b2' },
+    });
+    mocks.mockChat.mockRejectedValue(new Error('boom'));
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'c14',
+        name: 'run_roundtable',
+        arguments: { experts: ['expert-alpha', 'expert-beta'], topic: 'x', rounds: 1 },
+      },
+      ctx,
+    );
+    expect(result.success).toBe(true);
+    expect(result.content).not.toContain('会议纪要已生成');
+    expect(result.content).toContain('请向用户汇总结论');
+    expect(teamEventsOf('minutes')).toHaveLength(0);
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(snapshots[0].minutes ?? null).toBeNull();
   });
 });
 

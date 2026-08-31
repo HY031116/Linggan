@@ -1940,6 +1940,77 @@ textarea {
   color: var(--color-text-tertiary);
   margin: 0;
 }
+/* 圆桌纪要卡（三段式：共识/分歧/行动项 + 一键沉淀按钮） */
+.team-minutes {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-team-msg-bg);
+  border: 1px solid var(--color-team-msg-border);
+  border-left: 2px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  animation: thoughtIn 0.25s ease-out;
+}
+.team-minutes-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-accent);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.team-minutes-header .icon-14 {
+  width: 14px;
+  height: 14px;
+}
+.team-minutes-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 2px;
+  font-size: 10px;
+  color: var(--color-text-tertiary);
+}
+.team-minutes-row .icon-12 {
+  width: 12px;
+  height: 12px;
+  color: var(--color-accent);
+}
+.team-minutes-list {
+  margin: 2px 0 0;
+  padding-left: var(--space-4);
+}
+.team-minutes-list li {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+  margin-bottom: 2px;
+  word-break: break-word;
+}
+.team-minutes-empty {
+  margin: 2px 0 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  opacity: 0.7;
+}
+.team-minutes-pending {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+}
+.team-minutes-actions {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  margin-top: var(--space-2);
+}
+.team-minutes-actions .btn-secondary-sm[disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
 /* ===== End Team Panel ===== */
 .tool-steps {
   display: flex;

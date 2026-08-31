@@ -106,6 +106,16 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 
 **设计决策**：入口不走独立编排 IPC，而是经主 Agent 消息触发工具——保持「编排逻辑只在 run_roundtable 一处」的单一入口，且完整复用流式思考、讨论时间线、消息持久化、取消与专家报告汇总链路。`/roundtable` 已加入斜杠命令建议列表与 /help 文案（`selectCommandByIndex` 对其做特殊分支：不填输入框，直接打开面板）。
 
+### 4.5 结构化会议纪要（Phase ① 已落地）
+
+圆桌结束后自动把讨论板提炼为三段式纪要，打通「讨论 → 沉淀」闭环：
+
+- **提取**：`src/agents/team/minutes.ts` 的 `extractTeamMinutes(session)`——`llm.chat()` 非流式（temperature 0.2）+ Zod 校验（`TeamMinutesSchema`：consensus / disagreements / actionItems，各 ≤6 条、单条 ≤200 字硬截断）+ 代码围栏 JSON 提取；失败返回 null 降级为无纪要，AbortError 走取消语义
+- **时机**：`run_roundtable` 轮次循环结束后**同步 await** 提取（几秒级），纪要挂到 `session.minutes` 并随快照持久化到 `agent_meta`——避免流结束后异步补写消息行的竞态；事件序列 `minutes_start`（前端"提炼中…"占位）→ `minutes`（携纪要）
+- **前端**：纪要卡渲染在圆桌面板尾部（`.team-minutes`），三段式 + 「保存为文档 / 存入记忆」按钮；历史回放只读展示纪要（无按钮）
+- **一键沉淀**：保存为文档 = `document:create`（纪要三段式 + 完整讨论板记录，成功后刷新文档树）；存入记忆 = `memory:create`（design_decision 类型、importance 3、tag「圆桌纪要」、用户点击即视为已确认）。按钮点击成功后置灰防重复
+- **主 Agent 协作**：纪要生成后工具结果指示主 Agent 总结保持简短（一两句点题 + 提示查看纪要卡），不复述纪要全文，避免重复
+
 ## 5. Token 成本控制
 
 - 专家 `maxIterations = 6`（低于主 Agent 默认 10）；专家上下文 = persona + 简报 + 快照，天然小。
@@ -119,8 +129,9 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 | :--- | :--- |
 | `src/agents/team/session.ts` | TeamSession 内存管理、讨论板、快照渲染、事件广播、finalize/cancel |
 | `src/agents/team/experts.ts` | 专家枚举（role: agent 技能）、persona/花名册 |
+| `src/agents/team/minutes.ts` | 圆桌会议纪要提取（LLM + Zod）与文本/Markdown 渲染 |
 | `src/agents/builtin-tools/agent-team.ts` | spawn_agent / run_roundtable / post_message 工具 + 专家子 Agent runner |
-| `src/prompts/expert-spawn-prompt.md` | 专家 system 模板（persona 槽位 + 协作纪律） |
+| `src/prompts/expert-spawn-prompt.md` / `team-minutes-prompt.md` | 专家 system 模板 / 纪要提取提示词 |
 | `src/agents/tools.ts` | SUB_AGENT_TOOLS 分组、AgentContext 扩展（isSubAgent/teamSessionId/teamAgent/signal）、权限闸 |
 | `src/agents/agent.ts` | effectiveAllowedTools 的 isSubAgent 分支 |
 | `src/main/db.ts` | messages.agent_meta 列 + 旧库迁移 |
@@ -133,8 +144,8 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 | `src/renderer/roundtable.js` | 工具栏「圆桌」按钮弹层（专家勾选/轮数/议题 → 结构化请求发送） |
 | `src/renderer/index.html` / `state.js` | 工具栏按钮与面板容器 + 脚本引入；SLASH_COMMANDS `/roundtable` |
 | `src/renderer/ui.js` | 团队面板构建/增量同步/历史回放 + 工具文案 |
-| `src/renderer/styles.css` | `.team-panel*` / `.team-msg*`（--color-team-* token） |
-| `tests/agent-team.test.ts` | 26 用例（见 §7） |
+| `src/renderer/styles.css` | `.team-panel*` / `.team-msg*` / `.team-minutes*`（--color-team-* token） |
+| `tests/agent-team.test.ts` | 33 用例（见 §7） |
 
 ## 7. 测试（tests/agent-team.test.ts）
 
@@ -147,10 +158,15 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 - run_roundtable：轮次事件、R2 简报含 R1 快照（互相交流的核心机制）、单专家失败不炸全场、参数校验
 - session 生命周期：finalize/cancel、空 session 不持久化、快照截断、发言上限
 
-## 8. Phase 2 规划（未实现）
+## 8. 演进路线（未实现部分）
 
+多智能体系统的当前形态不是终点（2026-09-01 评审确立的演进优先级）：
+
+- **阶段② 会中插话（用户主持人化）**：讨论进行中用户可插话/点名专家回应/给裁决改变讨论方向——用户从观众变主持人。需编排器支持在轮间暂停并注入用户输入
+- **阶段③ 模拟玩家群像（云试玩推演）**：多个玩家画像 agent（核心向/休闲党/白嫖党等，Generative Agents 式 profile）对设计做"上线后玩家反应"推演，比专家互评更贴近"模拟事件发展"
+- 会议模板资产化（立项会/系统评审会/试玩复盘会，可保存复用）
+- 圆桌前成本预估确认（专家数 × 轮数 → token 估算）
+- 专家库 UI（基于 skills 面板扩展 role 筛选，免改文件系统创建专家）
+- 专家内部工具调用实时上屏（当前只展示发言占位与结果）
 - 专家可写模式（Edit 下直接创建文档 + 写入仲裁）
-- UI 自由组队（用户手动挑选参会专家）
-- 圆桌模板保存与复用
-- 圆桌结论自动沉淀 save_memory 候选（lesson/design_decision）
-- 专家内部工具调用的实时上屏（当前只展示发言占位与结果）
+- 收敛检测与主持人引导轮（讨论吵透提前结束 / 主 Agent 会中注入引导）

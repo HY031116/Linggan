@@ -1248,9 +1248,17 @@ function buildHistoryTeamPanelsHtml(agentMeta) {
       if (!s || !Array.isArray(s.transcript)) return '';
       const panel = { kind: s.kind, topic: s.topic, rounds: s.rounds, currentRound: s.rounds };
       const messages = s.transcript.map((m) => ({ ...m, pending: false }));
+      // 历史回放的纪要卡为只读（无保存按钮）
+      const minutesHtml = s.minutes
+        ? buildTeamMinutesHtml(
+            { sessionId: s.id, topic: s.topic, minutes: s.minutes },
+            false,
+          )
+        : '';
       return `<div class="team-panel team-panel--history" data-session-id="${escapeHtml(s.id || '')}">
         ${buildTeamPanelHeaderHtml(panel)}
         <div class="team-panel-body">${messages.map(buildTeamMessageHtml).join('')}</div>
+        ${minutesHtml}
       </div>`;
     })
     .join('');
@@ -1322,7 +1330,165 @@ function syncTeamPanels(thinking) {
         if (cardBody) cardBody.innerHTML = renderMarkdown(m.content);
       }
     });
+
+    syncTeamMinutes(panelEl, panel, true);
   });
+}
+
+/**
+ * 圆桌纪要卡（三段式：共识/分歧/行动项 + 一键沉淀按钮）。
+ * 状态变化少（占位 → 纪要 → 按钮置灰），按签名重建整卡，避免复杂的局部同步。
+ * @param live 实时面板（有保存按钮）；历史回放为只读
+ */
+function buildTeamMinutesHtml(panel, live) {
+  if (!panel.minutes && !panel.minutesPending) return '';
+  const sig = `${panel.minutes ? 'm' : ''}${panel.minutesSavedDoc ? 'd' : ''}${
+    panel.minutesSavedMemory ? 'y' : ''
+  }${panel.minutesPending ? 'p' : ''}`;
+  const m = panel.minutes;
+  let bodyHtml;
+  if (!m) {
+    bodyHtml = `<div class="team-minutes-pending"><div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div><span>正在提炼会议纪要…</span></div>`;
+  } else {
+    const section = (icon, label, items) => {
+      const list = items.length
+        ? `<ul class="team-minutes-list">${items.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ul>`
+        : '<p class="team-minutes-empty">无</p>';
+      return `<div class="team-minutes-row"><i aria-hidden="true" data-lucide="${icon}" class="icon-12"></i><span class="team-minutes-label">${label}</span></div>${list}`;
+    };
+    bodyHtml = `${section('check-circle', '共识', m.consensus)}${section(
+      'x-circle',
+      '分歧',
+      m.disagreements,
+    )}${section('arrow-right', '行动项', m.actionItems)}`;
+  }
+  const actions =
+    live && m
+      ? `<div class="team-minutes-actions">
+          <button type="button" class="btn-secondary-sm"${panel.minutesSavedDoc ? ' disabled' : ''} onclick="saveTeamMinutesAsDoc('${escapeHtml(panel.sessionId)}')">保存为文档</button>
+          <button type="button" class="btn-secondary-sm"${panel.minutesSavedMemory ? ' disabled' : ''} onclick="saveTeamMinutesToMemory('${escapeHtml(panel.sessionId)}')">存入记忆</button>
+        </div>`
+      : '';
+  return `<div class="team-minutes" data-sig="${sig}">
+    <div class="team-minutes-header">
+      <i aria-hidden="true" data-lucide="clipboard-list" class="icon-14"></i>
+      <span>会议纪要</span>
+    </div>
+    ${bodyHtml}
+    ${actions}
+  </div>`;
+}
+
+function syncTeamMinutes(panelEl, panel, live) {
+  const body = panelEl.querySelector('.team-panel-body');
+  if (!body) return;
+  const html = buildTeamMinutesHtml(panel, live);
+  let el = panelEl.querySelector(':scope > .team-minutes');
+  if (!html) {
+    if (el) el.remove();
+    return;
+  }
+  if (!el) {
+    body.insertAdjacentHTML('afterend', html);
+    return;
+  }
+  const nextSig = html.match(/data-sig="([^"]*)"/)?.[1] || '';
+  if (el.dataset.sig !== nextSig) {
+    el.outerHTML = html;
+  }
+}
+
+/** 纪要 → 文档 Markdown（含完整讨论板记录） */
+function buildTeamMinutesDocMarkdown(panel) {
+  const m = panel.minutes;
+  const section = (title, items) => {
+    const lines = [`## ${title}`, ''];
+    lines.push(...(items.length ? items.map((t) => `- ${t}`) : ['_（无）_']), '');
+    return lines.join('\n');
+  };
+  const transcript = (panel.messages || [])
+    .filter((x) => x.role !== 'system')
+    .map((x) => `[第${x.round}轮·${x.agentName}]\n${x.content}\n`)
+    .join('\n');
+  return [
+    `# 圆桌纪要：${panel.topic}`,
+    '',
+    section('共识', m.consensus),
+    section('分歧', m.disagreements),
+    section('行动项', m.actionItems),
+    '---',
+    '',
+    '## 讨论板记录',
+    '',
+    transcript,
+  ].join('\n');
+}
+
+async function saveTeamMinutesAsDoc(sessionId) {
+  const panel = teamPanels.find((p) => p.sessionId === sessionId);
+  if (!panel || !panel.minutes) return;
+  if (!state.currentProjectId) {
+    toast('请先选择一个项目', 'error');
+    return;
+  }
+  try {
+    const result = await window.api.document.create(
+      state.currentProjectId,
+      `圆桌纪要 · ${truncateText(panel.topic, 30)}`,
+      buildTeamMinutesDocMarkdown(panel),
+    );
+    if (result?.success) {
+      panel.minutesSavedDoc = true;
+      toast('✅ 已保存圆桌纪要文档', 'success');
+      if (typeof loadAllDocuments === 'function') {
+        await loadAllDocuments();
+        if (typeof renderDocTree === 'function') renderDocTree();
+      }
+      scheduleRender();
+    } else {
+      toast('保存失败：' + (result?.error || '原因未知，请重试'), 'error');
+    }
+  } catch (e) {
+    toast('保存失败：' + (e?.message || '请重试'), 'error');
+  }
+}
+
+async function saveTeamMinutesToMemory(sessionId) {
+  const panel = teamPanels.find((p) => p.sessionId === sessionId);
+  if (!panel || !panel.minutes) return;
+  if (!state.currentProjectId) {
+    toast('请先选择一个项目', 'error');
+    return;
+  }
+  const m = panel.minutes;
+  const section = (label, items) =>
+    items.length ? `${label}：${items.join('；')}` : '';
+  const content = [
+    `圆桌「${panel.topic}」纪要`,
+    section('共识', m.consensus),
+    section('分歧', m.disagreements),
+    section('行动项', m.actionItems),
+  ]
+    .filter(Boolean)
+    .join('\n');
+  try {
+    const result = await window.api.memory.create({
+      projectId: state.currentProjectId,
+      type: 'design_decision',
+      content,
+      importance: 3,
+      tags: ['圆桌纪要'],
+    });
+    if (result?.success) {
+      panel.minutesSavedMemory = true;
+      toast('💾 圆桌结论已存入记忆池（长期记忆面板可查看）', 'success');
+      scheduleRender();
+    } else {
+      toast('存入记忆失败：' + (result?.error || '原因未知，请重试'), 'error');
+    }
+  } catch (e) {
+    toast('存入记忆失败：' + (e?.message || '请重试'), 'error');
+  }
 }
 
 /**
