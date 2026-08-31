@@ -20,6 +20,7 @@ export interface Message {
   token_count: number;
   tool_calls?: string | null;
   tool_call_id?: string | null;
+  agent_meta?: string | null;
 }
 
 export const listConversations = (projectId: string | null): Conversation[] => {
@@ -139,13 +140,23 @@ export const addMessage = (
   tokenCount: number = 0,
   toolCalls?: LLMMessage['tool_calls'],
   toolCallId?: string,
+  agentMeta?: string,
 ): void => {
   const id = generateId('msg');
   try {
     const toolCallsJson = toolCalls ? JSON.stringify(toolCalls) : null;
     run(
-      'INSERT INTO messages (id, conversation_id, role, content, token_count, tool_calls, tool_call_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [id, conversationId, role, content, tokenCount, toolCallsJson, toolCallId ?? null],
+      'INSERT INTO messages (id, conversation_id, role, content, token_count, tool_calls, tool_call_id, agent_meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        id,
+        conversationId,
+        role,
+        content,
+        tokenCount,
+        toolCallsJson,
+        toolCallId ?? null,
+        agentMeta ?? null,
+      ],
     );
     if (role === 'user') {
       const convs = query<{ id: string; title: string }>(

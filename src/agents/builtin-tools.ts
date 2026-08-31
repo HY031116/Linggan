@@ -20,6 +20,7 @@ import { registerAnalyzeCoverageTool } from './builtin-tools/coverage.js';
 import { registerRecallMemoryTool, registerSaveMemoryTool } from './builtin-tools/memory-tools.js';
 import { registerWebSearchTool, registerFetchUrlTool } from './builtin-tools/web-tools.js';
 import { registerGenerateImageTool } from './builtin-tools/image-tools.js';
+import { registerAgentTeamTools } from './builtin-tools/agent-team.js';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -45,6 +46,7 @@ export const registerBuiltinTools = (): void => {
   registerWebSearchTool();
   registerFetchUrlTool();
   registerGenerateImageTool();
+  registerAgentTeamTools();
 
   logger.info('内置工具已注册');
 };

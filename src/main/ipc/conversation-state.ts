@@ -11,6 +11,7 @@ import {
   getDefaultAttachedSkillIds,
   getConversationSkillIds,
 } from '../../agents/skills/skill-registry.js';
+import { clearTeamSessions } from '../../agents/team/session.js';
 
 type GuideMode = 'none' | 'guide';
 export type PermissionMode = 'ask' | 'edit';
@@ -57,6 +58,8 @@ export const removeConversationState = (conversationId: string): void => {
       state.abortController.abort();
     }
     conversations.delete(conversationId);
+    // 同步清理多智能体协作 session（abort 已通过父 signal 级联终止子 Agent）
+    clearTeamSessions(conversationId);
     logger.info({ conversationId }, '已清理对话内存状态');
   }
 };
@@ -73,6 +76,7 @@ export const removeProjectConversationStates = (projectId: string): void => {
   }
   for (const id of toRemove) {
     conversations.delete(id);
+    clearTeamSessions(id);
   }
   if (toRemove.length > 0) {
     logger.info({ projectId, count: toRemove.length }, '已清理项目下所有对话内存状态');

@@ -82,6 +82,8 @@ export const addMessage = (
   options?: {
     toolCalls?: LLMMessage['tool_calls'];
     toolCallId?: string;
+    /** 多智能体协作 transcript JSON（agent_meta 列），仅供前端历史回放，不进 LLM 上下文 */
+    agentMeta?: string;
   },
 ) => {
   const msg: LLMMessage = { role, content };
@@ -97,6 +99,7 @@ export const addMessage = (
     tokenCount,
     options?.toolCalls,
     options?.toolCallId,
+    options?.agentMeta,
   );
 };
 

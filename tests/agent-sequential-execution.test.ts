@@ -81,6 +81,7 @@ vi.mock('../src/agents/tools.js', () => ({
   getTool: mockGetTool,
   READ_ONLY_TOOLS: ['check_consistency', 'get_document', 'search_docs'],
   WRITE_TOOLS: ['edit_document', 'check_consistency', 'get_document', 'search_docs'],
+  SUB_AGENT_TOOLS: ['search_docs', 'get_document'],
 }));
 
 import { runAgentStream } from '../src/agents/agent.js';

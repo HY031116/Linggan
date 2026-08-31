@@ -15,6 +15,7 @@ import { buildMemoryContext } from '../../services/memory.js';
 import { logger } from '../../utils/logger.js';
 import { resolveConversationSkillContext } from '../../agents/skills/skill-registry.js';
 import type { Skill } from '../../agents/skills/skill-types.js';
+import { formatExpertRoster } from '../../agents/team/experts.js';
 import { getConfig } from '../../config/index.js';
 
 /**
@@ -70,6 +71,16 @@ export const SYSTEM_PROMPT: LLMMessage = {
 4. **项目方向演变**（如"从单机转向联机"）→ type=project_arc（项目级）
 
 **不保存**：具体数值（那是 key_settings 职责）、临时性信息、文档已有内容。单对话上限 5 条，避免污染记忆池。
+
+## 多智能体协作（专家派发与圆桌）
+
+你身边有多位只读专家（来自 role: agent 的技能，独立上下文运行，可检索文档/联网）：
+
+1. **spawn_agent（单点派发）**：需要某类专业深度分析（对抗性评审、系统五问、试玩归因等）但不需要多方讨论时使用。派发时给出聚焦的任务简报和必要背景材料，专家报告会作为工具结果返回。
+2. **run_roundtable（圆桌推演）**：重大设计决策需要多方视角互相碰撞时使用。多位专家轮流发言、读讨论板互相回应，模拟"方案上线后会发生什么"，返回完整讨论板。**成本高（约数万 token）**：仅在用户明确要求"圆桌/多专家讨论/推演"或确属重大决策时使用，不要自行频繁召开；会后由你向用户汇总结论。
+3. **专家是只读角色**：不能创建/修改文档、保存记忆。他们报告中的修改建议由你汇总后执行（遵守权限模式）。
+4. **引用规范**：使用专家观点时注明"来自XX专家"；专家之间观点冲突时如实呈现分歧，不替用户裁决。
+5. 可派发的专家清单见下方动态注入的「可派发专家」章节；用户未配置专家时不要调用协作工具。
 
 ## 工具调用策略
 
@@ -329,6 +340,20 @@ export const buildContextMessages = (
         '\n\n# 可用技能目录\n\n以下技能可供使用。如果某个技能与当前任务相关，请使用 use_skill 工具读取其完整内容（完整正文会作为工具结果返回，仅对当前轮次生效）。已挂接的技能表示用户希望你优先考虑，但 Agent 仍需主动调用 use_skill 获取详细指导：\n' +
         lines.join('\n');
     }
+  }
+
+  // 多智能体专家花名册注入（role: agent 的技能）：
+  // spawn_agent / run_roundtable 的 expert 参数需要确切的专家 ID，动态注入保证与磁盘同步。
+  // 枚举失败/无专家时静默跳过（系统提示中的协作章节已说明"用户未配置专家时不要调用"）。
+  try {
+    const roster = formatExpertRoster();
+    if (roster) {
+      contextAdditions +=
+        '\n\n# 可派发专家\n\n以下专家可被 spawn_agent / run_roundtable 派发（格式：id | 名称 | 职责）：\n' +
+        roster;
+    }
+  } catch (error) {
+    logger.warn({ error }, '专家花名册注入失败，跳过');
   }
 
   if (contextAdditions) {

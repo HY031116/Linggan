@@ -139,6 +139,7 @@ contextBridge.exposeInMainWorld('api', {
     onThinkingToken: (callback: (data: unknown) => void) => safeOn('chat:thinking-token', callback),
     onReasoningToken: (callback: (data: unknown) => void) =>
       safeOn('chat:reasoning-token', callback),
+    onTeamUpdate: (callback: (data: unknown) => void) => safeOn('chat:team-update', callback),
     onModeChanged: (callback: (data: unknown) => void) => safeOn('chat:mode-changed', callback),
     onEditSelectionToken: (callback: (data: unknown) => void) =>
       safeOn('chat:edit-selection:token', callback),
@@ -172,6 +173,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   skill: {
     list: (conversationId?: string) => safeInvoke('skill:list', { conversationId }),
+    listExperts: () => safeInvoke('skill:listExperts'),
     get: (id: string) => safeInvoke('skill:get', { id }),
     create: (data: {
       id?: string;

@@ -40,6 +40,7 @@ vi.mock('../src/agents/tools.js', () => ({
   getTool: () => undefined,
   READ_ONLY_TOOLS: new Set(['search_docs']),
   WRITE_TOOLS: new Set(),
+  SUB_AGENT_TOOLS: ['search_docs'],
 }));
 
 import { runAgentStream } from '../src/agents/agent.js';

@@ -16,6 +16,8 @@ import {
 } from '../services/selection-edit-matcher.js';
 import { getOrCreateConvState, createNewConvState } from './conversation-state.js';
 import { SYSTEM_PROMPT, buildContextMessages } from './chat-context.js';
+import { finalizeTeamSessions, cancelTeamSessions } from '../../agents/team/session.js';
+import { query } from '../db.js';
 import {
   type DoneType,
   type DispatchCtx,
@@ -69,6 +71,8 @@ const handleAgentStream: CommandHandler = async (ctx) => {
         conversationId: conv.conversationId,
         permissionMode: conv.permissionMode,
         attachedDocIds: conv.attachedDocIds,
+        // 传递给多智能体工具：spawn_agent/run_roundtable 据此派生子 Agent（AbortSignal.any 级联取消）
+        signal,
       },
       (token) => {
         fullContent += token;
@@ -212,7 +216,16 @@ const handleAgentStream: CommandHandler = async (ctx) => {
     ) {
       finalContent += '\n\n⚠️ *输出已达到长度上限被截断，你可以发送「继续」让AI接着说完。*';
     }
-    addMessage(conv, 'assistant', finalContent);
+
+    // 多智能体协作收口：补发 session_end 事件，取得讨论板快照（空数组 = 本轮无协作）
+    const teamSnapshots = finalizeTeamSessions(conv.conversationId);
+    if (teamSnapshots.length > 0) {
+      addMessage(conv, 'assistant', finalContent, {
+        agentMeta: JSON.stringify(teamSnapshots),
+      });
+    } else {
+      addMessage(conv, 'assistant', finalContent);
+    }
 
     conv.recentToolResults = result.toolResults || [];
 
@@ -246,6 +259,8 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       tokenUsage: result.tokenUsage,
     });
   } catch (error) {
+    // 多智能体协作收口（取消/失败路径）：标记 cancelled 并补发 session_end，不持久化讨论板
+    cancelTeamSessions(conv.conversationId);
     // 防御层：清理可能残留的未配对 tool 消息（Agent 中断/失败时的双保险）
     trimOrphanToolMessages(conv);
     if (isAbortError(error)) {
@@ -445,10 +460,29 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
       const pid = projectId || getCurrentProjectId();
       const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
       const nonSystemMessages = conv.messages.filter((m) => m.role !== 'system');
+      // 多智能体讨论板回放：conv.messages（内存）与 DB 行按插入顺序一一对齐
+      // （system 仅在内存首部，不入库），按 index + role 双重校验挂载 agent_meta。
+      // agent_meta 仅给前端重建讨论时间线，不进 LLM 上下文。
+      let metaRows: Array<{ role: string; agent_meta: string | null }> = [];
+      try {
+        metaRows = query<{ role: string; agent_meta: string | null }>(
+          'SELECT role, agent_meta FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC',
+          [conv.conversationId],
+        );
+      } catch (metaError) {
+        logger.warn({ error: metaError }, '读取 agent_meta 失败，历史回放将不含讨论板');
+      }
+      const messages = nonSystemMessages.map((m, i) => {
+        const row = metaRows[i];
+        if (row && row.role === m.role && row.agent_meta) {
+          return { ...m, agentMeta: row.agent_meta };
+        }
+        return m;
+      });
       return {
         success: true,
         data: {
-          messages: nonSystemMessages,
+          messages,
           conversationId: conv.conversationId,
           currentProjectId: pid,
         },

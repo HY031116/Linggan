@@ -12,6 +12,7 @@ import {
   AgentContext,
   READ_ONLY_TOOLS,
   WRITE_TOOLS,
+  SUB_AGENT_TOOLS,
 } from './tools.js';
 import { logger } from '../utils/logger.js';
 import { getConfig } from '../config/index.js';
@@ -222,6 +223,11 @@ export const runAgentStream = async (
     });
 
   const effectiveAllowedTools = (() => {
+    if (context.isSubAgent) {
+      // 专家子 Agent：使用显式白名单（SUB_AGENT_TOOLS 含 post_message，不在 READ_ONLY_TOOLS 中），
+      // 不与 READ_ONLY/WRITE 模式交集，也不受 projectId 快速路径影响（子 Agent 工具由派发方保证）
+      return optionsAllowedTools ?? SUB_AGENT_TOOLS;
+    }
     if (!context.projectId) return [];
     const modeTools = context.permissionMode === 'edit' ? WRITE_TOOLS : READ_ONLY_TOOLS;
     if (!optionsAllowedTools) return modeTools;

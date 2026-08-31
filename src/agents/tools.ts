@@ -13,6 +13,9 @@ export const READ_ONLY_TOOLS = [
   'recall_memory',
   'web_search',
   'fetch_url',
+  // 多智能体协作（Ask/Edit 模式均可用，专家只读所以派发链路安全）
+  'spawn_agent',
+  'run_roundtable',
 ];
 export const WRITE_TOOLS = [
   ...READ_ONLY_TOOLS,
@@ -23,6 +26,31 @@ export const WRITE_TOOLS = [
   'breakdown_game',
   'save_memory',
   'generate_image',
+];
+/**
+ * 专家子 Agent（spawn_agent / run_roundtable 派发的只读专家）可用工具白名单。
+ * - 不含 spawn_agent / run_roundtable：专家不能再派发专家（防递归）
+ * - 不含 use_skill：专家 persona 即 skill 正文，无需再读其他技能
+ * - 不含任何写工具：专家只读（见 docs/MULTI-AGENT.md）
+ * - 含 post_message：专家向讨论板发言的唯一通道
+ *
+ * 该清单同时用于两处硬闸：
+ * 1. agent.ts 的 effectiveAllowedTools（isSubAgent 时不与 READ_ONLY/WRITE 交集）
+ * 2. executeToolCall 的权限闸（isSubAgent 分支）
+ * post_message 不在 READ_ONLY_TOOLS / WRITE_TOOLS 中，因此主 Agent 的工具 schema 永远看不到它。
+ */
+export const SUB_AGENT_TOOLS = [
+  'search_docs',
+  'get_document',
+  'list_documents',
+  'get_current_project',
+  'check_consistency',
+  'check_terminology',
+  'analyze_coverage',
+  'recall_memory',
+  'web_search',
+  'fetch_url',
+  'post_message',
 ];
 
 export interface ToolParameter {
@@ -91,6 +119,17 @@ export interface AgentContext {
   conversationId?: string;
   permissionMode?: 'ask' | 'edit';
   attachedDocIds?: string[];
+  /**
+   * 主 Agent 的取消信号（chat.ts 构造 context 时传入）。
+   * 多智能体工具（spawn_agent / run_roundtable）用它派生子 Agent 的 AbortSignal（AbortSignal.any 级联取消）。
+   */
+  signal?: AbortSignal;
+  /** 标记当前执行流是专家子 Agent（权限闸据此切换到 SUB_AGENT_TOOLS 白名单） */
+  isSubAgent?: boolean;
+  /** 专家所属讨论板 session ID（post_message 定位目标讨论板） */
+  teamSessionId?: string;
+  /** 专家身份（post_message 发言署名） */
+  teamAgent?: { id: string; name: string; icon?: string };
 }
 
 const tools: Map<string, Tool> = new Map();
@@ -182,10 +221,17 @@ export const executeToolCall = async (
     };
   }
 
-  const allowedTools = context.permissionMode === 'edit' ? WRITE_TOOLS : READ_ONLY_TOOLS;
+  // 专家子 Agent 走独立白名单（含 post_message、不含派发工具，防递归 + 专家只读）；
+  // 主 Agent 按权限模式分流。ask 模式含 spawn_agent / run_roundtable（派发链路只读安全）。
+  const allowedTools = context.isSubAgent
+    ? SUB_AGENT_TOOLS
+    : context.permissionMode === 'edit'
+      ? WRITE_TOOLS
+      : READ_ONLY_TOOLS;
   if (!allowedTools.includes(toolCall.name)) {
-    const isAskMode = context.permissionMode !== 'edit';
-    const modeLabel = isAskMode ? 'Ask（只读）' : 'Edit（可写）';
+    const isSubAgent = context.isSubAgent === true;
+    const isAskMode = !context.isSubAgent && context.permissionMode !== 'edit';
+    const modeLabel = isSubAgent ? '专家（只读）' : isAskMode ? 'Ask（只读）' : 'Edit（可写）';
     return {
       success: false,
       content: `权限不足：当前处于${modeLabel}模式，工具"${toolCall.name}"不可用。${isAskMode ? '请切换到Edit模式后再执行修改操作。' : ''}`,

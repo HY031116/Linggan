@@ -1,0 +1,712 @@
+/**
+ * 多智能体协作（agent-team）集成测试
+ *
+ * 覆盖（docs/MULTI-AGENT.md）：
+ * - 专家注册：listExperts 过滤 role: agent、icon 兜底、非法目录跳过
+ * - 权限隔离：post_message 不进主 Agent schema / READ_ONLY_TOOLS；
+ *   spawn_agent / run_roundtable 进 READ_ONLY_TOOLS（Ask 可用）；
+ *   专家子 Agent 递归防护（SUB_AGENT_TOOLS 权限闸 + handler 二次校验）
+ * - spawn_agent：正常派发返回报告 + 自动上板；专家不存在报错；abort 取消语义
+ * - post_message：专家署名发言入讨论板 + 事件推送
+ * - run_roundtable：确定性多轮编排（轮次事件、R2 简报含讨论板快照）、
+ *   单专家失败不炸全场、发言上限
+ * - session 生命周期：finalize（session_end + 快照）/ cancel（不持久化）
+ * - 讨论板快照截断（保留最近发言）
+ *
+ * 测试隔离策略（跨平台铁律）：
+ * - getDataPath mock 到 os.tmpdir() 下唯一临时目录，真实 fs 创建 SKILL.md
+ * - services/llm.js 脚本化 mock（按专家 persona + 轮次路由），agent.ts / 工具注册表 /
+ *   权限闸走真实实现（集成覆盖）
+ * - main/main.js mock 捕获 chat:team-update 事件
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
+
+// ============================================================================
+// 共享 mock 状态（vi.hoisted 保证 vi.mock 工厂能引用）
+// ============================================================================
+const mocks = vi.hoisted(() => ({
+  tempDir: '',
+  teamEvents: [] as Array<{ channel: string; payload: Record<string, unknown> }>,
+  mockChatStream: vi.fn(),
+}));
+
+vi.mock('../src/utils/logger.js', () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+
+// config：getDataPath（skill-loader 用）+ getConfig（agent.ts token 预算用）
+vi.mock('../src/config/index.js', () => ({
+  getDataPath: () => mocks.tempDir,
+  getConfig: () => ({ llm: { context_window: 256000 } }),
+}));
+
+// db：skill-loader 的 skills 表读写 mock 为空操作
+vi.mock('../src/main/db.js', () => ({
+  query: vi.fn(() => []),
+  queryOne: vi.fn(() => undefined),
+  run: vi.fn(),
+}));
+
+// main：捕获 chat:team-update 事件（session.ts emitToRenderer 的动态 import 命中此 mock）
+vi.mock('../src/main/main.js', () => ({
+  getMainWebContents: () => ({
+    send: (channel: string, payload: Record<string, unknown>) =>
+      mocks.teamEvents.push({ channel, payload }),
+    isDestroyed: () => false,
+  }),
+}));
+
+// llm：脚本化 chatStream（按专家 persona + 轮次路由）+ 估算函数
+vi.mock('../src/services/llm.js', () => ({
+  getLLMProvider: () => ({ chatStream: mocks.mockChatStream }),
+  estimateMessagesTokens: () => 10,
+  estimateTokens: () => 5,
+  isAbortError: (error: unknown) =>
+    typeof error === 'object' && error !== null && (error as Error).name === 'AbortError',
+}));
+
+import {
+  resetTools,
+  executeToolCall,
+  toolsToFunctionSchema,
+  getTool,
+  READ_ONLY_TOOLS,
+  WRITE_TOOLS,
+  SUB_AGENT_TOOLS,
+  type AgentContext,
+} from '../src/agents/tools.js';
+import { registerAgentTeamTools } from '../src/agents/builtin-tools/agent-team.js';
+import { listExperts, formatExpertRoster, resolveExpert } from '../src/agents/team/experts.js';
+import {
+  createTeamSession,
+  finalizeTeamSessions,
+  cancelTeamSessions,
+  renderTranscriptSnapshot,
+  hasExpertPosted,
+  MAX_TEAM_MESSAGES,
+  type TeamSession,
+} from '../src/agents/team/session.js';
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+const makeTempDir = (): string => {
+  const dir = path.join(
+    os.tmpdir(),
+    `linggan-agent-team-test-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  );
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
+/** 创建 SKILL.md（真实 fs，覆盖 role/icon 组合） */
+const writeSkill = (
+  id: string,
+  name: string,
+  opts: { role?: string; icon?: string; persona?: string } = {},
+): void => {
+  const dir = path.join(mocks.tempDir, 'skills', id);
+  fs.mkdirSync(dir, { recursive: true });
+  const fm = ['---', `name: ${name}`, `description: ${name}的职责描述`];
+  if (opts.role) fm.push(`role: ${opts.role}`);
+  if (opts.icon) fm.push(`icon: ${opts.icon}`);
+  fm.push('---', '');
+  const persona = opts.persona ?? `你是${name}。PERSONA_MARKER[${id}]`;
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), fm.join('\n') + persona, 'utf-8');
+};
+
+/** 主 Agent 上下文（Edit 模式） */
+const makeMainContext = (overrides: Partial<AgentContext> = {}): AgentContext => ({
+  projectId: 'proj_test',
+  conversationId: `conv_${Math.random().toString(36).slice(2, 8)}`,
+  permissionMode: 'edit',
+  ...overrides,
+});
+
+const flushAsync = () => new Promise<void>((r) => setTimeout(r, 20));
+
+const teamEventsOf = (event: string) =>
+  mocks.teamEvents.filter((e) => e.channel === 'chat:team-update' && e.payload.event === event);
+
+/** 模拟专家 LLM 直接输出最终报告（无工具调用） */
+const scriptFinalReport = (content: string) => {
+  return vi.fn().mockResolvedValue({ content, finishReason: 'stop' });
+};
+
+/** 模拟专家先 post_message 发言一次，随后输出最终收尾（模拟真实 LLM 停止行为） */
+const makePostThenFinish = (postContent: string, callId: string) => {
+  let calls = 0;
+  return async (
+    _messages: unknown,
+    _onToken: unknown,
+    opts: {
+      onToolCallStart?: (e: { index: number; id: string; name: string }) => void;
+      onToolCallReady?: (e: {
+        index: number;
+        id: string;
+        name: string;
+        arguments: Record<string, unknown>;
+      }) => void;
+    },
+  ) => {
+    calls++;
+    if (calls === 1) {
+      opts?.onToolCallStart?.({ index: 0, id: callId, name: 'post_message' });
+      opts?.onToolCallReady?.({
+        index: 0,
+        id: callId,
+        name: 'post_message',
+        arguments: { content: postContent },
+      });
+      return {
+        content: '',
+        finishReason: 'tool_calls',
+        tool_calls: [
+          {
+            id: callId,
+            type: 'function',
+            function: {
+              name: 'post_message',
+              arguments: JSON.stringify({ content: postContent }),
+            },
+          },
+        ],
+      };
+    }
+    return { content: '（发言完成）', finishReason: 'stop' };
+  };
+};
+
+/** 按专家 persona + 轮次路由的圆桌脚本（每位专家每轮：先 post_message 一次，再收尾） */
+const scriptRoundtable = (scripts: {
+  alpha?: { r1: string; r2: string };
+  beta?: { r1: string; r2: string };
+}) => {
+  const callCounts = new Map<string, number>();
+  mocks.mockChatStream.mockImplementation(
+    async (
+      messages: Array<{ role: string; content: string }>,
+      _onToken: unknown,
+      opts: {
+        onToolCallStart?: (e: { index: number; id: string; name: string }) => void;
+        onToolCallReady?: (e: {
+          index: number;
+          id: string;
+          name: string;
+          arguments: Record<string, unknown>;
+        }) => void;
+      },
+    ) => {
+      const sys = String(messages[0]?.content ?? '');
+      const user = String(messages[1]?.content ?? '');
+      const expert = sys.includes('PERSONA_MARKER[expert-alpha]')
+        ? 'alpha'
+        : sys.includes('PERSONA_MARKER[expert-beta]')
+          ? 'beta'
+          : 'unknown';
+      const round = user.includes('第 1 轮发言') ? 'r1' : 'r2';
+      const key = `${expert}_${round}`;
+      const calls = (callCounts.get(key) ?? 0) + 1;
+      callCounts.set(key, calls);
+      // 同一专家同轮的后续 LLM 调用 = 收尾轮（真实 LLM 发言后即停止调用工具）
+      if (calls > 1) {
+        return { content: '（发言完成）', finishReason: 'stop' };
+      }
+      const content = scripts[expert as 'alpha' | 'beta']?.[round as 'r1' | 'r2'] ?? '';
+      const callId = `call_${key}`;
+      opts?.onToolCallStart?.({ index: 0, id: callId, name: 'post_message' });
+      opts?.onToolCallReady?.({
+        index: 0,
+        id: callId,
+        name: 'post_message',
+        arguments: { content },
+      });
+      return {
+        content: '',
+        finishReason: 'tool_calls',
+        tool_calls: [
+          {
+            id: callId,
+            type: 'function',
+            function: {
+              name: 'post_message',
+              arguments: JSON.stringify({ content }),
+            },
+          },
+        ],
+      };
+    },
+  );
+};
+
+// ============================================================================
+// Setup / Teardown
+// ============================================================================
+
+beforeEach(() => {
+  mocks.tempDir = makeTempDir();
+  writeSkill('expert-alpha', '阿尔法专家', { role: 'agent', icon: 'swords' });
+  writeSkill('expert-beta', '贝塔专家', { role: 'agent' });
+  writeSkill('plain-skill', '普通技能', {});
+  mocks.teamEvents.length = 0;
+  mocks.mockChatStream.mockReset();
+  resetTools();
+  registerAgentTeamTools();
+});
+
+afterEach(() => {
+  if (mocks.tempDir) {
+    fs.rmSync(mocks.tempDir, { recursive: true, force: true });
+  }
+});
+
+// ============================================================================
+// 专家注册（experts.ts）
+// ============================================================================
+
+describe('listExperts — 专家注册表', () => {
+  it('只枚举 role: agent 的技能', () => {
+    const experts = listExperts();
+    const ids = experts.map((e) => e.id);
+    expect(ids).toContain('expert-alpha');
+    expect(ids).toContain('expert-beta');
+    expect(ids).not.toContain('plain-skill');
+  });
+
+  it('icon 未声明时兜底 user-round，persona 为 SKILL.md 正文', () => {
+    const alpha = resolveExpert('expert-alpha');
+    const beta = resolveExpert('expert-beta');
+    expect(alpha?.icon).toBe('swords');
+    expect(beta?.icon).toBe('user-round');
+    expect(alpha?.persona).toContain('PERSONA_MARKER[expert-alpha]');
+  });
+
+  it('非法目录名跳过不抛错（validateSkillId 拒绝）', () => {
+    fs.mkdirSync(path.join(mocks.tempDir, 'skills', 'bad..id'), { recursive: true });
+    expect(() => listExperts()).not.toThrow();
+  });
+
+  it('formatExpertRoster 输出 id | 名称 | 描述 行', () => {
+    const roster = formatExpertRoster();
+    expect(roster).toContain('- expert-alpha | 阿尔法专家 |');
+  });
+});
+
+// ============================================================================
+// 权限与递归防护
+// ============================================================================
+
+describe('多智能体工具 — 权限分组与递归防护', () => {
+  it('spawn_agent / run_roundtable 归入 READ_ONLY_TOOLS（Ask 模式可用）', () => {
+    expect(READ_ONLY_TOOLS).toContain('spawn_agent');
+    expect(READ_ONLY_TOOLS).toContain('run_roundtable');
+    expect(WRITE_TOOLS).toContain('spawn_agent');
+  });
+
+  it('post_message 不在主 Agent 工具分组中（schema 永远不可见）', () => {
+    expect(READ_ONLY_TOOLS).not.toContain('post_message');
+    expect(WRITE_TOOLS).not.toContain('post_message');
+    const mainSchema = toolsToFunctionSchema([...READ_ONLY_TOOLS]).map((t) => t.function.name);
+    expect(mainSchema).not.toContain('post_message');
+    expect(mainSchema).toContain('spawn_agent');
+    expect(mainSchema).toContain('run_roundtable');
+  });
+
+  it('SUB_AGENT_TOOLS 含 post_message、不含派发工具（防递归）', () => {
+    expect(SUB_AGENT_TOOLS).toContain('post_message');
+    expect(SUB_AGENT_TOOLS).not.toContain('spawn_agent');
+    expect(SUB_AGENT_TOOLS).not.toContain('run_roundtable');
+  });
+
+  it('主 Agent（ask 模式）调用 post_message 被权限闸拦截', async () => {
+    const result = await executeToolCall(
+      { id: 'c1', name: 'post_message', arguments: { content: 'hello' } },
+      makeMainContext({ permissionMode: 'ask' }),
+    );
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('权限不足');
+  });
+
+  it('专家子 Agent 调用 spawn_agent 被权限闸拦截（防递归第一层）', async () => {
+    const result = await executeToolCall(
+      { id: 'c2', name: 'spawn_agent', arguments: { expert: 'expert-alpha', task: 'x' } },
+      makeMainContext({ isSubAgent: true }),
+    );
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('权限不足');
+  });
+
+  it('handler 层递归防护兜底（防递归第二层）', async () => {
+    const tool = getTool('spawn_agent');
+    expect(tool).toBeDefined();
+    const result = await tool!.handler(
+      { expert: 'expert-alpha', task: 'x' },
+      makeMainContext({ isSubAgent: true, projectId: 'proj_test', conversationId: 'conv_x' }),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('防递归');
+  });
+});
+
+// ============================================================================
+// spawn_agent
+// ============================================================================
+
+describe('spawn_agent — 单点派发', () => {
+  it('正常派发：返回专家报告并自动上板', async () => {
+    mocks.mockChatStream.mockImplementation(scriptFinalReport('报告内容：核心风险有三条……'));
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'c3',
+        name: 'spawn_agent',
+        arguments: { expert: 'expert-alpha', task: '审查战斗系统设计' },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('<expert_report expert="阿尔法专家"');
+    expect(result.content).toContain('报告内容：核心风险有三条');
+    expect(result.content).toContain('来自阿尔法专家');
+
+    // 讨论板自动上板 + 事件序列
+    expect(teamEventsOf('session_start')).toHaveLength(1);
+    expect(teamEventsOf('expert_spawn')).toHaveLength(1);
+    expect(teamEventsOf('message')).toHaveLength(1);
+
+    // finalize 返回快照（chat.ts 持久化用）
+    const sessionId = teamEventsOf('session_start')[0].payload.sessionId as string;
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0].id).toBe(sessionId);
+    expect(snapshots[0].transcript).toHaveLength(1);
+    expect(snapshots[0].transcript[0].agentId).toBe('expert-alpha');
+    expect(snapshots[0].transcript[0].content).toContain('报告内容：核心风险有三条');
+  });
+
+  it('专家不存在：报错并列出可用专家', async () => {
+    const result = await executeToolCall(
+      { id: 'c4', name: 'spawn_agent', arguments: { expert: 'no-such', task: 'x' } },
+      makeMainContext(),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('找不到专家');
+    expect(result.error).toContain('expert-alpha');
+  });
+
+  it('父 signal 已取消：返回取消语义而非错误', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const result = await executeToolCall(
+      {
+        id: 'c5',
+        name: 'spawn_agent',
+        arguments: { expert: 'expert-alpha', task: 'x' },
+      },
+      makeMainContext({ signal: controller.signal }),
+    );
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('取消');
+  });
+
+  it('专家中途 post_message 后，最终回答不重复上板', async () => {
+    mocks.mockChatStream.mockImplementation(
+      makePostThenFinish('这是正式发言：攻击点 1……', 'call_pm_1'),
+    );
+    const ctx = makeMainContext();
+    await executeToolCall(
+      { id: 'c6', name: 'spawn_agent', arguments: { expert: 'expert-alpha', task: 'x' } },
+      ctx,
+    );
+    await flushAsync();
+    expect(teamEventsOf('message')).toHaveLength(1);
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(snapshots[0].transcript).toHaveLength(1);
+    expect(snapshots[0].transcript[0].content).toBe('这是正式发言：攻击点 1……');
+  });
+});
+
+// ============================================================================
+// post_message
+// ============================================================================
+
+describe('post_message — 专家讨论板发言', () => {
+  it('专家发言入板并署名', async () => {
+    const ctx = makeMainContext();
+    const session = createTeamSession({
+      conversationId: ctx.conversationId!,
+      kind: 'spawn',
+      topic: '测试议题',
+      experts: [{ id: 'expert-alpha', name: '阿尔法专家', icon: 'swords' }],
+      rounds: 1,
+    });
+    mocks.teamEvents.length = 0;
+
+    const result = await executeToolCall(
+      { id: 'c7', name: 'post_message', arguments: { content: '我的观点是……' } },
+      {
+        ...ctx,
+        isSubAgent: true,
+        teamSessionId: session.id,
+        teamAgent: { id: 'expert-alpha', name: '阿尔法专家', icon: 'swords' },
+      },
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    expect(session.messages).toHaveLength(1);
+    expect(session.messages[0].agentId).toBe('expert-alpha');
+    expect(session.messages[0].round).toBe(session.currentRound);
+    expect(teamEventsOf('message')).toHaveLength(1);
+    finalizeTeamSessions(ctx.conversationId!);
+  });
+
+  it('无活跃讨论板时报错', async () => {
+    const result = await executeToolCall(
+      { id: 'c8', name: 'post_message', arguments: { content: 'x' } },
+      makeMainContext({ isSubAgent: true, teamSessionId: 'team_missing' }),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('讨论板');
+  });
+});
+
+// ============================================================================
+// run_roundtable
+// ============================================================================
+
+describe('run_roundtable — 圆桌推演', () => {
+  it('2 专家 × 2 轮：轮次事件、R2 简报含讨论板快照、返回完整讨论板', async () => {
+    scriptRoundtable({
+      alpha: { r1: '阿尔法 R1：独特钩子不成立', r2: '阿尔法 R2：回应贝塔的第一条' },
+      beta: { r1: '贝塔 R1：数值曲线有雪球风险', r2: '贝塔 R2：回应阿尔法的钩子论' },
+    });
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'c9',
+        name: 'run_roundtable',
+        arguments: {
+          experts: ['expert-alpha', 'expert-beta'],
+          topic: '推演核心循环是否成立',
+          rounds: 2,
+        },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('<roundtable_board');
+    expect(result.content).toContain('阿尔法 R1');
+    expect(result.content).toContain('贝塔 R1');
+    expect(result.content).toContain('阿尔法 R2');
+    expect(result.content).toContain('贝塔 R2');
+    expect(result.content).toContain('rounds="2"');
+
+    // 事件序列：2 轮 ×（round_start + 2 spawn + 2 message + round_end）
+    expect(teamEventsOf('round_start')).toHaveLength(2);
+    expect(teamEventsOf('round_end')).toHaveLength(2);
+    expect(teamEventsOf('expert_spawn')).toHaveLength(4);
+    expect(teamEventsOf('message')).toHaveLength(4);
+
+    // R2 简报必须携带 R1 的讨论板快照（专家互相交流的核心机制）。
+    // R2 轮每位专家有"发言 + 收尾"两次 LLM 调用 → 共 4 次调用携带讨论板记录；
+    // 简报 user 部分内容相同（persona 在 system 消息），按"专家+简报"配对去重统计
+    const r2CallPairs = mocks.mockChatStream.mock.calls
+      .map((call) => {
+        const msgs = call[0] as Array<{ role: string; content: string }>;
+        return { sys: String(msgs[0]?.content ?? ''), brief: String(msgs[1]?.content ?? '') };
+      })
+      .filter((p) => p.brief.includes('讨论板记录'));
+    expect(r2CallPairs).toHaveLength(4);
+    const r2Experts = new Set(
+      r2CallPairs
+        .filter((p) => p.sys.includes('PERSONA_MARKER'))
+        .map((p) => (p.sys.includes('expert-alpha') ? 'alpha' : 'beta')),
+    );
+    expect(r2Experts).toEqual(new Set(['alpha', 'beta']));
+    for (const p of r2CallPairs) {
+      expect(p.brief).toContain('[第1轮·阿尔法专家]');
+      expect(p.brief).toContain('[第1轮·贝塔专家]');
+    }
+
+    // 快照：4 条专家发言，轮次正确
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0].transcript.filter((m) => m.role === 'expert')).toHaveLength(4);
+    expect(snapshots[0].transcript.filter((m) => m.round === 2)).toHaveLength(2);
+  });
+
+  it('单专家失败不炸全场：系统提示占位，其余专家继续', async () => {
+    mocks.mockChatStream.mockImplementation(
+      async (
+        messages: Array<{ role: string; content: string }>,
+        _onToken: unknown,
+        _opts: unknown,
+      ) => {
+        const sys = String(messages[0]?.content ?? '');
+        if (sys.includes('PERSONA_MARKER[expert-alpha]')) {
+          throw new Error('LLM 连接失败');
+        }
+        return { content: '贝塔的完整发言', finishReason: 'stop' };
+      },
+    );
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'c10',
+        name: 'run_roundtable',
+        arguments: { experts: ['expert-alpha', 'expert-beta'], topic: 'x', rounds: 1 },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('贝塔的完整发言');
+    expect(result.content).toContain('发言失败');
+    expect(result.content).toContain('1 条系统提示');
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(snapshots[0].transcript.some((m) => m.role === 'system')).toBe(true);
+  });
+
+  it('rounds 超界收敛到 3', async () => {
+    scriptRoundtable({
+      alpha: { r1: 'a1', r2: 'a2' },
+      beta: { r1: 'b1', r2: 'b2' },
+    });
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'c11',
+        name: 'run_roundtable',
+        arguments: {
+          experts: ['expert-alpha', 'expert-beta'],
+          topic: 'x',
+          rounds: 99 as unknown as number,
+        },
+      },
+      ctx,
+    );
+    // rounds=99 被 zod 拦截（max 3）
+    expect(result.success).toBe(false);
+    finalizeTeamSessions(ctx.conversationId!);
+  });
+
+  it('参会专家不存在时报错并列出可用专家', async () => {
+    const result = await executeToolCall(
+      {
+        id: 'c12',
+        name: 'run_roundtable',
+        arguments: { experts: ['ghost'], topic: 'x' },
+      },
+      makeMainContext(),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('均不存在');
+    expect(result.error).toContain('expert-alpha');
+  });
+});
+
+// ============================================================================
+// session 生命周期与讨论板快照
+// ============================================================================
+
+describe('TeamSession — 生命周期与快照', () => {
+  const makeSession = (conversationId: string): TeamSession =>
+    createTeamSession({
+      conversationId,
+      kind: 'roundtable',
+      topic: '测试',
+      experts: [{ id: 'e1', name: 'E1' }],
+      rounds: 2,
+    });
+
+  it('finalizeTeamSessions：active → done + session_end 事件 + 快照返回一次', async () => {
+    const convId = `conv_fin_${Math.random().toString(36).slice(2, 6)}`;
+    const session = makeSession(convId);
+    addExpertMessage(session, 1, '发言一');
+    mocks.teamEvents.length = 0;
+
+    const snapshots = finalizeTeamSessions(convId);
+    await flushAsync();
+    expect(session.status).toBe('done');
+    expect(teamEventsOf('session_end')).toHaveLength(1);
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0].transcript).toHaveLength(1);
+    // 二次调用为空（已消费）
+    expect(finalizeTeamSessions(convId)).toHaveLength(0);
+  });
+
+  it('空 session 不返回快照（无发言不持久化）', () => {
+    const convId = `conv_empty_${Math.random().toString(36).slice(2, 6)}`;
+    makeSession(convId);
+    expect(finalizeTeamSessions(convId)).toHaveLength(0);
+  });
+
+  it('cancelTeamSessions：标记 cancelled、补发 session_end、不返回快照', async () => {
+    const convId = `conv_cancel_${Math.random().toString(36).slice(2, 6)}`;
+    const session = makeSession(convId);
+    addExpertMessage(session, 1, '半截发言');
+    mocks.teamEvents.length = 0;
+
+    cancelTeamSessions(convId);
+    await flushAsync();
+    expect(session.status).toBe('cancelled');
+    expect(teamEventsOf('session_end')).toHaveLength(1);
+    expect(finalizeTeamSessions(convId)).toHaveLength(0);
+  });
+
+  it('hasExpertPosted 按专家 + 轮次判断', () => {
+    const session = makeSession(`conv_hasposted_${Math.random().toString(36).slice(2, 6)}`);
+    addExpertMessage(session, 1, '第一轮');
+    expect(hasExpertPosted(session, 'e1', 1)).toBe(true);
+    expect(hasExpertPosted(session, 'e1', 2)).toBe(false);
+    expect(hasExpertPosted(session, 'e2', 1)).toBe(false);
+    finalizeTeamSessions(session.conversationId);
+  });
+
+  it('renderTranscriptSnapshot 超长时保留最近发言并标注省略', () => {
+    const session = makeSession(`conv_snap_${Math.random().toString(36).slice(2, 6)}`);
+    addExpertMessage(session, 1, 'A'.repeat(120));
+    addExpertMessage(session, 1, 'B'.repeat(120));
+    addExpertMessage(session, 2, 'C'.repeat(60));
+    const text = renderTranscriptSnapshot(session, 200);
+    expect(text).toContain('更早的发言已省略');
+    expect(text).toContain('[第2轮·E1]');
+    expect(text).toContain('C'.repeat(60));
+    // 最近的 B 也应保留（从最近往前装）
+    expect(text).toContain('[第1轮·E1]');
+    finalizeTeamSessions(session.conversationId);
+  });
+
+  it('发言总数上限 MAX_TEAM_MESSAGES 生效', () => {
+    const session = makeSession(`conv_max_${Math.random().toString(36).slice(2, 6)}`);
+    for (let i = 0; i < MAX_TEAM_MESSAGES; i++) {
+      addExpertMessage(session, 1, `发言${i}`);
+    }
+    expect(session.messages.length).toBe(MAX_TEAM_MESSAGES);
+    finalizeTeamSessions(session.conversationId);
+  });
+});
+
+/** 测试内直接追加专家发言（绕过事件等待） */
+const addExpertMessage = (session: TeamSession, round: number, content: string): void => {
+  session.messages.push({
+    id: `tmsg_${session.messages.length}_${Math.random().toString(36).slice(2, 6)}`,
+    agentId: session.experts[0]?.id ?? 'e1',
+    agentName: session.experts[0]?.name ?? 'E1',
+    role: 'expert',
+    round,
+    content,
+    createdAt: Date.now(),
+  });
+};

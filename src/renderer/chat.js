@@ -68,8 +68,14 @@ function selectCommandByIndex(index) {
   if (index < 0 || index >= state.filteredCommands.length) return;
   const cmd = state.filteredCommands[index];
   const input = $('chatInput');
-  if (input) { input.value = cmd.command + ' '; input.focus(); autoResizeTextarea(input); }
   hideCommandSuggestions();
+  // /roundtable：不填入输入框，直接打开专家圆桌配置面板
+  if (cmd.command === '/roundtable') {
+    if (input) input.value = '';
+    if (typeof openRoundtablePanel === 'function') openRoundtablePanel();
+    return;
+  }
+  if (input) { input.value = cmd.command + ' '; input.focus(); autoResizeTextarea(input); }
 }
 
 
@@ -117,6 +123,10 @@ let docEdits = [];
 // thinking_token 追加到当前 round.thought；
 // tool_start 时把 toolId 关联到当前 round；responding 时若 thought 非空且无 tools 则提升为最终回答
 let reactRounds = [];
+
+// 多智能体协作面板（讨论时间线）状态：由 chat:team-update 事件驱动，ui.js 的 syncTeamPanels 渲染。
+// 每个 panel = { sessionId, kind, topic, rounds, currentRound, done, messages: [{ id, agentId, agentName, icon, round, content, pending }] }
+let teamPanels = [];
 
 
 async function loadProjects() {
@@ -176,7 +186,7 @@ async function loadChatHistory(conversationId) {
     historyRoundCounter = 0;
     state.currentConversationId = cid;
     if (result.success && result.data?.messages?.length > 0) {
-      result.data.messages.forEach(msg => addChatMessage(msg.role, msg.content, [], false, null, msg.tool_calls));
+      result.data.messages.forEach(msg => addChatMessage(msg.role, msg.content, [], false, null, msg.tool_calls, msg.agentMeta));
     } else {
       const projectDocs = state.documents.filter(d => d.project_id === state.currentProjectId);
       if (projectDocs.length === 0) updateEmptyState();
@@ -402,6 +412,7 @@ function showHelpMessage() {
 | **/gdd [描述]** | 快速生成迷你版 GDD |
 | **/gdd mini [描述]** | 生成迷你版 GDD |
 | **/gdd standard [描述]** | 生成标准版完整 GDD |
+| **/roundtable [议题]** | 专家圆桌：多位只读专家多轮互相讨论推演（也可点输入框工具栏「圆桌」按钮） |
 | **/clear** | 清空当前对话历史 |
 | **/new** | 开始新对话 |
 | **/help** | 显示此帮助信息 |
@@ -468,6 +479,13 @@ async function sendMessage(presetText) {
     doNewChat();
     return;
   }
+  // /roundtable：不发送文本，打开专家圆桌配置面板（议题可随命令附带，预填进面板）
+  if (localCmd === '/roundtable' || localCmd.startsWith('/roundtable ')) {
+    const topicArg = text.slice('/roundtable'.length).trim();
+    if (!presetText) { input.value = ''; input.style.height = 'auto'; }
+    if (typeof openRoundtablePanel === 'function') openRoundtablePanel(topicArg);
+    return;
+  }
 
   state.isLoading = true;
   const sendBtn = $('sendBtn');
@@ -489,6 +507,7 @@ async function sendMessage(presetText) {
   toolSteps = [];
   docEdits = [];
   reactRounds = [];
+  teamPanels = [];
   reasoningContent = '';
   addTypingIndicator();
   scheduleRender();
@@ -763,6 +782,59 @@ async function sendMessage(presetText) {
     scheduleRender();
   });
 
+  // 多智能体协作事件（chat:team-update）：讨论时间线的数据源。
+  // expert_spawn 建占位卡（"发言中…"），message 整条填充（不做并行交错逐 token 流），session_end 收口。
+  const offTeamUpdate = window.api.chat.onTeamUpdate((data) => {
+    if (hasError || !data || !data.sessionId) return;
+    let panel = teamPanels.find(p => p.sessionId === data.sessionId);
+    if (data.event === 'session_start') {
+      if (!panel) {
+        panel = { sessionId: data.sessionId, kind: data.kind, topic: data.topic || '', rounds: data.rounds || 1, currentRound: 0, done: false, messages: [] };
+        teamPanels.push(panel);
+      }
+      scheduleRender();
+      return;
+    }
+    if (!panel) return;
+    if (data.event === 'round_start' || data.event === 'round_end') {
+      if (data.currentRound) panel.currentRound = data.currentRound;
+      scheduleRender();
+      return;
+    }
+    if (data.event === 'expert_spawn') {
+      panel.messages.push({
+        id: `spawn-${data.sessionId}-${data.agent?.id || 'x'}-${panel.messages.length}`,
+        agentId: data.agent?.id || '',
+        agentName: data.agent?.name || '专家',
+        icon: data.agent?.icon,
+        round: data.currentRound || panel.currentRound,
+        content: '',
+        pending: true,
+      });
+      scheduleRender();
+      return;
+    }
+    if (data.event === 'message') {
+      const m = data.message;
+      if (!m) return;
+      const placeholder = panel.messages.find(x => x.pending && x.agentId === m.agentId);
+      if (placeholder) {
+        placeholder.content = m.content;
+        placeholder.round = m.round;
+        placeholder.pending = false;
+      } else {
+        panel.messages.push({ id: m.id, agentId: m.agentId, agentName: m.agentName, icon: m.icon, round: m.round, content: m.content, pending: false });
+      }
+      scheduleRender();
+      return;
+    }
+    if (data.event === 'session_end') {
+      panel.done = true;
+      panel.messages.forEach(x => { x.pending = false; });
+      scheduleRender();
+    }
+  });
+
   const offDone = window.api.chat.onStreamDone(async (data) => {
     state.aiPreviewDocId = null;
     state.aiPreviewContent = '';
@@ -829,7 +901,7 @@ async function sendMessage(presetText) {
 
   try {
     const result = await window.api.chat.stream(sendText, state.currentProjectId, state.currentConversationId, state.currentDocumentId);
-    offToken(); offThinkingToken(); offReasoningToken(); offThinking(); offDone(); offError();
+    offToken(); offThinkingToken(); offReasoningToken(); offThinking(); offTeamUpdate(); offDone(); offError();
     if (hasError) return;
 
     if (result.success) {

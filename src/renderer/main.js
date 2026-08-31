@@ -22,6 +22,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupMemory();
   setupProjectSummary();
   setupModelSwitcher();
+  setupRoundtablePanel();
   setupModalBackdropClose();
   document.addEventListener('click', (e) => {
     const wrapper = $('chatInputWrapper');

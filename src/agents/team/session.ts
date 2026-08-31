@@ -1,0 +1,278 @@
+/**
+ * 多智能体协作：Team Session（共享讨论板）管理
+ *
+ * 设计要点（见 docs/MULTI-AGENT.md）：
+ * - 一个 TeamSession = 主 Agent 一次回复流中的一次协作（单点派发或一场圆桌）
+ * - 专家之间通过共享讨论板交流：每轮 spawn 专家时把讨论板快照注入其任务简报，
+ *   专家用 post_message 工具发言写入讨论板
+ * - 生命周期：工具 handler 创建（session_start）→ 协作进行 → chat.ts 流结束时
+ *   finalizeTeamSessions（session_end + 返回快照供持久化到 messages.agent_meta）
+ * - 事件通过 chat:team-update 广播到渲染进程（内嵌讨论时间线的数据源），
+ *   不经 chat.ts 的 onStatus 链路（那是有序单流语义，多路并发会交错）
+ * - 持久化只进 agent_meta 列，不进 LLM 上下文（讨论板内容靠快照按需注入）
+ */
+import { logger } from '../../utils/logger.js';
+import { generateId } from '../../main/services/id.js';
+
+export type TeamSessionKind = 'spawn' | 'roundtable';
+export type TeamMessageRole = 'expert' | 'system';
+export type TeamSessionStatus = 'active' | 'done' | 'cancelled';
+
+/** 专家引用（session 内流转的最小身份） */
+export interface TeamExpertRef {
+  id: string;
+  name: string;
+  icon?: string;
+}
+
+/** 讨论板上一条发言 */
+export interface TeamMessage {
+  id: string;
+  /** 专家 skill id 或 'system'（系统提示） */
+  agentId: string;
+  agentName: string;
+  icon?: string;
+  role: TeamMessageRole;
+  /** 第几轮发言（从 1 开始） */
+  round: number;
+  content: string;
+  createdAt: number;
+}
+
+export interface TeamSession {
+  id: string;
+  conversationId: string;
+  kind: TeamSessionKind;
+  topic: string;
+  experts: TeamExpertRef[];
+  /** 计划轮数（spawn 恒为 1） */
+  rounds: number;
+  /** 当前进行到的轮次 */
+  currentRound: number;
+  messages: TeamMessage[];
+  status: TeamSessionStatus;
+  /** 子 Agent 累计 token 消耗（估算），用于成本提示 */
+  totalTokens: number;
+  startedAt: number;
+}
+
+/** 持久化到 messages.agent_meta 的可序列化快照 */
+export interface TeamSessionSnapshot {
+  id: string;
+  kind: TeamSessionKind;
+  topic: string;
+  experts: TeamExpertRef[];
+  rounds: number;
+  status: TeamSessionStatus;
+  totalTokens: number;
+  transcript: TeamMessage[];
+}
+
+/** 推送到渲染进程的事件载荷（chat:team-update 通道） */
+export interface TeamUpdateEvent {
+  event: 'session_start' | 'expert_spawn' | 'message' | 'round_start' | 'round_end' | 'session_end';
+  sessionId: string;
+  kind: TeamSessionKind;
+  topic: string;
+  rounds: number;
+  currentRound: number;
+  agent?: TeamExpertRef;
+  message?: TeamMessage;
+}
+
+/** 单 session 发言总数上限（含系统提示），防 token 失控 */
+export const MAX_TEAM_MESSAGES = 12;
+/** 讨论板快照注入专家简报时的最大字符数（超出从最早开始截断） */
+export const TRANSCRIPT_SNAPSHOT_MAX_CHARS = 6000;
+
+/**
+ * 每个对话当前流式回合内创建的 sessions（按创建顺序）。
+ * 由 chat.ts 在流结束时 finalize（emit session_end + 消费快照持久化），
+ * 对话删除/清空时由 conversation-state 清理。
+ */
+const sessionsByConversation = new Map<string, TeamSession[]>();
+
+/**
+ * 推送事件到渲染进程；窗口未就绪时安全跳过。
+ * 与 key-settings.ts 的 emitToRenderer 同一模式：非 IPC 上下文的工具 handler
+ * 也需要推事件，直接动态 import main 模块 getter 避免循环依赖。
+ *
+ * 注意：必须缓存 import promise——圆桌场景会在同一 tick 内连续 emit 多条事件
+ * （session_start / expert_spawn × N / message），每次重新 import 会导致并发的
+ * 模块加载竞态，只有第一条事件能送达。失败时清空缓存以便下次重试。
+ */
+let mainModulePromise: Promise<typeof import('../../main/main.js')> | null = null;
+const emitToRenderer = (channel: string, payload: unknown): void => {
+  if (!mainModulePromise) {
+    mainModulePromise = import('../../main/main.js');
+    mainModulePromise.catch(() => {
+      mainModulePromise = null;
+    });
+  }
+  void mainModulePromise
+    .then(({ getMainWebContents }) => {
+      const wc = getMainWebContents();
+      if (!wc || wc.isDestroyed()) return;
+      wc.send(channel, payload);
+    })
+    .catch((e) => logger.warn({ error: e, channel }, '推送事件到渲染进程失败'));
+};
+
+export const emitTeamUpdate = (
+  session: TeamSession,
+  event: TeamUpdateEvent['event'],
+  extra?: Pick<TeamUpdateEvent, 'agent' | 'message'>,
+): void => {
+  const payload: TeamUpdateEvent = {
+    event,
+    sessionId: session.id,
+    kind: session.kind,
+    topic: session.topic,
+    rounds: session.rounds,
+    currentRound: session.currentRound,
+    ...extra,
+  };
+  emitToRenderer('chat:team-update', payload);
+};
+
+export const createTeamSession = (input: {
+  conversationId: string;
+  kind: TeamSessionKind;
+  topic: string;
+  experts: TeamExpertRef[];
+  rounds: number;
+}): TeamSession => {
+  const session: TeamSession = {
+    id: generateId('team'),
+    conversationId: input.conversationId,
+    kind: input.kind,
+    topic: input.topic,
+    experts: input.experts,
+    rounds: input.rounds,
+    currentRound: 0,
+    messages: [],
+    status: 'active',
+    totalTokens: 0,
+    startedAt: Date.now(),
+  };
+  const arr = sessionsByConversation.get(input.conversationId) ?? [];
+  arr.push(session);
+  sessionsByConversation.set(input.conversationId, arr);
+  emitTeamUpdate(session, 'session_start');
+  logger.info(
+    { sessionId: session.id, conversationId: input.conversationId, kind: input.kind },
+    'Team session 已创建',
+  );
+  return session;
+};
+
+/** 按 ID 定位会话（post_message 从 AgentContext.teamSessionId 调用） */
+export const getTeamSession = (
+  conversationId: string,
+  sessionId: string,
+): TeamSession | undefined => {
+  return sessionsByConversation.get(conversationId)?.find((s) => s.id === sessionId);
+};
+
+export const addTeamMessage = (
+  session: TeamSession,
+  msg: Pick<TeamMessage, 'agentId' | 'agentName' | 'role' | 'round' | 'content'> &
+    Partial<Pick<TeamMessage, 'icon'>>,
+): TeamMessage => {
+  const message: TeamMessage = {
+    id: generateId('tmsg'),
+    icon: msg.icon,
+    createdAt: Date.now(),
+    ...msg,
+  };
+  session.messages.push(message);
+  emitTeamUpdate(session, 'message', { message });
+  return message;
+};
+
+/**
+ * 渲染讨论板快照（注入专家任务简报用）。
+ * 超出 maxChars 时保留最近的发言（后轮回应依赖前轮内容），更早的截断并标注。
+ */
+export const renderTranscriptSnapshot = (
+  session: TeamSession,
+  maxChars: number = TRANSCRIPT_SNAPSHOT_MAX_CHARS,
+): string => {
+  const expertMessages = session.messages.filter((m) => m.role === 'expert');
+  if (expertMessages.length === 0) return '';
+  const lines = expertMessages.map((m) => `[第${m.round}轮·${m.agentName}]\n${m.content}\n`);
+  let text = lines.join('\n');
+  if (text.length > maxChars) {
+    // 从最近往前累加，保留能装下的最后 N 条
+    const kept: string[] = [];
+    let size = 0;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (size + lines[i].length > maxChars) break;
+      kept.unshift(lines[i]);
+      size += lines[i].length;
+    }
+    text = `（更早的发言已省略）\n\n${kept.join('\n')}`;
+  }
+  return text.trimEnd();
+};
+
+/** 某专家在本轮是否已经上过板（post_message 或自动兜底），防止重复发言 */
+export const hasExpertPosted = (session: TeamSession, agentId: string, round: number): boolean => {
+  return session.messages.some((m) => m.agentId === agentId && m.round === round);
+};
+
+export const toSessionSnapshot = (session: TeamSession): TeamSessionSnapshot => {
+  return {
+    id: session.id,
+    kind: session.kind,
+    topic: session.topic,
+    experts: session.experts,
+    rounds: session.rounds,
+    status: session.status,
+    totalTokens: session.totalTokens,
+    transcript: session.messages,
+  };
+};
+
+/**
+ * 流结束时收口：对仍在 active 的 session 补发 session_end，返回全部快照供持久化。
+ * 正常完成路径（chat.ts 成功分支）调用。
+ */
+export const finalizeTeamSessions = (conversationId: string): TeamSessionSnapshot[] => {
+  const sessions = sessionsByConversation.get(conversationId) ?? [];
+  sessionsByConversation.delete(conversationId);
+  for (const s of sessions) {
+    if (s.status === 'active') {
+      s.status = 'done';
+      emitTeamUpdate(s, 'session_end');
+    }
+  }
+  if (sessions.length > 0) {
+    logger.info({ conversationId, count: sessions.length }, 'Team sessions 已收口（正常完成）');
+  }
+  return sessions.filter((s) => s.messages.length > 0).map(toSessionSnapshot);
+};
+
+/**
+ * 中断/失败路径收口：标记 cancelled 并补发 session_end，不返回快照（不持久化）。
+ * 讨论过程只保留在当前前端面板中，刷新后不回放——避免错误消息挂载半截讨论。
+ */
+export const cancelTeamSessions = (conversationId: string): void => {
+  const sessions = sessionsByConversation.get(conversationId) ?? [];
+  sessionsByConversation.delete(conversationId);
+  for (const s of sessions) {
+    s.status = 'cancelled';
+    emitTeamUpdate(s, 'session_end');
+  }
+  if (sessions.length > 0) {
+    logger.info(
+      { conversationId, count: sessions.length },
+      'Team sessions 已收口（取消/失败，未持久化）',
+    );
+  }
+};
+
+/** 对话删除/项目删除时清理内存状态（conversation-state.ts 生命周期钩子） */
+export const clearTeamSessions = (conversationId: string): void => {
+  sessionsByConversation.delete(conversationId);
+};

@@ -62,6 +62,7 @@ describe('addMessage — 工具消息持久化透传', () => {
       expect.any(Number),
       undefined,
       undefined,
+      undefined, // agentMeta（多智能体讨论板，普通消息为空）
     );
     expect(conv.messages[conv.messages.length - 1]).toEqual({ role: 'user', content: '你好' });
   });
@@ -76,6 +77,7 @@ describe('addMessage — 工具消息持久化透传', () => {
       '',
       expect.any(Number), // token_count 现在纳入 tool_calls 开销，不再恒为 0
       toolCalls,
+      undefined,
       undefined,
     );
     const last = conv.messages[conv.messages.length - 1];
@@ -96,10 +98,30 @@ describe('addMessage — 工具消息持久化透传', () => {
       expect.any(Number),
       undefined,
       'tc1',
+      undefined,
     );
     const last = conv.messages[conv.messages.length - 1];
     expect(last.role).toBe('tool');
     expect(last.tool_call_id).toBe('tc1');
+  });
+
+  it('H4: agentMeta（多智能体讨论板 JSON）透传到持久化层', () => {
+    const conv = makeConv();
+    const meta = JSON.stringify([{ id: 'team_1', kind: 'roundtable', transcript: [] }]);
+    addMessage(conv, 'assistant', '圆桌结论……', { agentMeta: meta });
+    expect(mockedPersist).toHaveBeenCalledWith(
+      'conv_test',
+      'assistant',
+      '圆桌结论……',
+      expect.any(Number),
+      undefined,
+      undefined,
+      meta,
+    );
+    // agentMeta 仅持久化给前端回放，不进入 LLM 上下文消息
+    const last = conv.messages[conv.messages.length - 1];
+    expect(last.role).toBe('assistant');
+    expect((last as Record<string, unknown>).agentMeta).toBeUndefined();
   });
 
   it('H4: 工具消息被追加到 conv.messages 保持顺序', () => {

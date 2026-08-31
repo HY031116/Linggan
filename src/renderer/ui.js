@@ -676,7 +676,7 @@ function showChatWelcome() {
 
 let historyRoundCounter = 0;
 
-function addChatMessage(role, content, sourceRefs = [], isError = false, retryText = null, toolCalls = null) {
+function addChatMessage(role, content, sourceRefs = [], isError = false, retryText = null, toolCalls = null, agentMeta = null) {
   // tool 消息不直接渲染（作为工具步骤的数据源，历史回看时暂不重建工具步骤）
   if (role === 'tool') return;
 
@@ -724,11 +724,14 @@ function addChatMessage(role, content, sourceRefs = [], isError = false, retryTe
     const actionsHtml = isError
       ? `<button class="message-action-btn retry-btn"><i aria-hidden="true" data-lucide="refresh-cw" class="icon-12"></i><span>重试</span></button><button class="message-action-btn copy-btn"><i aria-hidden="true" data-lucide="copy" class="icon-12"></i><span>复制</span></button>`
       : `<button class="message-action-btn copy-btn"><i aria-hidden="true" data-lucide="copy" class="icon-12"></i><span>复制</span></button>`;
+    // 多智能体讨论时间线回放（agent_meta 附带在最终 assistant 消息上）
+    const historyTeamHtml = buildHistoryTeamPanelsHtml(agentMeta);
     div.innerHTML = `
       ${aiAvatarHtml()}
       <div class="message-content">
         <div class="message-speaker">灵感 GDD</div>
         <div class="message-bubble" style="${isError ? 'border-left:3px solid var(--color-error);' : ''}">
+          ${historyTeamHtml ? `<div class="message-thinking" style="display:flex;">${historyTeamHtml}</div>` : ''}
           ${renderMarkdown(content)}
           ${
             sourceRefs.length > 0
@@ -854,10 +857,11 @@ function flushRender() {
   // 这保证了入场动画（msgFadeIn / thoughtIn / toolStepIn）只在首次创建时播放
   syncReasoningCard(thinking);
   syncReactRounds(thinking);
+  syncTeamPanels(thinking);
   syncThinkingIndicator(thinking);
 
   // thinking 容器显示状态
-  const hasThinkingContent = reasoningContent || reactRounds.length > 0;
+  const hasThinkingContent = reasoningContent || reactRounds.length > 0 || teamPanels.length > 0;
   thinking.style.display = hasThinkingContent ? 'flex' : 'none';
 
   // message-bubble 内容（保持原样重建，bubble 是简单容器无入场动画）
@@ -1088,7 +1092,12 @@ function syncToolStepItems(stepsEl, roundTools) {
  */
 function syncThinkingIndicator(thinking) {
   const indicator = thinking.querySelector(':scope > .thinking-indicator');
-  const shouldShow = reactRounds.length === 0 && !reasoningContent && !isStreamingDone && !fullResponse;
+  const shouldShow =
+    reactRounds.length === 0 &&
+    !reasoningContent &&
+    teamPanels.length === 0 &&
+    !isStreamingDone &&
+    !fullResponse;
 
   if (shouldShow) {
     if (!indicator) {
@@ -1171,6 +1180,151 @@ function toggleThoughtCard(toggleEl) {
   toggleEl.textContent = card.classList.contains('collapsed') ? '展开全部 ▾' : '收起 ▴';
 }
 
+// ============================================================================
+// 多智能体协作面板（讨论时间线）
+// 数据源：chat.js 的 teamPanels（chat:team-update 事件驱动），
+// 历史回放走 buildHistoryTeamPanelsHtml（agent_meta JSON），两者共用消息卡片构建。
+// ============================================================================
+
+/** 单条专家发言卡（pending = 发言中占位） */
+function buildTeamMessageHtml(m) {
+  const icon = m.icon || 'user-round';
+  const roundBadge = m.round ? `<span class="team-msg-round">第${m.round}轮</span>` : '';
+  const sysBadge = m.role === 'system' ? '<span class="team-msg-sys">系统</span>' : '';
+  let bodyHtml;
+  if (m.pending) {
+    bodyHtml = `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>`;
+  } else if (m.role === 'system') {
+    bodyHtml = `<p class="team-msg-sys-text">${escapeHtml(m.content)}</p>`;
+  } else {
+    bodyHtml = renderMarkdown(m.content);
+  }
+  return `<div class="team-msg${m.pending ? ' team-msg--pending' : ''}${m.role === 'system' ? ' team-msg--system' : ''}" data-msg-id="${escapeHtml(m.id)}">
+    <div class="team-msg-header">
+      <i aria-hidden="true" data-lucide="${icon}" class="icon-14"></i>
+      <span class="team-msg-name">${escapeHtml(m.agentName)}</span>
+      ${roundBadge}
+      ${sysBadge}
+    </div>
+    <div class="team-msg-body">${bodyHtml}</div>
+  </div>`;
+}
+
+/** 面板头部（圆桌/派发标识 + 主题 + 轮次进度） */
+function buildTeamPanelHeaderHtml(panel) {
+  const kindLabel = panel.kind === 'roundtable' ? '专家圆桌' : '专家派发';
+  const progress =
+    panel.rounds > 1 && panel.currentRound
+      ? `<span class="team-panel-progress">第 ${panel.currentRound}/${panel.rounds} 轮</span>`
+      : '';
+  return `<div class="team-panel-header">
+    <i aria-hidden="true" data-lucide="users-round" class="icon-14"></i>
+    <span class="team-panel-title">${kindLabel}</span>
+    <span class="team-panel-topic">${escapeHtml(truncateText(panel.topic, 40))}</span>
+    ${progress}
+  </div>`;
+}
+
+/** 实时面板整体 HTML（新 panel 创建时） */
+function buildTeamPanelHtml(panel) {
+  return `<div class="team-panel" data-session-id="${escapeHtml(panel.sessionId)}">
+    ${buildTeamPanelHeaderHtml(panel)}
+    <div class="team-panel-body"></div>
+  </div>`;
+}
+
+/** 历史回放：agent_meta（JSON 数组）→ 静态面板 HTML（无占位、无动画） */
+function buildHistoryTeamPanelsHtml(agentMeta) {
+  if (!agentMeta) return '';
+  let sessions;
+  try {
+    sessions = JSON.parse(agentMeta);
+  } catch (_) {
+    return '';
+  }
+  if (!Array.isArray(sessions) || sessions.length === 0) return '';
+  return sessions
+    .map((s) => {
+      if (!s || !Array.isArray(s.transcript)) return '';
+      const panel = { kind: s.kind, topic: s.topic, rounds: s.rounds, currentRound: s.rounds };
+      const messages = s.transcript.map((m) => ({ ...m, pending: false }));
+      return `<div class="team-panel team-panel--history" data-session-id="${escapeHtml(s.id || '')}">
+        ${buildTeamPanelHeaderHtml(panel)}
+        <div class="team-panel-body">${messages.map(buildTeamMessageHtml).join('')}</div>
+      </div>`;
+    })
+    .join('');
+}
+
+/**
+ * 增量同步团队面板（仅流式消息内）。
+ * 按 data-session-id 定位面板、data-msg-id 定位发言卡：新面板/新卡才创建 DOM，
+ * 占位卡完成时只填充内容（保留入场动画、不重建）。
+ */
+function syncTeamPanels(thinking) {
+  // 防御性清理：状态里已不存在的面板移除
+  thinking.querySelectorAll(':scope > .team-panel').forEach((el) => {
+    if (!teamPanels.find((p) => p.sessionId === el.dataset.sessionId)) el.remove();
+  });
+
+  teamPanels.forEach((panel) => {
+    let panelEl = thinking.querySelector(
+      `:scope > .team-panel[data-session-id="${CSS.escape(panel.sessionId)}"]`,
+    );
+    if (!panelEl) {
+      thinking.insertAdjacentHTML('beforeend', buildTeamPanelHtml(panel));
+      panelEl = thinking.querySelector(
+        `:scope > .team-panel[data-session-id="${CSS.escape(panel.sessionId)}"]`,
+      );
+      if (!panelEl) return;
+    }
+
+    // 轮次进度
+    const progress = panelEl.querySelector('.team-panel-progress');
+    const expectProgress = panel.rounds > 1 && panel.currentRound;
+    if (expectProgress) {
+      const text = `第 ${panel.currentRound}/${panel.rounds} 轮`;
+      if (progress) progress.textContent = text;
+      else
+        panelEl
+          .querySelector('.team-panel-header')
+          .insertAdjacentHTML('beforeend', `<span class="team-panel-progress">${text}</span>`);
+    } else if (progress) {
+      progress.remove();
+    }
+
+    // 发言卡增量同步
+    const body = panelEl.querySelector('.team-panel-body');
+    if (!body) return;
+    body.querySelectorAll(':scope > .team-msg').forEach((el) => {
+      if (!panel.messages.find((m) => m.id === el.dataset.msgId)) el.remove();
+    });
+    panel.messages.forEach((m) => {
+      let cardEl = body.querySelector(`:scope > .team-msg[data-msg-id="${CSS.escape(m.id)}"]`);
+      if (!cardEl) {
+        body.insertAdjacentHTML('beforeend', buildTeamMessageHtml(m));
+        cardEl = body.querySelector(`:scope > .team-msg[data-msg-id="${CSS.escape(m.id)}"]`);
+        return;
+      }
+      if (!m.pending && cardEl.classList.contains('team-msg--pending')) {
+        // 占位卡 → 完成卡：填充内容（含轮次徽标更新）
+        cardEl.classList.remove('team-msg--pending');
+        const roundBadge = cardEl.querySelector('.team-msg-round');
+        if (m.round && !roundBadge) {
+          cardEl
+            .querySelector('.team-msg-header')
+            .insertAdjacentHTML(
+              'beforeend',
+              `<span class="team-msg-round">第${m.round}轮</span>`,
+            );
+        }
+        const cardBody = cardEl.querySelector('.team-msg-body');
+        if (cardBody) cardBody.innerHTML = renderMarkdown(m.content);
+      }
+    });
+  });
+}
+
 /**
  * 构建单个 round 的工具步骤 HTML
  * @param roundTools 该 round 的工具步骤数组
@@ -1217,6 +1371,8 @@ function getToolIcon(toolName) {
     fetch_url: 'download',
     analyze_coverage: 'bar-chart-3',
     update_project: 'folder-cog',
+    spawn_agent: 'send',
+    run_roundtable: 'users-round',
   };
   return iconMap[toolName] || 'check-circle';
 }
@@ -1259,6 +1415,8 @@ function getToolLabel(toolName, args, isDone, skillName) {
     fetch_url: isDone ? '提取了网页内容' : '正在提取网页内容',
     analyze_coverage: isDone ? '分析了覆盖度' : '正在分析覆盖度',
     update_project: isDone ? '更新了项目信息' : '正在更新项目信息',
+    spawn_agent: isDone ? '专家已返回报告' : '专家调研中',
+    run_roundtable: isDone ? '圆桌讨论已完成' : '圆桌讨论进行中',
   };
   const label = labelMap[toolName] || toolName;
   let target = '';
@@ -1310,6 +1468,10 @@ function getToolLabel(toolName, args, isDone, skillName) {
     } else if (toolName === 'update_project') {
       if (args.name) target = `《${truncateText(args.name, 25)}》`;
       else if (args.description !== undefined) target = '项目描述';
+    } else if (toolName === 'spawn_agent') {
+      if (args.expert) target = `「${truncateText(args.expert, 25)}」`;
+    } else if (toolName === 'run_roundtable') {
+      if (args.topic) target = `"${truncateText(args.topic, 25)}"`;
     }
   }
   return { label, target };
@@ -1853,6 +2015,11 @@ function setupSettingsEvents() {
     'cfgTemperature',
     'cfgMaxTokens',
     'cfgExportDir',
+    // Tavily / AI 生图字段：修改后必须点亮保存按钮（此前缺失导致这两区改动保存按钮永远置灰）
+    'cfgTavilyApiKey',
+    'cfgImageGenProvider',
+    'cfgImageGenApiKey',
+    'cfgImageGenModel',
   ];
   fields.forEach((id) => {
     const el = $(id);

@@ -15,6 +15,13 @@ export const SkillFrontmatterSchema = z.object({
   version: z.string().optional(),
   author: z.string().optional(),
   tags: z.array(z.string()).optional(),
+  /**
+   * 多智能体扩展（见 docs/MULTI-AGENT.md）：
+   * role: agent 表示此技能可作为专家子 Agent 被主 Agent 派发（spawn_agent / run_roundtable）
+   */
+  role: z.string().optional(),
+  /** 专家头像 lucide 图标名（仅 role: agent 时有意义） */
+  icon: z.string().optional(),
 });
 
 export type SkillFrontmatter = z.infer<typeof SkillFrontmatterSchema>;
@@ -27,6 +34,10 @@ export interface SkillMeta {
   version?: string;
   author?: string;
   tags?: string[];
+  /** 多智能体扩展：'agent' = 可作为专家子 Agent 被派发 */
+  role?: string;
+  /** 专家头像 lucide 图标名 */
+  icon?: string;
   /** 运行时检测：目录是否含 scripts/ 或可执行文件 */
   containsScripts: boolean;
   /** 用户本地偏好：是否在新对话中默认挂接 */

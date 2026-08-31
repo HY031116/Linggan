@@ -369,6 +369,26 @@
                     aria-label="模型切换面板"
                   ></div>
                 </div>
+                <div class="roundtable-switcher" id="roundtableSwitcher">
+                  <button
+                    class="mode-lock-btn roundtable-btn"
+                    id="roundtableBtn"
+                    onclick="toggleRoundtablePanel()"
+                    title="专家圆桌：多位只读专家围绕议题多轮互相讨论（消耗较高，重大决策用）"
+                    aria-label="专家圆桌"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                  >
+                    <i data-lucide="users-round" class="icon-14"></i>
+                    <span class="model-switch-label">圆桌</span>
+                  </button>
+                  <div
+                    class="model-dropdown roundtable-panel"
+                    id="roundtablePanel"
+                    role="menu"
+                    aria-label="专家圆桌面板"
+                  ></div>
+                </div>
               </div>
               <div class="command-suggestions" id="commandSuggestions">
                 <div class="command-suggestions-header">可用命令</div>
@@ -619,14 +639,6 @@
                 <i aria-hidden="true" data-lucide="zap" class="icon-14"></i>
                 <span id="testConnectionText">测试连接</span>
               </button>
-              <button
-                class="btn-primary"
-                id="saveSettingsBtn"
-                onclick="saveSettings()"
-                disabled
-              >
-                保存配置
-              </button>
             </div>
             <div id="testConnectionResult" class="settings-result" style="display: none"></div>
           </div>
@@ -743,8 +755,16 @@
             </button>
           </div>
         </div>
-        <div class="modal-actions">
+        <div class="modal-actions settings-footer">
           <button class="btn-ghost" onclick="closeSettingsModal()">关闭</button>
+          <button
+            class="btn-primary"
+            id="saveSettingsBtn"
+            onclick="saveSettings()"
+            disabled
+          >
+            保存配置
+          </button>
         </div>
         <div class="settings-version" id="appVersion">v0.1.0</div>
       </div>
@@ -1089,6 +1109,7 @@
     <script src="coverage-panel.js"></script>
     <script src="project-summary-panel.js"></script>
     <script src="model-switcher.js"></script>
+    <script src="roundtable.js"></script>
     <script src="main.js"></script>
   </body>
 </html>

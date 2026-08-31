@@ -148,11 +148,13 @@ const createTables = () => {
       token_count INTEGER DEFAULT 0,
       tool_calls TEXT,
       tool_call_id TEXT,
+      agent_meta TEXT,
       FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
     )
   `);
 
-  // 迁移：为旧库的 messages 表补充工具消息字段（ALTER TABLE ADD COLUMN 幂等性差，需先检查列是否存在）
+  // 迁移：为旧库的 messages 表补充工具消息字段与多智能体元数据列
+  // （ALTER TABLE ADD COLUMN 幂等性差，需先检查列是否存在）
   migrateMessagesToolColumns();
 
   db.run(`
@@ -349,6 +351,9 @@ const migrateMessagesToolColumns = () => {
   const needCols: Array<{ name: string; def: string }> = [
     { name: 'tool_calls', def: 'TEXT' },
     { name: 'tool_call_id', def: 'TEXT' },
+    // 多智能体协作（docs/MULTI-AGENT.md）：assistant 消息附带的团队讨论 transcript JSON，
+    // 仅供前端历史回放重建讨论时间线，不进 LLM 上下文
+    { name: 'agent_meta', def: 'TEXT' },
   ];
   for (const col of needCols) {
     if (!existingCols.has(col.name)) {

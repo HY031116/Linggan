@@ -94,6 +94,12 @@
   --color-reasoning-border: rgba(138, 144, 172, 0.18);
   --color-reasoning-accent: #8a92b4;
 
+  /* Team Panel（多智能体讨论时间线）配色——延续暖棕系（单强调色铁律：身份靠图标区分，不引入彩色标签） */
+  --color-team-bg: rgba(74, 56, 36, 0.10);
+  --color-team-border: rgba(180, 150, 100, 0.22);
+  --color-team-msg-bg: rgba(42, 32, 20, 0.35);
+  --color-team-msg-border: rgba(180, 150, 100, 0.12);
+
   --font-display: 'Fraunces', 'Noto Serif SC', 'Songti SC', Georgia, serif;
   --font-body: 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
@@ -776,6 +782,161 @@ textarea {
   color: var(--color-text-tertiary);
   line-height: 1.5;
 }
+
+/* ===== Roundtable Panel（专家圆桌快捷入口，多智能体协作 UI 入口）===== */
+.roundtable-switcher {
+  position: relative;
+}
+.roundtable-panel {
+  width: 340px;
+  max-height: 420px;
+  padding: var(--space-2);
+  overflow-y: auto;
+}
+.roundtable-header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 0 var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.roundtable-header-title {
+  font-size: var(--text-sm);
+  font-weight: var(--font-semibold, 600);
+  color: var(--color-text-primary);
+  font-family: var(--font-body);
+}
+.roundtable-header-hint {
+  font-size: 10px;
+  color: var(--color-text-tertiary);
+  font-family: var(--font-body);
+}
+.roundtable-experts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) 0;
+}
+.roundtable-expert-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease-out, border 0.15s ease-out;
+}
+.roundtable-expert-row:hover {
+  background: var(--color-thought-bg);
+}
+.roundtable-expert-row.selected {
+  background: var(--color-thought-bg);
+  border-color: var(--color-thought-border);
+}
+.roundtable-expert-row .icon-14 {
+  color: var(--color-accent);
+  flex-shrink: 0;
+}
+.roundtable-expert-check {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-inverse);
+  flex-shrink: 0;
+}
+.roundtable-expert-row.selected .roundtable-expert-check {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+.roundtable-expert-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.roundtable-expert-name {
+  font-size: var(--text-xs);
+  color: var(--color-text-primary);
+  font-family: var(--font-body);
+  font-weight: var(--font-semibold, 600);
+}
+.roundtable-expert-desc {
+  font-size: 10px;
+  color: var(--color-text-tertiary);
+  font-family: var(--font-body);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.roundtable-rounds {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1) var(--space-2);
+}
+.roundtable-rounds-label,
+.roundtable-rounds-hint {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  font-family: var(--font-body);
+}
+.roundtable-rounds-hint {
+  margin-left: auto;
+}
+.roundtable-round-btn {
+  padding: 2px var(--space-2);
+  font-size: var(--text-xs);
+  font-family: var(--font-body);
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background 0.15s ease-out, border 0.15s ease-out, color 0.15s ease-out;
+}
+.roundtable-round-btn:hover {
+  background: var(--color-thought-bg);
+}
+.roundtable-round-btn.selected {
+  background: var(--color-thought-bg);
+  border-color: var(--color-accent);
+  color: var(--color-text-primary);
+}
+.roundtable-topic {
+  padding: 0 var(--space-1) var(--space-2);
+}
+.roundtable-topic-input {
+  width: 100%;
+  padding: var(--space-2);
+  font-size: var(--text-xs);
+  font-family: var(--font-body);
+  color: var(--color-text-primary);
+  background: var(--color-code-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  outline: none;
+  transition: border 0.15s ease-out;
+}
+.roundtable-topic-input:focus {
+  border-color: var(--color-accent);
+}
+.roundtable-topic-input::placeholder {
+  color: var(--color-text-tertiary);
+}
+.roundtable-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 var(--space-1);
+}
+/* ===== End Roundtable Panel ===== */
 
 .search-box {
   width: 100%;
@@ -1640,6 +1801,146 @@ textarea {
   opacity: 1;
 }
 /* ===== End Reasoning Card ===== */
+
+/* ===== Team Panel（多智能体讨论时间线）===== */
+.team-panel {
+  width: 100%;
+  background: var(--color-team-bg);
+  border: 1px solid var(--color-team-border);
+  border-left: 2px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-family: var(--font-body);
+  animation: thoughtIn 0.25s ease-out;
+  cursor: default;
+}
+.team-panel-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-accent);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.team-panel-header .icon-14 {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.team-panel-title {
+  flex-shrink: 0;
+  font-weight: var(--font-semibold, 600);
+}
+.team-panel-topic {
+  color: var(--color-text-tertiary);
+  text-transform: none;
+  letter-spacing: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-panel-progress {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--color-text-tertiary);
+  font-size: 10px;
+}
+.team-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+/* 单条专家发言卡 */
+.team-msg {
+  background: var(--color-team-msg-bg);
+  border: 1px solid var(--color-team-msg-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  animation: thoughtIn 0.25s ease-out;
+}
+.team-msg--pending {
+  opacity: 0.75;
+}
+.team-msg--system {
+  background: transparent;
+  border-style: dashed;
+}
+.team-msg-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+.team-msg-header .icon-14 {
+  width: 14px;
+  height: 14px;
+  color: var(--color-accent);
+  flex-shrink: 0;
+}
+.team-msg-name {
+  color: var(--color-text-primary);
+  font-weight: var(--font-semibold, 600);
+}
+.team-msg-round,
+.team-msg-sys {
+  font-size: 10px;
+  color: var(--color-text-tertiary);
+  border: 1px solid var(--color-team-msg-border);
+  border-radius: var(--radius-sm);
+  padding: 0 var(--space-1);
+  line-height: 1.5;
+}
+.team-msg-body {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  line-height: 1.65;
+  word-break: break-word;
+}
+/* 团队卡自带 markdown 文本规则（实时面板在 .message-thinking 内，
+   不在 .message-bubble.markdown-body 作用域中，需自包含） */
+.team-msg-body p {
+  margin: 0 0 var(--space-1);
+}
+.team-msg-body p:last-child {
+  margin-bottom: 0;
+}
+.team-msg-body strong {
+  color: var(--color-text-primary);
+  font-weight: var(--font-semibold, 600);
+}
+.team-msg-body ul,
+.team-msg-body ol {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-4);
+}
+.team-msg-body li {
+  margin-bottom: 2px;
+}
+.team-msg-body code {
+  background: var(--color-code-bg);
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  color: var(--color-accent);
+  font-family: var(--font-mono);
+  border: 1px solid var(--color-border-subtle);
+}
+.team-msg-body blockquote {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--color-team-msg-border);
+  color: var(--color-text-tertiary);
+}
+.team-msg--system .team-msg-body .team-msg-sys-text {
+  color: var(--color-text-tertiary);
+  margin: 0;
+}
+/* ===== End Team Panel ===== */
 .tool-steps {
   display: flex;
   flex-direction: column;
@@ -3954,6 +4255,15 @@ textarea {
   gap: var(--space-2);
   padding: var(--space-4) var(--space-5);
   border-top: 1px solid var(--color-border-subtle);
+}
+
+/* 设置弹窗底部吸附栏：.modal 自身是滚动容器，sticky 保证「保存配置」
+   在滚动到任意分区（Tavily / AI 生图等低处分区）时始终可见 */
+.settings-footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--color-bg-elevated);
+  box-shadow: 0 -6px 12px rgba(0, 0, 0, 0.18);
 }
 
 .confirm-icon-wrapper {

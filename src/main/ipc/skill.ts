@@ -17,6 +17,7 @@ import {
   setConversationSkills,
 } from '../../agents/skills/skill-registry.js';
 import { logger } from '../../utils/logger.js';
+import { listExperts } from '../../agents/team/experts.js';
 
 export const registerSkillIpc = (ipcMain: IpcMain): void => {
   // skill:list — 列出全部 skill（触发惰性增量扫描）
@@ -28,6 +29,18 @@ export const registerSkillIpc = (ipcMain: IpcMain): void => {
       return { success: true, data: skills };
     } catch (error) {
       logger.error({ error }, 'skill:list 失败');
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  // skill:listExperts — 列出可派发专家（frontmatter role: agent 的技能，多智能体协作入口用）。
+  // 无参通道，模式照抄 config:listSwitchable；persona 正文不返回（面板只需要元数据）。
+  ipcMain.handle('skill:listExperts', async () => {
+    try {
+      const experts = listExperts().map(({ persona: _persona, ...rest }) => rest);
+      return { success: true, data: experts };
+    } catch (error) {
+      logger.error({ error }, 'skill:listExperts 失败');
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   });
