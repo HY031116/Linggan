@@ -7,10 +7,23 @@
 
 const roundtableState = {
   open: false,
+  mode: 'expert', // 'expert' = 设计专家圆桌 | 'playtest' = 玩家群像试玩
   experts: null, // [{id, name, description, icon}]
   selected: {}, // expertId -> bool（默认全选，上限 4 位）
   rounds: 2, // 2 = 首轮发言 + 一轮互相回应（run_roundtable 默认语义）
 };
+
+// 玩家画像镜像（与 src/agents/team/player-personas.ts 的 id/name/icon 保持同步）
+const PLAYER_PROFILES = [
+  { id: 'hardcore', name: '硬核玩家阿凯', description: '追求深度与技巧上限，最恨唯一最优解和数值碾压', icon: 'swords' },
+  { id: 'casual', name: '休闲玩家小蔓', description: '通勤睡前玩 15 分钟，上手超过 5 分钟就退', icon: 'coffee' },
+  { id: 'f2p', name: '白嫖精算师老K', description: '零氪党，一眼看穿 pay-to-win，为情怀付费', icon: 'coins' },
+  { id: 'social', name: '社交玩家糖糖', description: '为朋友而玩，公会组队晒图驱动，独狼内容留不住', icon: 'users' },
+];
+
+function roundtableActiveList() {
+  return roundtableState.mode === 'playtest' ? PLAYER_PROFILES : roundtableState.experts || [];
+}
 
 function toggleRoundtablePanel() {
   if (roundtableState.open) {
@@ -38,11 +51,13 @@ async function openRoundtablePanel(topicArg) {
       return;
     }
     roundtableState.experts = result.data || [];
-    // 默认全选（编排层上限 4 位，超出截断）
+    // 默认全选当前模式的参会者（专家或玩家画像，编排层上限 4 位）
     roundtableState.selected = {};
-    roundtableState.experts.slice(0, 4).forEach((e) => {
-      roundtableState.selected[e.id] = true;
-    });
+    roundtableActiveList()
+      .slice(0, 4)
+      .forEach((e) => {
+        roundtableState.selected[e.id] = true;
+      });
     renderRoundtablePanel({ topicArg });
   } catch (e) {
     if (roundtableState.open) {
@@ -69,6 +84,19 @@ function setRoundtableRounds(rounds) {
   renderRoundtablePanel();
 }
 
+/** 切换模式（专家圆桌 / 玩家试玩）：重置为该模式下全选 */
+function setRoundtableMode(mode) {
+  if (roundtableState.mode === mode) return;
+  roundtableState.mode = mode;
+  roundtableState.selected = {};
+  roundtableActiveList()
+    .slice(0, 4)
+    .forEach((e) => {
+      roundtableState.selected[e.id] = true;
+    });
+  renderRoundtablePanel();
+}
+
 function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = {}) {
   const panel = $('roundtablePanel');
   if (!panel) return;
@@ -83,8 +111,9 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
     return;
   }
 
-  const experts = roundtableState.experts || [];
-  if (experts.length === 0) {
+  const experts = roundtableActiveList();
+  const isPlaytest = roundtableState.mode === 'playtest';
+  if (!isPlaytest && experts.length === 0) {
     panel.innerHTML = `<div class="model-dropdown-empty">
       <div class="model-dropdown-empty-text">还没有可派发的专家。</div>
       <div class="model-dropdown-empty-hint">在技能目录的 SKILL.md frontmatter 中加入 role: agent，即可把技能升级为可派发专家。</div>
@@ -112,10 +141,16 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
   const selectedCount = experts.filter((e) => roundtableState.selected[e.id]).length;
   // 重渲染（勾选/切轮数）时保留已输入的议题，避免 innerHTML 重建丢失
   const topicValue = topicArg || $('roundtableTopic')?.value || '';
+  const topicPlaceholder = isPlaytest
+    ? '设计要点：核心循环/卖点/付费模型（越具体推演越准）'
+    : '议题：要推演的设计问题（留空则取输入框内容）';
 
   panel.innerHTML = `
     <div class="roundtable-header">
-      <span class="roundtable-header-title">专家圆桌</span>
+      <div class="roundtable-mode-toggle">
+        <button type="button" class="roundtable-mode-btn${!isPlaytest ? ' selected' : ''}" data-mode="expert">专家圆桌</button>
+        <button type="button" class="roundtable-mode-btn${isPlaytest ? ' selected' : ''}" data-mode="playtest">玩家试玩</button>
+      </div>
       <span class="roundtable-header-hint">多轮互相讨论 · 消耗较高</span>
     </div>
     <div class="roundtable-experts">${expertRows}</div>
@@ -123,15 +158,15 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
       <span class="roundtable-rounds-label">轮数</span>
       <button type="button" class="roundtable-round-btn${roundtableState.rounds === 2 ? ' selected' : ''}" data-rounds="2">2 轮</button>
       <button type="button" class="roundtable-round-btn${roundtableState.rounds === 3 ? ' selected' : ''}" data-rounds="3">3 轮</button>
-      <span class="roundtable-rounds-hint">${selectedCount} 位专家参会</span>
+      <span class="roundtable-rounds-hint">${selectedCount} 位${isPlaytest ? '玩家' : '专家'}参会</span>
     </div>
     <div class="roundtable-topic">
       <input type="text" id="roundtableTopic" class="roundtable-topic-input"
-        placeholder="议题：要推演的设计问题（留空则取输入框内容）" value="${escapeHtmlAttr(topicValue)}" />
+        placeholder="${escapeHtmlAttr(topicPlaceholder)}" value="${escapeHtmlAttr(topicValue)}" />
     </div>
     <div class="roundtable-footer">
       <button type="button" class="btn-primary btn-sm roundtable-start-btn" id="roundtableStartBtn">
-        <i aria-hidden="true" data-lucide="users-round" class="icon-14"></i>召开圆桌
+        <i aria-hidden="true" data-lucide="${isPlaytest ? 'gamepad-2' : 'users-round'}" class="icon-14"></i>${isPlaytest ? '开始试玩推演' : '召开圆桌'}
       </button>
     </div>`;
   lucide.createIcons({ root: panel });
@@ -146,10 +181,10 @@ function startRoundtable() {
     toast('请先输入圆桌议题', 'error');
     return;
   }
-  const experts = roundtableState.experts || [];
+  const experts = roundtableActiveList();
   const selected = experts.filter((e) => roundtableState.selected[e.id]).slice(0, 4);
   if (selected.length === 0) {
-    toast('请至少选择一位参会专家', 'error');
+    toast(roundtableState.mode === 'playtest' ? '请至少选择一位参玩玩家' : '请至少选择一位参会专家', 'error');
     return;
   }
   if (!state.currentProjectId) {
@@ -168,18 +203,36 @@ function startRoundtable() {
   const ids = selected.map((e) => e.id);
   const names = selected.map((e) => e.name).join('、');
   const rounds = roundtableState.rounds;
-  const preset = [
-    '请立即召开专家圆桌讨论（多智能体推演）。',
-    '',
-    `主题：${topic}`,
-    '',
-    `参会专家：${names}（ID：${ids.join('、')}）`,
-    `轮数：${rounds} 轮`,
-    '',
-    '执行要求：',
-    `1. 调用 run_roundtable 工具：experts=[${ids.map((i) => `'${i}'`).join(', ')}]、topic="${topic}"、rounds=${rounds}；把与议题相关的项目文档要点和已确认的关键设定作为 material 传入，避免专家盲猜。`,
-    '2. 讨论结束后向用户汇总：共识点、分歧点（如实呈现，不替我裁决）、建议的行动项。',
-  ].join('\n');
+  const preset =
+    roundtableState.mode === 'playtest'
+      ? [
+          '请立即组织一场玩家群像试玩推演（多智能体模拟）。',
+          '',
+          `设计要点：${topic}`,
+          '',
+          `参玩玩家：${names}（ID：${ids.join('、')}）`,
+          `轮数：${rounds} 轮`,
+          '',
+          '执行要求：',
+          `1. 调用 simulate_players 工具：design_brief="${topic}"、player_types=[${ids
+            .map((i) => `'${i}'`)
+            .join(', ')}]、rounds=${rounds}；若项目文档中有与本设计相关的设定（核心循环/系统/付费点），提炼进 design_brief，让玩家看材料试玩而不是盲猜。`,
+          '2. 推演结束后向用户总结：各玩家的留存/付费判断、共性的流失点（纪要卡已生成时提示查看），保持简短。',
+        ].join('\n')
+      : [
+          '请立即召开专家圆桌讨论（多智能体推演）。',
+          '',
+          `主题：${topic}`,
+          '',
+          `参会专家：${names}（ID：${ids.join('、')}）`,
+          `轮数：${rounds} 轮`,
+          '',
+          '执行要求：',
+          `1. 调用 run_roundtable 工具：experts=[${ids
+            .map((i) => `'${i}'`)
+            .join(', ')}]、topic="${topic}"、rounds=${rounds}；把与议题相关的项目文档要点和已确认的关键设定作为 material 传入，避免专家盲猜。`,
+          '2. 讨论结束后向用户汇总：共识点、分歧点（如实呈现，不替我裁决）、建议的行动项。',
+        ].join('\n');
 
   closeRoundtablePanel();
   // 议题若来自输入框则清空，避免发送后残留
@@ -195,8 +248,13 @@ function setupRoundtablePanel() {
   const panel = $('roundtablePanel');
   if (!btn || !panel) return;
 
-  // 事件委托：专家勾选 / 轮数切换 / 召开按钮 / 议题回车
+  // 事件委托：模式切换 / 专家勾选 / 轮数切换 / 召开按钮 / 议题回车
   panel.addEventListener('click', (e) => {
+    const modeBtn = e.target.closest('.roundtable-mode-btn');
+    if (modeBtn) {
+      setRoundtableMode(modeBtn.dataset.mode === 'playtest' ? 'playtest' : 'expert');
+      return;
+    }
     const expertRow = e.target.closest('.roundtable-expert-row');
     if (expertRow) {
       toggleRoundtableExpert(expertRow.dataset.expert);

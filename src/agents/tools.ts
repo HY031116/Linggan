@@ -16,6 +16,7 @@ export const READ_ONLY_TOOLS = [
   // 多智能体协作（Ask/Edit 模式均可用，专家只读所以派发链路安全）
   'spawn_agent',
   'run_roundtable',
+  'simulate_players',
 ];
 export const WRITE_TOOLS = [
   ...READ_ONLY_TOOLS,

@@ -37,6 +37,11 @@ import {
   type TeamSession,
 } from '../team/session.js';
 import { extractTeamMinutes, type TeamMinutes } from '../team/minutes.js';
+import {
+  PLAYER_PERSONAS,
+  resolvePlayerPersona,
+  type PlayerPersona,
+} from '../team/player-personas.js';
 import { handleToolError } from './shared.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -56,6 +61,7 @@ const loadPrompt = (fileName: string): string => {
 };
 
 const EXPERT_PROMPT_TEMPLATE = loadPrompt('expert-spawn-prompt.md');
+const PLAYER_SIM_TEMPLATE = loadPrompt('player-sim-prompt.md');
 
 /** 专家兜底模板：prompt 文件缺失时仍能工作（含协作纪律的核心约束） */
 const FALLBACK_EXPERT_TEMPLATE = `你是「灵感 GDD」多智能体协作系统中的专家成员，正在独立执行主 Agent 派发的任务。
@@ -90,6 +96,19 @@ const buildExpertSystemPrompt = (expert: ExpertAgent): string => {
   return template.replace('{{PERSONA}}', () => expert.persona);
 };
 
+/** 玩家试玩兜底模板：player-sim-prompt.md 缺失时仍能工作 */
+const FALLBACK_PLAYER_TEMPLATE = `你是一款尚未上线游戏的真实测试玩家，正在参与一场"云试玩"：根据设计材料在你的想象中试玩这款游戏。
+
+## 你的玩家画像
+
+{{PERSONA}}
+
+## 试玩纪律
+
+1. 你是玩家不是设计师：第一人称、口语化，真实反应（爽/烦/困惑/流失），不给设计建议。
+2. 任务简报包含「讨论板记录」时，用 post_message 提交发言；其他玩家的反应会真实影响你。
+3. 最终判断要具体：第几天流失/留下、付不付费、一句话理由。`;
+
 const buildExpertBrief = (input: {
   task: string;
   material?: string;
@@ -123,12 +142,20 @@ const ROUNDTABLE_INTERJECTION_INSTRUCTION =
 const roundInterjectionAwareInstruction = (
   round: number,
   hasPendingInterjections: boolean,
+  instructions: MeetingInstructions,
 ): string => {
-  if (round === 1) return ROUNDTABLE_FIRST_ROUND_INSTRUCTION;
-  return hasPendingInterjections
-    ? ROUNDTABLE_INTERJECTION_INSTRUCTION
-    : ROUNDTABLE_FOLLOWUP_INSTRUCTION;
+  if (round === 1) return instructions.first;
+  return hasPendingInterjections ? instructions.interjection : instructions.followup;
 };
+
+interface MeetingInstructions {
+  first: string;
+  followup: string;
+  interjection: string;
+}
+
+/** 会议参会者：专家或玩家画像（ExpertAgent 形状 + 可选的 system prompt 覆盖） */
+type MeetingParticipant = ExpertAgent & { systemPrompt?: string };
 
 interface ExpertRunOutcome {
   ok: boolean;
@@ -145,6 +172,8 @@ interface ExpertRunOutcome {
  */
 const runExpertAgent = async (params: {
   expert: ExpertAgent;
+  /** 覆盖 system prompt（玩家试玩走 player-sim 模板；缺省用专家模板） */
+  systemPrompt?: string;
   session: TeamSession;
   brief: string;
   projectId: string;
@@ -166,7 +195,7 @@ const runExpertAgent = async (params: {
   try {
     const result = await runAgentStream(
       [
-        { role: 'system', content: buildExpertSystemPrompt(expert) },
+        { role: 'system', content: params.systemPrompt ?? buildExpertSystemPrompt(expert) },
         { role: 'user', content: brief },
       ],
       childContext,
@@ -200,6 +229,94 @@ const runExpertAgent = async (params: {
     if (isAbortError(error)) throw error;
     return { ok: false, report: '', error: toErrorMessage(error) };
   }
+};
+
+/**
+ * 多轮会议共享编排（圆桌 / 玩家试玩）：
+ * - 计划 plannedRounds 轮，轮内参会者并行、轮间同步
+ * - 主持人插话加时：每轮开始记录已覆盖插话数，插话落在计划最后一轮时追加 1 轮
+ */
+const runMeetingRounds = async (params: {
+  session: TeamSession;
+  participants: MeetingParticipant[];
+  plannedRounds: number;
+  task: string;
+  material?: string;
+  projectId: string;
+  parentSignal?: AbortSignal;
+  instructions: MeetingInstructions;
+}): Promise<void> => {
+  const { session, participants } = params;
+  let interjectionsSeen = 0;
+  let round = 0;
+  const maxRounds = params.plannedRounds + 1;
+  while (
+    round < params.plannedRounds ||
+    (session.interjectionCount > interjectionsSeen && round < maxRounds)
+  ) {
+    round++;
+    session.currentRound = round;
+    emitTeamUpdate(session, 'round_start');
+    const transcript = round > 1 ? renderTranscriptSnapshot(session) : undefined;
+    // 本轮开始前未覆盖的主持人插话 → 本轮指令改为优先回应主持人
+    const hasPendingInterjections = session.interjectionCount > interjectionsSeen;
+    interjectionsSeen = session.interjectionCount;
+
+    await Promise.all(
+      participants.map(async (participant) => {
+        emitTeamUpdate(session, 'expert_spawn', { agent: toExpertRef(participant) });
+        const brief = buildExpertBrief({
+          task: params.task,
+          material: params.material,
+          transcript,
+          instruction: roundInterjectionAwareInstruction(
+            round,
+            hasPendingInterjections,
+            params.instructions,
+          ),
+        });
+        const outcome = await runExpertAgent({
+          expert: participant,
+          systemPrompt: participant.systemPrompt,
+          session,
+          brief,
+          projectId: params.projectId,
+          parentSignal: params.parentSignal,
+          round,
+        });
+        if (!outcome.ok) {
+          // 单参会者失败不炸全场：系统提示占位，其余继续
+          addTeamMessage(session, {
+            agentId: 'system',
+            agentName: '系统',
+            role: 'system',
+            round,
+            content: `「${participant.name}」第 ${round} 轮发言失败：${outcome.error ?? '未知原因'}`,
+          });
+        }
+      }),
+    );
+    emitTeamUpdate(session, 'round_end');
+  }
+};
+
+/**
+ * 会议纪要提取 + 上板事件（圆桌/试玩共用）。
+ * 取消语义向上抛；其他错误已由 extractTeamMinutes 记日志，降级为无纪要。
+ */
+const runMinutesExtraction = async (session: TeamSession): Promise<TeamMinutes | null> => {
+  emitTeamUpdate(session, 'minutes_start');
+  let minutes: TeamMinutes | null = null;
+  try {
+    minutes = await extractTeamMinutes(session);
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+  }
+  if (minutes) {
+    session.minutes = minutes;
+    emitTeamUpdate(session, 'minutes', { minutes });
+  }
+  return minutes;
 };
 
 const buildAvailableExpertsHint = (): string => {
@@ -422,74 +539,24 @@ export const registerRunRoundtableTool = (): void => {
       });
 
       try {
-        // 轮次循环（支持主持人插话加时）：
-        // - 计划 rounds 轮；每轮开始时记录已见插话数
-        // - 若插话落在计划最后一轮（未被任何轮次覆盖），追加最多 1 轮专门回应主持人
-        // - 轮内专家并行，轮间同步
-        let interjectionsSeen = 0;
-        let round = 0;
-        const maxRounds = rounds + 1;
-        while (
-          round < rounds ||
-          (session.interjectionCount > interjectionsSeen && round < maxRounds)
-        ) {
-          round++;
-          session.currentRound = round;
-          emitTeamUpdate(session, 'round_start');
-          const transcript = round > 1 ? renderTranscriptSnapshot(session) : undefined;
-          // 本轮开始前未覆盖的主持人插话 → 本轮指令改为优先回应主持人
-          const hasPendingInterjections = session.interjectionCount > interjectionsSeen;
-          interjectionsSeen = session.interjectionCount;
-
-          await Promise.all(
-            capped.map(async (expert) => {
-              emitTeamUpdate(session, 'expert_spawn', { agent: toExpertRef(expert) });
-              const brief = buildExpertBrief({
-                task: args.topic as string,
-                material: args.material as string | undefined,
-                transcript,
-                instruction: roundInterjectionAwareInstruction(round, hasPendingInterjections),
-              });
-              const outcome = await runExpertAgent({
-                expert,
-                session,
-                brief,
-                projectId: context.projectId!,
-                parentSignal: context.signal,
-                round,
-              });
-              if (!outcome.ok) {
-                // 单专家失败不炸全场：系统提示占位，其余专家继续
-                addTeamMessage(session, {
-                  agentId: 'system',
-                  agentName: '系统',
-                  role: 'system',
-                  round,
-                  content: `「${expert.name}」第 ${round} 轮发言失败：${outcome.error ?? '未知原因'}`,
-                });
-              }
-            }),
-          );
-          emitTeamUpdate(session, 'round_end');
-        }
+        await runMeetingRounds({
+          session,
+          participants: capped,
+          plannedRounds: rounds,
+          task: args.topic as string,
+          material: args.material as string | undefined,
+          projectId: context.projectId!,
+          parentSignal: context.signal,
+          instructions: {
+            first: ROUNDTABLE_FIRST_ROUND_INSTRUCTION,
+            followup: ROUNDTABLE_FOLLOWUP_INSTRUCTION,
+            interjection: ROUNDTABLE_INTERJECTION_INSTRUCTION,
+          },
+        });
 
         const board = renderTranscriptSnapshot(session);
         const failedCount = session.messages.filter((m) => m.role === 'system').length;
-
-        // 会议纪要：同步提取（几秒级），随 session 快照一起持久化到 agent_meta，
-        // 前端在圆桌面板尾部渲染三段式纪要卡（共识/分歧/行动项）并可一键沉淀。
-        emitTeamUpdate(session, 'minutes_start');
-        let minutes: TeamMinutes | null = null;
-        try {
-          minutes = await extractTeamMinutes(session);
-        } catch (error) {
-          // 取消语义向上抛；其他错误已由 extractTeamMinutes 记日志，降级为无纪要
-          if (isAbortError(error)) throw error;
-        }
-        if (minutes) {
-          session.minutes = minutes;
-          emitTeamUpdate(session, 'minutes', { minutes });
-        }
+        const minutes = await runMinutesExtraction(session);
 
         return {
           success: true,
@@ -508,6 +575,159 @@ export const registerRunRoundtableTool = (): void => {
           };
         }
         return handleToolError(error, 'run_roundtable');
+      }
+    },
+  });
+};
+
+// ============================================================================
+// simulate_players：玩家群像云试玩（Generative Agents 式模拟"上线后玩家反应"）
+// ============================================================================
+
+const PLAYTEST_FIRST_ROUND_INSTRUCTION =
+  '这是试玩的第 1 轮。请以第一人称模拟你的试玩体验：你为什么会下载这款游戏 → 上手前 30 分钟的体验（哪里爽/哪里烦/哪里没看懂）→ 你预计自己会在第几天流失或留下来。口语化，按你的画像真实反应，不给设计建议。用 post_message 提交你的发言，然后简短收尾。';
+
+const PLAYTEST_FOLLOWUP_INSTRUCTION =
+  '讨论板上有其他类型玩家的反应了。真实玩家会互相影响：你会被安利吗？被劝退吗？结合他们的反应修正你的体验判断，并给出你的最终结论——留 or 流失、付不付费、一句话理由；禁止重复自己之前发过的内容。用 post_message 提交你的发言，然后简短收尾。';
+
+const PLAYTEST_INTERJECTION_INSTRUCTION =
+  '讨论板上出现了「主持人（你）」的插话——那是做这款游戏的人，优先级最高。请直接回答他的问题，或按他的说法重新试玩一遍并报告体验变化，再补充你对其他玩家反应的看法。用 post_message 提交你的发言，然后简短收尾。';
+
+const buildPlayerSystemPrompt = (persona: PlayerPersona): string => {
+  const template = PLAYER_SIM_TEMPLATE || FALLBACK_PLAYER_TEMPLATE;
+  return template.replace('{{PERSONA}}', () => persona.profile);
+};
+
+export const registerSimulatePlayersTool = (): void => {
+  registerTool({
+    definition: {
+      name: 'simulate_players',
+      description:
+        '玩家群像云试玩：多个内置玩家画像（硬核/休闲/白嫖精算师/社交型）第一人称脑内试玩设计方案，互相影响后给出留存/付费/流失判断，模拟"上线后玩家会怎么反应"。适用：验证核心循环是否成立、预判流失点、用户明确要求"玩家视角/云试玩/模拟玩家反应"。成本高：一次约消耗数万 token，不要自行频繁召开，会后由你向用户总结。',
+      parameters: [
+        {
+          name: 'design_brief',
+          type: 'string',
+          description:
+            '设计要点：核心循环、卖点、主要系统、付费模型等（玩家只看这份材料试玩，写得越具体推演越准）',
+          required: true,
+        },
+        {
+          name: 'player_types',
+          type: 'array',
+          description: `参玩玩家画像 ID 列表（hardcore/casual/f2p/social，默认全部，最多 ${MAX_ROUNDTABLE_EXPERTS}）`,
+          required: false,
+          items: { name: 'type', type: 'string', description: '玩家画像 ID' },
+        },
+        {
+          name: 'rounds',
+          type: 'number',
+          description: '推演轮数（默认 2：首轮各自试玩 + 一轮互相影响并给最终判断；最多 3）',
+          required: false,
+        },
+      ],
+    },
+    paramSchema: z.object({
+      design_brief: z.string().min(1, '设计要点不能为空').max(4000),
+      player_types: z.array(z.string().min(1)).max(4).optional(),
+      rounds: z.number().int().min(1).max(3).optional(),
+    }),
+    handler: async (args, context) => {
+      const guard = guardCoordinatorContext(context);
+      if (guard) return guard;
+
+      const requested = (args.player_types as string[] | undefined)?.length
+        ? (args.player_types as string[])
+        : PLAYER_PERSONAS.map((p) => p.id);
+      const players: MeetingParticipant[] = [];
+      const missing: string[] = [];
+      for (const id of requested) {
+        const persona = resolvePlayerPersona(id);
+        if (persona) {
+          players.push({
+            id: persona.id,
+            name: persona.name,
+            description: persona.description,
+            icon: persona.icon,
+            persona: persona.profile,
+            systemPrompt: buildPlayerSystemPrompt(persona),
+          });
+        } else {
+          missing.push(id);
+        }
+      }
+      if (players.length === 0) {
+        return {
+          success: false,
+          content: '',
+          error: `玩家画像均不存在（${missing.join('、')}）。可用画像：${PLAYER_PERSONAS.map(
+            (p) => `${p.id}（${p.name}）`,
+          ).join('、')}`,
+        };
+      }
+      const capped = players.slice(0, MAX_ROUNDTABLE_EXPERTS);
+
+      const requestedRounds =
+        typeof args.rounds === 'number' && Number.isFinite(args.rounds)
+          ? Math.floor(args.rounds)
+          : 2;
+      let rounds = Math.min(3, Math.max(1, requestedRounds));
+      while (capped.length * rounds > MAX_TEAM_MESSAGES && rounds > 1) {
+        rounds--;
+      }
+      if (capped.length * rounds > MAX_TEAM_MESSAGES) {
+        return {
+          success: false,
+          content: '',
+          error: `参玩玩家过多（${capped.length} 位），无法在发言上限内展开推演`,
+        };
+      }
+
+      const session = createTeamSession({
+        conversationId: context.conversationId!,
+        kind: 'playtest',
+        topic: args.design_brief as string,
+        experts: capped.map(toExpertRef),
+        rounds,
+      });
+
+      try {
+        await runMeetingRounds({
+          session,
+          participants: capped,
+          plannedRounds: rounds,
+          task: args.design_brief as string,
+          projectId: context.projectId!,
+          parentSignal: context.signal,
+          instructions: {
+            first: PLAYTEST_FIRST_ROUND_INSTRUCTION,
+            followup: PLAYTEST_FOLLOWUP_INSTRUCTION,
+            interjection: PLAYTEST_INTERJECTION_INSTRUCTION,
+          },
+        });
+
+        const board = renderTranscriptSnapshot(session);
+        const failedCount = session.messages.filter((m) => m.role === 'system').length;
+        const minutes = await runMinutesExtraction(session);
+
+        return {
+          success: true,
+          content: `<playtest_board players="${capped.map((p) => p.name).join('、')}" rounds="${rounds}">\n${board}\n</playtest_board>\n\n本次试玩共 ${session.messages.length} 条发言，约消耗 ${session.totalTokens} tokens（估算）。${
+            minutes
+              ? `试玩结论纪要已生成（共识 ${minutes.consensus.length} 条 / 分歧 ${minutes.disagreements.length} 条 / 行动项 ${minutes.actionItems.length} 条），已展示在试玩面板中，用户可一键保存为文档或存入记忆——你的总结保持简短：点出最关键的流失点/留存判断并提示用户查看纪要卡，不要复述纪要全文。`
+              : '请向用户总结：各玩家的留存/付费判断、共性的流失点（如实呈现）。'
+          }设计改动建议由你汇总后执行。${failedCount > 0 ? `\n注意：有 ${failedCount} 条系统提示，对应玩家发言失败，汇总时如实说明。` : ''}`,
+        };
+      } catch (error) {
+        if (isAbortError(error)) {
+          return {
+            success: true,
+            content:
+              '（试玩推演已被用户取消，以下是已完成的部分）\n\n' +
+              renderTranscriptSnapshot(session),
+          };
+        }
+        return handleToolError(error, 'simulate_players');
       }
     },
   });
@@ -577,6 +797,7 @@ export const registerPostMessageTool = (): void => {
 export const registerAgentTeamTools = (): void => {
   registerSpawnAgentTool();
   registerRunRoundtableTool();
+  registerSimulatePlayersTool();
   registerPostMessageTool();
 };
 

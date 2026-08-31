@@ -15,7 +15,7 @@ import { logger } from '../../utils/logger.js';
 import { generateId } from '../../main/services/id.js';
 import type { TeamMinutes } from './minutes.js';
 
-export type TeamSessionKind = 'spawn' | 'roundtable';
+export type TeamSessionKind = 'spawn' | 'roundtable' | 'playtest';
 /** moderator = 主持人（用户本人）的会中插话，优先级高于专家发言 */
 export type TeamMessageRole = 'expert' | 'system' | 'moderator';
 export type TeamSessionStatus = 'active' | 'done' | 'cancelled';
@@ -192,13 +192,16 @@ export const getTeamSession = (
   return sessionsByConversation.get(conversationId)?.find((s) => s.id === sessionId);
 };
 
-/** 定位当前对话中最后一个进行中的圆桌（会中插话的目标） */
+/**
+ * 定位当前对话中最后一个进行中的多人会议（会中插话的目标）。
+ * 圆桌与玩家试玩都算；spawn 单点派发不支持插话（单发无后续轮次）。
+ */
 export const getActiveRoundtableSession = (conversationId: string): TeamSession | undefined => {
   const sessions = sessionsByConversation.get(conversationId);
   if (!sessions) return undefined;
   for (let i = sessions.length - 1; i >= 0; i--) {
     const s = sessions[i];
-    if (s.kind === 'roundtable' && s.status === 'active') return s;
+    if (s.kind !== 'spawn' && s.status === 'active') return s;
   }
   return undefined;
 };

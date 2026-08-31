@@ -127,6 +127,16 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 - **持久化边界**：插话只入讨论板（随 agent_meta 持久化、历史回放重建主持人卡），不写入对话消息流——避免污染 LLM 上下文与 user 消息计数；取消/失败路径下插话同样不持久化
 - **聊天流不中断**：插话不 abort 主循环，主 Agent 的 ReAct 循环继续等待 `run_roundtable` 返回；插话对主 Agent 透明（只体现在讨论板与最终纪要中）
 
+### 4.7 玩家群像云试玩（Phase ③ 已落地，simulate_players）
+
+把"模拟事件发展"从专家互评推进到玩家模拟——多个内置玩家画像对设计做第一人称"脑内试玩"，模拟上线后玩家的真实反应：
+
+- **玩家画像注册表**（`src/agents/team/player-personas.ts`，代码内置）：hardcore 硬核玩家阿凯 / casual 休闲玩家小蔓 / f2p 白嫖精算师老K / social 社交玩家糖糖。persona 为第一人称 profile（背景习惯 / 为什么玩 / 什么让你流失）。与设计专家分属两个体系——不进专家花名册、不可被 spawn_agent 派发；前端 roundtable.js 维护 id/name/icon 镜像清单
+- **`simulate_players` 工具**（READ_ONLY_TOOLS，Ask/Edit 均可用）：参数 design_brief（设计要点，玩家只看这份材料试玩）+ player_types（默认全部）+ rounds（默认 2）。复用圆桌全套编排（`runMeetingRounds` 共享：轮次循环 / 插话加时 / 纪要提取 / 快照持久化），kind='playtest'
+- **模拟纪律**（`src/prompts/player-sim-prompt.md`）：玩家不是设计师——第一人称口语化反应、不给设计建议、按画像脑补并说明猜测、被其他玩家的反应真实影响（被安利/被劝退）；R2 给出具体最终判断（第几天留/流失、付不付费、一句话理由）
+- **与圆桌的差异**：system prompt 走 player-sim 模板（runner 的 systemPrompt 参数泛化）；轮次指令为试玩语义（R1 模拟首周体验 → R2 互相影响 + 最终判断）；纪要复用同一提取（prompt 已泛化为"与会者"，玩家试玩的共识 = 共性流失点，分歧 = 硬核与休闲的偏好差）
+- **UI 入口**：圆桌弹层顶部「专家圆桌 / 玩家试玩」模式切换（`roundtable.js`），试玩模式展示内置玩家画像勾选 + design_brief 输入；会中插话对试玩同样生效（用户=策划可中途追问玩家"如果付费墙后移你还会走吗"）
+
 ## 5. Token 成本控制
 
 - 专家 `maxIterations = 6`（低于主 Agent 默认 10）；专家上下文 = persona + 简报 + 快照，天然小。
@@ -140,9 +150,10 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 | :--- | :--- |
 | `src/agents/team/session.ts` | TeamSession 内存管理、讨论板、快照渲染、事件广播、finalize/cancel |
 | `src/agents/team/experts.ts` | 专家枚举（role: agent 技能）、persona/花名册 |
+| `src/agents/team/player-personas.ts` | 模拟玩家画像注册表（hardcore/casual/f2p/social，第一人称 profile） |
 | `src/agents/team/minutes.ts` | 圆桌会议纪要提取（LLM + Zod）与文本/Markdown 渲染 |
-| `src/agents/builtin-tools/agent-team.ts` | spawn_agent / run_roundtable / post_message 工具 + 专家子 Agent runner |
-| `src/prompts/expert-spawn-prompt.md` / `team-minutes-prompt.md` | 专家 system 模板 / 纪要提取提示词 |
+| `src/agents/builtin-tools/agent-team.ts` | spawn_agent / run_roundtable / simulate_players / post_message 工具 + 共享多轮编排 + 专家/玩家子 Agent runner |
+| `src/prompts/expert-spawn-prompt.md` / `player-sim-prompt.md` / `team-minutes-prompt.md` | 专家 system 模板 / 玩家试玩模板 / 纪要提取提示词 |
 | `src/agents/tools.ts` | SUB_AGENT_TOOLS 分组、AgentContext 扩展（isSubAgent/teamSessionId/teamAgent/signal）、权限闸 |
 | `src/agents/agent.ts` | effectiveAllowedTools 的 isSubAgent 分支 |
 | `src/main/db.ts` | messages.agent_meta 列 + 旧库迁移 |
@@ -156,7 +167,7 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 | `src/renderer/index.html` / `state.js` | 工具栏按钮与面板容器 + 脚本引入；SLASH_COMMANDS `/roundtable` |
 | `src/renderer/ui.js` | 团队面板构建/增量同步/历史回放 + 工具文案 |
 | `src/renderer/styles.css` | `.team-panel*` / `.team-msg*` / `.team-minutes*`（--color-team-* token） |
-| `tests/agent-team.test.ts` | 33 用例（见 §7） |
+| `tests/agent-team.test.ts` | 44 用例（见 §7） |
 
 ## 7. 测试（tests/agent-team.test.ts）
 
@@ -171,9 +182,8 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 
 ## 8. 演进路线（未实现部分）
 
-多智能体系统的当前形态不是终点（2026-09-01 评审确立的演进优先级，阶段①② 已落地）：
+多智能体系统的当前形态不是终点（2026-09-01 评审确立的演进优先级，阶段①②③ 已落地）：
 
-- **阶段③ 模拟玩家群像（云试玩推演）**：多个玩家画像 agent（核心向/休闲党/白嫖党等，Generative Agents 式 profile）对设计做"上线后玩家反应"推演，比专家互评更贴近"模拟事件发展"
 - 会议模板资产化（立项会/系统评审会/试玩复盘会，可保存复用）
 - 圆桌前成本预估确认（专家数 × 轮数 → token 估算）
 - 专家库 UI（基于 skills 面板扩展 role 筛选，免改文件系统创建专家）

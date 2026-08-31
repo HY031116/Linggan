@@ -46,7 +46,7 @@
   - `builtin-tools.ts`: 内置工具**注册门面**（`registerBuiltinTools` 导出不变）；实现在 `/builtin-tools/` 目录按工具域拆分（doc-read / doc-write / skill-tool / consistency / breakdown / coverage / memory-tools / web-tools / image-tools / agent-team + shared）；READ_ONLY_TOOLS / WRITE_TOOLS / SUB_AGENT_TOOLS 分组在 `tools.ts`
   - `gdd-generator.ts`: GDD 快速/引导式生成、模板渲染
   - `/skills/`: **Skills 系统**（`index.ts` / `skill-loader.ts` / `skill-registry.ts` / `skill-types.ts`）：用户可复用 Prompt 模板，frontmatter + markdown 正文
-  - `/team/`: **多智能体协作**（`session.ts` TeamSession 共享讨论板 + chat:team-update 事件广播 + 快照/finalize；`experts.ts` 专家注册，role: agent 技能 → 只读专家；`minutes.ts` 圆桌结构化纪要提取，详见 docs/MULTI-AGENT.md）
+  - `/team/`: **多智能体协作**（`session.ts` TeamSession 共享讨论板 + chat:team-update 事件广播 + 快照/finalize；`experts.ts` 专家注册，role: agent 技能 → 只读专家；`minutes.ts` 圆桌结构化纪要提取；`player-personas.ts` 模拟玩家画像注册表，详见 docs/MULTI-AGENT.md）
 - `/src/services/`: 跨进程共享服务
   - `llm.ts`: 统一大模型接口，流式/非流式
   - `providers.ts`: **Provider 预设注册表**（requiresAuth / defaultBaseUrl / defaultModel）
@@ -72,7 +72,7 @@
   - `memory.js`: **用户记忆管理面板 UI**（抽屉式，列表/筛选/编辑/删除/手动新增/候选审核）
   - `project-summary-panel.js`: **项目级总览摘要面板 UI**（抽屉式，缓存读取/异步提取/Markdown 渲染/重新生成；订阅 `project:summary-extracted` 事件刷新）
   - `error-reporter.js`: 渲染进程错误上报
-- `/src/prompts/`: LLM Prompt 模板（system / gdd-generate / gdd-extract / gdd-guide / consistency-check / doc-summary / key-settings-extract / memory-extract / expert-spawn / team-minutes）
+- `/src/prompts/`: LLM Prompt 模板（system / gdd-generate / gdd-extract / gdd-guide / consistency-check / doc-summary / key-settings-extract / memory-extract / expert-spawn / team-minutes / player-sim）
 - `/src/templates/`: GDD 文档模板（mini-gdd / standard-gdd）
 - `/src/utils/`: `logger.ts`（Pino 结构化日志）、`error.ts`（错误处理工具）、`escape.ts`（HTML 转义防 XSS）、`memory-sampler.ts`（主进程内存诊断采样，配合 embedding Worker 化验证）
 - `/src/types/`: TypeScript 类型声明（`sql.js.d.ts`）
@@ -93,7 +93,7 @@
   - 备份：`backup.test.ts`（触发/保留策略/项目导出）
   - 术语一致性：`check-terminology-tool.test.ts`（命名同义对候选 + sequential 执行）
   - 联网搜索：`web-search-tool.test.ts`（web_search / fetch_url 工具）
-  - 多智能体：`agent-team.test.ts`（专家注册 + SUB_AGENT 权限隔离/递归防护 + spawn_agent 派发 + run_roundtable 圆桌编排/快照注入 + post_message 入板 + 会议纪要提取/降级 + session 生命周期，集成真实 ReAct 循环与工具注册表）
+  - 多智能体：`agent-team.test.ts`（专家注册 + SUB_AGENT 权限隔离/递归防护 + spawn_agent 派发 + run_roundtable 圆桌编排/快照注入 + post_message 入板 + 会议纪要提取/降级 + 玩家群像云试玩 + session 生命周期，集成真实 ReAct 循环与工具注册表）
   - AI 生图：`image-gen.test.ts`（服务层：双 provider 请求形状 + 异步轮询 + 落盘 + 路径穿越防御）、`generate-image-tool.test.ts`（agent 工具：WRITE 权限隔离 + 参数校验）
   - 向量嵌入：`embedding.test.ts`（cosineSimilarity 纯计算）
   - 项目总览：`project-summary.test.ts`
@@ -211,7 +211,7 @@
 `/gdd [mini|standard] [描述]` · `/roundtable [议题]`（打开专家圆桌配置面板）· `/new` · `/clear` · `/help` · `/cancel`（引导模式退出）
 
 ### Agent 工具分组
-- **READ_ONLY_TOOLS**（ask 模式可用）：search_docs、get_document、list_documents、get_current_project、use_skill、check_consistency、check_terminology、analyze_coverage、recall_memory、web_search、fetch_url、spawn_agent、run_roundtable
+- **READ_ONLY_TOOLS**（ask 模式可用）：search_docs、get_document、list_documents、get_current_project、use_skill、check_consistency、check_terminology、analyze_coverage、recall_memory、web_search、fetch_url、spawn_agent、run_roundtable、simulate_players
 - **WRITE_TOOLS**（edit 模式可用）：上述 + create_document、edit_document、update_document、update_project、breakdown_game、save_memory、generate_image
 - **SUB_AGENT_TOOLS**（专家子 Agent 白名单）：search_docs、get_document、list_documents、get_current_project、check_consistency、check_terminology、analyze_coverage、recall_memory、web_search、fetch_url、post_message——不含派发工具（防递归）与 use_skill，无任何写工具（专家只读）；同时用于 agent.ts 的 effectiveAllowedTools（isSubAgent 分支）与 executeToolCall 权限闸
 - **Tool executionMode**：Tool 接口含 `executionMode` 字段（`parallel` 默认 / `sequential`），Agent 据此决定并行或串行执行
@@ -222,7 +222,7 @@
 - **save_memory**：WRITE_TOOLS，仅 Edit 模式可用。Agent 主动保存值得记忆的信息（候选状态 verified_by_user=0，需用户审核）。防滥用：单对话上限 MAX_SAVE_PER_CONVERSATION=5。preference 类型强制 project_id=NULL（服务层 + 工具层双重保障）。归入 WRITE_TOOLS
 - **generate_image**：AI 生图（智谱 CogView 同步 + 通义万相 DashScope 异步任务轮询，`src/services/image-gen.ts`），参数 prompt（≤800 字符）+ orientation（square/landscape/portrait，各 provider 尺寸预设映射）。按张计费——仅限用户明确要求时调用（工具描述防滥用软约束）。生成后强制下载转存 `projects/<projectId>/assets/`（远端 URL 临时链接会过期），返回相对引用 `assets/<file>` 供 edit_document 插入文档；渲染端 `renderMarkdown` 的 `resolveAssetImages` 将相对引用升级为 file:// URL 显示（文件名白名单防路径穿越，projectId 服务端白名单校验）。归入 WRITE_TOOLS，`executionMode: 'parallel'`；未配置 `imageGen.api_key` 时返回明确错误
 - **get_document 分页**：`max_length` 默认 8000（max 20000），支持 `offset` 参数分页读取超长文档；工具结果缓存上限 8000 字（agent.ts `MAX_TOOL_RESULT_CACHE`）
-- **spawn_agent / run_roundtable / post_message**：多智能体协作三件套（`src/agents/builtin-tools/agent-team.ts`，详见 [docs/MULTI-AGENT.md](docs/MULTI-AGENT.md)）。spawn_agent 单点派发只读专家（Claude Code 式）；run_roundtable 确定性编排多轮圆桌（每轮专家并行、读讨论板快照互相回应，模拟事件发展）；post_message 仅专家可用（主 Agent schema 永远不可见）。专家子 Agent 复用 `runAgentStream` 纯函数（独立上下文、maxIterations=6、`AbortSignal.any([父 signal])` 级联取消）；讨论过程经 `chat:team-update` 事件实时上屏，快照持久化到 `messages.agent_meta`（仅供前端回放，不进 LLM 上下文）；Ask 模式可用（专家只读所以链路安全）；取消/失败路径 `cancelTeamSessions` 不持久化讨论板
+- **spawn_agent / run_roundtable / post_message**：多智能体协作三件套（`src/agents/builtin-tools/agent-team.ts`，详见 [docs/MULTI-AGENT.md](docs/MULTI-AGENT.md)）。spawn_agent 单点派发只读专家（Claude Code 式）；run_roundtable 确定性编排多轮圆桌（每轮专家并行、读讨论板快照互相回应，模拟事件发展）；simulate_players 玩家群像云试玩（内置 4 类玩家画像第一人称脑内试玩，kind=playtest，复用圆桌编排链路）；post_message 仅专家可用（主 Agent schema 永远不可见）。专家子 Agent 复用 `runAgentStream` 纯函数（独立上下文、maxIterations=6、`AbortSignal.any([父 signal])` 级联取消）；讨论过程经 `chat:team-update` 事件实时上屏，快照持久化到 `messages.agent_meta`（仅供前端回放，不进 LLM 上下文）；Ask 模式可用（专家只读所以链路安全）；取消/失败路径 `cancelTeamSessions` 不持久化讨论板
 - **maxIterations 默认值**：10（原 5）。Agent ReAct 循环最多迭代 10 轮，配合 get_document 分页能力让 Agent 有更多轮次读取长文档和自检一致性。注意：最坏情况下 maxIterations × max_length = 10 × 20000 = 200K 字工具结果可能入上下文，逼近中文场景 context_window 上限，需监控长对话 token 消耗
 
 ### 设计拆解系统（Design Breakdown）
@@ -260,6 +260,7 @@
 - **成本控制**：专家 maxIterations=6、发言 ≤500 字纪律 + 2000 字硬截断、快照 6000 字符、单 session 发言上限 12 条、圆桌 rounds ≤3 且专家数 ≤4；session.totalTokens 累计并在工具结果中提示
 - **前端**：内嵌讨论时间线（chat.js `teamPanels` + ui.js `syncTeamPanels` 增量同步，`.team-panel`/`.team-msg` 暖棕系样式守单强调色铁律）；发言按"完成即整条上屏"，不做并行交错逐 token 流
 - **结构化会议纪要（Phase ①）**：圆桌结束后 `run_roundtable` 同步 await `extractTeamMinutes`（`minutes.ts`，llm.chat + Zod 校验，失败降级无纪要），纪要随快照持久化到 agent_meta 并经 minutes 事件上屏；前端纪要卡三段式（共识/分歧/行动项）+ 一键「保存为文档」（document:create）/「存入记忆」（memory:create，design_decision）；纪要生成后主 Agent 总结保持简短不复述全文
+- **玩家群像云试玩（Phase ③）**：`simulate_players` 工具 + `player-personas.ts` 内置画像（hardcore/casual/f2p/social，第一人称 profile）；runMeetingRounds 共享编排（圆桌/试玩同构：轮次循环+插话加时+纪要）；玩家 sim 模板纪律=玩家不是设计师、口语化真实反应、R2 互相影响后给留存/付费最终判断；圆桌弹层「专家圆桌/玩家试玩」模式切换
 - **会中插话（Phase ②，用户主持人化）**：圆桌进行中经 `chat:interject` IPC 把用户发言以 moderator 角色写入讨论板（`addModeratorInterjection`，署名「主持人（你）」），下一轮专家简报自动携带并优先回应；插话落在计划最后一轮时编排器自动加时 1 轮（rounds+1 封顶）；前端在圆桌活跃期把输入框切到插话模式（Enter 走插话、发送按钮仍是停止）；插话只入讨论板（随 agent_meta 回放），不进对话消息流
 - **UI 快捷入口**：输入区工具栏「圆桌」按钮（`roundtable.js`，模型切换器旁）弹层配置参会专家（勾选，`skill:listExperts` 实时读盘）/ 轮数（2/3）/ 议题（留空取输入框内容）→ 发送结构化请求由主 Agent 调用 run_roundtable（不走独立编排 IPC，保持单一编排入口 + 复用流式/持久化/汇总链路）；`/roundtable [议题]` 斜杠命令与 /help 文案同步
 

@@ -81,6 +81,7 @@ import {
   type AgentContext,
 } from '../src/agents/tools.js';
 import { registerAgentTeamTools } from '../src/agents/builtin-tools/agent-team.js';
+import { PLAYER_PERSONAS, resolvePlayerPersona } from '../src/agents/team/player-personas.js';
 import {
   extractTeamMinutes,
   renderMinutesAsText,
@@ -1038,6 +1039,215 @@ describe('run_roundtable — 主持人插话加时轮', () => {
     // 快照持久化包含 moderator 消息
     const snapshots = finalizeTeamSessions(ctx.conversationId!);
     expect(snapshots[0].transcript.some((m) => m.role === 'moderator' && m.round === 2)).toBe(true);
+  });
+});
+
+// ============================================================================
+// 玩家群像云试玩（阶段③：simulate_players）
+// ============================================================================
+
+describe('player-personas — 玩家画像注册表', () => {
+  it('内置 4 类画像：id 唯一、profile 第一人称、icon 齐全', () => {
+    expect(PLAYER_PERSONAS).toHaveLength(4);
+    const ids = PLAYER_PERSONAS.map((p) => p.id);
+    expect(new Set(ids).size).toBe(4);
+    expect(ids).toEqual(expect.arrayContaining(['hardcore', 'casual', 'f2p', 'social']));
+    for (const p of PLAYER_PERSONAS) {
+      expect(p.profile).toContain('你叫');
+      expect(p.icon).toBeTruthy();
+    }
+  });
+
+  it('resolvePlayerPersona：命中与未命中', () => {
+    expect(resolvePlayerPersona('hardcore')?.name).toContain('阿凯');
+    expect(resolvePlayerPersona('ghost')).toBeNull();
+  });
+
+  it('getActiveRoundtableSession 匹配进行中的 playtest 会话（插话目标）', () => {
+    const convId = `conv_pt_${Math.random().toString(36).slice(2, 8)}`;
+    const session = createTeamSession({
+      conversationId: convId,
+      kind: 'playtest',
+      topic: 'x',
+      experts: [{ id: 'hardcore', name: '硬核玩家阿凯' }],
+      rounds: 2,
+    });
+    expect(getActiveRoundtableSession(convId)?.id).toBe(session.id);
+    finalizeTeamSessions(convId);
+  });
+});
+
+describe('simulate_players — 玩家群像云试玩', () => {
+  it('归入 READ_ONLY_TOOLS（Ask 可用），不在 SUB_AGENT 白名单（防递归/玩家不需要）', () => {
+    expect(READ_ONLY_TOOLS).toContain('simulate_players');
+    expect(SUB_AGENT_TOOLS).not.toContain('simulate_players');
+  });
+
+  it('未知画像 ID → 报错并列出可用画像', async () => {
+    const result = await executeToolCall(
+      {
+        id: 'c16',
+        name: 'simulate_players',
+        arguments: { design_brief: 'x', player_types: ['ghost'] },
+      },
+      makeMainContext(),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('均不存在');
+    expect(result.error).toContain('hardcore');
+  });
+
+  it('2 玩家 × 2 轮：playtest 会话、试玩指令、纪要、快照', async () => {
+    // 按玩家画像内容路由：player-sim 模板的 persona 含 "你叫阿凯" / "你叫老K"
+    const scripts: Record<string, { r1: string; r2: string }> = {
+      hardcore: { r1: '硬核：前 30 分钟没搞懂 build 差异', r2: '硬核最终：留，但要求加深 build' },
+      f2p: { r1: '白嫖：第 7 天有付费墙', r2: '白嫖最终：流失，逼氪' },
+    };
+    const callCounts = new Map<string, number>();
+    mocks.mockChatStream.mockImplementation(
+      async (
+        messages: Array<{ role: string; content: string }>,
+        _onToken: unknown,
+        opts: {
+          onToolCallStart?: (e: { index: number; id: string; name: string }) => void;
+          onToolCallReady?: (e: {
+            index: number;
+            id: string;
+            name: string;
+            arguments: Record<string, unknown>;
+          }) => void;
+        },
+      ) => {
+        const sys = String(messages[0]?.content ?? '');
+        const user = String(messages[1]?.content ?? '');
+        const player = sys.includes('你叫阿凯')
+          ? 'hardcore'
+          : sys.includes('你叫老K')
+            ? 'f2p'
+            : 'unknown';
+        const round = user.includes('试玩的第 1 轮') ? 'r1' : 'r2';
+        const key = `${player}_${round}`;
+        const calls = (callCounts.get(key) ?? 0) + 1;
+        callCounts.set(key, calls);
+        // 同一玩家同轮的后续 LLM 调用 = 收尾轮
+        if (calls > 1) {
+          return { content: '（发言完成）', finishReason: 'stop' };
+        }
+        const content = scripts[player]?.[round as 'r1' | 'r2'] ?? '';
+        const callId = `call_pt_${key}`;
+        opts?.onToolCallStart?.({ index: 0, id: callId, name: 'post_message' });
+        opts?.onToolCallReady?.({
+          index: 0,
+          id: callId,
+          name: 'post_message',
+          arguments: { content },
+        });
+        return {
+          content: '',
+          finishReason: 'tool_calls',
+          tool_calls: [
+            {
+              id: callId,
+              type: 'function',
+              function: {
+                name: 'post_message',
+                arguments: JSON.stringify({ content }),
+              },
+            },
+          ],
+        };
+      },
+    );
+    mocks.mockChat.mockResolvedValue({
+      content:
+        '{"consensus":["第 7 天付费墙是共性问题"],"disagreements":["硬核留 / 白嫖流失"],"actionItems":["把付费墙后移到第 14 天并复测"]}',
+      finishReason: 'stop',
+    });
+
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'c17',
+        name: 'simulate_players',
+        arguments: {
+          design_brief: '赛博朋克 Roguelike 卡牌',
+          player_types: ['hardcore', 'f2p'],
+          rounds: 2,
+        },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('<playtest_board');
+    expect(result.content).toContain('硬核：前 30 分钟没搞懂');
+    expect(result.content).toContain('白嫖最终：流失');
+    expect(result.content).toContain('试玩结论纪要已生成');
+
+    // 事件：2 轮 ×（round_start + 2 spawn + 2 message + round_end）+ minutes
+    expect(teamEventsOf('round_start')).toHaveLength(2);
+    expect(teamEventsOf('round_end')).toHaveLength(2);
+    expect(teamEventsOf('message')).toHaveLength(4);
+    expect(teamEventsOf('minutes')).toHaveLength(1);
+
+    // R2 简报携带 R1 快照（玩家互相影响的核心机制），且走试玩指令
+    const r2Briefs = mocks.mockChatStream.mock.calls
+      .map((call) => String((call[0] as Array<{ content: string }>)[1]?.content ?? ''))
+      .filter((brief) => brief.includes('其他类型玩家的反应'));
+    expect(r2Briefs.length).toBeGreaterThanOrEqual(2);
+    for (const brief of r2Briefs) {
+      expect(brief).toContain('[第1轮·硬核玩家阿凯]');
+    }
+
+    // 快照：kind=playtest + 纪要随快照持久化
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0].kind).toBe('playtest');
+    expect(snapshots[0].minutes?.actionItems).toEqual(['把付费墙后移到第 14 天并复测']);
+  });
+
+  it('纪要提取失败 → 降级为无纪要（工具仍成功）', async () => {
+    const callCounts = new Map<string, number>();
+    mocks.mockChatStream.mockImplementation(async (messages) => {
+      const sys = String((messages as Array<{ content: string }>)[0]?.content ?? '');
+      const player = sys.includes('你叫阿凯') ? 'hardcore' : 'f2p';
+      const key = player;
+      const calls = (callCounts.get(key) ?? 0) + 1;
+      callCounts.set(key, calls);
+      if (calls === 1) {
+        return {
+          content: '',
+          finishReason: 'tool_calls',
+          tool_calls: [
+            {
+              id: `call_${key}`,
+              type: 'function',
+              function: {
+                name: 'post_message',
+                arguments: JSON.stringify({ content: `${player} 的试玩反应` }),
+              },
+            },
+          ],
+        };
+      }
+      return { content: '（发言完成）', finishReason: 'stop' };
+    });
+    mocks.mockChat.mockRejectedValue(new Error('boom'));
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'c18',
+        name: 'simulate_players',
+        arguments: { design_brief: 'x', player_types: ['hardcore', 'f2p'], rounds: 1 },
+      },
+      ctx,
+    );
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('请向用户总结');
+    expect(teamEventsOf('minutes')).toHaveLength(0);
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(snapshots[0].minutes ?? null).toBeNull();
   });
 });
 

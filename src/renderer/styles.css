@@ -806,6 +806,33 @@ textarea {
   color: var(--color-text-primary);
   font-family: var(--font-body);
 }
+/* 模式切换（专家圆桌 / 玩家试玩） */
+.roundtable-mode-toggle {
+  display: flex;
+  gap: 2px;
+  background: var(--color-code-bg);
+  border-radius: var(--radius-sm);
+  padding: 2px;
+}
+.roundtable-mode-btn {
+  padding: 2px var(--space-2);
+  font-size: var(--text-xs);
+  font-family: var(--font-body);
+  color: var(--color-text-tertiary);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background 0.15s ease-out, color 0.15s ease-out;
+}
+.roundtable-mode-btn:hover {
+  color: var(--color-text-primary);
+}
+.roundtable-mode-btn.selected {
+  background: var(--color-accent);
+  color: var(--color-text-inverse);
+  font-weight: var(--font-semibold, 600);
+}
 .roundtable-header-hint {
   font-size: 10px;
   color: var(--color-text-tertiary);

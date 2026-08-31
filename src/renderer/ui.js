@@ -1214,9 +1214,10 @@ function buildTeamMessageHtml(m) {
   </div>`;
 }
 
-/** 面板头部（圆桌/派发标识 + 主题 + 轮次进度；插话加时轮超出计划轮数时单独标注） */
+/** 面板头部（圆桌/试玩/派发标识 + 主题 + 轮次进度；插话加时轮超出计划轮数时单独标注） */
 function buildTeamPanelHeaderHtml(panel) {
-  const kindLabel = panel.kind === 'roundtable' ? '专家圆桌' : '专家派发';
+  const kindLabels = { roundtable: '专家圆桌', playtest: '玩家群像试玩', spawn: '专家派发' };
+  const kindLabel = kindLabels[panel.kind] || '专家派发';
   let progress = '';
   if (panel.rounds > 1 && panel.currentRound) {
     progress =
@@ -1546,6 +1547,7 @@ function getToolIcon(toolName) {
     update_project: 'folder-cog',
     spawn_agent: 'send',
     run_roundtable: 'users-round',
+    simulate_players: 'gamepad-2',
   };
   return iconMap[toolName] || 'check-circle';
 }
@@ -1590,6 +1592,7 @@ function getToolLabel(toolName, args, isDone, skillName) {
     update_project: isDone ? '更新了项目信息' : '正在更新项目信息',
     spawn_agent: isDone ? '专家已返回报告' : '专家调研中',
     run_roundtable: isDone ? '圆桌讨论已完成' : '圆桌讨论进行中',
+    simulate_players: isDone ? '玩家试玩推演已完成' : '玩家试玩推演进行中',
   };
   const label = labelMap[toolName] || toolName;
   let target = '';
@@ -1645,6 +1648,8 @@ function getToolLabel(toolName, args, isDone, skillName) {
       if (args.expert) target = `「${truncateText(args.expert, 25)}」`;
     } else if (toolName === 'run_roundtable') {
       if (args.topic) target = `"${truncateText(args.topic, 25)}"`;
+    } else if (toolName === 'simulate_players') {
+      if (args.design_brief) target = `"${truncateText(args.design_brief, 25)}"`;
     }
   }
   return { label, target };
