@@ -116,6 +116,20 @@ const ROUNDTABLE_FIRST_ROUND_INSTRUCTION =
 const ROUNDTABLE_FOLLOWUP_INSTRUCTION =
   '讨论板上已有其他与会者的发言。请回应：明确指出你同意/反对谁的第几条观点及理由，补充新论据，修正自己此前的判断；禁止重复自己之前发过的内容。用 post_message 提交你的发言，然后简短收尾。';
 
+const ROUNDTABLE_INTERJECTION_INSTRUCTION =
+  '讨论板上出现了「主持人（你）」的插话——那是用户本人的发言，优先级最高。请优先回应主持人的问题或指示（直接回答/同意/反对并给理由），再补充你对其他专家观点的看法。用 post_message 提交你的发言，然后简短收尾。';
+
+/** 各轮指令选择：首轮固定；有未覆盖的主持人插话时优先回应主持人 */
+const roundInterjectionAwareInstruction = (
+  round: number,
+  hasPendingInterjections: boolean,
+): string => {
+  if (round === 1) return ROUNDTABLE_FIRST_ROUND_INSTRUCTION;
+  return hasPendingInterjections
+    ? ROUNDTABLE_INTERJECTION_INSTRUCTION
+    : ROUNDTABLE_FOLLOWUP_INSTRUCTION;
+};
+
 interface ExpertRunOutcome {
   ok: boolean;
   report: string;
@@ -408,10 +422,24 @@ export const registerRunRoundtableTool = (): void => {
       });
 
       try {
-        for (let round = 1; round <= rounds; round++) {
+        // 轮次循环（支持主持人插话加时）：
+        // - 计划 rounds 轮；每轮开始时记录已见插话数
+        // - 若插话落在计划最后一轮（未被任何轮次覆盖），追加最多 1 轮专门回应主持人
+        // - 轮内专家并行，轮间同步
+        let interjectionsSeen = 0;
+        let round = 0;
+        const maxRounds = rounds + 1;
+        while (
+          round < rounds ||
+          (session.interjectionCount > interjectionsSeen && round < maxRounds)
+        ) {
+          round++;
           session.currentRound = round;
           emitTeamUpdate(session, 'round_start');
           const transcript = round > 1 ? renderTranscriptSnapshot(session) : undefined;
+          // 本轮开始前未覆盖的主持人插话 → 本轮指令改为优先回应主持人
+          const hasPendingInterjections = session.interjectionCount > interjectionsSeen;
+          interjectionsSeen = session.interjectionCount;
 
           await Promise.all(
             capped.map(async (expert) => {
@@ -420,10 +448,7 @@ export const registerRunRoundtableTool = (): void => {
                 task: args.topic as string,
                 material: args.material as string | undefined,
                 transcript,
-                instruction:
-                  round === 1
-                    ? ROUNDTABLE_FIRST_ROUND_INSTRUCTION
-                    : ROUNDTABLE_FOLLOWUP_INSTRUCTION,
+                instruction: roundInterjectionAwareInstruction(round, hasPendingInterjections),
               });
               const outcome = await runExpertAgent({
                 expert,

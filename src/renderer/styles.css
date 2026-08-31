@@ -1868,6 +1868,17 @@ textarea {
   background: transparent;
   border-style: dashed;
 }
+/* 主持人（用户）插话卡：accent 左边框区分，纯文本正文 */
+.team-msg--moderator {
+  border-left: 2px solid var(--color-accent);
+}
+.team-msg--moderator .team-msg-name {
+  color: var(--color-accent);
+}
+.team-msg-mod-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
 .team-msg-header {
   display: flex;
   align-items: center;
@@ -2727,6 +2738,10 @@ textarea {
 }
 .input-row textarea::placeholder {
   color: var(--color-text-tertiary);
+}
+/* 主持人插话模式（圆桌进行中）：placeholder 语义已切换，accent 色提示 */
+.input-row textarea.interject-mode::placeholder {
+  color: var(--color-accent);
 }
 .input-row textarea:disabled {
   cursor: not-allowed;

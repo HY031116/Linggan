@@ -16,7 +16,8 @@ import { generateId } from '../../main/services/id.js';
 import type { TeamMinutes } from './minutes.js';
 
 export type TeamSessionKind = 'spawn' | 'roundtable';
-export type TeamMessageRole = 'expert' | 'system';
+/** moderator = 主持人（用户本人）的会中插话，优先级高于专家发言 */
+export type TeamMessageRole = 'expert' | 'system' | 'moderator';
 export type TeamSessionStatus = 'active' | 'done' | 'cancelled';
 
 /** 专家引用（session 内流转的最小身份） */
@@ -57,6 +58,8 @@ export interface TeamSession {
   startedAt: number;
   /** 圆桌结构化纪要（共识/分歧/行动项），run_roundtable 结束时提取；spawn 无纪要 */
   minutes?: TeamMinutes | null;
+  /** 主持人会中插话计数（加时轮判断：插话落在最后一轮时追加一轮回应） */
+  interjectionCount: number;
 }
 
 /** 持久化到 messages.agent_meta 的可序列化快照 */
@@ -168,6 +171,7 @@ export const createTeamSession = (input: {
     status: 'active',
     totalTokens: 0,
     startedAt: Date.now(),
+    interjectionCount: 0,
   };
   const arr = sessionsByConversation.get(input.conversationId) ?? [];
   arr.push(session);
@@ -188,6 +192,17 @@ export const getTeamSession = (
   return sessionsByConversation.get(conversationId)?.find((s) => s.id === sessionId);
 };
 
+/** 定位当前对话中最后一个进行中的圆桌（会中插话的目标） */
+export const getActiveRoundtableSession = (conversationId: string): TeamSession | undefined => {
+  const sessions = sessionsByConversation.get(conversationId);
+  if (!sessions) return undefined;
+  for (let i = sessions.length - 1; i >= 0; i--) {
+    const s = sessions[i];
+    if (s.kind === 'roundtable' && s.status === 'active') return s;
+  }
+  return undefined;
+};
+
 export const addTeamMessage = (
   session: TeamSession,
   msg: Pick<TeamMessage, 'agentId' | 'agentName' | 'role' | 'round' | 'content'> &
@@ -204,6 +219,18 @@ export const addTeamMessage = (
   return message;
 };
 
+/** 主持人（用户）会中插话：写入讨论板 + 计数，下一轮专家简报自动携带 */
+export const addModeratorInterjection = (session: TeamSession, content: string): TeamMessage => {
+  session.interjectionCount++;
+  return addTeamMessage(session, {
+    agentId: 'user',
+    agentName: '主持人（你）',
+    role: 'moderator',
+    round: session.currentRound,
+    content: content.slice(0, 2000),
+  });
+};
+
 /**
  * 渲染讨论板快照（注入专家任务简报用）。
  * 超出 maxChars 时保留最近的发言（后轮回应依赖前轮内容），更早的截断并标注。
@@ -212,9 +239,10 @@ export const renderTranscriptSnapshot = (
   session: TeamSession,
   maxChars: number = TRANSCRIPT_SNAPSHOT_MAX_CHARS,
 ): string => {
-  const expertMessages = session.messages.filter((m) => m.role === 'expert');
-  if (expertMessages.length === 0) return '';
-  const lines = expertMessages.map((m) => `[第${m.round}轮·${m.agentName}]\n${m.content}\n`);
+  // 专家发言 + 主持人插话都进入快照（专家必须在下一轮看到主持人的问题/指示）
+  const relevant = session.messages.filter((m) => m.role === 'expert' || m.role === 'moderator');
+  if (relevant.length === 0) return '';
+  const lines = relevant.map((m) => `[第${m.round}轮·${m.agentName}]\n${m.content}\n`);
   let text = lines.join('\n');
   if (text.length > maxChars) {
     // 从最近往前累加，保留能装下的最后 N 条

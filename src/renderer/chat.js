@@ -792,6 +792,15 @@ async function sendMessage(presetText) {
         panel = { sessionId: data.sessionId, kind: data.kind, topic: data.topic || '', rounds: data.rounds || 1, currentRound: 0, done: false, messages: [] };
         teamPanels.push(panel);
       }
+      // 圆桌进行中：输入框进入「主持人插话」模式（Enter 走 sendInterjection）
+      if (data.kind === 'roundtable') {
+        const input = $('chatInput');
+        if (input && !input.dataset.originalPlaceholder) {
+          input.dataset.originalPlaceholder = input.placeholder;
+          input.placeholder = '圆桌进行中——输入内容将作为主持人插话，Enter 发送（专家下一轮回应）';
+          input.classList.add('interject-mode');
+        }
+      }
       scheduleRender();
       return;
     }
@@ -832,6 +841,7 @@ async function sendMessage(presetText) {
       panel.done = true;
       panel.minutesPending = false;
       panel.messages.forEach(x => { x.pending = false; });
+      restoreRoundtableInput();
       scheduleRender();
       return;
     }
@@ -1024,7 +1034,50 @@ async function sendMessage(presetText) {
 
 function handleChatKeydown(e) {
   if (handleCommandKeydown(e)) return;
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    // 圆桌进行中：输入框进入「主持人插话」模式（占位符有提示，见 onTeamUpdate 的 session_start）
+    if (state.isLoading && hasActiveTeamPanel()) {
+      const text = $('chatInput').value.trim();
+      if (text) sendInterjection(text);
+      return;
+    }
+    sendMessage();
+  }
+}
+
+// 圆桌进行中判定：任一面板未收口（session_end 前 done=false）
+function hasActiveTeamPanel() {
+  return teamPanels.some(p => !p.done);
+}
+
+// 圆桌全部收口后恢复输入框常态（占位符 + 插话模式样式）
+function restoreRoundtableInput() {
+  if (hasActiveTeamPanel()) return;
+  const input = $('chatInput');
+  if (input && input.dataset.originalPlaceholder) {
+    input.placeholder = input.dataset.originalPlaceholder;
+    delete input.dataset.originalPlaceholder;
+    input.classList.remove('interject-mode');
+  }
+}
+
+// 主持人插话：写入进行中圆桌的讨论板（chat:interject），下一轮专家自动回应；
+// 插话落在计划最后一轮时主进程编排器自动加时一轮。
+// 插话只入讨论板（随 agent_meta 持久化回放），不写入对话消息流。
+async function sendInterjection(text) {
+  const input = $('chatInput');
+  try {
+    const result = await window.api.chat.interject(state.currentConversationId, text);
+    if (result?.success) {
+      if (input) { input.value = ''; input.style.height = 'auto'; }
+      addChatMessage('user', text);
+    } else {
+      toast(result?.error || '插话失败，请重试', 'error');
+    }
+  } catch (e) {
+    toast('插话失败：' + (e?.message || '请重试'), 'error');
+  }
 }
 
 

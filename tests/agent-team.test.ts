@@ -93,6 +93,8 @@ import {
   cancelTeamSessions,
   renderTranscriptSnapshot,
   hasExpertPosted,
+  getActiveRoundtableSession,
+  addModeratorInterjection,
   MAX_TEAM_MESSAGES,
   type TeamSession,
 } from '../src/agents/team/session.js';
@@ -849,6 +851,193 @@ describe('run_roundtable — 纪要集成', () => {
     expect(teamEventsOf('minutes')).toHaveLength(0);
     const snapshots = finalizeTeamSessions(ctx.conversationId!);
     expect(snapshots[0].minutes ?? null).toBeNull();
+  });
+});
+
+// ============================================================================
+// 会中插话（阶段②：用户主持人化）
+// ============================================================================
+
+describe('会中插话 — session 助手', () => {
+  it('getActiveRoundtableSession：只匹配进行中的圆桌（忽略 spawn / 已收口）', () => {
+    const convId = `conv_interj_${Math.random().toString(36).slice(2, 8)}`;
+    expect(getActiveRoundtableSession(convId)).toBeUndefined();
+
+    // spawn 会话不算
+    createTeamSession({
+      conversationId: convId,
+      kind: 'spawn',
+      topic: 'x',
+      experts: [{ id: 'e1', name: 'E1' }],
+      rounds: 1,
+    });
+    expect(getActiveRoundtableSession(convId)).toBeUndefined();
+
+    // 已收口的圆桌不算
+    const doneSession = createTeamSession({
+      conversationId: convId,
+      kind: 'roundtable',
+      topic: 'x',
+      experts: [{ id: 'e1', name: 'E1' }],
+      rounds: 2,
+    });
+    doneSession.status = 'done';
+    expect(getActiveRoundtableSession(convId)).toBeUndefined();
+
+    // 进行中的圆桌匹配（取最后一个）
+    const active = createTeamSession({
+      conversationId: convId,
+      kind: 'roundtable',
+      topic: 'x',
+      experts: [{ id: 'e1', name: 'E1' }],
+      rounds: 2,
+    });
+    expect(getActiveRoundtableSession(convId)?.id).toBe(active.id);
+    finalizeTeamSessions(convId);
+  });
+
+  it('addModeratorInterjection：moderator 角色入板 + 计数 + 事件', async () => {
+    const convId = `conv_mod_${Math.random().toString(36).slice(2, 8)}`;
+    const session = createTeamSession({
+      conversationId: convId,
+      kind: 'roundtable',
+      topic: 'x',
+      experts: [{ id: 'e1', name: 'E1' }],
+      rounds: 2,
+    });
+    session.currentRound = 2;
+    mocks.teamEvents.length = 0;
+
+    const msg = addModeratorInterjection(session, '请额外评估数值雪球风险');
+    await flushAsync();
+
+    expect(msg.role).toBe('moderator');
+    expect(msg.agentId).toBe('user');
+    expect(msg.round).toBe(2);
+    expect(session.interjectionCount).toBe(1);
+    const messageEvents = teamEventsOf('message');
+    expect(messageEvents).toHaveLength(1);
+    expect(messageEvents[0].payload.message).toMatchObject({ role: 'moderator' });
+    finalizeTeamSessions(convId);
+  });
+
+  it('讨论板快照包含主持人插话（专家下一轮可见）', () => {
+    const convId = `conv_snapmod_${Math.random().toString(36).slice(2, 8)}`;
+    const session = createTeamSession({
+      conversationId: convId,
+      kind: 'roundtable',
+      topic: 'x',
+      experts: [{ id: 'e1', name: 'E1' }],
+      rounds: 2,
+    });
+    addExpertMessage(session, 1, '专家观点');
+    session.currentRound = 2;
+    addModeratorInterjection(session, '主持人的问题');
+    const text = renderTranscriptSnapshot(session);
+    expect(text).toContain('[第1轮·E1]');
+    expect(text).toContain('[第2轮·主持人（你）]');
+    expect(text).toContain('主持人的问题');
+    finalizeTeamSessions(convId);
+  });
+});
+
+describe('run_roundtable — 主持人插话加时轮', () => {
+  it('插话落在计划最后一轮 → 自动追加一轮专门回应主持人', async () => {
+    const ctx = makeMainContext();
+    // 每位专家按扁平调用序号编排（圆桌 2 轮计划 + 加时 1 轮，每轮 发言+收尾 2 次调用）：
+    // alpha: a1 / 收尾, a2 / 收尾+插话, a3 / 收尾；beta: 同构（不插话）
+    const posts: Record<string, string[]> = { alpha: ['a1', 'a2', 'a3'], beta: ['b1', 'b2', 'b3'] };
+    const callIdx: Record<string, number> = { alpha: 0, beta: 0 };
+    let injected = false;
+
+    mocks.mockChatStream.mockImplementation(
+      async (
+        messages: Array<{ role: string; content: string }>,
+        _onToken: unknown,
+        opts: {
+          onToolCallStart?: (e: { index: number; id: string; name: string }) => void;
+          onToolCallReady?: (e: {
+            index: number;
+            id: string;
+            name: string;
+            arguments: Record<string, unknown>;
+          }) => void;
+        },
+      ) => {
+        const sys = String(messages[0]?.content ?? '');
+        const expert = sys.includes('PERSONA_MARKER[expert-alpha]') ? 'alpha' : 'beta';
+        const idx = callIdx[expert]++;
+        const step = idx % 2; // 0 = 发言轮, 1 = 收尾轮
+        const roundNo = Math.floor(idx / 2); // 0/1/2 → 第 1/2/3 轮
+
+        // alpha 第 2 轮收尾时插入主持人插话（落在计划最后一轮）
+        if (expert === 'alpha' && roundNo === 1 && step === 1 && !injected) {
+          injected = true;
+          addModeratorInterjection(
+            getActiveRoundtableSession(ctx.conversationId!)!,
+            '插话：请优先评估数值雪球风险',
+          );
+        }
+
+        if (step === 0) {
+          const content = posts[expert][roundNo] ?? `x${roundNo}`;
+          const callId = `call_${expert}_${idx}`;
+          opts?.onToolCallStart?.({ index: 0, id: callId, name: 'post_message' });
+          opts?.onToolCallReady?.({
+            index: 0,
+            id: callId,
+            name: 'post_message',
+            arguments: { content },
+          });
+          return {
+            content: '',
+            finishReason: 'tool_calls',
+            tool_calls: [
+              {
+                id: callId,
+                type: 'function',
+                function: {
+                  name: 'post_message',
+                  arguments: JSON.stringify({ content }),
+                },
+              },
+            ],
+          };
+        }
+        return { content: '（发言完成）', finishReason: 'stop' };
+      },
+    );
+
+    const result = await executeToolCall(
+      {
+        id: 'c15',
+        name: 'run_roundtable',
+        arguments: { experts: ['expert-alpha', 'expert-beta'], topic: 'x', rounds: 2 },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    // 3 轮：2 轮计划 + 插话加时 1 轮
+    expect(teamEventsOf('round_start')).toHaveLength(3);
+    expect(teamEventsOf('round_end')).toHaveLength(3);
+    // 讨论板包含主持人插话与加时轮发言
+    expect(result.content).toContain('[第2轮·主持人（你）]');
+    expect(result.content).toContain('a3');
+    expect(result.content).toContain('b3');
+    // 加时轮简报含主持人优先级指令与插话内容
+    // （每轮每位专家有"发言 + 收尾"两次 LLM 调用，简报相同 → 2 专家 × 2 = 4 次）
+    const extraRoundBriefs = mocks.mockChatStream.mock.calls
+      .map((call) => String((call[0] as Array<{ content: string }>)[1]?.content ?? ''))
+      .filter((brief) => brief.includes('主持人（你）」的插话'));
+    expect(extraRoundBriefs).toHaveLength(4);
+    for (const brief of extraRoundBriefs) {
+      expect(brief).toContain('[第2轮·主持人（你）]');
+    }
+    // 快照持久化包含 moderator 消息
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(snapshots[0].transcript.some((m) => m.role === 'moderator' && m.round === 2)).toBe(true);
   });
 });
 

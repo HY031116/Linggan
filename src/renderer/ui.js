@@ -1186,8 +1186,9 @@ function toggleThoughtCard(toggleEl) {
 // 历史回放走 buildHistoryTeamPanelsHtml（agent_meta JSON），两者共用消息卡片构建。
 // ============================================================================
 
-/** 单条专家发言卡（pending = 发言中占位） */
+/** 单条专家发言卡（pending = 发言中占位；moderator = 主持人/用户插话） */
 function buildTeamMessageHtml(m) {
+  const isModerator = m.role === 'moderator';
   const icon = m.icon || 'user-round';
   const roundBadge = m.round ? `<span class="team-msg-round">第${m.round}轮</span>` : '';
   const sysBadge = m.role === 'system' ? '<span class="team-msg-sys">系统</span>' : '';
@@ -1196,10 +1197,13 @@ function buildTeamMessageHtml(m) {
     bodyHtml = `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>`;
   } else if (m.role === 'system') {
     bodyHtml = `<p class="team-msg-sys-text">${escapeHtml(m.content)}</p>`;
+  } else if (isModerator) {
+    // 主持人插话为用户原文，纯文本展示
+    bodyHtml = `<p class="team-msg-mod-text">${escapeHtml(m.content)}</p>`;
   } else {
     bodyHtml = renderMarkdown(m.content);
   }
-  return `<div class="team-msg${m.pending ? ' team-msg--pending' : ''}${m.role === 'system' ? ' team-msg--system' : ''}" data-msg-id="${escapeHtml(m.id)}">
+  return `<div class="team-msg${m.pending ? ' team-msg--pending' : ''}${m.role === 'system' ? ' team-msg--system' : ''}${isModerator ? ' team-msg--moderator' : ''}" data-msg-id="${escapeHtml(m.id)}">
     <div class="team-msg-header">
       <i aria-hidden="true" data-lucide="${icon}" class="icon-14"></i>
       <span class="team-msg-name">${escapeHtml(m.agentName)}</span>
@@ -1210,13 +1214,16 @@ function buildTeamMessageHtml(m) {
   </div>`;
 }
 
-/** 面板头部（圆桌/派发标识 + 主题 + 轮次进度） */
+/** 面板头部（圆桌/派发标识 + 主题 + 轮次进度；插话加时轮超出计划轮数时单独标注） */
 function buildTeamPanelHeaderHtml(panel) {
   const kindLabel = panel.kind === 'roundtable' ? '专家圆桌' : '专家派发';
-  const progress =
-    panel.rounds > 1 && panel.currentRound
-      ? `<span class="team-panel-progress">第 ${panel.currentRound}/${panel.rounds} 轮</span>`
-      : '';
+  let progress = '';
+  if (panel.rounds > 1 && panel.currentRound) {
+    progress =
+      panel.currentRound > panel.rounds
+        ? `<span class="team-panel-progress">第 ${panel.currentRound} 轮 · 插话加时</span>`
+        : `<span class="team-panel-progress">第 ${panel.currentRound}/${panel.rounds} 轮</span>`;
+  }
   return `<div class="team-panel-header">
     <i aria-hidden="true" data-lucide="users-round" class="icon-14"></i>
     <span class="team-panel-title">${kindLabel}</span>

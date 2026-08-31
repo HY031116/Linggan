@@ -260,6 +260,7 @@
 - **成本控制**：专家 maxIterations=6、发言 ≤500 字纪律 + 2000 字硬截断、快照 6000 字符、单 session 发言上限 12 条、圆桌 rounds ≤3 且专家数 ≤4；session.totalTokens 累计并在工具结果中提示
 - **前端**：内嵌讨论时间线（chat.js `teamPanels` + ui.js `syncTeamPanels` 增量同步，`.team-panel`/`.team-msg` 暖棕系样式守单强调色铁律）；发言按"完成即整条上屏"，不做并行交错逐 token 流
 - **结构化会议纪要（Phase ①）**：圆桌结束后 `run_roundtable` 同步 await `extractTeamMinutes`（`minutes.ts`，llm.chat + Zod 校验，失败降级无纪要），纪要随快照持久化到 agent_meta 并经 minutes 事件上屏；前端纪要卡三段式（共识/分歧/行动项）+ 一键「保存为文档」（document:create）/「存入记忆」（memory:create，design_decision）；纪要生成后主 Agent 总结保持简短不复述全文
+- **会中插话（Phase ②，用户主持人化）**：圆桌进行中经 `chat:interject` IPC 把用户发言以 moderator 角色写入讨论板（`addModeratorInterjection`，署名「主持人（你）」），下一轮专家简报自动携带并优先回应；插话落在计划最后一轮时编排器自动加时 1 轮（rounds+1 封顶）；前端在圆桌活跃期把输入框切到插话模式（Enter 走插话、发送按钮仍是停止）；插话只入讨论板（随 agent_meta 回放），不进对话消息流
 - **UI 快捷入口**：输入区工具栏「圆桌」按钮（`roundtable.js`，模型切换器旁）弹层配置参会专家（勾选，`skill:listExperts` 实时读盘）/ 轮数（2/3）/ 议题（留空取输入框内容）→ 发送结构化请求由主 Agent 调用 run_roundtable（不走独立编排 IPC，保持单一编排入口 + 复用流式/持久化/汇总链路）；`/roundtable [议题]` 斜杠命令与 /help 文案同步
 
 ### Skills 系统

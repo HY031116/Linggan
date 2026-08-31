@@ -16,7 +16,12 @@ import {
 } from '../services/selection-edit-matcher.js';
 import { getOrCreateConvState, createNewConvState } from './conversation-state.js';
 import { SYSTEM_PROMPT, buildContextMessages } from './chat-context.js';
-import { finalizeTeamSessions, cancelTeamSessions } from '../../agents/team/session.js';
+import {
+  finalizeTeamSessions,
+  cancelTeamSessions,
+  getActiveRoundtableSession,
+  addModeratorInterjection,
+} from '../../agents/team/session.js';
 import { query } from '../db.js';
 import {
   type DoneType,
@@ -424,6 +429,32 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     const { message, projectId, conversationId, documentId } = result.data;
     const pid = projectId || getCurrentProjectId();
     return runDispatch(pid, conversationId || null, message, documentId, event.sender);
+  });
+
+  // chat:interject — 会中插话（用户主持人化）：写入进行中圆桌的讨论板，
+  // 下一轮专家简报自动携带；插话落在计划最后一轮时编排器追加一轮回应（加时轮）。
+  ipcMain.handle('chat:interject', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({ conversationId: z.string().min(1), content: z.string().min(1).max(2000) }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { conversationId, content } = result.data;
+    try {
+      const session = getActiveRoundtableSession(conversationId);
+      if (!session) {
+        return { success: false, error: '当前没有进行中的专家圆桌，无法插话' };
+      }
+      addModeratorInterjection(session, content);
+      logger.info(
+        { conversationId, sessionId: session.id, round: session.currentRound },
+        '主持人插话已写入讨论板',
+      );
+      return { success: true };
+    } catch (error) {
+      logger.error({ error }, 'chat:interject 失败');
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
   });
 
   ipcMain.handle('chat:cancel', async (_event, raw) => {
