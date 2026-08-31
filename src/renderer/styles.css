@@ -851,9 +851,9 @@ textarea {
   border-color: var(--color-accent);
 }
 .roundtable-template-delete:hover {
-  color: var(--color-on-error, #fff);
-  background: var(--color-error);
-  border-color: var(--color-error);
+  color: var(--color-on-error);
+  background: var(--color-error-hover);
+  border-color: var(--color-error-hover);
 }
 .roundtable-template-run .icon-12,
 .roundtable-template-delete .icon-12 {

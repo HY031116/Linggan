@@ -220,6 +220,8 @@ function closeRoundtablePanel() {
   if (panel) panel.classList.remove('show');
   if (btn) btn.setAttribute('aria-expanded', 'false');
   roundtableState.open = false;
+  // 重开面板回到常态（命名行不跨开合残留）
+  roundtableState.savingTemplate = false;
 }
 
 function toggleRoundtableExpert(expertId) {
@@ -232,10 +234,11 @@ function setRoundtableRounds(rounds) {
   renderRoundtablePanel();
 }
 
-/** 切换模式（专家圆桌 / 玩家试玩）：重置为该模式下全选 */
+/** 切换模式（专家圆桌 / 玩家试玩）：重置为该模式下全选；手动切模式即脱离已应用模板 */
 function setRoundtableMode(mode) {
   if (roundtableState.mode === mode) return;
   roundtableState.mode = mode;
+  roundtableState.appliedTemplateId = '';
   roundtableState.selected = {};
   roundtableActiveList()
     .slice(0, 4)
