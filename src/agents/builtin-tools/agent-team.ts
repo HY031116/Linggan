@@ -269,11 +269,18 @@ const runMeetingRounds = async (params: {
   const { session, participants } = params;
   let interjectionsSeen = 0;
   let round = 0;
-  const maxRounds = params.plannedRounds + 1;
+  // 轮次上限：计划轮 + 1（插话加时）+ 引导轮数（动态，封顶防 token 失控）
+  const MAX_GUIDANCE_ROUNDS = 2;
   while (
     round < params.plannedRounds ||
-    (session.interjectionCount > interjectionsSeen && round < maxRounds)
+    (session.interjectionCount > interjectionsSeen && round < params.plannedRounds + 1) ||
+    session.pendingGuidance.length > 0
   ) {
+    // 引导轮保护：引导轮数封顶，防止用户连续注入无限拉长会议
+    if (round >= params.plannedRounds + 1 + MAX_GUIDANCE_ROUNDS) break;
+    // 本轮开始前取出引导议题（本轮=围绕该议题的引导轮）
+    const guidanceTopics = session.pendingGuidance.splice(0, 1);
+    const isGuidanceRound = guidanceTopics.length > 0 && round >= params.plannedRounds;
     round++;
     session.currentRound = round;
     emitTeamUpdate(session, 'round_start');
@@ -281,19 +288,25 @@ const runMeetingRounds = async (params: {
     // 本轮开始前未覆盖的主持人插话 → 本轮指令改为优先回应主持人
     const hasPendingInterjections = session.interjectionCount > interjectionsSeen;
     interjectionsSeen = session.interjectionCount;
+    // 引导轮指令：围绕主持人注入的新议题展开（优先级高于插话回应——引导轮本身就是为它开的）
+    const roundInstruction = isGuidanceRound
+      ? `讨论板上出现了「主持人（你）」的【引导新议题】——那是用户本人为会议注入的新讨论方向，优先级最高。请围绕该新议题，结合你此前的观点展开讨论：新议题改变了你的哪些判断？有哪些新的机会或风险？用 post_message 提交你的发言，然后简短收尾。`
+      : roundInterjectionAwareInstruction(round, hasPendingInterjections, params.instructions);
+    // 引导轮的简报任务替换为新议题（参会者围绕它发言，原议题作为背景保留在讨论板中）
+    const roundTask = isGuidanceRound
+      ? `${params.task}
+
+（主持人引导新议题：${guidanceTopics[0]}）`
+      : params.task;
 
     await Promise.all(
       participants.map(async (participant) => {
         emitTeamUpdate(session, 'expert_spawn', { agent: toExpertRef(participant) });
         const brief = buildExpertBrief({
-          task: params.task,
+          task: roundTask,
           material: params.material,
           transcript,
-          instruction: roundInterjectionAwareInstruction(
-            round,
-            hasPendingInterjections,
-            params.instructions,
-          ),
+          instruction: roundInstruction,
         });
         const outcome = await runExpertAgent({
           expert: participant,
@@ -319,7 +332,7 @@ const runMeetingRounds = async (params: {
     emitTeamUpdate(session, 'round_end');
     // 收敛检测（阶段⑤）：全员复读且非加时轮 → 提前结束，省下空转轮的 token。
     // 加时轮（round > plannedRounds）是专门回应主持人的，不适用收敛判定。
-    if (round <= params.plannedRounds) {
+    if (round <= params.plannedRounds && !isGuidanceRound) {
       const verdict = detectRoundConvergence(session, round);
       if (verdict === 'converged') {
         addTeamMessage(session, {

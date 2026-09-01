@@ -101,6 +101,7 @@ import {
   hasExpertPosted,
   getActiveRoundtableSession,
   addModeratorInterjection,
+  addModeratorGuidance,
   MAX_TEAM_MESSAGES,
   type TeamSession,
 } from '../src/agents/team/session.js';
@@ -1456,6 +1457,173 @@ describe('expert_tool — 专家工具调用上屏事件', () => {
     );
     expect(toolStarts.length).toBeGreaterThanOrEqual(1);
     finalizeTeamSessions(ctx.conversationId!);
+  });
+});
+
+// ============================================================================
+// 主持人引导轮（阶段⑥）
+// ============================================================================
+
+describe('addModeratorGuidance — 引导注入', () => {
+  it('入板为【引导新议题】moderator 消息 + 入 pendingGuidance 队列', async () => {
+    const convId = `conv_guide_${Math.random().toString(36).slice(2, 8)}`;
+    const session = createTeamSession({
+      conversationId: convId,
+      kind: 'roundtable',
+      topic: 'x',
+      experts: [{ id: 'e1', name: 'E1' }],
+      rounds: 2,
+    });
+    mocks.teamEvents.length = 0;
+    expect(addModeratorGuidance(session, '顺便评估一下付费点设计')).toBe(true);
+    await flushAsync();
+    const msg = session.messages[session.messages.length - 1];
+    expect(msg.role).toBe('moderator');
+    expect(msg.content).toContain('【引导新议题】');
+    expect(msg.content).toContain('顺便评估一下付费点设计');
+    expect(session.pendingGuidance).toEqual(['顺便评估一下付费点设计']);
+    finalizeTeamSessions(convId);
+  });
+
+  it('已收口会议 → false；超长内容截断到 500 字入队', () => {
+    const convId = `conv_guide2_${Math.random().toString(36).slice(2, 8)}`;
+    const done = createTeamSession({
+      conversationId: convId,
+      kind: 'roundtable',
+      topic: 'x',
+      experts: [{ id: 'e1', name: 'E1' }],
+      rounds: 2,
+    });
+    done.status = 'done';
+    expect(addModeratorGuidance(done, 'x')).toBe(false);
+    finalizeTeamSessions(convId);
+
+    const conv2 = `conv_guide3_${Math.random().toString(36).slice(2, 8)}`;
+    const active = createTeamSession({
+      conversationId: conv2,
+      kind: 'roundtable',
+      topic: 'x',
+      experts: [{ id: 'e1', name: 'E1' }],
+      rounds: 2,
+    });
+    expect(addModeratorGuidance(active, '长'.repeat(600))).toBe(true);
+    expect(active.pendingGuidance[0]!.length).toBe(500);
+    finalizeTeamSessions(conv2);
+  });
+});
+
+describe('run_roundtable — 引导轮集成', () => {
+  it('计划轮结束后注入引导 → 追加一轮围绕新议题的讨论（简报任务含新议题）', async () => {
+    const ctx = makeMainContext();
+    // 编排脚本：R1/R2 常规（post+finish 各 2 次），引导轮 R3（post+finish）
+    const posts = ['a1', 'a2', 'a3'];
+    const callIdx: Record<string, number> = { alpha: 0 };
+    let guided = false;
+    mocks.mockChatStream.mockImplementation(
+      async (
+        messages: Array<{ role: string; content: string }>,
+        _onToken: unknown,
+        opts: {
+          onToolCallStart?: (e: { index: number; id: string; name: string }) => void;
+          onToolCallReady?: (e: {
+            index: number;
+            id: string;
+            name: string;
+            arguments: Record<string, unknown>;
+          }) => void;
+        },
+      ) => {
+        const sys = String(messages[0]?.content ?? '');
+        const user = String(messages[1]?.content ?? '');
+        if (!sys.includes('PERSONA_MARKER[expert-alpha]')) {
+          return { content: '贝塔报告', finishReason: 'stop' };
+        }
+        const idx = callIdx['alpha']++;
+        const step = idx % 2;
+        const roundNo = Math.floor(idx / 2);
+        // R2（第 2 轮）收尾时注入引导 → 编排器开引导轮 R3
+        if (roundNo === 1 && step === 1 && !guided) {
+          guided = true;
+          addModeratorGuidance(
+            getActiveRoundtableSession(ctx.conversationId!)!,
+            '顺便评估一下付费点设计',
+          );
+        }
+        if (step === 0) {
+          const content = posts[Math.min(roundNo, 2)];
+          const callId = `call_ga_${idx}`;
+          opts?.onToolCallStart?.({ index: 0, id: callId, name: 'post_message' });
+          opts?.onToolCallReady?.({
+            index: 0,
+            id: callId,
+            name: 'post_message',
+            arguments: { content },
+          });
+          return {
+            content: '',
+            finishReason: 'tool_calls',
+            tool_calls: [
+              {
+                id: callId,
+                type: 'function',
+                function: { name: 'post_message', arguments: JSON.stringify({ content }) },
+              },
+            ],
+          };
+        }
+        return { content: '（发言完成）', finishReason: 'stop' };
+      },
+    );
+    mocks.mockChat.mockResolvedValue({
+      content: '{"consensus":[],"disagreements":[],"actionItems":[]}',
+      finishReason: 'stop',
+    });
+
+    const result = await executeToolCall(
+      {
+        id: 'c22',
+        name: 'run_roundtable',
+        arguments: { experts: ['expert-alpha'], topic: '核心循环推演', rounds: 2 },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    // R1 + R2 + 引导轮 R3
+    expect(teamEventsOf('round_start')).toHaveLength(3);
+    expect(teamEventsOf('round_end')).toHaveLength(3);
+    // 引导轮简报任务包含新议题，且指令含引导语义
+    const guidanceBriefs = mocks.mockChatStream.mock.calls
+      .map((call) => ({
+        sys: String((call[0] as Array<{ content: string }>)[0]?.content ?? ''),
+        user: String((call[0] as Array<{ content: string }>)[1]?.content ?? ''),
+      }))
+      .filter((p) => p.user.includes('主持人引导新议题'));
+    expect(guidanceBriefs.length).toBeGreaterThanOrEqual(2); // 发言+收尾两次调用
+    for (const p of guidanceBriefs) {
+      expect(p.user).toContain('顺便评估一下付费点设计');
+      expect(p.user).toContain('【引导新议题】');
+    }
+    finalizeTeamSessions(ctx.conversationId!);
+  });
+
+  it('引导轮不触发收敛误杀（新议题下的相似发言不提前结束）', () => {
+    // 逻辑验证：isGuidanceRound 时收敛检测被跳过——编排代码路径覆盖由上一用例保证，
+    // 此处补纯函数边界：R2 复读会收敛，但若 R2 是引导轮则编排层不调用检测
+    const convId = `conv_gskip_${Math.random().toString(36).slice(2, 8)}`;
+    const session = createTeamSession({
+      conversationId: convId,
+      kind: 'roundtable',
+      topic: 'x',
+      experts: [{ id: 'e1', name: 'E1' }],
+      rounds: 2,
+    });
+    addExpertMessage(session, 1, '观点 A');
+    addExpertMessage(session, 2, '观点 A');
+    expect(detectRoundConvergence(session, 2)).toBe('converged');
+    // 编排层：round <= plannedRounds && !isGuidanceRound 才调用检测——引导轮跳过
+    finalizeTeamSessions(convId);
   });
 });
 

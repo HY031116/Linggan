@@ -21,6 +21,7 @@ import {
   cancelTeamSessions,
   getActiveRoundtableSession,
   addModeratorInterjection,
+  addModeratorGuidance,
 } from '../../agents/team/session.js';
 import { query } from '../db.js';
 import {
@@ -453,6 +454,35 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
       return { success: true };
     } catch (error) {
       logger.error({ error }, 'chat:interject 失败');
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  // chat:guide — 主持人引导轮（阶段⑥）：注入新的讨论方向/议题，
+  // 编排器追加一轮围绕该议题的讨论（区别于插话：插话在下一轮被回应，引导开新讨论线）
+  ipcMain.handle('chat:guide', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({ conversationId: z.string().min(1), content: z.string().min(1).max(2000) }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { conversationId, content } = result.data;
+    try {
+      const session = getActiveRoundtableSession(conversationId);
+      if (!session) {
+        return { success: false, error: '当前没有进行中的圆桌/试玩，无法引导' };
+      }
+      const accepted = addModeratorGuidance(session, content);
+      if (!accepted) {
+        return { success: false, error: '会议已结束或发言已达上限，无法注入新议题' };
+      }
+      logger.info(
+        { conversationId, sessionId: session.id, round: session.currentRound },
+        '主持人引导议题已注入',
+      );
+      return { success: true };
+    } catch (error) {
+      logger.error({ error }, 'chat:guide 失败');
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   });

@@ -797,7 +797,7 @@ async function sendMessage(presetText) {
         const input = $('chatInput');
         if (input && !input.dataset.originalPlaceholder) {
           input.dataset.originalPlaceholder = input.placeholder;
-          input.placeholder = '圆桌进行中——输入内容将作为主持人插话，Enter 发送（专家下一轮回应）';
+          input.placeholder = '圆桌进行中——输入插话 Enter 发送；以 > 开头则注入新议题开一轮讨论';
           input.classList.add('interject-mode');
         }
       }
@@ -1048,9 +1048,17 @@ function handleChatKeydown(e) {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     // 圆桌进行中：输入框进入「主持人插话」模式（占位符有提示，见 onTeamUpdate 的 session_start）
+    // 「>」前缀 = 引导新议题（阶段⑥）：追加一轮围绕新议题的讨论
     if (state.isLoading && hasActiveTeamPanel()) {
       const text = $('chatInput').value.trim();
-      if (text) sendInterjection(text);
+      if (text) {
+        if (text.startsWith('>')) {
+          const guidance = text.slice(1).trim();
+          if (guidance) sendGuidance(guidance);
+        } else {
+          sendInterjection(text);
+        }
+      }
       return;
     }
     sendMessage();
@@ -1060,6 +1068,22 @@ function handleChatKeydown(e) {
 // 圆桌进行中判定：任一面板未收口（session_end 前 done=false）
 function hasActiveTeamPanel() {
   return teamPanels.some(p => !p.done);
+}
+
+// 主持人引导：注入新的讨论方向/议题（编排器追加一轮围绕该议题的讨论）
+async function sendGuidance(text) {
+  const input = $('chatInput');
+  try {
+    const result = await window.api.chat.guide(state.currentConversationId, text);
+    if (result?.success) {
+      if (input) { input.value = ''; input.style.height = 'auto'; }
+      addChatMessage('user', `〔引导新议题〕${text}`);
+    } else {
+      toast(result?.error || '引导失败，请重试', 'error');
+    }
+  } catch (e) {
+    toast('引导失败：' + (e?.message || '请重试'), 'error');
+  }
 }
 
 // 圆桌全部收口后恢复输入框常态（占位符 + 插话模式样式）

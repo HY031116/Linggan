@@ -60,6 +60,8 @@ export interface TeamSession {
   minutes?: TeamMinutes | null;
   /** 主持人会中插话计数（加时轮判断：插话落在最后一轮时追加一轮回应） */
   interjectionCount: number;
+  /** 待处理的主持人引导议题队列（阶段⑥：引导轮 = 围绕新议题追加一轮讨论） */
+  pendingGuidance: string[];
 }
 
 /** 持久化到 messages.agent_meta 的可序列化快照 */
@@ -174,6 +176,7 @@ export const createTeamSession = (input: {
     totalTokens: 0,
     startedAt: Date.now(),
     interjectionCount: 0,
+    pendingGuidance: [],
   };
   const arr = sessionsByConversation.get(input.conversationId) ?? [];
   arr.push(session);
@@ -234,6 +237,25 @@ export const addModeratorInterjection = (session: TeamSession, content: string):
     round: session.currentRound,
     content: content.slice(0, 2000),
   });
+};
+
+/**
+ * 主持人（用户）会中引导：注入新的讨论方向/议题（区别于插话——引导开启新讨论线）。
+ * 入板为 moderator 消息（专家可见），并入 pendingGuidance 队列驱动编排器追加引导轮。
+ * @returns false = 会议已结束或发言上限已满，无法引导
+ */
+export const addModeratorGuidance = (session: TeamSession, content: string): boolean => {
+  if (session.status !== 'active') return false;
+  if (session.messages.length >= MAX_TEAM_MESSAGES) return false;
+  session.pendingGuidance.push(content.slice(0, 500));
+  addTeamMessage(session, {
+    agentId: 'user',
+    agentName: '主持人（你）',
+    role: 'moderator',
+    round: session.currentRound,
+    content: `【引导新议题】${content.slice(0, 2000)}`,
+  });
+  return true;
 };
 
 /**
