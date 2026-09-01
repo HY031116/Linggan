@@ -847,6 +847,15 @@ function flushRender() {
   const bubble = streamingMsg.querySelector('.message-bubble');
   let thinking = streamingMsg.querySelector('.message-thinking');
 
+  // 智能吸底（修复流式/协作期间滚轮被拽回底部的问题）：
+  // 渲染前记录用户是否已在底部附近（容差 80px）——是则渲染后跟随到底部，
+  // 否则用户正在回看上文，不打扰。新内容增长会自然把"距底距离"拉大，
+  // 当内容高度超过视口后 distanceToBottom 重新变小 → 自动恢复跟随。
+  const messagesEl = $('chatMessages');
+  const stickToBottom =
+    !messagesEl ||
+    messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight <= 80;
+
   // 首次创建 .message-thinking 容器（addTypingIndicator 已创建，此处防御性兜底）
   if (!thinking) {
     bubble.insertAdjacentHTML('beforebegin', '<div class="message-thinking" style="display:flex;"></div>');
@@ -878,8 +887,9 @@ function flushRender() {
     streamingMsg.setAttribute('data-raw', fullResponse);
   }
 
-  const messages = $('chatMessages');
-  messages.scrollTop = messages.scrollHeight;
+  if (stickToBottom && messagesEl) {
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
   lucide.createIcons();
 }
 
@@ -1682,8 +1692,14 @@ function finishStreamingMessage() {
       }
       lucide.createIcons();
     }
+    // 仅当用户位于底部附近时才跟随（流结束不打断回看上文）
     const messages = $('chatMessages');
-    messages.scrollTop = messages.scrollHeight;
+    if (
+      messages &&
+      messages.scrollHeight - messages.scrollTop - messages.clientHeight <= 80
+    ) {
+      messages.scrollTop = messages.scrollHeight;
+    }
   }
 }
 
