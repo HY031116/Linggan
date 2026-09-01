@@ -819,8 +819,19 @@ async function sendMessage(presetText) {
         round: data.currentRound || panel.currentRound,
         content: '',
         pending: true,
+        toolStatus: '',
       });
       scheduleRender();
+      return;
+    }
+    // 阶段⑤：专家工具调用活动——更新占位卡的活动状态（如"正在读取文档…"），
+    // 不改 pending（发言完成仍以 message 事件为准）；找不到占位卡时静默忽略
+    if (data.event === 'expert_tool') {
+      const holder = panel.messages.find(x => x.pending && x.agentId === data.agent?.id);
+      if (holder && data.message?.content) {
+        holder.toolStatus = data.message.content;
+        scheduleRender();
+      }
       return;
     }
     if (data.event === 'message') {

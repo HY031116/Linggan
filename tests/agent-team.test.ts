@@ -81,6 +81,11 @@ import {
   type AgentContext,
 } from '../src/agents/tools.js';
 import { registerAgentTeamTools } from '../src/agents/builtin-tools/agent-team.js';
+import {
+  bigramSimilarity,
+  isRoundAllRepeat,
+  detectRoundConvergence,
+} from '../src/agents/team/convergence.js';
 import { PLAYER_PERSONAS, resolvePlayerPersona } from '../src/agents/team/player-personas.js';
 import {
   extractTeamMinutes,
@@ -1248,6 +1253,209 @@ describe('simulate_players — 玩家群像云试玩', () => {
     expect(teamEventsOf('minutes')).toHaveLength(0);
     const snapshots = finalizeTeamSessions(ctx.conversationId!);
     expect(snapshots[0].minutes ?? null).toBeNull();
+  });
+});
+
+// ============================================================================
+// 收敛检测（阶段⑤）+ 专家工具调用上屏
+// ============================================================================
+
+describe('convergence — 收敛检测纯函数', () => {
+  const makeMeeting = (): TeamSession =>
+    createTeamSession({
+      conversationId: `conv_conv_${Math.random().toString(36).slice(2, 8)}`,
+      kind: 'roundtable',
+      topic: 'x',
+      experts: [{ id: 'e1', name: 'E1' }],
+      rounds: 3,
+    });
+
+  it('bigramSimilarity：相同≈1、无关≈0、空串边界', () => {
+    expect(bigramSimilarity('独特钩子不成立', '独特钩子不成立')).toBeGreaterThan(0.99);
+    expect(bigramSimilarity('独特钩子不成立', '数值雪球风险很高')).toBeLessThan(0.3);
+    expect(bigramSimilarity('', '')).toBe(1);
+    expect(bigramSimilarity('', 'abc')).toBe(0);
+    // 标点/空白/大小写归一化
+    expect(bigramSimilarity('钩子，不成立！', '钩子 不成立')).toBeGreaterThan(0.99);
+  });
+
+  it('isRoundAllRepeat：全员复读 → true；任何新观点 → false', () => {
+    const session = makeMeeting();
+    addExpertMessage(session, 1, '钩子不成立，玩家第三层会弃坑');
+    addExpertMessage(session, 2, '钩子不成立，玩家第三层会弃坑'); // 复读
+    expect(isRoundAllRepeat(session, 2)).toBe(true);
+    addExpertMessage(session, 3, '钩子不成立，但数值雪球是新风险'); // 新观点
+    expect(isRoundAllRepeat(session, 3)).toBe(false);
+    finalizeTeamSessions(session.conversationId);
+  });
+
+  it('isRoundAllRepeat：系统占位 → false（保守继续）；首次发言轮 → false', () => {
+    const session = makeMeeting();
+    addExpertMessage(session, 1, '观点 A');
+    session.messages.push({
+      id: 'sys1',
+      agentId: 'system',
+      agentName: '系统',
+      role: 'system',
+      round: 2,
+      content: 'E1 发言失败',
+      createdAt: Date.now(),
+    });
+    addExpertMessage(session, 2, '观点 A');
+    expect(isRoundAllRepeat(session, 2)).toBe(false);
+    // R1 全是首次发言
+    expect(isRoundAllRepeat(session, 1)).toBe(false);
+    finalizeTeamSessions(session.conversationId);
+  });
+
+  it('detectRoundConvergence：收敛/继续判定', () => {
+    const session = makeMeeting();
+    addExpertMessage(session, 1, '观点 A');
+    expect(detectRoundConvergence(session, 1)).toBe('continue'); // R1 首次发言
+    addExpertMessage(session, 2, '观点 A');
+    expect(detectRoundConvergence(session, 2)).toBe('converged');
+    finalizeTeamSessions(session.conversationId);
+  });
+});
+
+describe('run_roundtable — 收敛提前结束集成', () => {
+  it('R2 全员复读 → 只跑 2 轮（计划 3 轮），收敛提示上板', async () => {
+    scriptRoundtable({
+      alpha: { r1: '阿尔法观点：钩子不成立', r2: '阿尔法观点：钩子不成立' },
+      beta: { r1: '贝塔观点：数值有雪球', r2: '贝塔观点：数值有雪球' },
+    });
+    mocks.mockChat.mockResolvedValue({
+      content: '{"consensus":["已收敛"],"disagreements":[],"actionItems":[]}',
+      finishReason: 'stop',
+    });
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'c19',
+        name: 'run_roundtable',
+        arguments: { experts: ['expert-alpha', 'expert-beta'], topic: 'x', rounds: 3 },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    // 计划 3 轮，R2 全员复读 → 只跑了 2 轮
+    expect(teamEventsOf('round_start')).toHaveLength(2);
+    expect(teamEventsOf('round_end')).toHaveLength(2);
+    // 收敛提示上板（随快照持久化）
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(
+      snapshots[0].transcript.some((m) => m.role === 'system' && m.content.includes('讨论已收敛')),
+    ).toBe(true);
+  });
+
+  it('R2 有新观点 → 跑满计划轮数', async () => {
+    scriptRoundtable({
+      alpha: { r1: '阿尔法观点：钩子不成立', r2: '阿尔法补充：雪球风险同样致命' },
+      beta: { r1: '贝塔观点：数值有雪球', r2: '贝塔补充：留存曲线会提前断崖' },
+    });
+    mocks.mockChat.mockResolvedValue({
+      content: '{"consensus":[],"disagreements":[],"actionItems":[]}',
+      finishReason: 'stop',
+    });
+    const ctx = makeMainContext();
+    await executeToolCall(
+      {
+        id: 'c20',
+        name: 'run_roundtable',
+        arguments: { experts: ['expert-alpha', 'expert-beta'], topic: 'x', rounds: 2 },
+      },
+      ctx,
+    );
+    await flushAsync();
+    expect(teamEventsOf('round_start')).toHaveLength(2); // 计划 2 轮跑满
+    finalizeTeamSessions(ctx.conversationId!);
+  });
+});
+
+describe('expert_tool — 专家工具调用上屏事件', () => {
+  it('专家读文档时推 expert_tool 事件（tool_start/tool_call）', async () => {
+    // alpha 先读文档（tool_calls 轮）再收尾；beta 直接收尾
+    let alphaCalls = 0;
+    mocks.mockChatStream.mockImplementation(
+      async (
+        messages: Array<{ role: string; content: string }>,
+        _onToken: unknown,
+        opts: {
+          onToolCallStart?: (e: { index: number; id: string; name: string }) => void;
+          onToolCallReady?: (e: {
+            index: number;
+            id: string;
+            name: string;
+            arguments: Record<string, unknown>;
+          }) => void;
+        },
+      ) => {
+        const sys = String(messages[0]?.content ?? '');
+        if (sys.includes('PERSONA_MARKER[expert-alpha]')) {
+          alphaCalls++;
+          if (alphaCalls === 1) {
+            const callId = 'call_alpha_getdoc';
+            opts?.onToolCallStart?.({ index: 0, id: callId, name: 'get_document' });
+            opts?.onToolCallReady?.({
+              index: 0,
+              id: callId,
+              name: 'get_document',
+              arguments: { doc_id: 'd1' },
+            });
+            return {
+              content: '',
+              finishReason: 'tool_calls',
+              tool_calls: [
+                {
+                  id: callId,
+                  type: 'function',
+                  function: {
+                    name: 'get_document',
+                    arguments: JSON.stringify({ doc_id: 'd1' }),
+                  },
+                },
+              ],
+            };
+          }
+          return { content: '读完文档的最终报告', finishReason: 'stop' };
+        }
+        return { content: '贝塔直接给出报告', finishReason: 'stop' };
+      },
+    );
+    // executeToolCall 需要能执行 get_document：注册一个 mock 实现
+    const { registerTool } = await import('../src/agents/tools.js');
+    registerTool({
+      definition: {
+        name: 'get_document',
+        description: 'mock get_document',
+        parameters: [],
+      },
+      handler: async () => ({ success: true, content: '文档内容' }),
+    });
+
+    const ctx = makeMainContext();
+    await executeToolCall(
+      {
+        id: 'c21',
+        name: 'spawn_agent',
+        arguments: { expert: 'expert-alpha', task: '读文档后给出报告' },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    const toolEvents = teamEventsOf('expert_tool');
+    // get_document 走 sequential? 无——tool_start 2 次（start+ready 各一）+ tool_call 1 次
+    expect(toolEvents.length).toBeGreaterThanOrEqual(2);
+    expect(toolEvents.every((e) => e.payload.agent)).toBe(true);
+    const toolStarts = toolEvents.filter(
+      (e) =>
+        e.payload.message && (e.payload.message as { content?: string }).content === 'get_document',
+    );
+    expect(toolStarts.length).toBeGreaterThanOrEqual(1);
+    finalizeTeamSessions(ctx.conversationId!);
   });
 });
 

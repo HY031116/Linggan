@@ -160,6 +160,22 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 - **筛选**：列表顶部「全部 N / 可派发专家 M」筛选芯片
 - 编辑器预填：编辑已有技能时勾选态与图标来自 listExperts 实时读盘结果
 
+### 4.11 收敛检测（阶段⑤ 已落地）
+
+问题：确定性编排保证"多轮互相回应"，但专家吵透后仍走完固定轮数——全员复读空转一轮白烧数千 token。
+
+- **纯函数**（`src/agents/team/convergence.ts`）：`isRoundAllRepeat(session, round)` 判定该轮是否所有专家都只是复读——与本人此前所有发言的最高字符 bigram Dice 相似度 ≥0.82 才算这一位复读，**任何一位有新观点就继续**（保守，宁可多谈一轮不误杀）；系统失败占位使结果为 false（信息不完整）
+- **编排接入**：`runMeetingRounds` 在每轮 `round_end` 后调用 `detectRoundConvergence`——`converged` 时上板系统提示「讨论已收敛…会议提前结束」并 return；**加时轮（round > plannedRounds）不适用**（那是专门回应主持人的）；相似度归一化含标点/空白/大小写，中英混合友好（bigram 免分词）
+- **R1 永不触发**：首轮全是首次发言，检测天然为 false
+
+### 4.12 专家工具调用实时上屏（阶段⑤ 已落地）
+
+并行发言的专家此前只显示"发言中…"占位，用户不知道他们在做什么。现在：
+
+- **事件**：`runExpertAgent` 给 `runAgentStream` 传入 onStatus 回调，仅转发 `tool_start`/`tool_call` 两个 phase 为 `expert_tool` 事件（payload.message.content = 工具名，agent 携带专家身份）；不落讨论板（messages 数组不含），不持久化
+- **前端**：`chat.js` 的 expert_tool 处理器更新对应专家占位卡的 `toolStatus`（pending 不变，发言完成仍以 message 事件为准）；`ui.js` 占位卡渲染时经 `getToolLabel` 转中文（如"读取文档中…"）+ spinner，无状态时退回三点动画
+- token 开销：每事件约 100 字节，专家一场通常 2-6 次工具调用，可忽略
+
 ## 5. Token 成本控制
 
 - 专家 `maxIterations = 6`（低于主 Agent 默认 10）；专家上下文 = persona + 简报 + 快照，天然小。
@@ -175,6 +191,7 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 | `src/agents/team/experts.ts` | 专家枚举（role: agent 技能）、persona/花名册 |
 | `src/agents/team/player-personas.ts` | 模拟玩家画像注册表（hardcore/casual/f2p/social，第一人称 profile） |
 | `src/agents/team/minutes.ts` | 圆桌会议纪要提取（LLM + Zod）与文本/Markdown 渲染 |
+| `src/agents/team/convergence.ts` | 收敛检测纯函数（bigram 相似度，全员复读提前结束） |
 | `src/agents/builtin-tools/agent-team.ts` | spawn_agent / run_roundtable / simulate_players / post_message 工具 + 共享多轮编排 + 专家/玩家子 Agent runner |
 | `src/prompts/expert-spawn-prompt.md` / `player-sim-prompt.md` / `team-minutes-prompt.md` | 专家 system 模板 / 玩家试玩模板 / 纪要提取提示词 |
 | `src/agents/tools.ts` | SUB_AGENT_TOOLS 分组、AgentContext 扩展（isSubAgent/teamSessionId/teamAgent/signal）、权限闸 |
@@ -188,10 +205,10 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 | `src/renderer/chat.js` | teamPanels 状态 + onTeamUpdate 订阅 + `/roundtable` 命令分支 |
 | `src/renderer/roundtable.js` | 工具栏「圆桌」按钮弹层（模式/模板/专家勾选/轮数/议题/成本确认 → 结构化请求发送） |
 | `src/renderer/index.html` / `state.js` | 工具栏按钮与面板容器 + 脚本引入；SLASH_COMMANDS `/roundtable` |
-| `src/renderer/ui.js` | 团队面板构建/增量同步/历史回放 + 工具文案 |
+| `src/renderer/ui.js` | 团队面板构建/增量同步/历史回放 + 工具文案 + 占位卡活动状态 |
 | `src/renderer/skills.js` | 专家徽标/筛选芯片/编辑器专家字段（专家库 UI） |
 | `src/renderer/styles.css` | `.team-panel*` / `.team-msg*` / `.team-minutes*`（--color-team-* token） |
-| `tests/agent-team.test.ts` | 44 用例（见 §7） |
+| `tests/agent-team.test.ts` | 51 用例（见 §7，含收敛检测/提前结束/工具上屏） |
 | `tests/skill-loader.test.ts` | 含 role/icon 写入与取消身份往返（+2 用例） |
 
 ## 7. 测试（tests/agent-team.test.ts）
@@ -207,8 +224,7 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 
 ## 8. 演进路线（未实现部分）
 
-多智能体系统的当前形态不是终点（2026-09-01 评审确立的演进优先级，阶段①②③④ 及配套项均已落地）：
+多智能体系统的当前形态不是终点（2026-09-01 评审确立的演进优先级，阶段①②③④⑤ 及配套项均已落地）：
 
-- 专家内部工具调用实时上屏（当前只展示发言占位与结果）
 - 专家可写模式（Edit 下直接创建文档 + 写入仲裁）
-- 收敛检测与主持人引导轮（讨论吵透提前结束 / 主 Agent 会中注入引导）
+- 主持人引导轮（主 Agent 会中注入引导性议题，收敛检测已落地）

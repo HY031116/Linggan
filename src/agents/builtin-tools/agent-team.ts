@@ -37,6 +37,7 @@ import {
   type TeamSession,
 } from '../team/session.js';
 import { extractTeamMinutes, type TeamMinutes } from '../team/minutes.js';
+import { detectRoundConvergence } from '../team/convergence.js';
 import {
   PLAYER_PERSONAS,
   resolvePlayerPersona,
@@ -206,6 +207,25 @@ const runExpertAgent = async (params: {
         allowedTools: SUB_AGENT_TOOLS,
         temperature: 0.7,
       },
+      // 阶段⑤：专家的工具调用实时上屏——占位卡显示"正在读取文档…"等活动状态，
+      // 让用户知道并行发言的专家在做什么。仅转发 tool_start/tool_call 两个轻量事件。
+      (status) => {
+        if (status.phase === 'tool_start' || status.phase === 'tool_call') {
+          emitTeamUpdate(session, 'expert_tool', {
+            agent: toExpertRef(expert),
+            message: {
+              id: `tool_${session.id}_${expert.id}_${status.toolId ?? ''}`,
+              agentId: expert.id,
+              agentName: expert.name,
+              icon: expert.icon,
+              role: 'expert',
+              round,
+              content: status.toolName ?? '',
+              createdAt: Date.now(),
+            },
+          });
+        }
+      },
     );
     session.totalTokens += result.tokenUsage.totalTokens;
 
@@ -297,6 +317,21 @@ const runMeetingRounds = async (params: {
       }),
     );
     emitTeamUpdate(session, 'round_end');
+    // 收敛检测（阶段⑤）：全员复读且非加时轮 → 提前结束，省下空转轮的 token。
+    // 加时轮（round > plannedRounds）是专门回应主持人的，不适用收敛判定。
+    if (round <= params.plannedRounds) {
+      const verdict = detectRoundConvergence(session, round);
+      if (verdict === 'converged') {
+        addTeamMessage(session, {
+          agentId: 'system',
+          agentName: '系统',
+          role: 'system',
+          round,
+          content: '讨论已收敛：所有与会者的最新发言与此前观点一致，会议提前结束。',
+        });
+        return;
+      }
+    }
   }
 };
 

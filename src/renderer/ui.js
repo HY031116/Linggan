@@ -1194,7 +1194,13 @@ function buildTeamMessageHtml(m) {
   const sysBadge = m.role === 'system' ? '<span class="team-msg-sys">系统</span>' : '';
   let bodyHtml;
   if (m.pending) {
-    bodyHtml = `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>`;
+    // 阶段⑤：占位卡显示工具活动状态（"正在读取文档…"），无状态时退回三点动画
+    const activity = m.toolStatus
+      ? getToolLabel(m.toolStatus, {}, false)
+      : null;
+    bodyHtml = activity
+      ? `<span class="team-msg-activity"><span class="spinner"></span>${escapeHtml(activity.label)}…</span>`
+      : `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>`;
   } else if (m.role === 'system') {
     bodyHtml = `<p class="team-msg-sys-text">${escapeHtml(m.content)}</p>`;
   } else if (isModerator) {

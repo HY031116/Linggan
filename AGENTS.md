@@ -46,7 +46,7 @@
   - `builtin-tools.ts`: 内置工具**注册门面**（`registerBuiltinTools` 导出不变）；实现在 `/builtin-tools/` 目录按工具域拆分（doc-read / doc-write / skill-tool / consistency / breakdown / coverage / memory-tools / web-tools / image-tools / agent-team + shared）；READ_ONLY_TOOLS / WRITE_TOOLS / SUB_AGENT_TOOLS 分组在 `tools.ts`
   - `gdd-generator.ts`: GDD 快速/引导式生成、模板渲染
   - `/skills/`: **Skills 系统**（`index.ts` / `skill-loader.ts` / `skill-registry.ts` / `skill-types.ts`）：用户可复用 Prompt 模板，frontmatter + markdown 正文
-  - `/team/`: **多智能体协作**（`session.ts` TeamSession 共享讨论板 + chat:team-update 事件广播 + 快照/finalize；`experts.ts` 专家注册，role: agent 技能 → 只读专家；`minutes.ts` 圆桌结构化纪要提取；`player-personas.ts` 模拟玩家画像注册表，详见 docs/MULTI-AGENT.md）
+  - `/team/`: **多智能体协作**（`session.ts` TeamSession 共享讨论板 + chat:team-update 事件广播 + 快照/finalize；`experts.ts` 专家注册，role: agent 技能 → 只读专家；`minutes.ts` 圆桌结构化纪要提取；`player-personas.ts` 模拟玩家画像注册表；`convergence.ts` 收敛检测（全员复读提前结束），详见 docs/MULTI-AGENT.md）
 - `/src/services/`: 跨进程共享服务
   - `llm.ts`: 统一大模型接口，流式/非流式
   - `providers.ts`: **Provider 预设注册表**（requiresAuth / defaultBaseUrl / defaultModel）
@@ -93,7 +93,7 @@
   - 备份：`backup.test.ts`（触发/保留策略/项目导出）
   - 术语一致性：`check-terminology-tool.test.ts`（命名同义对候选 + sequential 执行）
   - 联网搜索：`web-search-tool.test.ts`（web_search / fetch_url 工具）
-  - 多智能体：`agent-team.test.ts`（专家注册 + SUB_AGENT 权限隔离/递归防护 + spawn_agent 派发 + run_roundtable 圆桌编排/快照注入 + post_message 入板 + 会议纪要提取/降级 + 玩家群像云试玩 + session 生命周期 + role/icon 写入往返，集成真实 ReAct 循环与工具注册表）
+  - 多智能体：`agent-team.test.ts`（专家注册 + SUB_AGENT 权限隔离/递归防护 + spawn_agent 派发 + run_roundtable 圆桌编排/快照注入 + post_message 入板 + 会议纪要提取/降级 + 玩家群像云试玩 + 收敛检测/提前结束 + expert_tool 上屏 + session 生命周期 + role/icon 写入往返，集成真实 ReAct 循环与工具注册表）
   - AI 生图：`image-gen.test.ts`（服务层：双 provider 请求形状 + 异步轮询 + 落盘 + 路径穿越防御）、`generate-image-tool.test.ts`（agent 工具：WRITE 权限隔离 + 参数校验）
   - 向量嵌入：`embedding.test.ts`（cosineSimilarity 纯计算）
   - 项目总览：`project-summary.test.ts`
@@ -261,6 +261,8 @@
 - **前端**：内嵌讨论时间线（chat.js `teamPanels` + ui.js `syncTeamPanels` 增量同步，`.team-panel`/`.team-msg` 暖棕系样式守单强调色铁律）；发言按"完成即整条上屏"，不做并行交错逐 token 流
 - **结构化会议纪要（Phase ①）**：圆桌结束后 `run_roundtable` 同步 await `extractTeamMinutes`（`minutes.ts`，llm.chat + Zod 校验，失败降级无纪要），纪要随快照持久化到 agent_meta 并经 minutes 事件上屏；前端纪要卡三段式（共识/分歧/行动项）+ 一键「保存为文档」（document:create）/「存入记忆」（memory:create，design_decision）；纪要生成后主 Agent 总结保持简短不复述全文
 - **玩家群像云试玩（Phase ③）**：`simulate_players` 工具 + `player-personas.ts` 内置画像（hardcore/casual/f2p/social，第一人称 profile）；runMeetingRounds 共享编排（圆桌/试玩同构：轮次循环+插话加时+纪要）；玩家 sim 模板纪律=玩家不是设计师、口语化真实反应、R2 互相影响后给留存/付费最终判断；圆桌弹层「专家圆桌/玩家试玩」模式切换
+- **收敛检测（阶段⑤）**：`convergence.ts` 纯函数——每轮结束判定是否全员复读（字符 bigram Dice ≥0.82 视为复读，任何一位有新观点就继续，系统占位保守继续），`runMeetingRounds` 据此提前结束圆桌（加时轮不适用）；收敛提示作为系统消息上板
+- **专家工具调用上屏（阶段⑤）**：`runExpertAgent` 转发 tool_start/tool_call 为 `expert_tool` 事件（不落讨论板/不持久化），前端占位卡经 getToolLabel 显示"读取文档中…"等活动状态 + spinner
 - **会议模板（Phase ④）**：圆桌弹层模板行——内置 4 预设（立项会/系统评审会/试玩复盘会/玩家试玩）+ 用户自定义模板（localStorage `linggan.teamTemplates`，UI 级偏好数据不入 SQLite）；选中即预填（参会者按可用列表取交集）、「▶」按模板一键召开（仍走结构化请求→主 Agent 既有链路）；发送前成本预估确认弹窗（参会者×轮数×1万 tokens/人/轮 粗估）
 - **专家库 UI（Phase ④）**：技能编辑器「作为可派发专家」勾选 + 图标输入（skill:create/update 携带 role/icon 写 frontmatter，update 空串 role=取消身份）；技能面板「图标+专家」徽标（listExperts overlay）+「全部/可派发专家」筛选芯片
 - **会中插话（Phase ②，用户主持人化）**：圆桌进行中经 `chat:interject` IPC 把用户发言以 moderator 角色写入讨论板（`addModeratorInterjection`，署名「主持人（你）」），下一轮专家简报自动携带并优先回应；插话落在计划最后一轮时编排器自动加时 1 轮（rounds+1 封顶）；前端在圆桌活跃期把输入框切到插话模式（Enter 走插话、发送按钮仍是停止）；插话只入讨论板（随 agent_meta 回放），不进对话消息流

@@ -85,7 +85,9 @@ export interface TeamUpdateEvent {
     | 'round_end'
     | 'session_end'
     | 'minutes_start'
-    | 'minutes';
+    | 'minutes'
+    /** 阶段⑤：专家的工具调用活动（占位卡实时状态，不落讨论板） */
+    | 'expert_tool';
   sessionId: string;
   kind: TeamSessionKind;
   topic: string;
