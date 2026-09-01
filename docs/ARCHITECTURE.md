@@ -83,7 +83,6 @@
 │  │  │  • attachedDocIds: string[] (附件文档)              │   │   │
 │  │  │  • guideState/guideMode (GDD引导状态)               │   │   │
 │  │  │  • abortController (取消控制)                       │   │   │
-│  │  │  • recentToolResults (最近一轮工具结果缓存)         │   │   │
 │  │  │  • lastCreatedDocId/lastUpdatedDocIds               │   │   │
 │  │  └─────────────────────────────────────────────────────┘   │   │
 │  │  并发保护：新消息到达时先abort()上一个请求                  │   │
@@ -366,7 +365,6 @@ createWindow（创建无边框窗口frame:false，加载index.html）
 - `abortController: AbortController | null`: 当前生成任务的取消控制器
 - `lastCreatedDocId: string | null`: 最近创建的文档 ID
 - `lastUpdatedDocIds: string[]`: 最近更新的文档 ID 列表
-- `recentToolResults: Array<{toolName, docId?, content}>`: 上一轮工具结果缓存（避免重复调用）
 
 **状态生命周期**：
 - **创建**：首次访问对话时 `getOrCreateConvState()` 从数据库加载消息构建状态
@@ -375,14 +373,13 @@ createWindow（创建无边框窗口frame:false，加载index.html）
 
 ### 4.3 LLM 上下文构建规则
 
-- **Token 预算截断**: 历史消息预算 = `context_window × (1 - context_reserve_ratio)`，system 消息始终保留，历史消息从最近向最远累加直至预算耗尽；截断后迭代清理孤立 tool 消息（移除无配对 assistant 的 tool 结果、移除有未配对 tool_call_id 的 assistant）
-- **系统 Prompt 动态注入**:
-  - 当前日期替换 `{{CURRENT_DATE}}`
-  - 当前权限模式提示（ask/edit）
-  - 附件文档内容（每个最多 3000 字，超长截断提示）
-  - 当前打开文档内容（最多 2500 字，超长截断提示）
-  - 上一轮工具结果（排除已更新文档的过时结果）
+- **前缀缓存友好三层结构**：OpenAI 兼容服务商普遍内置自动前缀缓存（命中条件 = 请求消息序列前缀逐字节相同），消息链按稳定性分层——(1) **稳定 system** = 基础提示词 + 低频注入，多轮间逐字节一致；(2) **历史消息**只追加不回写；(3) **易变尾块** = 每轮变化的内容，追加在消息序列末尾，不回写 ConversationState（不持久化、不进 UI 历史）
+- **Token 预算截断**: 历史消息预算 = `context_window × (1 - context_reserve_ratio)`，system 与易变尾块始终保留，历史消息从最近向最远累加直至预算耗尽；截断后迭代清理孤立 tool 消息（移除无配对 assistant 的 tool 结果、移除有未配对 tool_call_id 的 assistant）
+- **低频注入（稳定 system）**: 项目设计约束、KeySettings 硬约束、用户记忆与项目背景、Skills 内容（B1 自适应）、可派发专家花名册
+- **易变尾块注入**: 当前日期、当前权限模式提示（ask/edit）、附件文档内容（每个最多 3000 字，超长截断提示）、当前打开文档内容（最多 2500 字，超长截断提示）
+- **工具结果不二次注入**: 工具结果由 tool 消息承载于对话历史（持久化），不再重复注入，避免击穿前缀缓存
 - **tool 孤立保护**: 截断后若存在无对应 assistant tool_calls 的 tool 消息，回溯补全或过滤
+- **缓存命中率观测**: `llm.ts` 读取 usage 的 `prompt_cache_hit_tokens`（DeepSeek 系）/ `prompt_tokens_details.cached_tokens`（OpenAI 系），info 日志输出命中率
 
 ### 4.4 流式 ReAct Agent 架构（核心体验升级）
 
@@ -422,7 +419,7 @@ LLM 流式输出 token
 
 - `/gdd [mini|standard] [描述]` — 快速生成 GDD；无描述则进入引导式问答模式
 - `/new` — 创建新对话
-- `/clear` — 清空当前对话消息（不删除对话本身，同时清空 recentToolResults）
+- `/clear` — 清空当前对话消息（不删除对话本身）
 - `/help` — 显示帮助信息
 - `/cancel` 或「取消」— 在引导模式下退出引导
 

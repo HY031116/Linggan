@@ -293,7 +293,7 @@ CREATE TABLE IF NOT EXISTS conversation_skills (
 **去重设计**：
 - 当前轮次：skill 正文通过 tool result 注入，Agent 可立即参考
 - 后续轮次：skill 在挂接集中，system prompt 自动注入
-- 去重机制：`chat-context.ts` 检查 `recentToolResults` 中 `toolName='use_skill'` 的结果，跳过这些 skill 的 system prompt 注入，避免重复
+- 重复激活幂等：同一 skill 重复激活不会重复写入挂接集
 
 **安全防护**：
 - skill 正文中的 `</skill>` 标签被转义，防止用户 skill 内容提前关闭隔离标签

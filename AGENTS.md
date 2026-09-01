@@ -195,17 +195,19 @@
 - `permissionMode: 'ask' | 'edit'`（**核心安全机制**）
   - `edit`（默认/可写）：Agent 可用 WRITE_TOOLS（create/update/edit_document）
   - `ask`（只读）：仅 READ_ONLY_TOOLS；切换时自动清空 attachedDocIds；Ctrl+E 切换；GDD 生成后自动切 edit
-- `attachedDocIds: string[]`、`abortController`、`lastCreatedDocId`、`lastUpdatedDocIds`、`recentToolResults`
+- `attachedDocIds: string[]`、`abortController`、`lastCreatedDocId`、`lastUpdatedDocIds`
 - **状态清理**: 删对话调 `removeConversationState()`（abort 进行中请求）；删项目调 `removeProjectConversationStates()`
 - **并发保护**: 新消息到达先 `abort()` 上一个 AbortController
 
 ### LLM 上下文构建规则
-- Token 预算截断：历史消息预算 = `context_window × (1 - context_reserve_ratio)`，system 消息始终保留，历史消息从最近向最远累加直至预算耗尽；截断后迭代清理孤立 tool 消息（移除无配对 assistant 的 tool 结果、移除有未配对 tool_call_id 的 assistant）
-- B4 截断保护：LLM 响应因 `max_tokens` 截断（`finishReason=length`）时，所有 `tool_call` 不执行并返回错误结果，禁止执行可能含截断参数的写工具；截断的工具结果不注入下轮上下文
+- **前缀缓存友好三层结构（2026-09-02 改造，`chat-context.ts`）**：OpenAI 兼容服务商普遍内置自动前缀缓存（命中条件 = 请求消息序列前缀逐字节相同，命中部分约 1/10~1/31 价），消息链按稳定性分层——(1) **稳定 system** = 基础提示词 + 低频注入（约束/硬约束/记忆/Skills/专家花名册），多轮间逐字节一致；(2) **历史消息**只追加不回写；(3) **易变尾块** = 每轮都变的内容（当前日期、权限模式提示、附件文档、当前打开文档），追加在消息序列末尾，不回写 `conv.messages`（不持久化、不进 UI 历史）。工具结果不再单独注入（已由 tool 消息承载于历史，重复注入会击穿前缀缓存）
+- **缓存命中率观测**：`llm.ts` 在 chat/chatStream 成功后读取 usage 的 `prompt_cache_hit_tokens`（DeepSeek 系）或 `prompt_tokens_details.cached_tokens`（OpenAI 系），info 日志输出命中率；供应商中立，无相关字段则静默跳过
+- Token 预算截断：历史消息预算 = `context_window × (1 - context_reserve_ratio)`，system 与易变尾块始终保留，历史消息从最近向最远累加直至预算耗尽；截断后迭代清理孤立 tool 消息（移除无配对 assistant 的 tool 结果、移除有未配对 tool_call_id 的 assistant）
+- B4 截断保护：LLM 响应因 `max_tokens` 截断（`finishReason=length`）时，所有 `tool_call` 不执行并返回错误结果，禁止执行可能含截断参数的写工具
 - 工具消息持久化：`tool_calls` / `tool_call_id` 存入 DB messages 表，跨轮次/跨重启保留完整工具调用上下文；Agent 延迟持久化（所有工具成功后才原子写入 assistant+tool 整组）
 - 多智能体元数据持久化：`agent_meta` 列（JSON）存最终 assistant 消息附带的团队讨论 transcript 快照，仅供前端历史回放重建讨论时间线，不进 LLM 上下文；`chat:history` 按「内存消息 ↔ DB 行 index + role 双重校验」zip 挂载
 - 孤儿消息防御：Agent 中断/失败时 `trimOrphanToolMessages` 从末尾回溯清理未配对的 tool 消息
-- 系统 Prompt 动态注入：当前日期 `{{CURRENT_DATE}}`、权限模式提示、项目设计约束（`buildConstraintsContext`）、附件文档（每个≤3000 字）、当前打开文档（≤2500 字）、上一轮工具结果（排除已更新文档的过时结果，排除 B4 截断未执行的工具结果）、Skills 内容（B1 自适应：挂接 skills 总正文 ≤4000 字直接注入 XML 标签隔离正文；>4000 字只注入目录，Agent 用 use_skill 工具读取）、**用户记忆与项目背景（`buildMemoryContext`，三层优先级召回，总字数 ≤1500，标注"参考背景，非硬约束"）**
+- 低频注入（稳定 system）：项目设计约束（`buildConstraintsContext`）、KeySettings 硬约束（排除当前/附件文档防自引用）、**用户记忆与项目背景（`buildMemoryContext`，三层优先级召回，总字数 ≤1500，标注"参考背景，非硬约束"；排序末位 id 决胜保顺序跨请求稳定）**、Skills 内容（B1 自适应：挂接 skills 总正文 ≤4000 字直接注入 XML 标签隔离正文；>4000 字只注入目录，Agent 用 use_skill 工具读取）、可派发专家花名册
 
 ### 斜杠命令
 `/gdd [mini|standard] [描述]` · `/roundtable [议题]`（打开专家圆桌配置面板）· `/new` · `/clear` · `/help` · `/cancel`（引导模式退出）

@@ -9,7 +9,6 @@
  * - 不存在的 skill：返回明确错误
  * - 无 conversationId：返回错误
  * - Ask 模式可用（权限归 READ_ONLY_TOOLS）
- * - chat-context 去重：recentToolResults 含 use_skill 时跳过 system prompt 注入
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {

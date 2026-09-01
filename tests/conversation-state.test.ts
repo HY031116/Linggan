@@ -97,11 +97,6 @@ describe('getOrCreateConvState', () => {
     expect(state.lastUpdatedDocIds).toEqual([]);
   });
 
-  it('新建对话状态 recentToolResults 为空', () => {
-    const state = getOrCreateConvState(uniqueConvId(), 'proj-1', SYSTEM_PROMPT);
-    expect(state.recentToolResults).toEqual([]);
-  });
-
   it('新建对话状态 messages 包含 system prompt', () => {
     const state = getOrCreateConvState(uniqueConvId(), 'proj-1', SYSTEM_PROMPT);
     expect(state.messages).toHaveLength(1);

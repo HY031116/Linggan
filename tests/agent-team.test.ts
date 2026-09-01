@@ -1534,7 +1534,6 @@ describe('run_roundtable — 引导轮集成', () => {
         },
       ) => {
         const sys = String(messages[0]?.content ?? '');
-        const user = String(messages[1]?.content ?? '');
         if (!sys.includes('PERSONA_MARKER[expert-alpha]')) {
           return { content: '贝塔报告', finishReason: 'stop' };
         }

@@ -596,7 +596,6 @@ const cases: Case[] = [
             abortController: null,
             lastCreatedDocId: null,
             lastUpdatedDocIds: [],
-            recentToolResults: [],
           },
           project.id,
           undefined,

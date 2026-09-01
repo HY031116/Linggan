@@ -36,7 +36,6 @@ const makeConv = (overrides: Partial<ConversationState> = {}): ConversationState
   abortController: null,
   lastCreatedDocId: null,
   lastUpdatedDocIds: [],
-  recentToolResults: [],
   activeSkillIds: [],
   ...overrides,
 });

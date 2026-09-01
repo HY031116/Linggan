@@ -645,7 +645,7 @@ abort当前对话的AbortController，停止LLM生成和工具执行。
 
 ### 6.4 chat:clear — 清空当前对话
 
-清空对话消息（不删除对话本身），同时清空recentToolResults缓存。
+清空对话消息（不删除对话本身），保留对话本身的配置（权限模式、技能挂接）。
 
 **请求参数**：
 ```typescript

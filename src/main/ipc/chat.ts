@@ -233,8 +233,6 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       addMessage(conv, 'assistant', finalContent);
     }
 
-    conv.recentToolResults = result.toolResults || [];
-
     if (createdDocIds.length > 0) {
       conv.lastCreatedDocId = createdDocIds[createdDocIds.length - 1];
       for (const docId of createdDocIds) {
@@ -577,7 +575,6 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
       conv.attachedDocIds = [];
       conv.lastCreatedDocId = null;
       conv.lastUpdatedDocIds = [];
-      conv.recentToolResults = [];
       return { success: true, data: { cleared: true, conversationId: conv.conversationId } };
     } catch (error) {
       logger.error({ error, projectId: pid }, '清空对话失败');

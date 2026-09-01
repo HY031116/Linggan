@@ -369,11 +369,6 @@ describe('runAgentStream — ReAct thought 流式回调', () => {
 
     // LLM 应看到错误结果后重试，最终正常回答
     expect(result.content).toBe('重试后的最终回答');
-
-    // I4 修复验证：toolResults 应标记 truncatedByMaxTokens，让 chat-context.ts 下轮过滤掉
-    expect(result.toolResults.length).toBeGreaterThan(0);
-    const truncatedEntry = result.toolResults[0];
-    expect(truncatedEntry.truncatedByMaxTokens).toBe(true);
   });
 
   it('T7: finishReason === "length" 但无 tool_calls 时走正常回答路径', async () => {

@@ -77,7 +77,6 @@ export interface AgentStreamResult {
   iterations: number;
   usedTools: string[];
   finishReason: FinishReason;
-  toolResults: Array<{ toolName: string; docId?: string; content: string }>;
   /** 累计 token 统计（跨所有 LLM 调用），流式场景为估算值 */
   tokenUsage: {
     promptTokens: number;
@@ -189,7 +188,6 @@ export const runAgentStream = async (
   let iterations = 0;
   let totalToolCalls = 0;
   const usedTools: string[] = [];
-  const toolResults: Array<{ toolName: string; docId?: string; content: string }> = [];
   let finalContent = '';
   let finalFinishReason: FinishReason = null;
 
@@ -261,7 +259,6 @@ export const runAgentStream = async (
         toolCalls: 0,
         iterations: 0,
         usedTools: [],
-        toolResults: [],
         finishReason: finalFinishReason,
         tokenUsage: {
           promptTokens: totalPromptTokens,
@@ -316,31 +313,10 @@ export const runAgentStream = async (
         toolData,
       });
 
-      let resultDocId: string | undefined =
-        result.documentId || (toolData.documentId as string | undefined);
-      if (!resultDocId && WRITE_TOOL_NAMES.has(tcName)) {
-        const extracted = extractDocRefFromResult(result.content);
-        if (extracted.docId) resultDocId = extracted.docId;
-      }
-
-      const MAX_TOOL_RESULT_CACHE = 8000;
-      let cachedContent = result.content;
-      if (cachedContent.length > MAX_TOOL_RESULT_CACHE) {
-        cachedContent =
-          cachedContent.substring(0, MAX_TOOL_RESULT_CACHE) +
-          `\n\n...（工具返回内容过长，已截断至${MAX_TOOL_RESULT_CACHE}字，如需更多请再次调用工具）`;
-      }
-
       return {
         tcId,
         name: tcName,
         content: result.content,
-        cachedEntry: {
-          toolName: tcName,
-          docId: resultDocId,
-          skillId: result.activatedSkillId,
-          content: cachedContent,
-        },
         toolData,
       };
     };
@@ -492,13 +468,6 @@ export const runAgentStream = async (
           tcId: def.id,
           name: def.name,
           content: errorContent,
-          cachedEntry: {
-            toolName: def.name,
-            docId: argsDocId, // 保留 docId 以便前端和上下文识别
-            content: errorContent,
-            // 标记为截断未执行，让 chat-context.ts 过滤掉不注入下轮上下文
-            truncatedByMaxTokens: true,
-          },
           toolData,
         };
       });
@@ -512,7 +481,6 @@ export const runAgentStream = async (
         };
         agentMessages.push(toolMsg);
         onPersistMessage?.(toolMsg);
-        toolResults.push(r.cachedEntry);
       }
       // 继续 ReAct 循环，让 LLM 看到错误结果后重新发起完整工具调用
       continue;
@@ -559,7 +527,6 @@ export const runAgentStream = async (
       };
       agentMessages.push(toolMsg);
       onPersistMessage?.(toolMsg);
-      toolResults.push(r.cachedEntry);
     }
   }
 
@@ -603,7 +570,6 @@ export const runAgentStream = async (
     iterations,
     usedTools,
     finishReason: finalFinishReason,
-    toolResults,
     tokenUsage: {
       promptTokens: totalPromptTokens,
       completionTokens: totalCompletionTokens,

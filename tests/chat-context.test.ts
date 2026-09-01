@@ -47,7 +47,6 @@ const makeConv = (overrides: Partial<ConversationState> = {}): ConversationState
   abortController: null,
   lastCreatedDocId: null,
   lastUpdatedDocIds: [],
-  recentToolResults: [],
   activeSkillIds: [],
   ...overrides,
 });
@@ -205,28 +204,38 @@ describe('buildContextMessages — 当前文档注入（易变尾块承载）', 
 describe('buildContextMessages — 工具结果不再注入（前缀缓存改造）', () => {
   // 工具结果已通过 tool 消息持久化在对话历史中；旧实现把上一轮工具结果全文
   // 重复注入 system，每轮内容变化导致前缀缓存零命中，且浪费一倍 token。
-  it('E1: recentToolResults 不注入任何消息', () => {
+  // 类型层面即不允许携带该字段，且构建产物不包含工具结果文本。
+  it('E1: 构建产物不包含工具结果注入标记', () => {
     const conv = makeConv({
-      recentToolResults: [{ toolName: 'get_document', content: 'tool result here' }],
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'tool result here' },
+      ],
     });
     const result = buildContextMessages(conv, 'proj_test', undefined);
     for (const msg of result) {
-      expect(msg.content).not.toContain('tool result here');
+      expect(msg.content).not.toContain('你已经通过工具获取了以下信息');
+      expect(msg.content).not.toContain('--- [get_document结果');
     }
   });
 
-  it('E2: 已更新文档的旧工具结果同样不出现（过滤逻辑随注入一并移除）', () => {
+  it('E2: 历史中的工具结果文本原样保留（由 tool 消息承载，无需二次注入）', () => {
     const conv = makeConv({
-      recentToolResults: [
-        { toolName: 'get_document', docId: 'updated_doc', content: 'stale result' },
-        { toolName: 'get_document', docId: 'fresh_doc', content: 'fresh result' },
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'question' },
+        { role: 'assistant', content: null, tool_calls: [makeToolCall('tc1')] },
+        { role: 'tool', content: 'stale result', tool_call_id: 'tc1' },
       ],
-      lastUpdatedDocIds: ['updated_doc'],
     });
-    const result = buildContextMessages(conv, 'proj_test', undefined);
+    const result = buildContextMessages(conv, null, undefined);
+    // tool 消息本身在历史中，LLM 可直接引用
+    expect(result.some((m) => m.role === 'tool' && m.content === 'stale result')).toBe(true);
+    // 但不再有注入标记包装
     for (const msg of result) {
-      expect(msg.content).not.toContain('stale result');
-      expect(msg.content).not.toContain('fresh result');
+      if (msg.content) {
+        expect(msg.content).not.toContain('--- [get_document结果');
+      }
     }
   });
 });
@@ -479,7 +488,6 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
     const conv = makeConv({
       activeSkillIds: ['roguelike'],
-      recentToolResults: [],
     });
 
     const result = buildContextMessages(conv, 'proj_test', undefined);
@@ -506,7 +514,6 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
     const conv = makeConv({
       activeSkillIds: ['s1', 's2', 's3', 's4', 's5'],
-      recentToolResults: [],
     });
 
     const result = buildContextMessages(conv, 'proj_test', undefined);
@@ -534,7 +541,6 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
     const conv = makeConv({
       activeSkillIds: ['s1', 's2', 's3', 's4', 's5'], // s1-s5 已挂接，s6 未挂接
-      recentToolResults: [],
     });
 
     const result = buildContextMessages(conv, 'proj_test', undefined);
@@ -555,7 +561,6 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
     const conv = makeConv({
       activeSkillIds: ['active1'], // 只挂接 active1
-      recentToolResults: [],
     });
 
     const result = buildContextMessages(conv, 'proj_test', undefined);
@@ -574,7 +579,7 @@ describe('buildContextMessages — Skills 自适应注入', () => {
       recommendable: [makeSkill('rec1', '推荐技能', 'B'.repeat(1000))],
     });
 
-    const conv = makeConv({ activeSkillIds: [], recentToolResults: [] });
+    const conv = makeConv({ activeSkillIds: [] });
     const result = buildContextMessages(conv, 'proj_test', undefined);
 
     // 无挂接 skills 时 activeSkills.length === 0，走懒加载分支
@@ -588,7 +593,7 @@ describe('buildContextMessages — Skills 自适应注入', () => {
     // 补充：挂接组与可推荐组均为空时不进入任何分支
     mockResolveSkillContext.mockReturnValue({ active: [], recommendable: [] });
 
-    const conv = makeConv({ activeSkillIds: [], recentToolResults: [] });
+    const conv = makeConv({ activeSkillIds: [] });
     const result = buildContextMessages(conv, 'proj_test', undefined);
 
     expect(result[0].content).not.toContain('可用技能目录');
@@ -609,7 +614,6 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
     const conv = makeConv({
       activeSkillIds: ['s1', 's2', 's3', 's4'],
-      recentToolResults: [],
     });
 
     const result = buildContextMessages(conv, 'proj_test', undefined);
@@ -634,7 +638,6 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
     const conv = makeConv({
       activeSkillIds: ['s1', 's2', 's3', 's4', 's5'],
-      recentToolResults: [],
     });
 
     const result = buildContextMessages(conv, 'proj_test', undefined);
@@ -656,7 +659,6 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
     const conv = makeConv({
       activeSkillIds: ['long1'],
-      recentToolResults: [],
     });
 
     const result = buildContextMessages(conv, 'proj_test', undefined);
@@ -679,7 +681,6 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
     const conv = makeConv({
       activeSkillIds: ['external'],
-      recentToolResults: [],
     });
 
     const result = buildContextMessages(conv, 'proj_test', undefined);
