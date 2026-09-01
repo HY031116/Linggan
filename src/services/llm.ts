@@ -59,6 +59,11 @@ export interface LLMResponse {
     prompt_tokens: number;
     completion_tokens: number;
     total_tokens: number;
+    /** DeepSeek 系：前缀缓存命中/未命中的输入 token 数 */
+    prompt_cache_hit_tokens?: number;
+    prompt_cache_miss_tokens?: number;
+    /** OpenAI 系：缓存命中明细 */
+    prompt_tokens_details?: { cached_tokens?: number };
   };
 }
 
@@ -84,6 +89,21 @@ export interface LLMOptions {
 }
 
 export type FinishReason = 'stop' | 'length' | 'content_filter' | 'tool_calls' | null;
+
+/**
+ * 记录服务商自动前缀缓存的命中情况（供应商中立，仅读取可选字段）：
+ * - DeepSeek 系返回 usage.prompt_cache_hit_tokens / prompt_cache_miss_tokens
+ * - OpenAI 系返回 usage.prompt_tokens_details.cached_tokens
+ * 未返回相关字段的供应商静默跳过。用于量化上下文前缀缓存改造的收益。
+ */
+const logPromptCacheHit = (model: string, usage: LLMResponse['usage'] | null): void => {
+  if (!usage) return;
+  const hit = usage.prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens;
+  if (hit === undefined) return;
+  const prompt = usage.prompt_tokens ?? 0;
+  const hitRatio = prompt > 0 ? `${Math.round((hit / prompt) * 100)}%` : 'n/a';
+  logger.info({ model, promptTokens: prompt, cacheHitTokens: hit, hitRatio }, 'LLM 前缀缓存命中');
+};
 
 export interface StreamResult {
   content: string;
@@ -206,6 +226,8 @@ export class LLMProvider {
           '大模型 API 调用成功',
         );
 
+        logPromptCacheHit(model, data.usage as LLMResponse['usage']);
+
         return {
           content,
           tool_calls,
@@ -309,6 +331,8 @@ export class LLMProvider {
         let sseBuffer = '';
         let fullContent = '';
         let finishReason: FinishReason = null;
+        // 部分供应商在 SSE 末尾 chunk 携带 usage（用于前缀缓存命中率观测）
+        let streamUsage: LLMResponse['usage'] | null = null;
         const toolCallDeltas: Map<
           number,
           { id?: string; name?: string; arguments: string; started: boolean; ready: boolean }
@@ -386,6 +410,9 @@ export class LLMProvider {
             }
             if (choice.finish_reason) {
               finishReason = choice.finish_reason as FinishReason;
+            }
+            if (parsed.usage) {
+              streamUsage = parsed.usage as LLMResponse['usage'];
             }
           } catch {
             // ignore parse errors on individual SSE lines
@@ -491,6 +518,7 @@ export class LLMProvider {
 
         const result: StreamResult = { content: finalContent, finishReason };
         if (tool_calls.length > 0) result.tool_calls = tool_calls;
+        logPromptCacheHit(model, streamUsage);
         return result;
       } catch (error) {
         lastError = error as Error;

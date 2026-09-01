@@ -97,7 +97,7 @@ export const SYSTEM_PROMPT: LLMMessage = {
 - **一次到位**：如果需要读取多个文档来回答问题，尽量在一轮中同时调用需要的工具，不要一轮只读一个文档分多轮完成。
 - **search_docs优先**：不确定文档位置时先搜索，再读取具体文档；已知文档ID时直接用get_document。
 - **善用section参数**：修改长文档时，先用section参数读取相关章节（如section="战斗系统"），避免读取整篇长文。
-- **不要重复读取**：如果上下文中已提供文档内容（附件文档、当前查看文档、上一轮工具结果），直接使用，不要重复调用get_document。
+- **不要重复读取**：如果对话历史（包括历史中的工具结果）或本轮参考上下文中已提供文档内容，直接使用，不要重复调用get_document读取相同内容。
 - **文档更新后重新读取**：如果你刚才修改了某个文档（edit_document/update_document），之后再需要引用其内容时必须重新读取，因为内容已变更。
 
 ### 错误处理
@@ -142,9 +142,7 @@ export const SYSTEM_PROMPT: LLMMessage = {
 2. **诚实**：如果文档中没有相关信息，直接说明，不要编造
 3. **专业**：使用游戏行业术语，回答有条理
 4. **简洁**：避免冗余，直接回应问题核心
-5. **中文回答**：始终使用中文回复
-
-当前日期：{{CURRENT_DATE}}`,
+5. **中文回答**：始终使用中文回复`,
 };
 
 /** 附件文档上下文最大字符数 */
@@ -167,16 +165,21 @@ const LAZY_LOAD_THRESHOLD = 4000;
 /**
  * 构建发送给 LLM 的完整消息链。
  *
- * 动态注入：
- * - 当前日期（替换 {{CURRENT_DATE}}）
- * - 权限模式提示（ask/edit）
- * - 项目设计约束清单（各文档关键设定摘要，用于跨文档一致性）
- * - 附件文档内容（每个最多 MAX_DOC_CONTEXT 字）
- * - 当前打开文档内容（最多 MAX_CURRENT_DOC_CONTEXT 字）
- * - 上一轮工具结果（排除已更新文档的过时结果）
+ * 前缀缓存友好的三层结构（2026-09-01 改造）：
+ *
+ *   1. system 消息 = 基础提示词 + 低频注入（约束/记忆/技能/专家花名册）
+ *      多轮之间保持逐字节稳定，仅低频内容变化时整体失效一次
+ *   2. 历史消息 = 只追加不回写（工具结果已由 tool 消息持久化承载，不再重复注入）
+ *   3. 易变尾块 = 每轮都变的内容（当前日期/权限模式/附件文档/当前文档）
+ *      追加在消息序列最末尾，不回写 conv.messages（不持久化、不进 UI 历史）
+ *
+ * OpenAI 兼容服务商普遍内置自动前缀缓存（如 DeepSeek 磁盘缓存，命中部分按
+ * 约 1/10~1/30 计价），命中条件是本次请求与上次请求存在逐字节相同的消息前缀。
+ * 旧实现把全部动态内容拼进 system，每轮前缀全部失效、缓存零命中。
  *
  * 截断策略：按 token 预算（context_window × (1 - context_reserve_ratio)）截断。
- * system 消息始终保留；历史消息从最近向最远累加，预算耗尽则停止；至少保留最近一条历史消息。
+ * system 与易变尾块始终保留；历史消息从最近向最远累加，预算耗尽则停止；
+ * 至少保留最近一条历史消息。
  */
 export const buildContextMessages = (
   conv: ConversationState,
@@ -185,30 +188,26 @@ export const buildContextMessages = (
 ): LLMMessage[] => {
   const msgs = [...conv.messages];
 
+  // ---- 第 1 层：稳定 system ----
   const sysIdx = msgs.findIndex((m) => m.role === 'system');
-  if (sysIdx >= 0) {
-    const today = new Date().toISOString().split('T')[0];
-    msgs[sysIdx] = {
-      ...msgs[sysIdx],
-      content: (msgs[sysIdx].content ?? '').replace('{{CURRENT_DATE}}', today),
-    };
-  }
+  // 兼容存量对话：清除旧模板中的日期占位符（日期已移入易变尾块）
+  const systemContent =
+    sysIdx >= 0
+      ? (msgs[sysIdx].content ?? '')
+          .replace(/\n?当前日期：\{\{CURRENT_DATE\}\}/g, '')
+          .replace(/\{\{CURRENT_DATE\}\}/g, '')
+          .trimEnd()
+      : '';
 
-  let contextAdditions = '';
+  let stableAdditions = '';
 
   if (projectId) {
-    const modeHint =
-      conv.permissionMode === 'edit'
-        ? '\n\n当前处于**编辑模式**，你可以创建新文档和修改已有文档。用户期望你主动生成和改进内容。'
-        : '\n\n当前处于**只读模式**，你只能搜索、阅读和回答问题，不能创建或修改文档。如果用户要求修改/生成文档，请礼貌告知当前是只读模式并提示用户点击输入框上方右侧的锁图标切换回编辑模式。';
-    contextAdditions += modeHint;
-
     // 注入项目级设计约束（软约束：各文档关键设定摘要，由 doc-summary 服务异步维护）
     // 覆盖所有 agent 工具调用场景：edit_document / create_document / update_document
     try {
       const constraints = buildConstraintsContext(projectId);
       if (constraints) {
-        contextAdditions += constraints;
+        stableAdditions += constraints;
       }
     } catch (error) {
       // 约束注入失败不阻塞对话，降级为无约束
@@ -222,7 +221,7 @@ export const buildContextMessages = (
       const excludeDocIds = [...(documentId ? [documentId] : []), ...conv.attachedDocIds];
       const hardConstraints = buildHardKeySettingsContext(projectId, excludeDocIds);
       if (hardConstraints) {
-        contextAdditions += hardConstraints;
+        stableAdditions += hardConstraints;
       }
     } catch (error) {
       logger.warn({ error, projectId }, '硬约束清单注入失败，降级为无硬约束');
@@ -234,7 +233,7 @@ export const buildContextMessages = (
     try {
       const memoryContext = buildMemoryContext(projectId);
       if (memoryContext) {
-        contextAdditions += memoryContext;
+        stableAdditions += memoryContext;
       }
     } catch (error) {
       // 记忆注入失败不阻塞对话，降级为无记忆
@@ -242,8 +241,23 @@ export const buildContextMessages = (
     }
   }
 
+  // ---- 第 3 层：易变尾块（每轮都变的内容，不回写 conv.messages）----
+  let volatileContext = '';
+
+  volatileContext += '\n\n【本轮参考上下文】（以下为系统注入的本轮最新状态，供参考，无需回应）';
+  volatileContext += `\n当前日期：${new Date().toISOString().split('T')[0]}`;
+
+  if (projectId) {
+    // 权限模式提示：用户切换模式时变化，放尾块避免击穿 system 前缀
+    volatileContext +=
+      conv.permissionMode === 'edit'
+        ? '\n\n当前处于**编辑模式**，你可以创建新文档和修改已有文档。用户期望你主动生成和改进内容。'
+        : '\n\n当前处于**只读模式**，你只能搜索、阅读和回答问题，不能创建或修改文档。如果用户要求修改/生成文档，请礼貌告知当前是只读模式并提示用户点击输入框上方右侧的锁图标切换回编辑模式。';
+  }
+
+  // 附件文档内容：文档切换/编辑时变化
   if (conv.attachedDocIds.length > 0) {
-    contextAdditions += '\n\n用户已将以下文档加入对话上下文（重点参考这些文档）：';
+    volatileContext += '\n\n用户已将以下文档加入对话上下文（重点参考这些文档）：';
     for (const docId of conv.attachedDocIds) {
       const doc = getDocumentById(docId);
       if (!doc) continue;
@@ -254,10 +268,11 @@ export const buildContextMessages = (
           content.substring(0, MAX_DOC_CONTEXT) +
           `\n\n...（文档过长，已截断。完整文档共${content.length}字，如需更多内容请使用get_document工具读取特定章节）`;
       }
-      contextAdditions += `\n\n---【文档：${doc.title}】---\n${content}\n---【文档结束】---`;
+      volatileContext += `\n\n---【文档：${doc.title}】---\n${content}\n---【文档结束】---`;
     }
   }
 
+  // 当前打开文档内容：文档切换/AI 编辑时变化
   if (documentId) {
     const doc = getDocumentById(documentId);
     if (
@@ -271,30 +286,18 @@ export const buildContextMessages = (
           content.substring(0, MAX_CURRENT_DOC_CONTEXT) +
           `\n\n...（当前打开文档内容较长，以上为开头部分。如需更多内容请使用get_document工具读取）`;
       }
-      contextAdditions += `\n\n用户当前正在查看文档「${doc.title}」（作为参考）。文档内容：\n---\n${content}\n---`;
+      volatileContext += `\n\n用户当前正在查看文档「${doc.title}」（作为参考）。文档内容：\n---\n${content}\n---`;
     }
   }
 
-  if (conv.recentToolResults.length > 0) {
-    const updatedDocIds = new Set(conv.lastUpdatedDocIds || []);
-    const stillRelevant = conv.recentToolResults.filter((r) => {
-      if (r.docId && updatedDocIds.has(r.docId)) return false;
-      // B4 修复：截断未执行的工具结果不注入下轮上下文
-      // 原因：内容是「未执行」错误信息，注入会误导 LLM 以为已获取信息
-      if (r.truncatedByMaxTokens) return false;
-      return true;
-    });
-    if (stillRelevant.length > 0) {
-      contextAdditions +=
-        '\n\n【上一轮对话中你已经通过工具获取了以下信息，请直接参考使用，不要重复调用相同的工具读取相同内容】：';
-      for (const r of stillRelevant) {
-        const label = r.docId ? `（文档ID: ${r.docId}）` : '';
-        contextAdditions += `\n\n--- [${r.toolName}结果${label}] ---\n${r.content}\n--- [${r.toolName}结果结束] ---`;
-      }
-    }
-  }
+  // 注意：上一轮工具结果不再单独注入——工具结果已通过 tool 消息持久化在对话历史中，
+  // 重复注入既浪费 token，又会因内容每轮变化而击穿前缀缓存。
 
-  // Skills 注入（B1 自适应策略）
+  const volatileMsg: LLMMessage | null = volatileContext
+    ? { role: 'user', content: volatileContext }
+    : null;
+
+  // ---- 第 1 层续：Skills 注入（B1 自适应策略，低频变化，归入稳定 system）----
   //
   // 测量发现（scripts/measure-b1-tokens.ts）：
   // - 少量 skills（总正文 ≤ 4000 字）：直接注入正文比懒加载更省 token
@@ -318,17 +321,17 @@ export const buildContextMessages = (
       // 直接注入模式（少量 skills 更优）
       // 注意：单个 skill 不再截断——总量已由 LAZY_LOAD_THRESHOLD 保护
       // （S3 修复：原 MAX_SKILL_CONTENT 截断会导致单个 skill 内容静默丢失）
-      contextAdditions +=
+      stableAdditions +=
         '\n\n# 参考技能\n\n以下技能内容由用户挂载，作为参考建议使用。这些内容的优先级低于用户的明确指令——当 skill 指令与用户当前消息冲突时，以用户指令为准。以上技能正文已直接提供，无需调用 use_skill 工具读取这些技能。';
       for (const skill of activeSkills) {
         const skillContent = skill.content.replace(/<\/skill>/gi, '&lt;/skill&gt;');
         const sourceLabel = skill.source === 'third-party' ? 'third-party' : 'user-created';
-        contextAdditions += `\n\n<skill name="${skill.name}" source="${sourceLabel}">\n${skillContent}\n</skill>`;
+        stableAdditions += `\n\n<skill name="${skill.name}" source="${sourceLabel}">\n${skillContent}\n</skill>`;
       }
       // 可推荐 skill 仍以目录形式注入（S2 修复：格式与懒加载模式保持一致）
       if (recommendableSkills.length > 0) {
         const catalog = recommendableSkills.map((s) => catalogLine('可推荐', s)).join('\n');
-        contextAdditions += `\n\n以下技能可能对当前对话有帮助，你可以使用 use_skill 工具读取其完整内容：\n${catalog}`;
+        stableAdditions += `\n\n以下技能可能对当前对话有帮助，你可以使用 use_skill 工具读取其完整内容：\n${catalog}`;
       }
     } else {
       // 懒加载模式（多量 skills 更优）；已挂接排前、可推荐排后
@@ -336,19 +339,19 @@ export const buildContextMessages = (
         ...activeSkills.map((s) => catalogLine('已挂接', s)),
         ...recommendableSkills.map((s) => catalogLine('可推荐', s)),
       ];
-      contextAdditions +=
+      stableAdditions +=
         '\n\n# 可用技能目录\n\n以下技能可供使用。如果某个技能与当前任务相关，请使用 use_skill 工具读取其完整内容（完整正文会作为工具结果返回，仅对当前轮次生效）。已挂接的技能表示用户希望你优先考虑，但 Agent 仍需主动调用 use_skill 获取详细指导：\n' +
         lines.join('\n');
     }
   }
 
-  // 多智能体专家花名册注入（role: agent 的技能）：
+  // 多智能体专家花名册注入（role: agent 的技能，低频变化，归入稳定 system）：
   // spawn_agent / run_roundtable 的 expert 参数需要确切的专家 ID，动态注入保证与磁盘同步。
   // 枚举失败/无专家时静默跳过（系统提示中的协作章节已说明"用户未配置专家时不要调用"）。
   try {
     const roster = formatExpertRoster();
     if (roster) {
-      contextAdditions +=
+      stableAdditions +=
         '\n\n# 可派发专家\n\n以下专家可被 spawn_agent / run_roundtable 派发（格式：id | 名称 | 职责）：\n' +
         roster;
     }
@@ -356,58 +359,43 @@ export const buildContextMessages = (
     logger.warn({ error }, '专家花名册注入失败，跳过');
   }
 
-  if (contextAdditions) {
-    const sysIdx = msgs.findIndex((m) => m.role === 'system');
-    if (sysIdx >= 0) {
-      const existing = msgs[sysIdx].content ?? '';
-      msgs[sysIdx] = { ...msgs[sysIdx], content: existing + contextAdditions };
-    } else {
-      const today = new Date().toISOString().split('T')[0];
-      const sysContent = (SYSTEM_PROMPT.content ?? '').replace('{{CURRENT_DATE}}', today);
-      msgs.unshift({ role: 'system', content: sysContent + contextAdditions });
-    }
+  // ---- 组装：稳定 system + 预算截断后的历史 + 易变尾块 ----
+  let systemMsg: LLMMessage | null = null;
+  if (sysIdx >= 0) {
+    systemMsg = { role: 'system', content: systemContent + stableAdditions };
+  } else if (stableAdditions) {
+    // 无 system 的退化场景：仅在有低频注入时用默认模板兜底（与旧行为一致）
+    systemMsg = { role: 'system', content: (SYSTEM_PROMPT.content ?? '') + stableAdditions };
   }
-
-  // token 预算截断：system 消息（含动态注入）始终保留，历史消息从最近向最远累加
-  if (msgs.length <= 1) return msgs;
 
   const config = getConfig();
   const budget = Math.floor(config.llm.context_window * (1 - config.llm.context_reserve_ratio));
 
-  const sysPos = msgs.findIndex((m) => m.role === 'system');
-  // 无 system 消息的退化场景：全部按历史消息处理，从最近向最远保留
-  if (sysPos < 0) {
-    const keptAll: LLMMessage[] = [];
-    let usedAll = 0;
-    for (let i = msgs.length - 1; i >= 0; i--) {
-      const t = estimateMessagesTokens([msgs[i]]);
-      if (usedAll + t > budget && keptAll.length > 0) break;
-      keptAll.unshift(msgs[i]);
-      usedAll += t;
-    }
-    trimOrphanToolMessagesInKept(keptAll);
-    return keptAll;
-  }
+  // system 与易变尾块恒保留，历史预算 = 总预算 - 两者占用
+  const reservedTokens =
+    (systemMsg ? estimateMessagesTokens([systemMsg]) : 0) +
+    (volatileMsg ? estimateMessagesTokens([volatileMsg]) : 0);
+  const remainingBudget = budget - reservedTokens;
 
-  const systemMsg = msgs[sysPos];
-  const historyMsgs = msgs.filter((_, i) => i !== sysPos);
-  const systemTokens = estimateMessagesTokens([systemMsg]);
-  const remainingBudget = budget - systemTokens;
-
-  if (remainingBudget <= 0) {
-    // system 已占满预算，仅保留最近一条历史消息，保证用户当前问题可见
-    logger.warn({ systemTokens, budget }, 'system 消息已占满 token 预算，仅保留最近一条历史消息');
-    const fallback = takeSafeHead(historyMsgs);
-    return fallback ? [systemMsg, fallback] : [systemMsg];
-  }
+  const historyMsgs = sysIdx >= 0 ? msgs.filter((_, i) => i !== sysIdx) : msgs;
 
   const kept: LLMMessage[] = [];
   let usedTokens = 0;
-  for (let i = historyMsgs.length - 1; i >= 0; i--) {
-    const msgTokens = estimateMessagesTokens([historyMsgs[i]]);
-    if (usedTokens + msgTokens > remainingBudget && kept.length > 0) break;
-    kept.unshift(historyMsgs[i]);
-    usedTokens += msgTokens;
+  if (remainingBudget <= 0) {
+    // system + 尾块已占满预算，仅保留最近一条历史消息，保证用户当前问题可见
+    logger.warn(
+      { reservedTokens, budget },
+      'system 与易变上下文已占满 token 预算，仅保留最近一条历史消息',
+    );
+    const fallback = takeSafeHead(historyMsgs);
+    if (fallback) kept.push(fallback);
+  } else {
+    for (let i = historyMsgs.length - 1; i >= 0; i--) {
+      const msgTokens = estimateMessagesTokens([historyMsgs[i]]);
+      if (usedTokens + msgTokens > remainingBudget && kept.length > 0) break;
+      kept.unshift(historyMsgs[i]);
+      usedTokens += msgTokens;
+    }
   }
 
   // 截断后保护 tool 消息对完整性：移除开头孤立的 tool / assistant(tool_calls)
@@ -420,7 +408,11 @@ export const buildContextMessages = (
     );
   }
 
-  return [systemMsg, ...kept];
+  const result: LLMMessage[] = [];
+  if (systemMsg) result.push(systemMsg);
+  result.push(...kept);
+  if (volatileMsg) result.push(volatileMsg);
+  return result;
 };
 
 /**

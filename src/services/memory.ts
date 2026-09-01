@@ -405,11 +405,13 @@ export const recallMemories = (params: RecallParams): RecallResult => {
 
   const where = `WHERE ${conditions.join(' AND ')}`;
   // 召回排序：importance DESC, last_used_at DESC（最近用的优先）, use_count DESC
+  // 末位 id ASC 决胜：保证同分记忆的顺序跨请求稳定（上下文注入逐字节一致，保前缀缓存）
   const sql = `SELECT * FROM agent_memories ${where}
                ORDER BY importance DESC,
                         (last_used_at IS NULL) ASC,
                         last_used_at DESC,
-                        use_count DESC
+                        use_count DESC,
+                        id ASC
                LIMIT ${limit}`;
 
   const memories = query<AgentMemoryRow>(sql, paramsArr).map(rowToMemory);
@@ -473,12 +475,14 @@ export const buildMemoryContext = (
   const layer3 = projectMemories.filter((m) => m.type === 'lesson');
 
   // 每层排序：importance DESC, last_used_at DESC, use_count DESC
+  // 末位 id 决胜：同分记忆顺序跨请求稳定（注入内容逐字节一致，保前缀缓存命中）
   const sortFn = (a: AgentMemory, b: AgentMemory): number => {
     if (b.importance !== a.importance) return b.importance - a.importance;
     const aLast = a.last_used_at || '';
     const bLast = b.last_used_at || '';
     if (aLast !== bLast) return aLast < bLast ? 1 : -1;
-    return b.use_count - a.use_count;
+    if (b.use_count !== a.use_count) return b.use_count - a.use_count;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   };
   layer1.sort(sortFn);
   layer2.sort(sortFn);

@@ -86,57 +86,73 @@ beforeEach(() => {
 });
 
 describe('buildContextMessages — 基础', () => {
-  it('A1: 无附件无当前文档时原样返回（仅替换日期）', () => {
+  it('A1: 无附件无当前文档时返回稳定 system + 易变尾块', () => {
     const conv = makeConv();
     const result = buildContextMessages(conv, 'proj_test', undefined);
-    expect(result).toHaveLength(1);
+    expect(result).toHaveLength(2);
     expect(result[0].role).toBe('system');
     expect(result[0].content).not.toContain('{{CURRENT_DATE}}');
+    // 易变尾块：追加在消息序列末尾，承载每轮变化的内容
+    expect(result[1].role).toBe('user');
+    expect(result[1].content).toContain('【本轮参考上下文】');
+    expect(result[1].content).toContain('当前日期：');
   });
 
-  it('A2: {{CURRENT_DATE}} 被替换为今天日期', () => {
-    const today = new Date().toISOString().split('T')[0];
+  it('A2: 日期不再进 system，移入易变尾块（存量占位符被清除）', () => {
     const conv = makeConv({ messages: [{ role: 'system', content: 'today: {{CURRENT_DATE}}' }] });
     const result = buildContextMessages(conv, null, undefined);
-    expect(result[0].content).toBe(`today: ${today}`);
+    // 存量占位符被清除且不再替换回 system（保证前缀稳定）
+    expect(result[0].content).toBe('today:');
+    // 日期在尾块中
+    const today = new Date().toISOString().split('T')[0];
+    expect(result[result.length - 1].content).toContain(`当前日期：${today}`);
   });
 
-  it('A3: 不修改原 conv.messages（不可变性）', () => {
+  it('A3: 不修改原 conv.messages（不可变性，尾块不回写）', () => {
     const conv = makeConv();
     const original = conv.messages[0].content;
     buildContextMessages(conv, 'proj_test', undefined);
     expect(conv.messages[0].content).toBe(original);
+    expect(conv.messages).toHaveLength(1);
   });
 });
 
-describe('buildContextMessages — 权限模式提示', () => {
-  it('B1: edit 模式注入编辑模式提示', () => {
+describe('buildContextMessages — 权限模式提示（易变尾块承载）', () => {
+  it('B1: edit 模式提示注入尾块而非 system', () => {
     const conv = makeConv({ permissionMode: 'edit' });
     const result = buildContextMessages(conv, 'proj_test', undefined);
-    expect(result[0].content).toContain('编辑模式');
+    const tail = result[result.length - 1];
+    expect(tail.role).toBe('user');
+    expect(tail.content).toContain('编辑模式');
+    // system 不再承载模式提示（保证前缀稳定）
+    expect(result[0].content).not.toContain('当前处于');
   });
 
-  it('B2: ask 模式注入只读模式提示', () => {
+  it('B2: ask 模式提示注入尾块而非 system', () => {
     const conv = makeConv({ permissionMode: 'ask' });
     const result = buildContextMessages(conv, 'proj_test', undefined);
-    expect(result[0].content).toContain('只读模式');
+    expect(result[result.length - 1].content).toContain('只读模式');
+    expect(result[0].content).not.toContain('当前处于');
   });
 
   it('B3: projectId 为 null 时不注入权限模式提示', () => {
     const conv = makeConv({ permissionMode: 'edit' });
     const result = buildContextMessages(conv, null, undefined);
-    expect(result[0].content).not.toContain('编辑模式');
+    expect(result[result.length - 1].content).not.toContain('编辑模式');
   });
 });
 
-describe('buildContextMessages — 附件文档注入', () => {
-  it('C1: 注入附件文档内容', () => {
+describe('buildContextMessages — 附件文档注入（易变尾块承载）', () => {
+  it('C1: 注入附件文档内容到尾块', () => {
     mockedGetDocumentById.mockReturnValueOnce(makeDoc('doc1'));
     mockedReadDocumentContent.mockReturnValueOnce('doc content');
     const conv = makeConv({ attachedDocIds: ['doc1'] });
     const result = buildContextMessages(conv, 'proj_test', undefined);
-    expect(result[0].content).toContain('doc content');
-    expect(result[0].content).toContain('Doc doc1');
+    const tail = result[result.length - 1].content!;
+    expect(tail).toContain('doc content');
+    expect(tail).toContain('Doc doc1');
+    // system 不再承载附件文档内容
+    expect(result[0].content).not.toContain('doc content');
   });
 
   it('C2: 附件文档内容超过 3000 字时截断', () => {
@@ -144,33 +160,35 @@ describe('buildContextMessages — 附件文档注入', () => {
     mockedReadDocumentContent.mockReturnValueOnce('a'.repeat(3001));
     const conv = makeConv({ attachedDocIds: ['doc1'] });
     const result = buildContextMessages(conv, 'proj_test', undefined);
-    expect(result[0].content).toContain('已截断');
-    expect(result[0].content).toContain('3001');
+    const tail = result[result.length - 1].content!;
+    expect(tail).toContain('已截断');
+    expect(tail).toContain('3001');
   });
 
   it('C3: 附件文档不存在时跳过', () => {
     mockedGetDocumentById.mockReturnValueOnce(null);
     const conv = makeConv({ attachedDocIds: ['nonexistent'] });
     const result = buildContextMessages(conv, 'proj_test', undefined);
-    expect(result[0].content).not.toContain('文档：');
+    expect(result[result.length - 1].content).not.toContain('【文档：');
   });
 
   it('C4: 附件文档 project_id 不匹配时跳过', () => {
     mockedGetDocumentById.mockReturnValueOnce(makeDoc('doc1', 'other_proj'));
     const conv = makeConv({ attachedDocIds: ['doc1'] });
     const result = buildContextMessages(conv, 'proj_test', undefined);
-    expect(result[0].content).not.toContain('Doc doc1');
+    expect(result[result.length - 1].content).not.toContain('Doc doc1');
   });
 });
 
-describe('buildContextMessages — 当前文档注入', () => {
-  it('D1: 注入当前打开文档内容', () => {
+describe('buildContextMessages — 当前文档注入（易变尾块承载）', () => {
+  it('D1: 注入当前打开文档内容到尾块', () => {
     mockedGetDocumentById.mockReturnValueOnce(makeDoc('current'));
     mockedReadDocumentContent.mockReturnValueOnce('current content');
     const conv = makeConv();
     const result = buildContextMessages(conv, 'proj_test', 'current');
-    expect(result[0].content).toContain('current content');
-    expect(result[0].content).toContain('Doc current');
+    const tail = result[result.length - 1].content!;
+    expect(tail).toContain('current content');
+    expect(tail).toContain('Doc current');
   });
 
   it('D2: 当前文档已在 attachedDocIds 中时不重复注入', () => {
@@ -178,21 +196,26 @@ describe('buildContextMessages — 当前文档注入', () => {
     mockedReadDocumentContent.mockReturnValue('shared content');
     const conv = makeConv({ attachedDocIds: ['doc1'] });
     const result = buildContextMessages(conv, 'proj_test', 'doc1');
-    const matches = (result[0].content!.match(/shared content/g) || []).length;
+    const tail = result[result.length - 1].content!;
+    const matches = (tail.match(/shared content/g) || []).length;
     expect(matches).toBe(1);
   });
 });
 
-describe('buildContextMessages — 工具结果缓存', () => {
-  it('E1: 注入上一轮工具结果', () => {
+describe('buildContextMessages — 工具结果不再注入（前缀缓存改造）', () => {
+  // 工具结果已通过 tool 消息持久化在对话历史中；旧实现把上一轮工具结果全文
+  // 重复注入 system，每轮内容变化导致前缀缓存零命中，且浪费一倍 token。
+  it('E1: recentToolResults 不注入任何消息', () => {
     const conv = makeConv({
       recentToolResults: [{ toolName: 'get_document', content: 'tool result here' }],
     });
     const result = buildContextMessages(conv, 'proj_test', undefined);
-    expect(result[0].content).toContain('tool result here');
+    for (const msg of result) {
+      expect(msg.content).not.toContain('tool result here');
+    }
   });
 
-  it('E2: lastUpdatedDocIds 中的工具结果被过滤', () => {
+  it('E2: 已更新文档的旧工具结果同样不出现（过滤逻辑随注入一并移除）', () => {
     const conv = makeConv({
       recentToolResults: [
         { toolName: 'get_document', docId: 'updated_doc', content: 'stale result' },
@@ -201,20 +224,27 @@ describe('buildContextMessages — 工具结果缓存', () => {
       lastUpdatedDocIds: ['updated_doc'],
     });
     const result = buildContextMessages(conv, 'proj_test', undefined);
-    expect(result[0].content).not.toContain('stale result');
-    expect(result[0].content).toContain('fresh result');
+    for (const msg of result) {
+      expect(msg.content).not.toContain('stale result');
+      expect(msg.content).not.toContain('fresh result');
+    }
   });
 });
 
 describe('buildContextMessages — token 预算截断', () => {
-  // 默认 config: window=200, ratio=0.3 → budget=140, system≈8 → 历史预算≈132
-  // fillLong 每条约 30 token，4 条≈120 < 132 全保留，5 条≈150 > 132 截断
+  // 默认 config: window=200, ratio=0.3 → budget=140
+  // system 'sys'≈5 token，易变尾块（projectId=null，仅日期+标签）≈27 token
+  // → 历史预算 ≈ 108；fillLong 每条约 30 token，3 条 90 ≤ 108 全保留，4 条 120 > 108 截断
 
   it('F1: 未超预算时全量保留', () => {
-    const messages: LLMMessage[] = [{ role: 'system', content: 'sys' }, ...fillLong(4)];
+    const messages: LLMMessage[] = [{ role: 'system', content: 'sys' }, ...fillLong(3)];
     const conv = makeConv({ messages });
     const result = buildContextMessages(conv, null, undefined);
-    expect(result).toHaveLength(5); // system + 4
+    // system + 3 条历史 + 易变尾块
+    expect(result).toHaveLength(5);
+    expect(result[0].role).toBe('system');
+    expect(result[result.length - 1].role).toBe('user');
+    expect(result.slice(1, -1)).toHaveLength(3);
   });
 
   it('F2: 超预算时从最远端截断，保留最近的消息', () => {
@@ -222,15 +252,15 @@ describe('buildContextMessages — token 预算截断', () => {
     const conv = makeConv({ messages });
     const result = buildContextMessages(conv, null, undefined);
     expect(result[0].role).toBe('system');
-    // 保留最近 4 条（132/30≈4.4）
+    // 保留最近 3 条（108/30≈3.6）+ system + 尾块
     expect(result).toHaveLength(5);
-    // 验证保留的是最后 4 条
+    // 验证保留的是最后 3 条（尾块前的最后一条 = 历史末条）
     const lastOriginal = messages[messages.length - 1].content;
-    expect(result[result.length - 1].content).toBe(lastOriginal);
+    expect(result[result.length - 2].content).toBe(lastOriginal);
   });
 
   it('F3: 单条历史消息超预算时仍至少保留最近一条', () => {
-    // budget=45, system≈8, remaining≈37；200 字符消息≈54 token > 37
+    // budget=45, system≈5, 尾块≈27, 历史预算≈13；200 字符消息≈54 token > 13
     mockGetConfig.mockReturnValue({
       llm: { context_window: 50, context_reserve_ratio: 0.1 },
     });
@@ -243,9 +273,10 @@ describe('buildContextMessages — token 预算截断', () => {
     const conv = makeConv({ messages });
     const result = buildContextMessages(conv, null, undefined);
     expect(result[0].role).toBe('system');
-    expect(result.length).toBeGreaterThanOrEqual(2);
     // 最近一条（assistant）必须保留
-    expect(result[result.length - 1].content).toBe('reply');
+    expect(result.some((m) => m.content === 'reply')).toBe(true);
+    // 尾块始终在末尾
+    expect(result[result.length - 1].content).toContain('【本轮参考上下文】');
   });
 
   it('F4: system 消息始终保留在首位', () => {
@@ -277,14 +308,14 @@ describe('buildContextMessages — 截断后 tool 消息对完整性保护', () 
   });
 
   it('G2: 截断切断 tool(result) 时，移除开头的孤立 assistant(tool_calls)', () => {
-    // 构造：大量填充 + assistant(tool_calls) + tool(result)
+    // 构造：大量填充 + assistant(tool_calls) + tool(result) + 填充
     // 截断恰好把 assistant 留在窗口开头，tool 被切掉 → 孤立
     const messages: LLMMessage[] = [
       { role: 'system', content: 'sys' },
-      ...fillLong(3), // 3×30=90 token
+      ...fillLong(2), // 2×30=60 token
       { role: 'assistant', content: null, tool_calls: [makeToolCall('tc1')] },
       { role: 'tool', content: 'tool result', tool_call_id: 'tc1' },
-      ...fillLong(3), // 再 90 token，总 180+ > 132
+      ...fillLong(2), // 再 60 token，总 147+ > 历史预算 108
     ];
     const conv = makeConv({ messages });
     const result = buildContextMessages(conv, null, undefined);
@@ -378,22 +409,24 @@ describe('buildContextMessages — system 溢出分支', () => {
     ];
     const conv = makeConv({ messages });
     const result = buildContextMessages(conv, null, undefined);
-    expect(result).toHaveLength(1);
+    expect(result).toHaveLength(2); // system + 易变尾块（历史全为 tool 消息被兜底跳过）
     expect(result[0].role).toBe('system');
+    expect(result[1].content).toContain('【本轮参考上下文】');
   });
 });
 
 describe('buildContextMessages — 无 system 退化分支', () => {
   it('I1: 无 system 时按 token 预算从最近向最远保留', () => {
     // 不注入任何上下文（projectId=null, 无附件, 无当前文档）
-    // conv.messages 中无 system → buildContextMessages 不会自动创建 system
+    // conv.messages 中无 system → 不创建 system 消息，仅尾部追加易变尾块
     const messages: LLMMessage[] = [...fillLong(6)];
     const conv = makeConv({ messages });
     const result = buildContextMessages(conv, null, undefined);
-    // 全部 6 条约 180 token > budget 140 → 截断
-    expect(result.length).toBeLessThan(6);
-    // 保留最近的消息
-    expect(result[result.length - 1].content).toBe(messages[messages.length - 1].content);
+    // 全部 6 条约 180 token > 历史预算（140-27≈113）→ 截断
+    expect(result.length).toBeLessThan(7);
+    // 保留最近的消息（尾块前的最后一条 = 历史末条）
+    expect(result[result.length - 1].content).toContain('【本轮参考上下文】');
+    expect(result[result.length - 2].content).toBe(messages[messages.length - 1].content);
   });
 
   it('I2: 无 system 时截断后不产生孤儿 tool 消息', () => {
@@ -699,5 +732,54 @@ describe('buildContextMessages — 技能解析调用契约', () => {
 
     expect(result[0].content).toContain('参考技能');
     expect(result[0].content).toContain('对话挂接技能的独有正文');
+  });
+});
+
+// ============================================================================
+// 前缀缓存改造（2026-09-01）：易变尾块 + 前缀稳定性不变量
+//
+// OpenAI 兼容服务商普遍内置自动前缀缓存，命中条件是请求消息序列前缀逐字节
+// 相同。核心不变量：多轮之间输入不变时，system 内容逐字节一致；每轮变化的
+// 内容只出现在末尾的易变尾块中。
+// ============================================================================
+
+describe('buildContextMessages — 易变尾块与前缀稳定性', () => {
+  it('K1: 多轮调用输入不变时 system 内容逐字节一致（前缀缓存命中前提）', () => {
+    mockedGetDocumentById.mockReturnValue(makeDoc('doc1'));
+    mockedReadDocumentContent.mockReturnValue('doc content');
+    const conv = makeConv({ attachedDocIds: ['doc1'] });
+
+    const first = buildContextMessages(conv, 'proj_test', undefined);
+    const second = buildContextMessages(conv, 'proj_test', undefined);
+
+    expect(first[0].content).toBe(second[0].content);
+  });
+
+  it('K2: 尾块始终是最后一条消息且为 user 角色', () => {
+    const conv = makeConv();
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+    const tail = result[result.length - 1];
+    expect(tail.role).toBe('user');
+    expect(tail.content).toContain('【本轮参考上下文】');
+  });
+
+  it('K3: 无 system 消息时不创建 system，仅追加尾块', () => {
+    const messages: LLMMessage[] = [{ role: 'user', content: 'question' }];
+    const conv = makeConv({ messages });
+    const result = buildContextMessages(conv, null, undefined);
+    expect(result.some((m) => m.role === 'system')).toBe(false);
+    expect(result[result.length - 1].content).toContain('【本轮参考上下文】');
+  });
+
+  it('K4: 权限模式切换只影响尾块，system 保持逐字节一致', () => {
+    const convEdit = makeConv({ permissionMode: 'edit' });
+    const convAsk = makeConv({ permissionMode: 'ask' });
+
+    const editResult = buildContextMessages(convEdit, 'proj_test', undefined);
+    const askResult = buildContextMessages(convAsk, 'proj_test', undefined);
+
+    expect(editResult[0].content).toBe(askResult[0].content);
+    expect(editResult[editResult.length - 1].content).toContain('编辑模式');
+    expect(askResult[askResult.length - 1].content).toContain('只读模式');
   });
 });
