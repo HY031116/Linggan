@@ -5,6 +5,7 @@ import {
   getProjectById,
   getProjectByName,
   createProject as createProjectService,
+  importProject as importProjectService,
   updateProject as updateProjectService,
   deleteProject as deleteProjectService,
   updateLastOpened,
@@ -120,6 +121,35 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
       return { success: true, data: project };
     } catch (error) {
       logger.error({ error, id }, '更新项目失败');
+      return { success: false, error: toErrorMessage(error) };
+    }
+  });
+
+  ipcMain.handle('project:import', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        docsDir: z.string().min(1),
+        name: z.string().optional(),
+        description: z.string().optional(),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    try {
+      const imported = await importProjectService(
+        result.data.docsDir,
+        result.data.name,
+        result.data.description || '',
+      );
+      if (!imported.ok) {
+        return { success: false, error: imported.error, code: imported.code };
+      }
+      return {
+        success: true,
+        data: { project: imported.project, documentCount: imported.documentCount },
+      };
+    } catch (error) {
+      logger.error({ error }, '导入已有项目失败');
       return { success: false, error: toErrorMessage(error) };
     }
   });

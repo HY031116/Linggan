@@ -865,6 +865,10 @@
         <div class="project-manager-body" id="projectManagerList"></div>
         <div class="modal-actions">
           <button class="btn-secondary" onclick="closeProjectManager()">关闭</button>
+          <button class="btn-secondary" onclick="openImportProjectModal()">
+            <i aria-hidden="true" data-lucide="folder-plus" class="icon-14"></i>
+            添加已有项目
+          </button>
           <button
             class="btn-primary"
             onclick="
@@ -875,6 +879,44 @@
             <i aria-hidden="true" data-lucide="plus" class="icon-14"></i>
             新建项目
           </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      class="modal-overlay"
+      id="importProjectModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="importProjectTitle"
+    >
+      <div class="modal">
+        <button class="modal-close" onclick="closeImportProjectModal()" aria-label="关闭">
+          <i aria-hidden="true" data-lucide="x" class="icon-16"></i>
+        </button>
+        <h3 class="modal-title modal-title--icon" id="importProjectTitle">
+          <i aria-hidden="true" data-lucide="folder-plus" class="icon-18"></i>
+          添加已有项目
+        </h3>
+        <div class="form-group">
+          <label for="importProjectDir">项目文件夹</label>
+          <div class="input-with-button">
+            <input type="text" id="importProjectDir" placeholder="选择包含 Markdown 文档的文件夹" readonly />
+            <button type="button" class="btn-secondary" onclick="pickImportProjectDir()">选择文件夹</button>
+          </div>
+          <div class="form-hint">仅导入文件夹第一层的 Markdown 文档，原文件不会被移动或覆盖。</div>
+        </div>
+        <div class="form-group">
+          <label for="importProjectName">项目名称</label>
+          <input type="text" id="importProjectName" placeholder="默认使用文件夹名称" autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <label for="importProjectDesc">项目描述（可选）</label>
+          <textarea id="importProjectDesc" rows="3" placeholder="简要描述你的游戏项目"></textarea>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-secondary" onclick="closeImportProjectModal()">取消</button>
+          <button class="btn-primary" id="importProjectSubmitBtn" onclick="importExistingProject()">添加项目</button>
         </div>
       </div>
     </div>

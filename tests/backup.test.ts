@@ -12,9 +12,9 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
-import { initDatabase, closeDatabase } from '../src/main/db.js';
+import { initDatabase, closeDatabase, query } from '../src/main/db.js';
 import { setDataPath } from '../src/config/index.js';
-import { createProject } from '../src/main/services/project.js';
+import { createProject, importProject } from '../src/main/services/project.js';
 import {
   createBackup,
   cleanupOldBackups,
@@ -45,6 +45,48 @@ afterEach(async () => {
   stopScheduledBackup();
   await closeDatabase();
   fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+describe('importProject', () => {
+  it('应登记目录中的 Markdown 文档并保留原文件', async () => {
+    const sourceDir = path.join(tmpDir, 'existing-project');
+    fs.mkdirSync(path.join(sourceDir, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(sourceDir, '设计总览.md'), '# 设计总览\n核心玩法', 'utf-8');
+    fs.writeFileSync(path.join(sourceDir, 'notes.MD'), 'English words', 'utf-8');
+    fs.writeFileSync(path.join(sourceDir, 'assets', 'ignored.md'), 'ignore', 'utf-8');
+
+    const result = await importProject(sourceDir, '导入项目', '已有项目');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.documentCount).toBe(2);
+    expect(result.project.docs_dir).toBe(path.resolve(sourceDir));
+    expect(fs.existsSync(path.join(sourceDir, '设计总览.md'))).toBe(true);
+    expect(fs.existsSync(path.join(sourceDir, 'notes.MD'))).toBe(true);
+
+    const rows = query<{ title: string; file_path: string }>(
+      'SELECT title, file_path FROM documents WHERE project_id = ?',
+      [result.project.id],
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.title).sort()).toEqual(['notes', '设计总览']);
+    expect(rows.every((row) => row.file_path.startsWith(path.resolve(sourceDir)))).toBe(true);
+  });
+
+  it('空目录、同名项目和已占用目录应拒绝导入', async () => {
+    const emptyDir = path.join(tmpDir, 'empty');
+    fs.mkdirSync(emptyDir, { recursive: true });
+    expect((await importProject(emptyDir)).code).toBe('NO_DOCUMENTS');
+
+    const sourceDir = path.join(tmpDir, 'duplicate');
+    fs.mkdirSync(sourceDir, { recursive: true });
+    fs.writeFileSync(path.join(sourceDir, 'doc.md'), 'content', 'utf-8');
+    const first = await importProject(sourceDir, '重复测试');
+    expect(first.ok).toBe(true);
+    expect((await importProject(sourceDir, '另一个名字')).code).toBe('DOCS_DIR_IN_USE');
+    expect((await importProject(path.join(tmpDir, 'other'), '重复测试')).code).toBe(
+      'DIR_NOT_READABLE',
+    );
+  });
 });
 
 describe('createBackup', () => {

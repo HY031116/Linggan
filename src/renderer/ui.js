@@ -597,6 +597,66 @@ function closeProjectManager() {
   closeModal('projectManagerModal');
 }
 
+let importingProject = false;
+
+function openImportProjectModal() {
+  closeProjectManager();
+  $('importProjectDir').value = '';
+  $('importProjectName').value = '';
+  $('importProjectDesc').value = '';
+  $('importProjectSubmitBtn').disabled = false;
+  $('importProjectSubmitBtn').textContent = '添加项目';
+  openModal('importProjectModal', 'importProjectDir');
+}
+
+function closeImportProjectModal() {
+  if (importingProject) return;
+  closeModal('importProjectModal');
+}
+
+async function pickImportProjectDir() {
+  const current = $('importProjectDir').value || '';
+  try {
+    const result = await window.api.project.pickDocsDir(current);
+    if (result.success && result.data?.path) $('importProjectDir').value = result.data.path;
+    else if (result.code !== 'CANCELLED') toast('选择项目目录失败：' + (result.error || '请重试'), 'error');
+  } catch (e) {
+    toast('选择项目目录失败：' + e.message, 'error');
+  }
+}
+
+async function importExistingProject() {
+  if (importingProject) return;
+  const docsDir = $('importProjectDir').value.trim();
+  const name = $('importProjectName').value.trim();
+  const description = $('importProjectDesc').value.trim();
+  if (!docsDir) {
+    toast('还没有选择项目目录，请选择包含 Markdown 文档的文件夹。', 'error');
+    return;
+  }
+  importingProject = true;
+  const submit = $('importProjectSubmitBtn');
+  submit.disabled = true;
+  submit.textContent = '添加中…';
+  try {
+    const result = await window.api.project.importExisting(docsDir, name || undefined, description);
+    if (!result.success) {
+      toast('添加项目失败：' + (result.error || '请检查目录后重试'), 'error');
+      return;
+    }
+    closeModal('importProjectModal');
+    toast(`项目已添加，导入 ${result.data?.documentCount || 0} 篇文档`, 'success');
+    await loadProjects();
+    if (result.data?.project?.id) await selectProject(result.data.project.id);
+  } catch (e) {
+    toast('添加项目失败：' + e.message, 'error');
+  } finally {
+    importingProject = false;
+    submit.disabled = false;
+    submit.textContent = '添加项目';
+  }
+}
+
 let editingProjectId = null;
 // 编辑弹窗打开时的表单快照（refreshEditProjectModal 区分“用户已改”与“未改”）
 let editProjectFormSnapshot = { name: '', description: '' };

@@ -46,6 +46,8 @@ contextBridge.exposeInMainWorld('api', {
     get: (id: string) => safeInvoke('project:get', { id }),
     create: (name: string, description?: string, docsDir?: string) =>
       safeInvoke('project:create', { name, description, docsDir }),
+    importExisting: (docsDir: string, name?: string, description?: string) =>
+      safeInvoke('project:import', { docsDir, name, description }),
     update: (id: string, updates: { name?: string; description?: string }) =>
       safeInvoke('project:update', { id, ...updates }),
     delete: (id: string) => safeInvoke('project:delete', { id }),
