@@ -269,6 +269,7 @@
 - **轮数自定义与上限口径（阶段⑥ 收尾）**：圆桌面板轮数可自定义 1-6（`run_roundtable` schema max 6；`simulate_players` 保持 max 3，超 MAX_TEAM_MESSAGES 组合自动压轮）；成本预估按"参会者 ×（计划轮+0.5）"含加时期望；发言上限硬闸覆盖全部路径——专家自动兜底上板满员即拦（返回失败占位），主持人插话满员挤掉最早专家发言（插话保证可见）
 - **会议模板（Phase ④）**：圆桌弹层模板行——内置 4 预设（立项会/系统评审会/试玩复盘会/玩家试玩）+ 用户自定义模板（localStorage `linggan.teamTemplates`，UI 级偏好数据不入 SQLite）；选中即预填（参会者按可用列表取交集）、「▶」按模板一键召开（仍走结构化请求→主 Agent 既有链路）；发送前成本预估确认弹窗（参会者×轮数×1万 tokens/人/轮 粗估）
 - **专家库 UI（Phase ④）**：技能编辑器「作为可派发专家」勾选 + 图标输入（skill:create/update 携带 role/icon 写 frontmatter，update 空串 role=取消身份）；技能面板「图标+专家」徽标（listExperts overlay）+「全部/可派发专家」筛选芯片
+- **UI/UX 设计规范（2026-09-02 固化，详见 docs/MULTI-AGENT.md §5）**：team/roundtable 系禁 10px 字号与 spinner（脉动点/三点动画替代）；取消保留半场讨论（快照挂取消消息 agent_meta，session_end 带 status）；历史纪要可补沉淀（伪面板注册）；面板可折叠（完成自动折叠/回放默认折叠）；插话模式有徽标+可见发送按钮；状态条 role=status
 - **会中插话（Phase ②，用户主持人化）**：圆桌进行中经 `chat:interject` IPC 把用户发言以 moderator 角色写入讨论板（`addModeratorInterjection`，署名「主持人（你）」），下一轮专家简报自动携带并优先回应；插话落在计划最后一轮时编排器自动加时 1 轮（rounds+1 封顶）；前端在圆桌活跃期把输入框切到插话模式（Enter 走插话、发送按钮仍是停止）；插话只入讨论板（随 agent_meta 回放），不进对话消息流
 - **UI 快捷入口**：输入区工具栏「圆桌」按钮（`roundtable.js`，模型切换器旁）弹层配置参会专家（勾选，`skill:listExperts` 实时读盘）/ 轮数（2/3）/ 议题（留空取输入框内容）→ 发送结构化请求由主 Agent 调用 run_roundtable（不走独立编排 IPC，保持单一编排入口 + 复用流式/持久化/汇总链路）；`/roundtable [议题]` 斜杠命令与 /help 文案同步
 
