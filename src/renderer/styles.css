@@ -1580,7 +1580,7 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  max-width: 720px;
+  max-width: 880px;
   margin: 0 auto;
   width: 100%;
 }
@@ -2865,7 +2865,7 @@ textarea {
   pointer-events: none;
 }
 .attachments-bar {
-  max-width: 720px;
+  max-width: 880px;
   margin: 0 auto var(--space-3);
   display: flex;
   align-items: center;
@@ -2947,7 +2947,7 @@ textarea {
 }
 
 .chat-input-wrapper {
-  max-width: 720px;
+  max-width: 880px;
   margin: 0 auto;
   position: relative;
 }
