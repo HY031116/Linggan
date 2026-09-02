@@ -11,6 +11,7 @@
     "copy-prompts": "xcopy /E /I /Y src\\prompts dist\\prompts 2>nul || cp -r src/prompts dist/prompts 2>/dev/null || echo copy prompts done",
     "copy-templates": "xcopy /E /I /Y src\\templates dist\\templates 2>nul || cp -r src/templates dist/templates 2>/dev/null || echo copy templates done",
     "copy-config": "xcopy /I /Y src\\config\\*.yaml dist\\config\\ 2>nul || (mkdir -p dist/config && cp src/config/*.yaml dist/config/) 2>/dev/null || echo copy config yaml done",
+    "copy-builtin-skills": "xcopy /E /I /Y src\\builtin-skills dist\\builtin-skills 2>nul || cp -r src/builtin-skills dist/builtin-skills 2>/dev/null || echo copy builtin skills done",
     "start": "electron .",
     "lint": "eslint src tests --ext .ts",
     "lint:fix": "eslint src tests --ext .ts --fix",
