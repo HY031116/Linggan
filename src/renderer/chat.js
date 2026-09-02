@@ -124,8 +124,25 @@ let docEdits = [];
 // tool_start 时把 toolId 关联到当前 round；responding 时若 thought 非空且无 tools 则提升为最终回答
 let reactRounds = [];
 
+// 专家工具活动 → 状态条中文标签（与 ui.js getToolLabel 同步维护）
+const TOOL_ACTIVITY_LABELS = {
+  search_docs: '检索文档',
+  get_document: '读取文档',
+  list_documents: '查看文档列表',
+  get_current_project: '获取项目信息',
+  check_consistency: '校验一致性',
+  check_terminology: '检查术语',
+  analyze_coverage: '分析覆盖度',
+  recall_memory: '检索记忆',
+  web_search: '联网搜索',
+  fetch_url: '提取网页',
+  post_message: '整理发言',
+};
+
 // 多智能体协作面板（讨论时间线）状态：由 chat:team-update 事件驱动，ui.js 的 syncTeamPanels 渲染。
-// 每个 panel = { sessionId, kind, topic, rounds, currentRound, done, messages: [{ id, agentId, agentName, icon, round, content, pending }] }
+// 每个 panel = { sessionId, kind, topic, rounds, currentRound, done, lastActivityAt, activityText,
+//                messages: [{ id, agentId, agentName, icon, round, content, pending, toolStatus }] }
+// lastActivityAt/activityText 供输入区上方的「圆桌进行中」状态条显示实时活动（不依赖滚动到面板）。
 let teamPanels = [];
 
 
@@ -810,10 +827,19 @@ async function sendMessage(presetText) {
     if (!panel) return;
     if (data.event === 'round_start' || data.event === 'round_end') {
       if (data.currentRound) panel.currentRound = data.currentRound;
+      panel.lastActivityAt = Date.now();
+      panel.activityText = data.event === 'round_start'
+        ? `第 ${data.currentRound || panel.currentRound} 轮开始`
+        : `第 ${data.currentRound || panel.currentRound} 轮结束`;
+      if (data.event === 'round_end' && data.currentRound > panel.rounds) {
+        panel.activityText = `第 ${data.currentRound} 轮（加时/引导）结束`;
+      }
       scheduleRender();
       return;
     }
     if (data.event === 'expert_spawn') {
+      panel.lastActivityAt = Date.now();
+      panel.activityText = `${data.agent?.name || '专家'}思考中`;
       panel.messages.push({
         id: `spawn-${data.sessionId}-${data.agent?.id || 'x'}-${panel.messages.length}`,
         agentId: data.agent?.id || '',
@@ -830,6 +856,11 @@ async function sendMessage(presetText) {
     // 阶段⑤：专家工具调用活动——更新占位卡的活动状态（如"正在读取文档…"），
     // 不改 pending（发言完成仍以 message 事件为准）；找不到占位卡时静默忽略
     if (data.event === 'expert_tool') {
+      panel.lastActivityAt = Date.now();
+      if (data.agent?.name) {
+        const toolLabel = TOOL_ACTIVITY_LABELS[data.message?.content] || '工作中';
+        panel.activityText = `${data.agent.name}·${toolLabel}`;
+      }
       const holder = panel.messages.find(x => x.pending && x.agentId === data.agent?.id);
       if (holder && data.message?.content) {
         holder.toolStatus = data.message.content;
@@ -840,6 +871,9 @@ async function sendMessage(presetText) {
     if (data.event === 'message') {
       const m = data.message;
       if (!m) return;
+      panel.lastActivityAt = Date.now();
+      if (m.role === 'expert') panel.activityText = `${m.agentName}发言完成`;
+      else if (m.role === 'moderator') panel.activityText = '主持人插话已送达';
       const placeholder = panel.messages.find(x => x.pending && x.agentId === m.agentId);
       if (placeholder) {
         placeholder.content = m.content;
@@ -861,12 +895,16 @@ async function sendMessage(presetText) {
     }
     if (data.event === 'minutes_start') {
       panel.minutesPending = true;
+      panel.lastActivityAt = Date.now();
+      panel.activityText = '正在提炼会议纪要';
       scheduleRender();
       return;
     }
     if (data.event === 'minutes') {
       panel.minutesPending = false;
       panel.minutes = data.minutes || null;
+      panel.lastActivityAt = Date.now();
+      panel.activityText = '会议纪要已生成';
       scheduleRender();
     }
   });

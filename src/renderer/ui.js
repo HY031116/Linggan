@@ -1254,7 +1254,7 @@ function buildTeamMessageHtml(m) {
   </div>`;
 }
 
-/** 面板头部（圆桌/试玩/派发标识 + 主题 + 轮次进度；插话加时轮超出计划轮数时单独标注） */
+/** 面板头部（圆桌/试玩/派发标识 + 主题 + 轮次进度 + 进行中活动摘要） */
 function buildTeamPanelHeaderHtml(panel) {
   const kindLabels = { roundtable: '专家圆桌', playtest: '玩家群像试玩', spawn: '专家派发' };
   const kindLabel = kindLabels[panel.kind] || '专家派发';
@@ -1262,14 +1262,20 @@ function buildTeamPanelHeaderHtml(panel) {
   if (panel.rounds > 1 && panel.currentRound) {
     progress =
       panel.currentRound > panel.rounds
-        ? `<span class="team-panel-progress">第 ${panel.currentRound} 轮 · 插话加时</span>`
+        ? `<span class="team-panel-progress">第 ${panel.currentRound} 轮 · 加时</span>`
         : `<span class="team-panel-progress">第 ${panel.currentRound}/${panel.rounds} 轮</span>`;
   }
+  // 进行中：头部尾部显示实时活动（谁在做什么），带 spinner；完成后不显示
+  const live = !panel.done;
+  const activity = live && panel.activityText
+    ? `<span class="team-panel-live"><span class="team-panel-live__dot"></span>${escapeHtml(panel.activityText)}</span>`
+    : '';
   return `<div class="team-panel-header">
     <i aria-hidden="true" data-lucide="users-round" class="icon-14"></i>
     <span class="team-panel-title">${kindLabel}</span>
     <span class="team-panel-topic">${escapeHtml(truncateText(panel.topic, 40))}</span>
     ${progress}
+    ${activity}
   </div>`;
 }
 
@@ -1335,6 +1341,21 @@ function syncTeamPanels(thinking) {
       if (!panelEl) return;
     }
 
+    // 进行中活动摘要（头部尾部 live 节点，随 activityText 变化）
+    const liveEl = panelEl.querySelector('.team-panel-live');
+    if (!panel.done && panel.activityText) {
+      const liveHtml = `<span class="team-panel-live"><span class="team-panel-live__dot"></span>${escapeHtml(panel.activityText)}</span>`;
+      if (liveEl) {
+        if (liveEl.textContent !== panel.activityText) liveEl.outerHTML = liveHtml;
+      } else {
+        panelEl
+          .querySelector('.team-panel-header')
+          .insertAdjacentHTML('beforeend', liveHtml);
+      }
+    } else if (liveEl) {
+      liveEl.remove();
+    }
+
     // 轮次进度
     const progress = panelEl.querySelector('.team-panel-progress');
     const expectProgress = panel.rounds > 1 && panel.currentRound;
@@ -1381,6 +1402,62 @@ function syncTeamPanels(thinking) {
 
     syncTeamMinutes(panelEl, panel, true);
   });
+
+  syncTeamStatusBar();
+}
+
+/**
+ * 「圆桌进行中」常驻状态条（输入区上方，滚动到任何位置都可见）。
+ * 显示最新活动的面板：运行中 spinner + 活动摘要 + 轮次进度 + 停止按钮。
+ * 超过 90s 无任何事件 → 显示"仍在运行（长任务），可点停止"防卡死焦虑。
+ */
+function syncTeamStatusBar() {
+  const bar = $('teamStatusBar');
+  if (!bar) return;
+  const active = teamPanels.filter((p) => !p.done);
+  // 卡顿兜底计时器：有活跃面板时每 5s 重算（90s 无事件 → 状态条切"仍在运行"提示）；
+  // 无活跃面板时停表。事件驱动的刷新照常走 flushRender。
+  if (active.length > 0 && !syncTeamStatusBar._timer) {
+    syncTeamStatusBar._timer = setInterval(() => {
+      if (!teamPanels.some((p) => !p.done)) {
+        clearInterval(syncTeamStatusBar._timer);
+        syncTeamStatusBar._timer = null;
+        return;
+      }
+      syncTeamStatusBar();
+    }, 5000);
+  }
+  if (active.length === 0) {
+    if (bar.style.display !== 'none') bar.style.display = 'none';
+    return;
+  }
+  // 活动面板取最后一个（最新召开的会议）
+  const panel = active[active.length - 1];
+  const idleMs = panel.lastActivityAt ? Date.now() - panel.lastActivityAt : 0;
+  const stalled = idleMs > 90000;
+  const kindLabel = panel.kind === 'playtest' ? '玩家试玩推演' : '专家圆桌';
+  const progress =
+    panel.rounds > 1 && panel.currentRound
+      ? ` · 第 ${panel.currentRound}/${panel.rounds} 轮`
+      : '';
+  const activity = panel.activityText || '运行中';
+  const staleHint = stalled
+    ? ' · 已较长时间无新进展（长任务正常，可点停止终止）'
+    : '';
+  const html = `<div class="team-status-bar__inner${stalled ? ' team-status-bar__inner--stalled' : ''}">
+    <span class="team-status-bar__spinner"></span>
+    <span class="team-status-bar__kind">${kindLabel}进行中</span>
+    <span class="team-status-bar__activity">${escapeHtml(activity)}${progress}${staleHint}</span>
+    <button type="button" class="team-status-bar__stop" onclick="cancelGeneration()" title="停止生成">
+      <i aria-hidden="true" data-lucide="square" class="icon-12"></i>停止
+    </button>
+  </div>`;
+  if (bar.dataset.sig !== `${panel.sessionId}:${activity}:${stalled}`) {
+    bar.innerHTML = html;
+    bar.dataset.sig = `${panel.sessionId}:${activity}:${stalled}`;
+    lucide.createIcons();
+  }
+  bar.style.display = '';
 }
 
 /**

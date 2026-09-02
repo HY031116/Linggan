@@ -783,6 +783,74 @@ textarea {
   line-height: 1.5;
 }
 
+/* ===== Team Status Bar（圆桌进行中常驻状态条，输入区上方）===== */
+.team-status-bar {
+  flex-shrink: 0;
+  padding: 0 var(--space-5);
+}
+.team-status-bar__inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  background: var(--color-thought-bg);
+  border: 1px solid var(--color-thought-border);
+  border-left: 2px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  animation: msgFadeIn 0.2s ease-out;
+}
+.team-status-bar__inner--stalled {
+  border-left-color: #c9862f;
+}
+.team-status-bar__spinner {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--color-thought-border);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+.team-status-bar__kind {
+  color: var(--color-accent);
+  font-weight: var(--font-semibold, 600);
+  flex-shrink: 0;
+}
+.team-status-bar__activity {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-status-bar__stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 2px var(--space-2);
+  flex-shrink: 0;
+  font-size: 10px;
+  font-family: var(--font-body);
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background 0.15s ease-out, color 0.15s ease-out, border 0.15s ease-out;
+}
+.team-status-bar__stop:hover {
+  color: var(--color-on-error);
+  background: var(--color-error-hover);
+  border-color: var(--color-error-hover);
+}
+.team-status-bar__stop .icon-12 {
+  width: 10px;
+  height: 10px;
+}
+/* ===== End Team Status Bar ===== */
+
 /* ===== Roundtable Panel（专家圆桌快捷入口，多智能体协作 UI 入口）===== */
 .roundtable-switcher {
   position: relative;
@@ -2046,6 +2114,32 @@ textarea {
   margin-left: auto;
   color: var(--color-text-tertiary);
   font-size: 10px;
+}
+/* 进行中活动摘要（头部尾部：脉动圆点 + 当前活动文本） */
+.team-panel-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--color-accent);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.team-panel-progress + .team-panel-live {
+  margin-left: var(--space-2);
+}
+.team-panel-live__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  animation: teamPulse 1.6s ease-in-out infinite;
+}
+@keyframes teamPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.75); }
 }
 .team-panel-body {
   display: flex;
