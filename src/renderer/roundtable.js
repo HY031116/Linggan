@@ -336,8 +336,8 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
   panel.innerHTML = `
     <div class="roundtable-header">
       <div class="roundtable-mode-toggle">
-        <button type="button" class="roundtable-mode-btn${!isPlaytest ? ' selected' : ''}" data-mode="expert">专家圆桌</button>
-        <button type="button" class="roundtable-mode-btn${isPlaytest ? ' selected' : ''}" data-mode="playtest">玩家试玩</button>
+        <button type="button" class="roundtable-mode-btn${!isPlaytest ? ' selected' : ''}" data-mode="expert" aria-pressed="${!isPlaytest}">专家圆桌</button>
+        <button type="button" class="roundtable-mode-btn${isPlaytest ? ' selected' : ''}" data-mode="playtest" aria-pressed="${isPlaytest}">玩家试玩</button>
       </div>
       <span class="roundtable-header-hint">多轮互相讨论 · 消耗较高</span>
     </div>
@@ -346,8 +346,8 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
     <div class="roundtable-experts">${expertRows}</div>
     <div class="roundtable-rounds">
       <span class="roundtable-rounds-label">轮数</span>
-      <button type="button" class="roundtable-round-btn${roundtableState.rounds === 2 ? ' selected' : ''}" data-rounds="2">2 轮</button>
-      <button type="button" class="roundtable-round-btn${roundtableState.rounds === 3 ? ' selected' : ''}" data-rounds="3">3 轮</button>
+      <button type="button" class="roundtable-round-btn${roundtableState.rounds === 2 ? ' selected' : ''}" data-rounds="2" aria-pressed="${roundtableState.rounds === 2}">2 轮</button>
+      <button type="button" class="roundtable-round-btn${roundtableState.rounds === 3 ? ' selected' : ''}" data-rounds="3" aria-pressed="${roundtableState.rounds === 3}">3 轮</button>
       <span class="roundtable-rounds-custom" id="roundtableRoundsCustomToggle" role="button" tabindex="0" title="自定义轮数（1-6）">自定义</span>
       <input type="number" id="roundtableRoundsInput" class="roundtable-rounds-input" min="1" max="${isPlaytest ? 3 : 6}" step="1"
         value="${roundtableState.rounds}" style="display:none;" title="轮数（1-${isPlaytest ? 3 : 6}）" />

@@ -124,20 +124,13 @@ let docEdits = [];
 // tool_start 时把 toolId 关联到当前 round；responding 时若 thought 非空且无 tools 则提升为最终回答
 let reactRounds = [];
 
-// 专家工具活动 → 状态条中文标签（与 ui.js getToolLabel 同步维护）
-const TOOL_ACTIVITY_LABELS = {
-  search_docs: '检索文档',
-  get_document: '读取文档',
-  list_documents: '查看文档列表',
-  get_current_project: '获取项目信息',
-  check_consistency: '校验一致性',
-  check_terminology: '检查术语',
-  analyze_coverage: '分析覆盖度',
-  recall_memory: '检索记忆',
-  web_search: '联网搜索',
-  fetch_url: '提取网页',
-  post_message: '整理发言',
-};
+// 专家工具活动 → 状态条中文标签：复用 ui.js 的 getToolLabel（单一来源，词法作用域可达）
+// getToolLabel(tool, {}, false).label 返回进行时文案（如"读取文档中"），截去尾缀"中/…"后用于状态条
+function toolActivityLabel(toolName) {
+  if (typeof getToolLabel !== 'function') return '工作中';
+  const label = getToolLabel(toolName, {}, false).label || '工作中';
+  return label.replace(/中$/, '');
+}
 
 // 多智能体协作面板（讨论时间线）状态：由 chat:team-update 事件驱动，ui.js 的 syncTeamPanels 渲染。
 // 每个 panel = { sessionId, kind, topic, rounds, currentRound, done, lastActivityAt, activityText,
@@ -204,6 +197,7 @@ async function loadChatHistory(conversationId) {
     const messages = $('chatMessages');
     messages.innerHTML = '';
     historyRoundCounter = 0;
+    teamPanels = []; // 历史伪面板不跨会话残留（save 定位以当前 teamPanels 为准）
     state.currentConversationId = cid;
     if (result.success && result.data?.messages?.length > 0) {
       result.data.messages.forEach(msg => addChatMessage(msg.role, msg.content, [], false, null, msg.tool_calls, msg.agentMeta));
@@ -530,6 +524,37 @@ async function sendMessage(presetText) {
   teamPanels = [];
   reasoningContent = '';
   addTypingIndicator();
+  // 会前空窗反馈：圆桌/试玩请求已发出、session_start 未到——状态条先显示 pending 态
+  // （等主 Agent 收集材料并调用 run_roundtable，可能数十秒）
+  if (/召开专家圆桌|玩家群像试玩推演/.test(sendText)) {
+    const pendingPanel = {
+      sessionId: `pending_${Date.now()}`,
+      kind: sendText.includes('玩家群像试玩推演') ? 'playtest' : 'roundtable',
+      topic: sendText.split('\n').find((l) => l.startsWith('主题：') || l.startsWith('设计要点：'))?.slice(4).slice(0, 40) || '',
+      rounds: 0,
+      currentRound: 0,
+      done: false,
+      lastActivityAt: Date.now(),
+      activityText: '等待会议开始（主 Agent 正在准备材料）…',
+      messages: [],
+    };
+    teamPanels.push(pendingPanel);
+    const bar = $('teamStatusBar');
+    if (bar) {
+      bar.innerHTML = `<div class="team-status-bar__inner">
+        <span class="team-status-bar__spinner"></span>
+        <span class="team-status-bar__kind">${pendingPanel.kind === 'playtest' ? '玩家试玩推演' : '专家圆桌'}筹备中</span>
+        <span class="team-status-bar__activity">等待会议开始（主 Agent 正在收集材料并调用协作工具）…</span>
+        <button type="button" class="team-status-bar__stop" onclick="cancelGeneration()" title="停止生成">
+          <i aria-hidden="true" data-lucide="square" class="icon-12"></i>停止
+        </button>
+      </div>`;
+      bar.style.display = '';
+      lucide.createIcons();
+    }
+    // session_start 到达时移除 pending 占位（真实面板接管状态条）
+    pendingPanel._isPendingPlaceholder = true;
+  }
   scheduleRender();
 
   // 错误收敛：保留 Agent 已完成的思考/工具步骤/部分回复，仅停止 spinner 并追加错误提示
@@ -808,17 +833,35 @@ async function sendMessage(presetText) {
     if (hasError || !data || !data.sessionId) return;
     let panel = teamPanels.find(p => p.sessionId === data.sessionId);
     if (data.event === 'session_start') {
+      // 真实面板到达：清掉会前 pending 占位（状态条切真实数据）
+      const pendingIdx = teamPanels.findIndex((p) => p._isPendingPlaceholder);
+      if (pendingIdx >= 0) teamPanels.splice(pendingIdx, 1);
       if (!panel) {
         panel = { sessionId: data.sessionId, kind: data.kind, topic: data.topic || '', rounds: data.rounds || 1, currentRound: 0, done: false, messages: [] };
         teamPanels.push(panel);
       }
-      // 圆桌进行中：输入框进入「主持人插话」模式（Enter 走 sendInterjection）
-      if (data.kind === 'roundtable') {
+      // 圆桌/试玩进行中：输入框进入「主持人插话」模式（Enter 或可见按钮发送）
+      if (data.kind === 'roundtable' || data.kind === 'playtest') {
         const input = $('chatInput');
         if (input && !input.dataset.originalPlaceholder) {
           input.dataset.originalPlaceholder = input.placeholder;
           input.placeholder = '圆桌进行中——输入插话 Enter 发送；以 > 开头则注入新议题开一轮讨论';
           input.classList.add('interject-mode');
+          const wrapper = $('chatInputWrapper');
+          if (wrapper && !wrapper.querySelector('.interject-badge')) {
+            wrapper.classList.add('interject-active');
+            wrapper
+              .querySelector('.chat-input-toolbar')
+              .insertAdjacentHTML(
+                'beforeend',
+                '<span class="interject-badge" aria-live="polite">插话模式</span>',
+              );
+          }
+          const iBtn = $('interjectSendBtn');
+          if (iBtn) {
+            iBtn.style.display = '';
+            iBtn.disabled = false;
+          }
         }
       }
       scheduleRender();
@@ -858,8 +901,7 @@ async function sendMessage(presetText) {
     if (data.event === 'expert_tool') {
       panel.lastActivityAt = Date.now();
       if (data.agent?.name) {
-        const toolLabel = TOOL_ACTIVITY_LABELS[data.message?.content] || '工作中';
-        panel.activityText = `${data.agent.name}·${toolLabel}`;
+        panel.activityText = `${data.agent.name}·${toolActivityLabel(data.message?.content)}`;
       }
       const holder = panel.messages.find(x => x.pending && x.agentId === data.agent?.id);
       if (holder && data.message?.content) {
@@ -873,7 +915,11 @@ async function sendMessage(presetText) {
       if (!m) return;
       panel.lastActivityAt = Date.now();
       if (m.role === 'expert') panel.activityText = `${m.agentName}发言完成`;
-      else if (m.role === 'moderator') panel.activityText = '主持人插话已送达';
+      else if (m.role === 'moderator') {
+        panel.activityText = m.content?.startsWith('【引导新议题】')
+          ? '主持人引导已注入'
+          : '主持人插话已送达';
+      }
       const placeholder = panel.messages.find(x => x.pending && x.agentId === m.agentId);
       if (placeholder) {
         placeholder.content = m.content;
@@ -887,6 +933,7 @@ async function sendMessage(presetText) {
     }
     if (data.event === 'session_end') {
       panel.done = true;
+      panel.cancelled = data.status === 'cancelled';
       panel.minutesPending = false;
       panel.messages.forEach(x => { x.pending = false; });
       restoreRoundtableInput();
@@ -1111,6 +1158,23 @@ function hasActiveTeamPanel() {
   return teamPanels.some(p => !p.done);
 }
 
+// 状态条/插话发送按钮的可见入口（与 Enter 等效：> 前缀引导，否则插话）
+function handleInterjectSendClick() {
+  const input = $('chatInput');
+  if (!input) return;
+  const text = input.value.trim();
+  if (!text) {
+    toast('请先输入插话内容', 'info');
+    return;
+  }
+  if (text.startsWith('>')) {
+    const guidance = text.slice(1).trim();
+    if (guidance) sendGuidance(guidance);
+  } else {
+    sendInterjection(text);
+  }
+}
+
 // 主持人引导：注入新的讨论方向/议题（编排器追加一轮围绕该议题的讨论）
 async function sendGuidance(text) {
   const input = $('chatInput');
@@ -1136,6 +1200,17 @@ function restoreRoundtableInput() {
     delete input.dataset.originalPlaceholder;
     input.classList.remove('interject-mode');
   }
+  const wrapper = $('chatInputWrapper');
+  if (wrapper) {
+    wrapper.classList.remove('interject-active');
+    const badge = wrapper.querySelector('.interject-badge');
+    if (badge) badge.remove();
+  }
+  const iBtn = $('interjectSendBtn');
+  if (iBtn) {
+    iBtn.style.display = 'none';
+    iBtn.disabled = true;
+  }
 }
 
 // 主持人插话：写入进行中圆桌的讨论板（chat:interject），下一轮专家自动回应；
@@ -1147,7 +1222,7 @@ async function sendInterjection(text) {
     const result = await window.api.chat.interject(state.currentConversationId, text);
     if (result?.success) {
       if (input) { input.value = ''; input.style.height = 'auto'; }
-      addChatMessage('user', text);
+      addChatMessage('user', `〔插话〕${text}`);
     } else {
       toast(result?.error || '插话失败，请重试', 'error');
     }

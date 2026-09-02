@@ -297,7 +297,7 @@
             </div>
           </div>
 
-          <div class="team-status-bar" id="teamStatusBar" style="display:none;"></div>
+          <div class="team-status-bar" id="teamStatusBar" role="status" aria-live="polite" style="display:none;"></div>
           <div class="chat-input-area">
             <div class="attachments-bar" id="attachmentsBar" style="display: none">
               <div class="attachments-label">
@@ -404,6 +404,17 @@
                   oninput="handleChatInput(event)"
                   disabled
                 ></textarea>
+                <button
+                  class="send-btn interject-send-btn"
+                  id="interjectSendBtn"
+                  onclick="handleInterjectSendClick()"
+                  disabled
+                  aria-label="发送插话"
+                  title="发送插话（圆桌进行中，专家下一轮回应）；以 > 开头则注入新议题"
+                  style="display: none"
+                >
+                  <i data-lucide="message-square-plus" class="icon-18" style="color: var(--color-text-inverse)"></i>
+                </button>
                 <button
                   class="send-btn"
                   id="sendBtn"

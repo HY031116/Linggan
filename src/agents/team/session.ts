@@ -99,6 +99,8 @@ export interface TeamUpdateEvent {
   message?: TeamMessage;
   /** minutes 事件携带的结构化纪要 */
   minutes?: TeamMinutes;
+  /** session_end 事件的终态：done=正常完成 / cancelled=用户取消或失败 */
+  status?: TeamSessionStatus;
 }
 
 /** 单 session 发言总数上限（含系统提示），防 token 失控 */
@@ -142,7 +144,7 @@ const emitToRenderer = (channel: string, payload: unknown): void => {
 export const emitTeamUpdate = (
   session: TeamSession,
   event: TeamUpdateEvent['event'],
-  extra?: Pick<TeamUpdateEvent, 'agent' | 'message' | 'minutes'>,
+  extra?: Pick<TeamUpdateEvent, 'agent' | 'message' | 'minutes' | 'status'>,
 ): void => {
   const payload: TeamUpdateEvent = {
     event,
@@ -322,7 +324,7 @@ export const finalizeTeamSessions = (conversationId: string): TeamSessionSnapsho
   for (const s of sessions) {
     if (s.status === 'active') {
       s.status = 'done';
-      emitTeamUpdate(s, 'session_end');
+      emitTeamUpdate(s, 'session_end', { status: 'done' });
     }
   }
   if (sessions.length > 0) {
@@ -332,22 +334,25 @@ export const finalizeTeamSessions = (conversationId: string): TeamSessionSnapsho
 };
 
 /**
- * 中断/失败路径收口：标记 cancelled 并补发 session_end，不返回快照（不持久化）。
- * 讨论过程只保留在当前前端面板中，刷新后不回放——避免错误消息挂载半截讨论。
+ * 中断/失败路径收口：标记 cancelled 并补发 session_end（status='cancelled'），
+ * 返回快照供 chat.ts 挂到取消消息的 agent_meta——半场讨论保留可回看
+ * （UX 重设计裁决：取消不再是"无痕丢弃"，用户能看到讨论进行到哪）。
+ * 与成功路径同样做 messages 非空过滤，避免空讨论板入库。
  */
-export const cancelTeamSessions = (conversationId: string): void => {
+export const cancelTeamSessions = (conversationId: string): TeamSessionSnapshot[] => {
   const sessions = sessionsByConversation.get(conversationId) ?? [];
   sessionsByConversation.delete(conversationId);
   for (const s of sessions) {
     s.status = 'cancelled';
-    emitTeamUpdate(s, 'session_end');
+    emitTeamUpdate(s, 'session_end', { status: 'cancelled' });
   }
   if (sessions.length > 0) {
     logger.info(
       { conversationId, count: sessions.length },
-      'Team sessions 已收口（取消/失败，未持久化）',
+      'Team sessions 已收口（取消/失败，快照随取消消息持久化）',
     );
   }
+  return sessions.filter((s) => s.messages.length > 0).map(toSessionSnapshot);
 };
 
 /** 对话删除/项目删除时清理内存状态（conversation-state.ts 生命周期钩子） */

@@ -669,17 +669,31 @@ describe('TeamSession — 生命周期与快照', () => {
     expect(finalizeTeamSessions(convId)).toHaveLength(0);
   });
 
-  it('cancelTeamSessions：标记 cancelled、补发 session_end、不返回快照', async () => {
+  it('cancelTeamSessions：标记 cancelled、session_end 带 status、返回半场快照（保留可回看）', async () => {
     const convId = `conv_cancel_${Math.random().toString(36).slice(2, 6)}`;
     const session = makeSession(convId);
     addExpertMessage(session, 1, '半截发言');
     mocks.teamEvents.length = 0;
 
-    cancelTeamSessions(convId);
+    const snapshots = cancelTeamSessions(convId);
     await flushAsync();
     expect(session.status).toBe('cancelled');
-    expect(teamEventsOf('session_end')).toHaveLength(1);
-    expect(finalizeTeamSessions(convId)).toHaveLength(0);
+    const endEvents = teamEventsOf('session_end');
+    expect(endEvents).toHaveLength(1);
+    expect(endEvents[0].payload.status).toBe('cancelled');
+    // 半场讨论持久化：快照返回 + status=cancelled + transcript 完整
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0].status).toBe('cancelled');
+    expect(snapshots[0].transcript).toHaveLength(1);
+    expect(snapshots[0].transcript[0].content).toBe('半截发言');
+    // 二次调用为空（已消费）
+    expect(cancelTeamSessions(convId)).toHaveLength(0);
+  });
+
+  it('空 session 取消时不返回快照（空讨论板不入库）', () => {
+    const convId = `conv_cancel_empty_${Math.random().toString(36).slice(2, 6)}`;
+    makeSession(convId);
+    expect(cancelTeamSessions(convId)).toHaveLength(0);
   });
 
   it('hasExpertPosted 按专家 + 轮次判断', () => {

@@ -1233,13 +1233,16 @@ function buildTeamMessageHtml(m) {
       ? getToolLabel(m.toolStatus, {}, false)
       : null;
     bodyHtml = activity
-      ? `<span class="team-msg-activity"><span class="spinner"></span>${escapeHtml(activity.label)}…</span>`
+      ? `<span class="team-msg-activity"><span class="team-msg-activity__dots"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></span>${escapeHtml(activity.label)}…</span>`
       : `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>`;
   } else if (m.role === 'system') {
     bodyHtml = `<p class="team-msg-sys-text">${escapeHtml(m.content)}</p>`;
   } else if (isModerator) {
-    // 主持人插话为用户原文，纯文本展示
-    bodyHtml = `<p class="team-msg-mod-text">${escapeHtml(m.content)}</p>`;
+    // 主持人插话/引导：用户原文纯文本展示 + 种类徽标（按内容前缀推导，历史回放同样生效）
+    const isGuidance = (m.content || '').startsWith('【引导新议题】');
+    const kindBadge = `<span class="team-msg-kind">${isGuidance ? '引导' : '插话'}</span>`;
+    const body = isGuidance ? (m.content || '').replace(/^【引导新议题】/, '') : m.content || '';
+    bodyHtml = `<p class="team-msg-mod-text">${kindBadge}${escapeHtml(body)}</p>`;
   } else {
     bodyHtml = renderMarkdown(m.content);
   }
@@ -1265,10 +1268,13 @@ function buildTeamPanelHeaderHtml(panel) {
         ? `<span class="team-panel-progress">第 ${panel.currentRound} 轮 · 加时</span>`
         : `<span class="team-panel-progress">第 ${panel.currentRound}/${panel.rounds} 轮</span>`;
   }
-  // 进行中：头部尾部显示实时活动（谁在做什么），带 spinner；完成后不显示
+  // 进行中：头部尾部显示实时活动（谁在做什么）；取消：灰化「已取消」徽标
   const live = !panel.done;
   const activity = live && panel.activityText
     ? `<span class="team-panel-live"><span class="team-panel-live__dot"></span>${escapeHtml(panel.activityText)}</span>`
+    : '';
+  const cancelledBadge = panel.cancelled
+    ? '<span class="team-panel-cancelled" title="会议被用户停止，半场讨论已保留">已取消</span>'
     : '';
   return `<div class="team-panel-header">
     <i aria-hidden="true" data-lucide="users-round" class="icon-14"></i>
@@ -1276,15 +1282,50 @@ function buildTeamPanelHeaderHtml(panel) {
     <span class="team-panel-topic">${escapeHtml(truncateText(panel.topic, 40))}</span>
     ${progress}
     ${activity}
+    ${cancelledBadge}
   </div>`;
 }
 
-/** 实时面板整体 HTML（新 panel 创建时） */
+/** 实时面板整体 HTML（新 panel 创建时）。panel.collapsed=true 时只显头部（可点展开） */
 function buildTeamPanelHtml(panel) {
-  return `<div class="team-panel" data-session-id="${escapeHtml(panel.sessionId)}">
+  const cancelledClass = panel.cancelled ? ' team-panel--cancelled' : '';
+  const collapsedClass = panel.collapsed ? ' collapsed' : '';
+  const summary =
+    panel.collapsed && panel.done
+      ? `<span class="team-panel-summary">${panel.messages.length} 条发言${panel.minutes ? ' · 纪要已生成' : ''}${panel.cancelled ? ' · 已取消' : ''}</span>`
+      : '';
+  return `<div class="team-panel${cancelledClass}${collapsedClass}" data-session-id="${escapeHtml(panel.sessionId)}" role="button" tabindex="0" aria-expanded="${panel.collapsed ? 'false' : 'true'}" onclick="toggleTeamPanelCollapse(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTeamPanelCollapse(this);}">
     ${buildTeamPanelHeaderHtml(panel)}
+    ${summary}
     <div class="team-panel-body"></div>
   </div>`;
+}
+
+/** 面板折叠切换（inline onclick）：读取当前 DOM 态翻转，并同步回 teamPanels 状态 */
+function toggleTeamPanelCollapse(panelEl) {
+  // 折叠操作目标 = 面板自身（onclick 绑在 .team-panel 上）
+  const sessionId = panelEl.dataset.sessionId;
+  const st = teamPanels.find((p) => p.sessionId === sessionId);
+  const willCollapse = !panelEl.classList.contains('collapsed');
+  panelEl.classList.toggle('collapsed', willCollapse);
+  panelEl.setAttribute('aria-expanded', willCollapse ? 'false' : 'true');
+  if (st) st.collapsed = willCollapse;
+  // 摘要行同步
+  let summary = panelEl.querySelector('.team-panel-summary');
+  const done = st ? st.done : panelEl.classList.contains('team-panel--history');
+  if (willCollapse && done) {
+    const msgs = st ? st.messages.length : panelEl.querySelectorAll('.team-msg').length;
+    const hasMinutes = st ? !!st.minutes : !!panelEl.querySelector('.team-minutes');
+    const cancelled = st ? !!st.cancelled : false;
+    const text = `${msgs} 条发言${hasMinutes ? ' · 纪要已生成' : ''}${cancelled ? ' · 已取消' : ''}`;
+    if (summary) summary.textContent = text;
+    else
+      panelEl
+        .querySelector('.team-panel-header')
+        .insertAdjacentHTML('afterend', `<span class="team-panel-summary">${text}</span>`);
+  } else if (summary) {
+    summary.remove();
+  }
 }
 
 /** 历史回放：agent_meta（JSON 数组）→ 静态面板 HTML（无占位、无动画） */
@@ -1300,17 +1341,45 @@ function buildHistoryTeamPanelsHtml(agentMeta) {
   return sessions
     .map((s) => {
       if (!s || !Array.isArray(s.transcript)) return '';
-      const panel = { kind: s.kind, topic: s.topic, rounds: s.rounds, currentRound: s.rounds };
+      const panel = {
+        kind: s.kind,
+        topic: s.topic,
+        rounds: s.rounds,
+        currentRound: s.rounds,
+        cancelled: s.status === 'cancelled',
+      };
       const messages = s.transcript.map((m) => ({ ...m, pending: false }));
-      // 历史回放的纪要卡为只读（无保存按钮）
+      // 历史纪要可补沉淀（UX 裁决）：把快照注册为"历史伪面板"（done=true 防状态条误报），
+      // 纪要卡以 live 模式渲染 → 保存按钮可用，save 函数经 teamPanels 定位零改动
+      if (s.minutes && s.id) {
+        const existing = teamPanels.find((p) => p.sessionId === s.id);
+        if (!existing) {
+          teamPanels.push({
+            sessionId: s.id,
+            kind: s.kind,
+            topic: s.topic,
+            rounds: s.rounds,
+            currentRound: s.rounds,
+            done: true,
+            cancelled: panel.cancelled,
+            messages,
+            minutes: s.minutes,
+          });
+        }
+      }
+      // 有纪要的伪面板已在 teamPanels 中，live 渲染（含保存按钮）；无纪要保持只读
       const minutesHtml = s.minutes
         ? buildTeamMinutesHtml(
             { sessionId: s.id, topic: s.topic, minutes: s.minutes },
-            false,
+            true,
           )
         : '';
-      return `<div class="team-panel team-panel--history" data-session-id="${escapeHtml(s.id || '')}">
+      // 历史面板默认折叠（摘要行 = N 条发言 + 纪要/取消标注），点击展开回看
+      const summaryText = `${messages.length} 条发言${s.minutes ? ' · 纪要已生成' : ''}${panel.cancelled ? ' · 已取消' : ''}`;
+      const historyClass = `team-panel--history${panel.cancelled ? ' team-panel--cancelled' : ''} collapsed`;
+      return `<div class="team-panel ${historyClass}" data-session-id="${escapeHtml(s.id || '')}" role="button" tabindex="0" aria-expanded="false" onclick="toggleTeamPanelCollapse(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTeamPanelCollapse(this);}">
         ${buildTeamPanelHeaderHtml(panel)}
+        <span class="team-panel-summary">${summaryText}</span>
         <div class="team-panel-body">${messages.map(buildTeamMessageHtml).join('')}</div>
         ${minutesHtml}
       </div>`;
@@ -1356,16 +1425,46 @@ function syncTeamPanels(thinking) {
       liveEl.remove();
     }
 
-    // 轮次进度
+    // 取消态：面板灰化 + 「已取消」徽标（session_end status=cancelled 时同步）
+    if (panel.cancelled && !panelEl.classList.contains('team-panel--cancelled')) {
+      panelEl.classList.add('team-panel--cancelled');
+      const header = panelEl.querySelector('.team-panel-header');
+      if (header && !header.querySelector('.team-panel-cancelled')) {
+        header.insertAdjacentHTML(
+          'beforeend',
+          '<span class="team-panel-cancelled" title="会议被用户停止，半场讨论已保留">已取消</span>',
+        );
+      }
+      const liveEl = panelEl.querySelector('.team-panel-live');
+      if (liveEl) liveEl.remove();
+    }
+
+    // 会议完成自动折叠（UX 裁决：结束的会议收成摘要行，点开可回看；用户手动展开后不再自动折）
+    if (panel.done && panel.collapsed === undefined) {
+      panel.collapsed = true;
+      panelEl.classList.add('collapsed');
+      panelEl.setAttribute('aria-expanded', 'false');
+      const summaryText = `${panel.messages.length} 条发言${panel.minutes ? ' · 纪要已生成' : ''}${panel.cancelled ? ' · 已取消' : ''}`;
+      panelEl
+        .querySelector('.team-panel-header')
+        .insertAdjacentHTML('afterend', `<span class="team-panel-summary">${summaryText}</span>`);
+    }
+
+    // 轮次进度（加时/引导语义：超过计划轮数时标注，与 header 构建逻辑一致）
     const progress = panelEl.querySelector('.team-panel-progress');
     const expectProgress = panel.rounds > 1 && panel.currentRound;
     if (expectProgress) {
-      const text = `第 ${panel.currentRound}/${panel.rounds} 轮`;
-      if (progress) progress.textContent = text;
-      else
+      const text =
+        panel.currentRound > panel.rounds
+          ? `第 ${panel.currentRound} 轮 · 加时`
+          : `第 ${panel.currentRound}/${panel.rounds} 轮`;
+      if (progress) {
+        if (progress.textContent !== text) progress.textContent = text;
+      } else {
         panelEl
           .querySelector('.team-panel-header')
           .insertAdjacentHTML('beforeend', `<span class="team-panel-progress">${text}</span>`);
+      }
     } else if (progress) {
       progress.remove();
     }
@@ -1531,7 +1630,7 @@ function buildTeamMinutesDocMarkdown(panel) {
     lines.push(...(items.length ? items.map((t) => `- ${t}`) : ['_（无）_']), '');
     return lines.join('\n');
   };
-  const transcript = (panel.messages || [])
+  const transcript = (panel.messages || panel.transcript || [])
     .filter((x) => x.role !== 'system')
     .map((x) => `[第${x.round}轮·${x.agentName}]\n${x.content}\n`)
     .join('\n');
