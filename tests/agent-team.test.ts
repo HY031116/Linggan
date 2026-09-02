@@ -86,7 +86,6 @@ import {
   isRoundAllRepeat,
   detectRoundConvergence,
 } from '../src/agents/team/convergence.js';
-import { addModeratorGuidance as _unusedGuidance } from '../src/agents/team/session.js';
 import { PLAYER_PERSONAS, resolvePlayerPersona } from '../src/agents/team/player-personas.js';
 import {
   extractTeamMinutes,
