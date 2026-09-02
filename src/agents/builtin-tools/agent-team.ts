@@ -31,10 +31,14 @@ import {
   createTeamSession,
   emitTeamUpdate,
   getTeamSession,
+  getExpertState,
   hasExpertPosted,
+  renderTranscriptDelta,
   renderTranscriptSnapshot,
+  updateExpertState,
   MAX_TEAM_MESSAGES,
   type TeamSession,
+  type TeamExpertState,
 } from '../team/session.js';
 import { extractTeamMinutes, type TeamMinutes } from '../team/minutes.js';
 import { detectRoundConvergence } from '../team/convergence.js';
@@ -77,8 +81,9 @@ const FALLBACK_EXPERT_TEMPLATE = `你是「灵感 GDD」多智能体协作系统
 2. 任务简报包含「讨论板记录」时，用 post_message 提交正式发言，发言必须回应其他与会者的观点，禁止复述与重复。
 3. 只代表你的专业角色发言，不替用户做最终决策。`;
 
-/** 专家子 Agent 迭代上限（主 Agent 默认 10，专家任务更聚焦） */
 const EXPERT_MAX_ITERATIONS = 6;
+/** 后续轮次只做回应，最多一次工具调用后收尾 */
+const FOLLOWUP_MAX_ITERATIONS = 2;
 /** 圆桌专家数上限 */
 const MAX_ROUNDTABLE_EXPERTS = 4;
 /** 单场协作发言总数上限（含系统提示，与 session.ts 的 MAX_TEAM_MESSAGES 一致语义） */
@@ -114,14 +119,20 @@ const buildExpertBrief = (input: {
   task: string;
   material?: string;
   transcript?: string;
+  continuity?: TeamExpertState;
   instruction: string;
 }): string => {
   const parts: string[] = [`## 任务\n${input.task}`];
   if (input.material && input.material.trim()) {
     parts.push(`## 背景材料（主 Agent 提供）\n${input.material.trim()}`);
   }
+  if (input.continuity?.position) {
+    parts.push(
+      `## 你此前的会议状态（请在此基础上修正或坚持）\n上一轮立场：${input.continuity.position}\n未解决问题：${input.continuity.unresolved || '无'}\n已使用工具：${input.continuity.toolsUsed.join('、') || '无'}`,
+    );
+  }
   if (input.transcript && input.transcript.trim()) {
-    parts.push(`## 讨论板记录\n${input.transcript.trim()}`);
+    parts.push(`## 讨论板记录（本轮新增）\n${input.transcript.trim()}`);
   }
   parts.push(`## 本轮任务\n${input.instruction}`);
   return parts.join('\n\n');
@@ -180,8 +191,10 @@ const runExpertAgent = async (params: {
   projectId: string;
   parentSignal?: AbortSignal;
   round: number;
+  continuity: TeamExpertState;
 }): Promise<ExpertRunOutcome> => {
-  const { expert, session, brief, projectId, parentSignal, round } = params;
+  const { expert, session, brief, projectId, parentSignal, round, continuity } = params;
+  const toolsUsed = new Set<string>(continuity.toolsUsed);
 
   const childContext: AgentContext = {
     projectId,
@@ -202,7 +215,7 @@ const runExpertAgent = async (params: {
       childContext,
       () => {}, // 专家内部输出不上屏（讨论板按条推送，不做并行交错逐 token 流）
       {
-        maxIterations: EXPERT_MAX_ITERATIONS,
+        maxIterations: round === 1 ? EXPERT_MAX_ITERATIONS : FOLLOWUP_MAX_ITERATIONS,
         signal,
         allowedTools: SUB_AGENT_TOOLS,
         temperature: 0.7,
@@ -211,6 +224,7 @@ const runExpertAgent = async (params: {
       // 让用户知道并行发言的专家在做什么。仅转发 tool_start/tool_call 两个轻量事件。
       (status) => {
         if (status.phase === 'tool_start' || status.phase === 'tool_call') {
+          if (status.toolName) toolsUsed.add(status.toolName);
           emitTeamUpdate(session, 'expert_tool', {
             agent: toExpertRef(expert),
             message: {
@@ -246,6 +260,20 @@ const runExpertAgent = async (params: {
     if (!alreadyPosted && (!report || contentCount >= MAX_TEAM_MESSAGES)) {
       return { ok: false, report: '', error: '专家没有产出有效发言（或讨论板已达发言上限）' };
     }
+    let posted;
+    for (let i = session.messages.length - 1; i >= 0; i--) {
+      const message = session.messages[i];
+      if (message.agentId === expert.id && message.round === round) {
+        posted = message;
+        break;
+      }
+    }
+    updateExpertState(session, expert.id, {
+      position: posted?.content || clampMessage(report),
+      unresolved: continuity.unresolved,
+      toolsUsed: [...toolsUsed],
+      messageCursor: continuity.messageCursor,
+    });
     return { ok: true, report: report || '' };
   } catch (error) {
     if (isAbortError(error)) throw error;
@@ -286,7 +314,10 @@ const runMeetingRounds = async (params: {
     round++;
     session.currentRound = round;
     emitTeamUpdate(session, 'round_start');
-    const transcript = round > 1 ? renderTranscriptSnapshot(session) : undefined;
+    // 本轮开始时固定消息边界：本轮并发期间新增的专家/主持人发言留给下一轮。
+    const roundStartCursor = session.messages.filter(
+      (message) => message.role === 'expert' || message.role === 'moderator',
+    ).length;
     // 本轮开始前未覆盖的主持人插话 → 本轮指令改为优先回应主持人
     const hasPendingInterjections = session.interjectionCount > interjectionsSeen;
     interjectionsSeen = session.interjectionCount;
@@ -304,11 +335,18 @@ const runMeetingRounds = async (params: {
     await Promise.all(
       participants.map(async (participant) => {
         emitTeamUpdate(session, 'expert_spawn', { agent: toExpertRef(participant) });
+        const continuity = getExpertState(session, participant.id);
+        const delta =
+          round > 1 ? renderTranscriptDelta(session, continuity.messageCursor).text : undefined;
         const brief = buildExpertBrief({
           task: roundTask,
-          material: params.material,
-          transcript,
-          instruction: roundInstruction,
+          material: round === 1 ? params.material : undefined,
+          continuity: round > 1 ? continuity : undefined,
+          transcript: delta,
+          instruction:
+            round > 1
+              ? `${roundInstruction}\n\n这是同一场会议的持续回应轮。优先使用你的会议状态和新增发言，不要重复读取已使用过的资料；只有出现关键事实缺口时才调用一次只读工具。`
+              : roundInstruction,
         });
         const outcome = await runExpertAgent({
           expert: participant,
@@ -318,6 +356,7 @@ const runMeetingRounds = async (params: {
           projectId: params.projectId,
           parentSignal: params.parentSignal,
           round,
+          continuity,
         });
         if (!outcome.ok) {
           // 单参会者失败不炸全场：系统提示占位，其余继续
@@ -331,6 +370,11 @@ const runMeetingRounds = async (params: {
         }
       }),
     );
+    if (round > 1) {
+      for (const participant of participants) {
+        updateExpertState(session, participant.id, { messageCursor: roundStartCursor });
+      }
+    }
     emitTeamUpdate(session, 'round_end');
     // 收敛检测（阶段⑤）：全员复读且非加时轮 → 提前结束，省下空转轮的 token。
     // 加时轮（round > plannedRounds）是专门回应主持人的，不适用收敛判定。
@@ -470,6 +514,7 @@ export const registerSpawnAgentTool = (): void => {
           projectId: context.projectId!,
           parentSignal: context.signal,
           round: 1,
+          continuity: getExpertState(session, expert.id),
         });
         if (!outcome.ok) {
           addTeamMessage(session, {

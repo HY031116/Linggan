@@ -41,6 +41,17 @@ export interface TeamMessage {
   createdAt: number;
 }
 
+export interface TeamExpertState {
+  /** 专家最近一轮的正式立场（仅保存短文本，不保存完整 ReAct 历史） */
+  position: string;
+  /** 专家最近一次发言后仍未解决的问题 */
+  unresolved: string;
+  /** 最近一次已使用的只读工具名，避免后续轮次重复取证 */
+  toolsUsed: string[];
+  /** 该专家已消费到的讨论板消息数量 */
+  messageCursor: number;
+}
+
 export interface TeamSession {
   id: string;
   conversationId: string;
@@ -62,6 +73,8 @@ export interface TeamSession {
   interjectionCount: number;
   /** 待处理的主持人引导议题队列（阶段⑥：引导轮 = 围绕新议题追加一轮讨论） */
   pendingGuidance: string[];
+  /** 每位参会者的持续会议内工作状态 */
+  expertStates: Record<string, TeamExpertState>;
 }
 
 /** 持久化到 messages.agent_meta 的可序列化快照 */
@@ -74,6 +87,7 @@ export interface TeamSessionSnapshot {
   status: TeamSessionStatus;
   totalTokens: number;
   transcript: TeamMessage[];
+  expertStates?: Record<string, TeamExpertState>;
   minutes?: TeamMinutes | null;
 }
 
@@ -179,6 +193,12 @@ export const createTeamSession = (input: {
     startedAt: Date.now(),
     interjectionCount: 0,
     pendingGuidance: [],
+    expertStates: Object.fromEntries(
+      input.experts.map((expert) => [
+        expert.id,
+        { position: '', unresolved: '', toolsUsed: [], messageCursor: 0 },
+      ]),
+    ),
   };
   const arr = sessionsByConversation.get(input.conversationId) ?? [];
   arr.push(session);
@@ -295,6 +315,59 @@ export const renderTranscriptSnapshot = (
   return text.trimEnd();
 };
 
+export const renderTranscriptDelta = (
+  session: TeamSession,
+  cursor: number,
+  maxChars: number = TRANSCRIPT_SNAPSHOT_MAX_CHARS,
+): { text: string; cursor: number } => {
+  const relevant = session.messages.filter(
+    (message) => (message.role === 'expert' || message.role === 'moderator') && message.id,
+  );
+  const nextCursor = relevant.length;
+  const fresh = relevant.slice(Math.max(0, cursor));
+  if (fresh.length === 0) return { text: '', cursor: nextCursor };
+  const lines = fresh.map(
+    (message) => `[第${message.round}轮·${message.agentName}]\n${message.content}\n`,
+  );
+  let text = lines.join('\n');
+  if (text.length > maxChars) {
+    const kept: string[] = [];
+    let size = 0;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (size + lines[i].length > maxChars) break;
+      kept.unshift(lines[i]);
+      size += lines[i].length;
+    }
+    text = `（更早的新增发言已省略）\n\n${kept.join('\n')}`;
+  }
+  return { text: text.trimEnd(), cursor: nextCursor };
+};
+
+export const getExpertState = (session: TeamSession, agentId: string): TeamExpertState => {
+  return (
+    session.expertStates[agentId] ??
+    (session.expertStates[agentId] = {
+      position: '',
+      unresolved: '',
+      toolsUsed: [],
+      messageCursor: 0,
+    })
+  );
+};
+
+export const updateExpertState = (
+  session: TeamSession,
+  agentId: string,
+  patch: Partial<TeamExpertState>,
+): TeamExpertState => {
+  const state = getExpertState(session, agentId);
+  Object.assign(state, patch);
+  state.position = state.position.slice(0, 1200);
+  state.unresolved = state.unresolved.slice(0, 600);
+  state.toolsUsed = state.toolsUsed.slice(-8);
+  return state;
+};
+
 /** 某专家在本轮是否已经上过板（post_message 或自动兜底），防止重复发言 */
 export const hasExpertPosted = (session: TeamSession, agentId: string, round: number): boolean => {
   return session.messages.some((m) => m.agentId === agentId && m.round === round);
@@ -310,6 +383,7 @@ export const toSessionSnapshot = (session: TeamSession): TeamSessionSnapshot => 
     status: session.status,
     totalTokens: session.totalTokens,
     transcript: session.messages,
+    expertStates: session.expertStates,
     minutes: session.minutes ?? null,
   };
 };

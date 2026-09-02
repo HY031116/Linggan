@@ -51,14 +51,14 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 
 ### 2.3 圆桌编排是确定性代码，不是 LLM 自由发挥
 
-`run_roundtable` 在工具 handler 内确定性循环：`R1 并行 spawn → 收发言 → R2 并行 spawn（简报含快照+回应纪律）→ …`。这样保证"多轮互相回应"不被主 Agent 偷懒缩水成单轮；主 Agent 只负责会前简报与会后总结。轮内专家并行（`Promise.all`），轮间同步。
+`run_roundtable` 在工具 handler 内确定性循环：`R1 并行 spawn → 收发言 → R2 并行 spawn（简报含每位专家的持续会议状态 + 本轮新增讨论板）→ …`。每位专家在同一场会议内保留压缩的上一轮立场、未解决问题和已用工具摘要；后续轮次不复制完整 ReAct/tool 历史，默认只回应增量发言，必要时才进行一次关键只读查询。这样既保证"多轮互相回应"，也避免第二轮重新执行完整取证流程。轮内专家并行（`Promise.all`），轮间同步。主 Agent 只负责会前简报与会后总结。
 
 ## 3. 工具与权限
 
 | 工具 | 暴露给 | 权限分组 | 说明 |
 | :--- | :--- | :--- | :--- |
 | `spawn_agent(expert, task, background?)` | 主 Agent | READ_ONLY_TOOLS | Ask/Edit 均可用；专家只读所以派发链路安全 |
-| `run_roundtable(experts[], topic, rounds?, material?)` | 主 Agent | READ_ONLY_TOOLS | rounds 默认 2、clamp 1-3；专家数 ≤4 |
+| `run_roundtable(experts[], topic, rounds?, material?)` | 主 Agent | READ_ONLY_TOOLS | rounds 默认 2；专家数 ≤4；后续轮次使用持续专家状态与增量讨论板 |
 | `post_message(content)` | 仅专家 | 不进 READ/WRITE 分组 | 主 Agent schema 永远不可见 |
 
 **专家子 Agent 白名单 `SUB_AGENT_TOOLS`**（tools.ts）：search_docs / get_document / list_documents / get_current_project / check_consistency / check_terminology / analyze_coverage / recall_memory / web_search / fetch_url / post_message。

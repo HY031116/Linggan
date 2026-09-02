@@ -98,6 +98,9 @@ import {
   finalizeTeamSessions,
   cancelTeamSessions,
   renderTranscriptSnapshot,
+  renderTranscriptDelta,
+  getExpertState,
+  updateExpertState,
   hasExpertPosted,
   getActiveRoundtableSession,
   addModeratorInterjection,
@@ -715,6 +718,24 @@ describe('TeamSession — 生命周期与快照', () => {
     expect(text).toContain('C'.repeat(60));
     // 最近的 B 也应保留（从最近往前装）
     expect(text).toContain('[第1轮·E1]');
+    finalizeTeamSessions(session.conversationId);
+  });
+
+  it('持续专家状态与讨论板增量游标不重复旧发言', () => {
+    const session = makeSession(`conv_delta_${Math.random().toString(36).slice(2, 6)}`);
+    const state = getExpertState(session, 'e1');
+    addExpertMessage(session, 1, '首轮观点');
+    const firstDelta = renderTranscriptDelta(session, state.messageCursor);
+    expect(firstDelta.text).toContain('首轮观点');
+    updateExpertState(session, 'e1', {
+      position: '坚持首轮判断',
+      messageCursor: firstDelta.cursor,
+    });
+    addExpertMessage(session, 2, '回应观点');
+    const secondDelta = renderTranscriptDelta(session, state.messageCursor);
+    expect(secondDelta.text).not.toContain('首轮观点');
+    expect(secondDelta.text).toContain('回应观点');
+    expect(getExpertState(session, 'e1').position).toBe('坚持首轮判断');
     finalizeTeamSessions(session.conversationId);
   });
 
