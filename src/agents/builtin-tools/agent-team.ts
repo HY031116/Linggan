@@ -231,7 +231,9 @@ const runExpertAgent = async (params: {
 
     const report = (result.content || '').trim();
     const alreadyPosted = hasExpertPosted(session, expert.id, round);
-    if (!alreadyPosted && report) {
+    // 发言总数硬上限：兜底路径与 post_message 同等受控（系统占位不计入）
+    const contentCount = session.messages.filter((m) => m.role !== 'system').length;
+    if (!alreadyPosted && report && contentCount < MAX_TEAM_MESSAGES) {
       addTeamMessage(session, {
         agentId: expert.id,
         agentName: expert.name,
@@ -241,8 +243,8 @@ const runExpertAgent = async (params: {
         content: clampMessage(report),
       });
     }
-    if (!alreadyPosted && !report) {
-      return { ok: false, report: '', error: '专家没有产出有效发言' };
+    if (!alreadyPosted && (!report || contentCount >= MAX_TEAM_MESSAGES)) {
+      return { ok: false, report: '', error: '专家没有产出有效发言（或讨论板已达发言上限）' };
     }
     return { ok: true, report: report || '' };
   } catch (error) {
@@ -524,7 +526,7 @@ export const registerRunRoundtableTool = (): void => {
         {
           name: 'rounds',
           type: 'number',
-          description: '讨论轮数（默认 2：首轮各自发言 + 一轮互相回应；最多 3）',
+          description: '讨论轮数（默认 2：首轮各自发言 + 一轮互相回应；最多 6，建议 2-3 即可）',
           required: false,
         },
         {
@@ -538,7 +540,7 @@ export const registerRunRoundtableTool = (): void => {
     paramSchema: z.object({
       experts: z.array(z.string().min(1)).min(1, '至少需要一位专家').max(6),
       topic: z.string().min(1, '会议主题不能为空').max(500),
-      rounds: z.number().int().min(1).max(3).optional(),
+      rounds: z.number().int().min(1).max(6).optional(),
       material: z.string().max(4000).optional(),
     }),
     handler: async (args, context) => {
@@ -565,7 +567,7 @@ export const registerRunRoundtableTool = (): void => {
         typeof args.rounds === 'number' && Number.isFinite(args.rounds)
           ? Math.floor(args.rounds)
           : 2;
-      let rounds = Math.min(3, Math.max(1, requestedRounds));
+      let rounds = Math.min(6, Math.max(1, requestedRounds));
       // 发言总数上限保护：专家数 × 轮数不超过 MAX_TEAM_MESSAGES，超出则压轮数
       while (capped.length * rounds > MAX_TEAM_MESSAGES && rounds > 1) {
         rounds--;

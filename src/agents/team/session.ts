@@ -230,6 +230,14 @@ export const addTeamMessage = (
 /** 主持人（用户）会中插话：写入讨论板 + 计数，下一轮专家简报自动携带 */
 export const addModeratorInterjection = (session: TeamSession, content: string): TeamMessage => {
   session.interjectionCount++;
+  // 发言总数硬上限（系统占位不计入）：超限时截断最早专家发言，保证插话可见
+  const contentCount = session.messages.filter((m) => m.role !== 'system').length;
+  if (contentCount >= MAX_TEAM_MESSAGES) {
+    const firstContent = session.messages.find((m) => m.role === 'expert');
+    if (firstContent) {
+      session.messages.splice(session.messages.indexOf(firstContent), 1);
+    }
+  }
   return addTeamMessage(session, {
     agentId: 'user',
     agentName: '主持人（你）',

@@ -93,7 +93,7 @@
   - 备份：`backup.test.ts`（触发/保留策略/项目导出）
   - 术语一致性：`check-terminology-tool.test.ts`（命名同义对候选 + sequential 执行）
   - 联网搜索：`web-search-tool.test.ts`（web_search / fetch_url 工具）
-  - 多智能体：`agent-team.test.ts`（专家注册 + SUB_AGENT 权限隔离/递归防护 + spawn_agent 派发 + run_roundtable 圆桌编排/快照注入 + post_message 入板 + 会议纪要提取/降级 + 玩家群像云试玩 + 收敛检测/提前结束 + expert_tool 上屏 + 引导轮注入 + session 生命周期 + role/icon 写入往返，集成真实 ReAct 循环与工具注册表）
+  - 多智能体：`agent-team.test.ts`（专家注册 + SUB_AGENT 权限隔离/递归防护 + spawn_agent 派发 + run_roundtable 圆桌编排/快照注入 + post_message 入板 + 会议纪要提取/降级 + 玩家群像云试玩 + 收敛检测/提前结束 + expert_tool 上屏 + 引导轮注入 + 上限硬闸（兜底/插话路径）+ session 生命周期 + role/icon 写入往返，集成真实 ReAct 循环与工具注册表）
   - AI 生图：`image-gen.test.ts`（服务层：双 provider 请求形状 + 异步轮询 + 落盘 + 路径穿越防御）、`generate-image-tool.test.ts`（agent 工具：WRITE 权限隔离 + 参数校验）
   - 向量嵌入：`embedding.test.ts`（cosineSimilarity 纯计算）
   - 项目总览：`project-summary.test.ts`
@@ -266,6 +266,7 @@
 - **收敛检测（阶段⑤）**：`convergence.ts` 纯函数——每轮结束判定是否全员复读（字符 bigram Dice ≥0.82 视为复读，任何一位有新观点就继续，系统占位保守继续），`runMeetingRounds` 据此提前结束圆桌（加时轮不适用）；收敛提示作为系统消息上板
 - **专家工具调用上屏（阶段⑤）**：`runExpertAgent` 转发 tool_start/tool_call 为 `expert_tool` 事件（不落讨论板/不持久化），前端占位卡经 getToolLabel 显示"读取文档中…"等活动状态 + spinner
 - **主持人引导轮（阶段⑥）**：`chat:guide` IPC → `addModeratorGuidance`（【引导新议题】入板 + pendingGuidance 队列，截断 500 字）；`runMeetingRounds` 计划轮跑完后追加引导轮（上限 2，简报任务=原议题+新议题附注，指令声明新议题优先）；引导轮跳过收敛检测（防新议题误杀）；前端插话模式 `>` 前缀路由发引导
+- **轮数自定义与上限口径（阶段⑥ 收尾）**：圆桌面板轮数可自定义 1-6（`run_roundtable` schema max 6；`simulate_players` 保持 max 3，超 MAX_TEAM_MESSAGES 组合自动压轮）；成本预估按"参会者 ×（计划轮+0.5）"含加时期望；发言上限硬闸覆盖全部路径——专家自动兜底上板满员即拦（返回失败占位），主持人插话满员挤掉最早专家发言（插话保证可见）
 - **会议模板（Phase ④）**：圆桌弹层模板行——内置 4 预设（立项会/系统评审会/试玩复盘会/玩家试玩）+ 用户自定义模板（localStorage `linggan.teamTemplates`，UI 级偏好数据不入 SQLite）；选中即预填（参会者按可用列表取交集）、「▶」按模板一键召开（仍走结构化请求→主 Agent 既有链路）；发送前成本预估确认弹窗（参会者×轮数×1万 tokens/人/轮 粗估）
 - **专家库 UI（Phase ④）**：技能编辑器「作为可派发专家」勾选 + 图标输入（skill:create/update 携带 role/icon 写 frontmatter，update 空串 role=取消身份）；技能面板「图标+专家」徽标（listExperts overlay）+「全部/可派发专家」筛选芯片
 - **会中插话（Phase ②，用户主持人化）**：圆桌进行中经 `chat:interject` IPC 把用户发言以 moderator 角色写入讨论板（`addModeratorInterjection`，署名「主持人（你）」），下一轮专家简报自动携带并优先回应；插话落在计划最后一轮时编排器自动加时 1 轮（rounds+1 封顶）；前端在圆桌活跃期把输入框切到插话模式（Enter 走插话、发送按钮仍是停止）；插话只入讨论板（随 agent_meta 回放），不进对话消息流

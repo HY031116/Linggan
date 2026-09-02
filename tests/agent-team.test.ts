@@ -86,6 +86,7 @@ import {
   isRoundAllRepeat,
   detectRoundConvergence,
 } from '../src/agents/team/convergence.js';
+import { addModeratorGuidance as _unusedGuidance } from '../src/agents/team/session.js';
 import { PLAYER_PERSONAS, resolvePlayerPersona } from '../src/agents/team/player-personas.js';
 import {
   extractTeamMinutes,
@@ -1623,6 +1624,179 @@ describe('run_roundtable — 引导轮集成', () => {
     expect(detectRoundConvergence(session, 2)).toBe('converged');
     // 编排层：round <= plannedRounds && !isGuidanceRound 才调用检测——引导轮跳过
     finalizeTeamSessions(convId);
+  });
+});
+
+// ============================================================================
+// 发言上限硬闸补齐（阶段⑥ 收尾）
+// ============================================================================
+
+describe('发言总数硬闸 — 兜底与插话路径', () => {
+  it('讨论板满员（4×3=12）后加时轮：兜底报告被硬闸拦下，发言总数不超限', async () => {
+    // 可达场景：4 专家 × 3 轮 = 12 条恰好满 → 主持人插话触发加时轮 →
+    // 专家收尾给最终回答（无 post_message）→ 兜底硬闸拦截，讨论板保持 ≤12 条
+    const ctx = makeMainContext();
+    mocks.mockChat.mockResolvedValue({
+      content: '{"consensus":[],"disagreements":[],"actionItems":[]}',
+      finishReason: 'stop',
+    });
+    const callIdx: Record<string, number> = {};
+    let interjected = false;
+    mocks.mockChatStream.mockImplementation(
+      async (
+        messages: Array<{ role: string; content: string }>,
+        _onToken: unknown,
+        opts: {
+          onToolCallStart?: (e: { index: number; id: string; name: string }) => void;
+          onToolCallReady?: (e: {
+            index: number;
+            id: string;
+            name: string;
+            arguments: Record<string, unknown>;
+          }) => void;
+        },
+      ) => {
+        const sys = String(messages[0]?.content ?? '');
+        const user = String(messages[1]?.content ?? '');
+        const expert = sys.includes('PERSONA_MARKER[expert-alpha]')
+          ? 'alpha'
+          : sys.includes('PERSONA_MARKER[expert-beta]')
+            ? 'beta'
+            : sys.includes('PERSONA_MARKER[expert-gamma]')
+              ? 'gamma'
+              : 'delta';
+        // 轮次辨识：R1 首轮指令文案 vs R2+ 回应文案（R2 起含讨论板记录）
+        // 每轮每位专家 2 次调用（post + 收尾）；"含讨论板记录"的调用属于 R2+
+        const hasTranscript = user.includes('讨论板记录');
+        const key = `${expert}_${hasTranscript ? 'r2plus' : 'r1'}`;
+        callIdx[key] = (callIdx[key] ?? 0) + 1;
+        const isPost = callIdx[key] % 2 === 1; // 每对调用：第 1 次 post，第 2 次收尾
+        if (isPost) {
+          const content = `${expert}-${hasTranscript ? 'r2plus' : 'r1'}-${callIdx[key]}`;
+          const callId = `call_${key}_${callIdx[key]}`;
+          opts?.onToolCallStart?.({ index: 0, id: callId, name: 'post_message' });
+          opts?.onToolCallReady?.({
+            index: 0,
+            id: callId,
+            name: 'post_message',
+            arguments: { content },
+          });
+          return {
+            content: '',
+            finishReason: 'tool_calls',
+            tool_calls: [
+              {
+                id: callId,
+                type: 'function',
+                function: { name: 'post_message', arguments: JSON.stringify({ content }) },
+              },
+            ],
+          };
+        }
+        // R3 的收尾时插入主持人插话（触发加时轮 R4）；R4 收尾不再插
+        if (hasTranscript && !user.includes('引导新议题') && callIdx[key] === 4 && !interjected) {
+          interjected = true;
+          const active = getActiveRoundtableSession(ctx.conversationId!);
+          if (active) addModeratorInterjection(active, '插话：请就 X 再深谈一轮');
+        }
+        return { content: `${expert} 最终报告`, finishReason: 'stop' };
+      },
+    );
+
+    // 用 4 个专家（复用 alpha/beta + 临时创建 gamma/delta skill 目录）
+    const skillDirs = ['expert-gamma', 'expert-delta'];
+    for (const id of skillDirs) {
+      const dir = path.join(mocks.tempDir, 'skills', id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'SKILL.md'),
+        `---
+name: ${id}
+description: d
+role: agent
+---
+PERSONA_MARKER[${id}]`,
+        'utf-8',
+      );
+    }
+    const result = await executeToolCall(
+      {
+        id: 'c23',
+        name: 'run_roundtable',
+        arguments: {
+          experts: ['expert-alpha', 'expert-beta', 'expert-gamma', 'expert-delta'],
+          topic: 'x',
+          rounds: 3,
+        },
+      },
+      ctx,
+    );
+    await flushAsync();
+    expect(result.success).toBe(true);
+    // 核心不变式（轮数取决于插话与 mock 调用错位的时序，不锁定具体轮数）：
+    // (a) 讨论板内容消息（非系统）总数 ≤ MAX_TEAM_MESSAGES —— post_message 上限拒绝 +
+    //     收尾兜底硬闸双重生效 (b) 主持人插话保证可见（挤一出一进）(c) 超限发言有系统占位
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(snapshots).toHaveLength(1);
+    const contentMsgs = snapshots[0].transcript.filter((m) => m.role !== 'system');
+    expect(contentMsgs.length).toBeLessThanOrEqual(MAX_TEAM_MESSAGES);
+    expect(
+      snapshots[0].transcript.some((m) => m.role === 'moderator' && m.content.includes('插话')),
+    ).toBe(true);
+    expect(snapshots[0].transcript.some((m) => m.role === 'system')).toBe(true);
+  });
+
+  it('插话在满员时挤掉最早一条专家发言（插话保证可见）', async () => {
+    const convId = `conv_cap_${Math.random().toString(36).slice(2, 8)}`;
+    const session = createTeamSession({
+      conversationId: convId,
+      kind: 'roundtable',
+      topic: 'x',
+      experts: [{ id: 'e1', name: 'E1' }],
+      rounds: 2,
+    });
+    for (let i = 0; i < MAX_TEAM_MESSAGES; i++) {
+      addExpertMessage(session, 1, `发言${i}`);
+    }
+    const before = session.messages.length;
+    const firstExpertMsg = session.messages.find((m) => m.role === 'expert');
+
+    addModeratorInterjection(session, '重要插话必须可见');
+    expect(session.messages.length).toBe(before); // 总数不变（挤一出一进）
+    expect(
+      session.messages.some((m) => m.role === 'moderator' && m.content.includes('重要插话')),
+    ).toBe(true);
+    expect(session.messages.includes(firstExpertMsg!)).toBe(false);
+    finalizeTeamSessions(convId);
+  });
+
+  it('rounds=6 + zod 边界：圆桌接受 6，试玩仍拒绝（max 3）', async () => {
+    // 圆桌 6 轮：4 专家 × 6 轮 > 12 条上限 → 被压轮数而不是报错（既有逻辑）
+    scriptRoundtable({ alpha: { r1: 'a1', r2: 'a2' }, beta: { r1: 'b1', r2: 'b2' } });
+    const ctx = makeMainContext();
+    const rt = await executeToolCall(
+      {
+        id: 'c24',
+        name: 'run_roundtable',
+        arguments: { experts: ['expert-alpha', 'expert-beta'], topic: 'x', rounds: 6 },
+      },
+      ctx,
+    );
+    await flushAsync();
+    expect(rt.success).toBe(true); // 2×6>12 自动压到可运行轮数
+    finalizeTeamSessions(ctx.conversationId!);
+
+    // 试玩 4 轮：zod 拦截
+    const pt = await executeToolCall(
+      {
+        id: 'c25',
+        name: 'simulate_players',
+        arguments: { design_brief: 'x', player_types: ['hardcore'], rounds: 4 },
+      },
+      makeMainContext(),
+    );
+    expect(pt.success).toBe(false);
+    finalizeTeamSessions(makeMainContext().conversationId!);
   });
 });
 

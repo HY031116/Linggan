@@ -186,6 +186,12 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 - **收敛检测跳过引导轮**：新议题下的首轮发言相对旧议题可能"高度相似"（其实是在表态新议题），判定复读会误杀——引导轮不调用收敛检测
 - **前端**：圆桌/试玩进行中输入框插话模式支持 `>` 前缀路由——`> 新议题` 发为引导（聊天流回显〔引导新议题〕），无前缀为普通插话；placeholder 说明双通道用法
 
+### 4.14 轮数自定义与上限口径（阶段⑥ 收尾）
+
+- **轮数自定义**：圆桌面板轮数行支持「自定义」（1-6，数字输入，Enter 确认）；主进程 `run_roundtable` 的 rounds schema 放宽到 max 6（`simulate_players` 保持 max 3——玩家推演无需过深）；超出 `MAX_TEAM_MESSAGES`(12) 的组合由既有压轮逻辑自动收敛
+- **成本预估口径补齐**：确认弹窗从"参会者 × 计划轮数"改为"参会者 × 约（计划轮数 + 0.5）"（插话加时期望折算），文案注明"会中引导新议题会再加轮数"
+- **发言上限硬闸补齐**：此前 `post_message` 有上限检查，但两条旁路不受控——(1) 专家忘发言时的自动兜底上板：`runExpertAgent` 现在计入 contentCount（系统占位不计），满员时不兜底、返回失败占位；(2) 主持人插话：满员时挤掉最早一条专家发言（插话保证可见，总数不超限）
+
 ## 5. Token 成本控制
 
 - 专家 `maxIterations = 6`（低于主 Agent 默认 10）；专家上下文 = persona + 简报 + 快照，天然小。
@@ -218,7 +224,7 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 | `src/renderer/ui.js` | 团队面板构建/增量同步/历史回放 + 工具文案 + 占位卡活动状态 |
 | `src/renderer/skills.js` | 专家徽标/筛选芯片/编辑器专家字段（专家库 UI） |
 | `src/renderer/styles.css` | `.team-panel*` / `.team-msg*` / `.team-minutes*`（--color-team-* token） |
-| `tests/agent-team.test.ts` | 55 用例（见 §7，含收敛检测/工具上屏/引导轮） |
+| `tests/agent-team.test.ts` | 58 用例（见 §7，含收敛检测/工具上屏/引导轮/上限硬闸） |
 | `tests/skill-loader.test.ts` | 含 role/icon 写入与取消身份往返（+2 用例） |
 
 ## 7. 测试（tests/agent-team.test.ts）

@@ -1013,6 +1013,35 @@ textarea {
   border-color: var(--color-accent);
   color: var(--color-text-primary);
 }
+/* 轮数自定义：开关文字 + 数字输入 */
+.roundtable-rounds-custom {
+  font-size: var(--text-xs);
+  font-family: var(--font-body);
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  user-select: none;
+  border-bottom: 1px dashed var(--color-border);
+  transition: color 0.15s ease-out, border 0.15s ease-out;
+}
+.roundtable-rounds-custom:hover {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+.roundtable-rounds-input {
+  width: 46px;
+  padding: 2px var(--space-1);
+  font-size: var(--text-xs);
+  font-family: var(--font-body);
+  color: var(--color-text-primary);
+  background: var(--color-code-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  outline: none;
+  transition: border 0.15s ease-out;
+}
+.roundtable-rounds-input:focus {
+  border-color: var(--color-accent);
+}
 .roundtable-topic {
   padding: 0 var(--space-1) var(--space-2);
 }

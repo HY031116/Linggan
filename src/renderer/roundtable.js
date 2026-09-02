@@ -348,6 +348,9 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
       <span class="roundtable-rounds-label">轮数</span>
       <button type="button" class="roundtable-round-btn${roundtableState.rounds === 2 ? ' selected' : ''}" data-rounds="2">2 轮</button>
       <button type="button" class="roundtable-round-btn${roundtableState.rounds === 3 ? ' selected' : ''}" data-rounds="3">3 轮</button>
+      <span class="roundtable-rounds-custom" id="roundtableRoundsCustomToggle" role="button" tabindex="0" title="自定义轮数（1-6）">自定义</span>
+      <input type="number" id="roundtableRoundsInput" class="roundtable-rounds-input" min="1" max="${isPlaytest ? 3 : 6}" step="1"
+        value="${roundtableState.rounds}" style="display:none;" title="轮数（1-${isPlaytest ? 3 : 6}）" />
       <span class="roundtable-rounds-hint">${selectedCount} 位${isPlaytest ? '玩家' : '专家'}参会</span>
     </div>
     <div class="roundtable-topic">
@@ -366,7 +369,9 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
 function estimateRoundtableCost(participants, rounds) {
   const PER_PARTICIPANT_ROUND = 10000;
   const OVERHEAD = 5000;
-  const total = participants * rounds * PER_PARTICIPANT_ROUND + OVERHEAD;
+  // 期望轮数：计划轮 + 期望加时（插话落点随机，按 0.5 轮折算）；引导轮按 0 折算（用户注入才有）
+  const expectedRounds = rounds + 0.5;
+  const total = Math.round(participants * expectedRounds * PER_PARTICIPANT_ROUND + OVERHEAD);
   return { total, text: total >= 10000 ? `${(total / 10000).toFixed(1)} 万` : `${total}` };
 }
 
@@ -437,7 +442,7 @@ function startRoundtable() {
   const est = estimateRoundtableCost(selected.length, rounds);
   showConfirm(
     isPlaytest ? '召开玩家试玩推演' : '召开专家圆桌',
-    `预计消耗约 ${est.text} tokens（${selected.length} 位${isPlaytest ? '玩家' : '专家'} × ${rounds} 轮 + 汇总与纪要，估算值；实际取决于参会者读取文档的量）。确定召开吗？`,
+    `预计消耗约 ${est.text} tokens（${selected.length} 位${isPlaytest ? '玩家' : '专家'} × 约 ${rounds + 0.5} 轮，含插话加时期望；会中引导新议题会再加轮数。估算值，实际取决于参会者读取文档的量）。确定召开吗？`,
     () => {
       closeRoundtablePanel();
       // 议题若来自输入框则清空，避免发送后残留
@@ -493,6 +498,14 @@ function setupRoundtablePanel() {
       setRoundtableRounds(parseInt(roundBtn.dataset.rounds || '2', 10));
       return;
     }
+    if (e.target.closest('#roundtableRoundsCustomToggle')) {
+      const input = $('roundtableRoundsInput');
+      if (input) {
+        input.style.display = input.style.display === 'none' ? '' : 'none';
+        if (input.style.display !== 'none') input.focus();
+      }
+      return;
+    }
     if (e.target.closest('#roundtableStartBtn')) {
       startRoundtable();
     }
@@ -501,10 +514,24 @@ function setupRoundtablePanel() {
   panel.addEventListener('change', (e) => {
     if (e.target.id === 'roundtableTemplateSelect' && e.target.value) {
       applyRoundtableTemplate(e.target.value);
+      return;
+    }
+    // 轮数自定义输入：钳制 1..max 后应用
+    if (e.target.id === 'roundtableRoundsInput') {
+      const max = parseInt(e.target.max || '6', 10);
+      const v = Math.min(max, Math.max(1, Math.floor(Number(e.target.value) || 2)));
+      e.target.value = v;
+      setRoundtableRounds(v);
     }
   });
   panel.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
+    if (e.target.id === 'roundtableRoundsInput') {
+      e.preventDefault();
+      e.target.dispatchEvent(new Event('change'));
+      e.target.blur();
+      return;
+    }
     if (e.target.id === 'roundtableTemplateName') {
       e.preventDefault();
       confirmSaveRoundtableTemplate();
