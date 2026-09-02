@@ -139,6 +139,9 @@ async function loadProjects() {
       renderDocTree();
       updateConfigWarning();
       updateEmptyState();
+      // 项目管理/编辑弹窗开着时同步刷新（Agent 通过 update_project 改名/改描述后实时可见）
+      if (typeof renderProjectManager === 'function') renderProjectManager();
+      if (typeof refreshEditProjectModal === 'function') refreshEditProjectModal();
       if (state.projects.length > 0 && !state.currentProjectId) await selectProject(state.projects[0].id);
     }
   } catch (e) { reportError(e, '加载项目失败'); }

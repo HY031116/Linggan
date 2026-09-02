@@ -598,8 +598,31 @@ function closeProjectManager() {
 }
 
 let editingProjectId = null;
+// 编辑弹窗打开时的表单快照（refreshEditProjectModal 区分“用户已改”与“未改”）
+let editProjectFormSnapshot = { name: '', description: '' };
+
+// 项目数据重载后同步编辑弹窗内容（弹窗开着 + 仍在编辑同一项目时回填最新值）
+function refreshEditProjectModal() {
+  if (!editingProjectId) return;
+  const modal = $('editProjectModal');
+  if (!modal || !modal.classList.contains('show')) return;
+  const project = state.projects.find((p) => p.id === editingProjectId);
+  if (!project) return;
+  const nameInput = $('editProjectName');
+  const descInput = $('editProjectDesc');
+  // 只回填用户尚未改动过的字段（与打开弹窗时的快照比较，避免覆盖正在输入的内容）
+  if (nameInput && nameInput.value === editProjectFormSnapshot.name) {
+    nameInput.value = project.name;
+  }
+  if (descInput && descInput.value === editProjectFormSnapshot.description) {
+    descInput.value = project.description || '';
+  }
+  editProjectFormSnapshot = { name: project.name, description: project.description || '' };
+}
 
 function openEditProjectModal(projectId) {
+  const __proj = state.projects.find((p) => p.id === projectId);
+  editProjectFormSnapshot = { name: __proj?.name ?? '', description: __proj?.description ?? '' };
   const project = state.projects.find((p) => p.id === projectId);
   if (!project) return;
   editingProjectId = projectId;
@@ -612,6 +635,7 @@ function openEditProjectModal(projectId) {
 function closeEditProjectModal() {
   closeModal('editProjectModal');
   editingProjectId = null;
+  editProjectFormSnapshot = { name: '', description: '' };
 }
 
 async function saveProjectEdit() {
