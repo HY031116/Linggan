@@ -1681,6 +1681,73 @@ textarea {
   font-family: var(--font-mono);
   display: block;
 }
+/* ===== 聊天气泡代码块/标题（2026-09-02 修复风格脱节） =====
+   气泡未携带 .markdown-body 类，历史 .message-bubble.markdown-body 规则从未生效；
+   hljs 的 atom-one-dark CDN 主题（.hljs 冷蓝底 #282c34）盖过暖棕 token，
+   且 addHeadingAnchors 的 # 锚点在 doc-preview 才有 hover 隐藏样式，聊天气泡常驻泄漏。
+   此处用确定性选择器统一修复： */
+/* 代码块容器：暖黑底 + 暖棕边框（hljs 的 .hljs background 被下面覆盖） */
+.chat-message.assistant .message-bubble .code-block-wrapper {
+  background: var(--color-code-bg);
+  border-color: var(--color-border-subtle);
+}
+.chat-message.assistant .message-bubble .code-block-header {
+  background: rgba(74, 56, 36, 0.25);
+  border-bottom-color: var(--color-border-subtle);
+}
+.chat-message.assistant .message-bubble .code-block-wrapper pre {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-code-bg);
+  border: none;
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-x: auto;
+}
+/* hljs atom-one-dark 主题覆盖：暖米色文字 + 暖黑底（对比度 11.9:1，同 code-text/code-bg） */
+.chat-message.assistant .message-bubble .hljs {
+  color: var(--color-code-text);
+  background: var(--color-code-bg);
+}
+/* 语法高亮色暖化：关键字=黄铜强调、字符串=浅米、注释=低饱和暖灰、数字/字面量=浅棕 */
+.chat-message.assistant .message-bubble .hljs-keyword,
+.chat-message.assistant .message-bubble .hljs-selector-tag,
+.chat-message.assistant .message-bubble .hljs-section,
+.chat-message.assistant .message-bubble .hljs-name {
+  color: var(--color-accent);
+}
+.chat-message.assistant .message-bubble .hljs-string,
+.chat-message.assistant .message-bubble .hljs-attribute,
+.chat-message.assistant .message-bubble .hljs-addition {
+  color: #e3d5b8;
+}
+.chat-message.assistant .message-bubble .hljs-comment,
+.chat-message.assistant .message-bubble .hljs-quote {
+  color: #8a7a62;
+  font-style: italic;
+}
+.chat-message.assistant .message-bubble .hljs-number,
+.chat-message.assistant .message-bubble .hljs-literal,
+.chat-message.assistant .message-bubble .hljs-symbol {
+  color: #c9a876;
+}
+/* 聊天气泡中的结构化清单（LLM 常把文档骨架放代码块）：列表标记用暖棕强调 */
+.chat-message.assistant .message-bubble pre code {
+  color: var(--color-code-text);
+}
+/* 标题锚点 #：聊天气泡内无 hover 定位需求，直接隐藏（doc-preview 保持 hover 显示） */
+.chat-message .doc-heading-anchor {
+  display: none;
+}
+/* 聊天气泡内标题：贴近正文尺度，暖米色 */
+.chat-message.assistant .message-bubble h1,
+.chat-message.assistant .message-bubble h2,
+.chat-message.assistant .message-bubble h3 {
+  color: var(--color-text-primary);
+  font-family: var(--font-body);
+}
+/* ===== End 聊天气泡代码块/标题 ===== */
+
 /* code-block-wrapper（自定义渲染器带复制按钮/语言标签）在 chat 中重置内部 pre 双重边框 */
 .chat-message.assistant .message-bubble.markdown-body .code-block-wrapper pre {
   margin: 0;
