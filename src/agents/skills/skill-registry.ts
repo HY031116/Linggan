@@ -7,6 +7,7 @@
  * - resolveConversationSkillContext：返回挂接组 + 可推荐组（上下文注入用）
  * - getContent：获取单个 skill 正文用于注入
  */
+import path from 'path';
 import type { Skill, SkillMeta } from './skill-types.js';
 import {
   scanSkills,
@@ -255,10 +256,64 @@ export const deleteSkill = (skillId: string): void => {
 };
 
 /** 初始化（仅创建空目录，不预扫描） */
+/**
+ * 解析内置专家源目录（双路径，与 loadPrompt 同模式）：
+ * 开发环境 src/builtin-skills/；构建后 dist/builtin-skills/（copy-builtin-skills 复制）
+ */
+const resolveBuiltinSkillsDir = (): string => {
+  const fromCwd = path.resolve(process.cwd(), 'src', 'builtin-skills');
+  if (fs.existsSync(fromCwd)) return fromCwd;
+  return path.resolve(__dirname, '..', '..', 'builtin-skills');
+};
+
+/**
+ * 把内置专家（src/builtin-skills/）播种/同步到 data/skills/。
+ * 内置语义 = 随应用分发：按 mtime 增量覆盖（内置文件更新后用户数据目录随之更新）；
+ * 用户删除的内置专家会在下次启动恢复。用户自建技能（不同 id）不受影响。
+ */
+const seedBuiltinSkills = (): void => {
+  const builtinDir = resolveBuiltinSkillsDir();
+  if (!fs.existsSync(builtinDir)) return;
+  const skillsDir = getSkillsDir();
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(builtinDir, { withFileTypes: true });
+  } catch (error) {
+    logger.warn({ error, builtinDir }, '读取内置专家目录失败，跳过播种');
+    return;
+  }
+  let seeded = 0;
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const srcFile = path.join(builtinDir, entry.name, 'SKILL.md');
+    if (!fs.existsSync(srcFile)) continue;
+    const destDir = path.join(skillsDir, entry.name);
+    const destFile = path.join(destDir, 'SKILL.md');
+    try {
+      const srcMtime = Math.floor(fs.statSync(srcFile).mtimeMs);
+      // mtime 一致 → 已是最新，跳过（避免每次启动重写用户数据目录）
+      if (fs.existsSync(destFile) && Math.floor(fs.statSync(destFile).mtimeMs) === srcMtime) {
+        continue;
+      }
+      fs.mkdirSync(destDir, { recursive: true });
+      fs.copyFileSync(srcFile, destFile);
+      // 对齐 mtime，供后续启动的增量对比与 skill-loader 惰性扫描
+      fs.utimesSync(destFile, new Date(srcMtime), new Date(srcMtime));
+      seeded++;
+    } catch (error) {
+      logger.warn({ error, skillId: entry.name }, '内置专家播种失败，跳过');
+    }
+  }
+  if (seeded > 0) {
+    logger.info({ count: seeded, builtinDir }, '内置专家已播种到数据目录');
+  }
+};
+
 export const initSkillRegistry = (): void => {
   const skillsDir = getSkillsDir();
   if (!fs.existsSync(skillsDir)) {
     fs.mkdirSync(skillsDir, { recursive: true });
   }
+  seedBuiltinSkills();
   logger.info('skill registry 已初始化（惰性扫描模式）');
 };

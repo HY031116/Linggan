@@ -761,6 +761,72 @@ describe('initSkillRegistry', () => {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
+
+  it('seedBuiltinSkills：把 src/builtin-skills/ 的内置专家播种到数据目录（mtime 对齐）', () => {
+    const tempDir = path.join(tmpdir(), `linggan-skills-seed-test-${process.pid}-${Date.now()}`);
+    mocks.getSkillsDirImpl = () => tempDir;
+    try {
+      initSkillRegistry();
+      // 仓库内置的 4 个专家应全部播种（真实 fs：src/builtin-skills/ → tempDir）
+      for (const id of [
+        'devils-advocate',
+        'idea-divergence',
+        'playtest-analyst',
+        'system-five-questions',
+      ]) {
+        const dest = path.join(tempDir, id, 'SKILL.md');
+        expect(fs.existsSync(dest)).toBe(true);
+        const content = fs.readFileSync(dest, 'utf-8');
+        expect(content).toContain('role: agent');
+        expect(content).toContain('author: 灵感 GDD');
+        // mtime 与源文件对齐（增量对比的依据）
+        const src = path.resolve(process.cwd(), 'src', 'builtin-skills', id, 'SKILL.md');
+        expect(Math.floor(fs.statSync(dest).mtimeMs)).toBe(Math.floor(fs.statSync(src).mtimeMs));
+      }
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('seedBuiltinSkills：mtime 一致时跳过（不重复写数据目录）', () => {
+    const tempDir = path.join(tmpdir(), `linggan-skills-seed2-test-${process.pid}-${Date.now()}`);
+    mocks.getSkillsDirImpl = () => tempDir;
+    try {
+      initSkillRegistry(); // 第一次播种
+      const dest = path.join(tempDir, 'devils-advocate', 'SKILL.md');
+      const firstMtime = fs.statSync(dest).mtimeMs;
+      // 第二次初始化：mtime 一致 → 不重写（mtime 不变即证明跳过）
+      initSkillRegistry();
+      expect(Math.floor(fs.statSync(dest).mtimeMs)).toBe(Math.floor(firstMtime));
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('seedBuiltinSkills：内置文件更新后重新覆盖（mtime 变化触发）', () => {
+    const tempDir = path.join(tmpdir(), `linggan-skills-seed3-test-${process.pid}-${Date.now()}`);
+    mocks.getSkillsDirImpl = () => tempDir;
+    const builtinDir = path.resolve(process.cwd(), 'src', 'builtin-skills');
+    try {
+      initSkillRegistry();
+      const dest = path.join(tempDir, 'devils-advocate', 'SKILL.md');
+      // 模拟用户数据目录落后：删除后重建为旧内容
+      fs.rmSync(dest);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(
+        dest,
+        ['---', 'name: 旧版', 'description: x', '---', 'old'].join('\n'),
+        'utf-8',
+      );
+      // 再次初始化：源 mtime 不同 → 重新覆盖
+      initSkillRegistry();
+      expect(fs.readFileSync(dest, 'utf-8')).toContain('恶魔代言人评审');
+      // 与内置源目录对照（解析路径存在性）
+      expect(fs.existsSync(builtinDir)).toBe(true);
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
 });
 
 // ============================================================================

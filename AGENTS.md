@@ -256,6 +256,7 @@
 ### 多智能体协作系统（Multi-Agent，专家派发 + 圆桌推演）
 - **定位**：主 Agent 可派发只读专家子 Agent（`spawn_agent`，Claude Code 式单点派发），或召开多专家圆桌（`run_roundtable`，确定性编排多轮会议，专家读共享讨论板互相回应，模拟方案推演）。详见 [docs/MULTI-AGENT.md](docs/MULTI-AGENT.md)
 - **专家 = `role: agent` 的技能**：persona 即 SKILL.md 正文；4 个内置 skill（恶魔代言人/创意发散/试玩分析官/系统五问）已声明 `role: agent` + `icon`；专家 system prompt = `src/prompts/expert-spawn-prompt.md` 模板（含协作纪律：只读沙盒、回应他人、不替用户决策）+ persona
+- **内置专家随应用分发**：SKILL.md 收录在仓库 `src/builtin-skills/`（build 经 `copy-builtin-skills` 复制到 dist），`initSkillRegistry` 启动时按 mtime 增量播种到 `data/skills/`（用户删除会恢复，自建技能不受影响）；frontmatter 带 `author: 灵感 GDD`
 - **专家间交流 = 共享讨论板（blackboard）**：每轮 spawn 专家时把讨论板快照注入任务简报，专家用 post_message 发言入板；快照 >6000 字符保留最近发言；专家忘发言时最终回答自动兜底上板（按专家+轮次去重）
 - **确定性编排**：圆桌轮次循环在工具 handler 内实现（轮内专家并行、轮间同步），保证"多轮互相回应"不被 LLM 缩水成单轮；主 Agent 只做会前简报与会后汇总
 - **安全边界**：专家只读（SUB_AGENT_TOOLS，无写工具）；三重递归防护（schema 不暴露 + isSubAgent 权限闸 + handler 校验）；`AbortSignal.any` 级联取消；Ask 模式可派发

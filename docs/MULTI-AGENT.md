@@ -17,6 +17,8 @@
 
 ### 2.1 专家（Expert）= role: agent 的技能
 
+**内置专家随应用分发**（2026-09-02）：4 个内置专家（恶魔代言人/创意发散/试玩分析官/系统五问）的 SKILL.md 收录在仓库 `src/builtin-skills/`（build 时复制到 `dist/builtin-skills/`）；`initSkillRegistry` 启动时按 mtime 增量播种到 `data/skills/`——内置文件更新后用户数据目录随之更新，用户删除的内置专家下次启动恢复，用户自建技能不受影响。内置专家 frontmatter 带 `author: 灵感 GDD` 标记来源（面板显示"第三方"）。克隆仓库或换机后专家开箱即用，不再依赖本地 `data/` 目录。
+
 专家复用 Skills 体系（文件即专家）：`data/skills/<id>/SKILL.md` 的 frontmatter 声明 `role: agent` 即成为可派发专家。
 
 ```yaml
