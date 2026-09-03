@@ -99,6 +99,7 @@ import {
   cancelTeamSessions,
   renderTranscriptSnapshot,
   renderTranscriptDelta,
+  renderTranscriptDeltaFromMessages,
   getExpertState,
   updateExpertState,
   hasExpertPosted,
@@ -736,6 +737,22 @@ describe('TeamSession — 生命周期与快照', () => {
     expect(secondDelta.text).not.toContain('首轮观点');
     expect(secondDelta.text).toContain('回应观点');
     expect(getExpertState(session, 'e1').position).toBe('坚持首轮判断');
+    finalizeTeamSessions(session.conversationId);
+  });
+
+  it('圆桌轮次快照隔离并发期间新增发言', () => {
+    const session = makeSession(`conv_delta_snapshot_${Math.random().toString(36).slice(2, 6)}`);
+    addExpertMessage(session, 1, 'R1 观点');
+    const cursor = session.messages.length;
+    addExpertMessage(session, 2, 'R2 新增');
+    const roundStartMessages = session.messages.slice();
+
+    // 模拟本轮另一位专家先完成并上板；冻结快照不应被污染。
+    addExpertMessage(session, 3, 'R3 并发新增');
+    const delta = renderTranscriptDeltaFromMessages(roundStartMessages, cursor);
+    expect(delta.text).toContain('R2 新增');
+    expect(delta.text).not.toContain('R1 观点');
+    expect(delta.text).not.toContain('R3 并发新增');
     finalizeTeamSessions(session.conversationId);
   });
 

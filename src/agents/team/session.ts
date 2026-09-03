@@ -320,7 +320,19 @@ export const renderTranscriptDelta = (
   cursor: number,
   maxChars: number = TRANSCRIPT_SNAPSHOT_MAX_CHARS,
 ): { text: string; cursor: number } => {
-  const relevant = session.messages.filter(
+  return renderTranscriptDeltaFromMessages(session.messages, cursor, maxChars);
+};
+
+/**
+ * 从固定的讨论板消息快照渲染增量。
+ * 圆桌同轮专家并发执行时必须使用同一快照，避免先完成的专家发言污染其他专家的简报。
+ */
+export const renderTranscriptDeltaFromMessages = (
+  messages: TeamMessage[],
+  cursor: number,
+  maxChars: number = TRANSCRIPT_SNAPSHOT_MAX_CHARS,
+): { text: string; cursor: number } => {
+  const relevant = messages.filter(
     (message) => (message.role === 'expert' || message.role === 'moderator') && message.id,
   );
   const nextCursor = relevant.length;

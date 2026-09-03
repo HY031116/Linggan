@@ -33,7 +33,7 @@ import {
   getTeamSession,
   getExpertState,
   hasExpertPosted,
-  renderTranscriptDelta,
+  renderTranscriptDeltaFromMessages,
   renderTranscriptSnapshot,
   updateExpertState,
   MAX_TEAM_MESSAGES,
@@ -318,6 +318,8 @@ const runMeetingRounds = async (params: {
     const roundStartCursor = session.messages.filter(
       (message) => message.role === 'expert' || message.role === 'moderator',
     ).length;
+    // 冻结本轮简报输入：专家并发执行期间新增的消息统一留到下一轮。
+    const roundStartMessages = session.messages.slice();
     // 本轮开始前未覆盖的主持人插话 → 本轮指令改为优先回应主持人
     const hasPendingInterjections = session.interjectionCount > interjectionsSeen;
     interjectionsSeen = session.interjectionCount;
@@ -337,7 +339,9 @@ const runMeetingRounds = async (params: {
         emitTeamUpdate(session, 'expert_spawn', { agent: toExpertRef(participant) });
         const continuity = getExpertState(session, participant.id);
         const delta =
-          round > 1 ? renderTranscriptDelta(session, continuity.messageCursor).text : undefined;
+          round > 1
+            ? renderTranscriptDeltaFromMessages(roundStartMessages, continuity.messageCursor).text
+            : undefined;
         const brief = buildExpertBrief({
           task: roundTask,
           material: round === 1 ? params.material : undefined,
