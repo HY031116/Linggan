@@ -171,10 +171,33 @@ const makePostThenFinish = (postContent: string, callId: string) => {
         name: string;
         arguments: Record<string, unknown>;
       }) => void;
+      onToolCallArgumentsDelta?: (e: {
+        index: number;
+        id?: string;
+        name?: string;
+        delta: string;
+        argumentsText: string;
+      }) => void;
     },
   ) => {
     calls++;
     if (calls === 1) {
+      const argumentsText = JSON.stringify({ content: postContent });
+      const splitAt = Math.max(1, Math.floor(argumentsText.length / 2));
+      opts?.onToolCallArgumentsDelta?.({
+        index: 0,
+        id: callId,
+        name: 'post_message',
+        delta: argumentsText.slice(0, splitAt),
+        argumentsText: argumentsText.slice(0, splitAt),
+      });
+      opts?.onToolCallArgumentsDelta?.({
+        index: 0,
+        id: callId,
+        name: 'post_message',
+        delta: argumentsText.slice(splitAt),
+        argumentsText,
+      });
       opts?.onToolCallStart?.({ index: 0, id: callId, name: 'post_message' });
       opts?.onToolCallReady?.({
         index: 0,
@@ -447,6 +470,11 @@ describe('spawn_agent — 单点派发', () => {
     );
     await flushAsync();
     expect(teamEventsOf('message')).toHaveLength(1);
+    expect(
+      teamEventsOf('expert_stream')
+        .map((e) => e.payload.delta)
+        .join(''),
+    ).toBe('这是正式发言：攻击点 1……');
     const snapshots = finalizeTeamSessions(ctx.conversationId!);
     expect(snapshots[0].transcript).toHaveLength(1);
     expect(snapshots[0].transcript[0].content).toBe('这是正式发言：攻击点 1……');
@@ -536,6 +564,16 @@ describe('run_roundtable — 圆桌推演', () => {
     expect(teamEventsOf('round_end')).toHaveLength(2);
     expect(teamEventsOf('expert_spawn')).toHaveLength(4);
     expect(teamEventsOf('message')).toHaveLength(4);
+    expect(teamEventsOf('round_snapshot')).toHaveLength(2);
+    expect(teamEventsOf('expert_brief')).toHaveLength(4);
+    expect(teamEventsOf('expert_done')).toHaveLength(4);
+    expect(
+      teamEventsOf('expert_done').every((e) =>
+        ['posted', 'fallback'].includes(
+          String((e.payload.audit as { outcome?: string } | undefined)?.outcome),
+        ),
+      ),
+    ).toBe(true);
 
     // R2 简报必须携带 R1 的讨论板快照（专家互相交流的核心机制）。
     // R2 轮每位专家有"发言 + 收尾"两次 LLM 调用 → 共 4 次调用携带讨论板记录；
@@ -563,6 +601,8 @@ describe('run_roundtable — 圆桌推演', () => {
     expect(snapshots).toHaveLength(1);
     expect(snapshots[0].transcript.filter((m) => m.role === 'expert')).toHaveLength(4);
     expect(snapshots[0].transcript.filter((m) => m.round === 2)).toHaveLength(2);
+    expect(snapshots[0].auditTrail?.some((entry) => entry.event === 'round_snapshot')).toBe(true);
+    expect(snapshots[0].auditTrail?.some((entry) => entry.event === 'expert_done')).toBe(true);
   });
 
   it('单专家失败不炸全场：系统提示占位，其余专家继续', async () => {
@@ -596,6 +636,44 @@ describe('run_roundtable — 圆桌推演', () => {
     expect(result.content).toContain('1 条系统提示');
     const snapshots = finalizeTeamSessions(ctx.conversationId!);
     expect(snapshots[0].transcript.some((m) => m.role === 'system')).toBe(true);
+  });
+
+  it('live 模式首轮全员并行，后续批次最多选择两位相关专家', async () => {
+    writeSkill('expert-gamma', '伽马专家', { role: 'agent', persona: '系统数值与平衡专家' });
+    writeSkill('expert-delta', '德尔塔专家', { role: 'agent', persona: '叙事与内容专家' });
+    mocks.mockChatStream.mockImplementation(async (messages: Array<{ content: string }>) => ({
+      content: `${String(messages[0]?.content).slice(0, 8)}的观点`,
+      finishReason: 'stop',
+    }));
+    mocks.mockChat.mockResolvedValue({
+      content: '{"consensus":[],"disagreements":[],"actionItems":[]}',
+      finishReason: 'stop',
+    });
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'c10_live',
+        name: 'run_roundtable',
+        arguments: {
+          experts: ['expert-alpha', 'expert-beta', 'expert-gamma', 'expert-delta'],
+          topic: '评估战斗数值与叙事节奏',
+          rounds: 2,
+          mode: 'live',
+        },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    expect(teamEventsOf('expert_spawn')).toHaveLength(6);
+    expect(teamEventsOf('expert_brief')).toHaveLength(6);
+    const secondRoundSpawns = teamEventsOf('expert_spawn').filter(
+      (event) => event.payload.currentRound === 2,
+    );
+    expect(secondRoundSpawns).toHaveLength(2);
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(snapshots[0].transcript.filter((message) => message.role === 'expert')).toHaveLength(6);
   });
 
   it('rounds 超界收敛到 3', async () => {
@@ -1500,9 +1578,19 @@ describe('expert_tool — 专家工具调用上屏事件', () => {
     await flushAsync();
 
     const toolEvents = teamEventsOf('expert_tool');
-    // get_document 走 sequential? 无——tool_start 2 次（start+ready 各一）+ tool_call 1 次
-    expect(toolEvents.length).toBeGreaterThanOrEqual(2);
+    // 同一次工具调用只保留一次开始和一次完成，参数就绪不重复记 start。
+    expect(toolEvents).toHaveLength(2);
     expect(toolEvents.every((e) => e.payload.agent)).toBe(true);
+    expect(
+      toolEvents.some(
+        (e) =>
+          (e.payload.audit as { toolPhase?: string; toolArguments?: string } | undefined)
+            ?.toolPhase === 'complete' &&
+          (e.payload.audit as { toolArguments?: string } | undefined)?.toolArguments?.includes(
+            'd1',
+          ),
+      ),
+    ).toBe(true);
     const toolStarts = toolEvents.filter(
       (e) =>
         e.payload.message && (e.payload.message as { content?: string }).content === 'get_document',

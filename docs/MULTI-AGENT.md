@@ -51,14 +51,16 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 
 ### 2.3 圆桌编排是确定性代码，不是 LLM 自由发挥
 
-`run_roundtable` 在工具 handler 内确定性循环：`R1 并行 spawn → 收发言 → R2 并行 spawn（简报含每位专家的持续会议状态 + 本轮新增讨论板）→ …`。每位专家在同一场会议内保留压缩的上一轮立场、未解决问题和已用工具摘要；后续轮次不复制完整 ReAct/tool 历史，默认只回应增量发言，必要时才进行一次关键只读查询。这样既保证"多轮互相回应"，也避免第二轮重新执行完整取证流程。轮内专家并行（`Promise.all`），轮间同步。主 Agent 只负责会前简报与会后总结。
+`run_roundtable` 在工具 handler 内确定性循环：`R1 并行 spawn → 收发言 → R2 回应（简报含每位专家的持续会议状态 + 本轮新增讨论板）→ …`。`mode=rounds` 保持每轮全员回应；`mode=live` 首批全员并行，后续批次按点名和专家职责相关度稳定选择最多两位回应者。每批开始冻结统一消息快照，未被选择的专家不推进游标，避免漏读。每位专家在同一场会议内保留压缩的上一轮立场、未解决问题和已用工具摘要；后续批次不复制完整 ReAct/tool 历史，默认只回应增量发言，必要时才进行一次关键只读查询。
+
+正式发言的 `post_message.content` 工具参数支持只读流式预览：前端实时显示草稿，但工具仍要等待完整 JSON 和 `finishReason` 后才执行，不绕过 B4 截断保护，也不会用草稿触发其他专家。事件载荷包含距会议开始耗时与专家执行耗时，用于观测首反馈和首观点延迟。
 
 ## 3. 工具与权限
 
 | 工具 | 暴露给 | 权限分组 | 说明 |
 | :--- | :--- | :--- | :--- |
 | `spawn_agent(expert, task, background?)` | 主 Agent | READ_ONLY_TOOLS | Ask/Edit 均可用；专家只读所以派发链路安全 |
-| `run_roundtable(experts[], topic, rounds?, material?)` | 主 Agent | READ_ONLY_TOOLS | rounds 默认 2；专家数 ≤4；后续轮次使用持续专家状态与增量讨论板 |
+| `run_roundtable(experts[], topic, rounds?, mode?, material?)` | 主 Agent | READ_ONLY_TOOLS | mode=`rounds`（默认）或 `live`；专家数 ≤4；后续批次使用持续专家状态与增量讨论板 |
 | `post_message(content)` | 仅专家 | 不进 READ/WRITE 分组 | 主 Agent schema 永远不可见 |
 
 **专家子 Agent 白名单 `SUB_AGENT_TOOLS`**（tools.ts）：search_docs / get_document / list_documents / get_current_project / check_consistency / check_terminology / analyze_coverage / recall_memory / web_search / fetch_url / post_message。
@@ -76,13 +78,14 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 
 ### 4.1 事件通道 `chat:team-update`
 
-由工具 handler 内直接广播（`emitToRenderer` 模式，动态 import main.ts getter），**不经** chat.ts 的 onStatus 链路（那是有序单流语义，多路并发会交错）。事件：`session_start / expert_spawn / message / round_start / round_end / session_end`，payload 含 sessionId、kind、topic、rounds、currentRound、agent、message。
+由工具 handler 内直接广播（`emitToRenderer` 模式，动态 import main.ts getter），**不经** chat.ts 的 onStatus 链路（那是有序单流语义，多路并发会交错）。核心事件：`session_start / round_snapshot / expert_brief / expert_spawn / expert_stream / expert_tool / expert_done / message / round_start / round_end / session_end`，payload 按事件携带 sessionId、kind、topic、rounds、currentRound、agent、message、delta、audit 与耗时信息。
 
 > 实现细节：`emitToRenderer` 必须缓存 import promise——圆桌会在同一 tick 内连续 emit 多条事件，每次重新 import 会因模块加载竞态导致只有第一条事件送达（key-settings.ts 的无缓存版本无此问题，因其 emit 是低频离散调用）。
 
 ### 4.2 内嵌讨论时间线
 
-- 前端状态：`chat.js` 模块级 `teamPanels`（同 reactRounds 模式）；`expert_spawn` 建占位卡（"发言中…"三点），`message` 整条填充——**不做并行交错逐 token 流**，规避多路流式渲染复杂度。
+- 当前进行中的圆桌/试玩固定呈现在工作台右侧会议区，会议开始时临时替换文档预览；用户可返回文档，并通过输入区上方状态条随时重新打开会议。窄屏下会议区覆盖工作台，避免压缩对话内容。已结束会议仍内嵌在对应 assistant 消息中回放，保持历史语境完整。
+- 前端状态：`chat.js` 模块级 `teamPanels`（同 reactRounds 模式）；`expert_spawn` 建占位卡，`expert_stream` 只读展示各专家 `post_message.content` 草稿，`message` 到达后用已校验的正式发言替换草稿。草稿不会入板、触发回应或持久化。
 - 渲染：`ui.js` 的 `syncTeamPanels` 挂进 `flushRender` 增量同步链（按 data-session-id / data-msg-id 定位，新卡才建 DOM）。
 - 样式：`.team-panel` / `.team-msg`（styles.css「Team Panel」节）。**守单强调色铁律**：延续暖棕系 token（`--color-team-*`），身份靠图标区分（swords/sparkles/git-branch/gamepad-2），不引入彩色专家标签。
 - 工具步骤联动：spawn_agent / run_roundtable 的 tool_start/tool_call 照常走 tool-steps（`getToolLabel` 有中文文案），讨论细节在 team-panel 展开。

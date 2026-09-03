@@ -52,6 +52,29 @@ export interface TeamExpertState {
   messageCursor: number;
 }
 
+export interface TeamAuditData {
+  messageCount?: number;
+  cursor?: number;
+  trigger?: string;
+  outcome?: 'posted' | 'fallback' | 'failed' | 'skipped';
+  error?: string;
+  durationMs?: number;
+  toolName?: string;
+  toolPhase?: 'start' | 'complete';
+  toolArguments?: string;
+  toolResult?: string;
+  success?: boolean;
+}
+
+export interface TeamAuditEntry extends TeamAuditData {
+  event: 'round_snapshot' | 'expert_brief' | 'expert_done' | 'expert_tool';
+  round: number;
+  eventAt: number;
+  elapsedMs: number;
+  agentId?: string;
+  agentName?: string;
+}
+
 export interface TeamSession {
   id: string;
   conversationId: string;
@@ -60,6 +83,7 @@ export interface TeamSession {
   experts: TeamExpertRef[];
   /** 计划轮数（spawn 恒为 1） */
   rounds: number;
+  responseMode: 'rounds' | 'live';
   /** 当前进行到的轮次 */
   currentRound: number;
   messages: TeamMessage[];
@@ -75,6 +99,8 @@ export interface TeamSession {
   pendingGuidance: string[];
   /** 每位参会者的持续会议内工作状态 */
   expertStates: Record<string, TeamExpertState>;
+  /** 可持久化的会议调度审计；不包含高频流式草稿。 */
+  auditTrail: TeamAuditEntry[];
 }
 
 /** 持久化到 messages.agent_meta 的可序列化快照 */
@@ -84,10 +110,12 @@ export interface TeamSessionSnapshot {
   topic: string;
   experts: TeamExpertRef[];
   rounds: number;
+  responseMode?: 'rounds' | 'live';
   status: TeamSessionStatus;
   totalTokens: number;
   transcript: TeamMessage[];
   expertStates?: Record<string, TeamExpertState>;
+  auditTrail?: TeamAuditEntry[];
   minutes?: TeamMinutes | null;
 }
 
@@ -99,6 +127,10 @@ export interface TeamUpdateEvent {
     | 'message'
     | 'round_start'
     | 'round_end'
+    | 'round_snapshot'
+    | 'expert_brief'
+    | 'expert_stream'
+    | 'expert_done'
     | 'session_end'
     | 'minutes_start'
     | 'minutes'
@@ -108,13 +140,21 @@ export interface TeamUpdateEvent {
   kind: TeamSessionKind;
   topic: string;
   rounds: number;
+  responseMode: 'rounds' | 'live';
   currentRound: number;
+  /** 事件发生时间与距会议开始耗时，用于首反馈/首观点性能观测 */
+  eventAt: number;
+  elapsedMs: number;
   agent?: TeamExpertRef;
   message?: TeamMessage;
   /** minutes 事件携带的结构化纪要 */
   minutes?: TeamMinutes;
   /** session_end 事件的终态：done=正常完成 / cancelled=用户取消或失败 */
   status?: TeamSessionStatus;
+  /** 会议审计信息；仅描述调度边界，不携带完整提示词或工具结果 */
+  audit?: TeamAuditData;
+  /** 正式发言的流式预览增量；只有 post_message.content 会进入该字段。 */
+  delta?: string;
 }
 
 /** 单 session 发言总数上限（含系统提示），防 token 失控 */
@@ -158,17 +198,38 @@ const emitToRenderer = (channel: string, payload: unknown): void => {
 export const emitTeamUpdate = (
   session: TeamSession,
   event: TeamUpdateEvent['event'],
-  extra?: Pick<TeamUpdateEvent, 'agent' | 'message' | 'minutes' | 'status'>,
+  extra?: Pick<TeamUpdateEvent, 'agent' | 'message' | 'minutes' | 'status' | 'audit' | 'delta'>,
 ): void => {
+  const eventAt = Date.now();
   const payload: TeamUpdateEvent = {
     event,
     sessionId: session.id,
     kind: session.kind,
     topic: session.topic,
     rounds: session.rounds,
+    responseMode: session.responseMode,
     currentRound: session.currentRound,
+    eventAt,
+    elapsedMs: Math.max(0, eventAt - session.startedAt),
     ...extra,
   };
+  if (
+    payload.audit &&
+    (event === 'round_snapshot' ||
+      event === 'expert_brief' ||
+      event === 'expert_done' ||
+      event === 'expert_tool')
+  ) {
+    session.auditTrail.push({
+      event,
+      round: session.currentRound,
+      eventAt,
+      elapsedMs: payload.elapsedMs,
+      agentId: payload.agent?.id,
+      agentName: payload.agent?.name,
+      ...payload.audit,
+    });
+  }
   emitToRenderer('chat:team-update', payload);
 };
 
@@ -178,6 +239,7 @@ export const createTeamSession = (input: {
   topic: string;
   experts: TeamExpertRef[];
   rounds: number;
+  responseMode?: 'rounds' | 'live';
 }): TeamSession => {
   const session: TeamSession = {
     id: generateId('team'),
@@ -186,6 +248,7 @@ export const createTeamSession = (input: {
     topic: input.topic,
     experts: input.experts,
     rounds: input.rounds,
+    responseMode: input.responseMode ?? 'rounds',
     currentRound: 0,
     messages: [],
     status: 'active',
@@ -193,6 +256,7 @@ export const createTeamSession = (input: {
     startedAt: Date.now(),
     interjectionCount: 0,
     pendingGuidance: [],
+    auditTrail: [],
     expertStates: Object.fromEntries(
       input.experts.map((expert) => [
         expert.id,
@@ -392,10 +456,12 @@ export const toSessionSnapshot = (session: TeamSession): TeamSessionSnapshot => 
     topic: session.topic,
     experts: session.experts,
     rounds: session.rounds,
+    responseMode: session.responseMode,
     status: session.status,
     totalTokens: session.totalTokens,
     transcript: session.messages,
     expertStates: session.expertStates,
+    auditTrail: session.auditTrail,
     minutes: session.minutes ?? null,
   };
 };

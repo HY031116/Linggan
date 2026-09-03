@@ -69,6 +69,14 @@ export interface AgentStreamOptions {
    * 与 onThoughtToken（content 字段）独立，渲染为 reasoning-card 而非 thought-card。
    */
   onReasoningToken?: (token: string) => void;
+  /** 工具参数流式增量，仅用于实时预览；工具仍须等待完整参数与 finishReason 后执行。 */
+  onToolCallArgumentsDelta?: (event: {
+    index: number;
+    id?: string;
+    name?: string;
+    delta: string;
+    argumentsText: string;
+  }) => void;
 }
 
 export interface AgentStreamResult {
@@ -143,6 +151,7 @@ export const runAgentStream = async (
     onPersistMessage,
     onThoughtToken,
     onReasoningToken,
+    onToolCallArgumentsDelta,
   } = options;
 
   const llm = getLLMProvider();
@@ -347,6 +356,7 @@ export const runAgentStream = async (
       tools,
       signal,
       onReasoningToken,
+      onToolCallArgumentsDelta,
       onToolCallStart: ({ index, id, name }) => {
         // 工具调用开始 = 思考结束（仅触发一次）
         ensureThinkingEnd();

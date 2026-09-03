@@ -441,6 +441,21 @@
             <p>开始对话生成文档，或从左侧选择文档查看</p>
           </div>
         </aside>
+        <aside class="workspace-meeting" id="teamMeetingDock" aria-label="实时会议" aria-hidden="true">
+          <div class="meeting-dock-header">
+            <div class="meeting-dock-heading">
+              <i aria-hidden="true" data-lucide="users-round" class="icon-16"></i>
+              <div>
+                <strong>实时会议</strong>
+                <span>发言、取证与调度过程</span>
+              </div>
+            </div>
+            <button class="btn-icon" onclick="closeTeamMeetingDock()" title="返回文档" aria-label="返回文档">
+              <i aria-hidden="true" data-lucide="x" class="icon-16"></i>
+            </button>
+          </div>
+          <div class="meeting-dock-body" id="teamMeetingDockBody"></div>
+        </aside>
       </div>
     </div>
 

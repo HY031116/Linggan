@@ -80,6 +80,14 @@ export interface LLMOptions {
     name: string;
     arguments: Record<string, unknown>;
   }) => void;
+  /** 工具参数的原始流式增量；用于只读展示，不可据此提前执行工具。 */
+  onToolCallArgumentsDelta?: (tc: {
+    index: number;
+    id?: string;
+    name?: string;
+    delta: string;
+    argumentsText: string;
+  }) => void;
   /**
    * 推理模型（如 DeepSeek-R1、Claude thinking）原生思考链流式回调。
    * 触发时机：delta.reasoning_content 字段到达时。
@@ -265,6 +273,7 @@ export class LLMProvider {
       signal,
       onToolCallStart,
       onToolCallReady,
+      onToolCallArgumentsDelta,
       onReasoningToken,
     } = options;
 
@@ -404,7 +413,16 @@ export class LLMProvider {
                 }
                 if (tcDelta.id) existing.id = tcDelta.id;
                 if (tcDelta.function?.name) existing.name = tcDelta.function.name;
-                if (tcDelta.function?.arguments) existing.arguments += tcDelta.function.arguments;
+                if (tcDelta.function?.arguments) {
+                  existing.arguments += tcDelta.function.arguments;
+                  onToolCallArgumentsDelta?.({
+                    index: idx,
+                    id: existing.id,
+                    name: existing.name,
+                    delta: tcDelta.function.arguments,
+                    argumentsText: existing.arguments,
+                  });
+                }
                 tryFireToolEvents(idx);
               }
             }

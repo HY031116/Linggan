@@ -41,7 +41,7 @@ import {
   type TeamExpertState,
 } from '../team/session.js';
 import { extractTeamMinutes, type TeamMinutes } from '../team/minutes.js';
-import { detectRoundConvergence } from '../team/convergence.js';
+import { bigramSimilarity, detectRoundConvergence } from '../team/convergence.js';
 import {
   PLAYER_PERSONAS,
   resolvePlayerPersona,
@@ -94,6 +94,35 @@ const clampMessage = (content: string): string => {
   const clean = content.trim();
   if (clean.length <= EXPERT_MESSAGE_MAX_CHARS) return clean;
   return clean.slice(0, EXPERT_MESSAGE_MAX_CHARS) + '\n…（发言过长已截断）';
+};
+
+/** 从尚未闭合的 JSON 工具参数中安全提取 content 字符串预览。 */
+const extractPartialContentArgument = (argumentsText: string): string => {
+  const match = /"content"\s*:\s*"/.exec(argumentsText);
+  if (!match) return '';
+  let result = '';
+  for (let i = match.index + match[0].length; i < argumentsText.length; i++) {
+    const char = argumentsText[i];
+    if (char === '"') break;
+    if (char !== '\\') {
+      result += char;
+      continue;
+    }
+    const escaped = argumentsText[++i];
+    if (escaped === undefined) break;
+    if (escaped === 'n') result += '\n';
+    else if (escaped === 'r') result += '\r';
+    else if (escaped === 't') result += '\t';
+    else if (escaped === 'b') result += '\b';
+    else if (escaped === 'f') result += '\f';
+    else if (escaped === 'u') {
+      const hex = argumentsText.slice(i + 1, i + 5);
+      if (!/^[0-9a-fA-F]{4}$/.test(hex)) break;
+      result += String.fromCharCode(Number.parseInt(hex, 16));
+      i += 4;
+    } else result += escaped;
+  }
+  return result;
 };
 
 const buildExpertSystemPrompt = (expert: ExpertAgent): string => {
@@ -166,6 +195,40 @@ interface MeetingInstructions {
   interjection: string;
 }
 
+type MeetingResponseMode = 'rounds' | 'live';
+
+/**
+ * 实时模式的有界回应者选择：点名优先，其次按专家职责与上一批发言的相关度排序。
+ * 稳定使用原参会顺序破同分，保证相同输入得到相同调度结果。
+ */
+const selectLiveResponders = (
+  participants: MeetingParticipant[],
+  session: TeamSession,
+  round: number,
+): MeetingParticipant[] => {
+  if (round === 1 || participants.length <= 2) return participants;
+  const previousBatch = session.messages
+    .filter((message) => message.round === round - 1 && message.role !== 'system')
+    .map((message) => message.content)
+    .join('\n');
+  return participants
+    .map((participant, index) => ({
+      participant,
+      index,
+      score:
+        (previousBatch.includes(participant.name) || previousBatch.includes(participant.id)
+          ? 2
+          : 0) +
+        bigramSimilarity(
+          previousBatch,
+          `${participant.name} ${participant.description} ${participant.persona}`,
+        ),
+    }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, 2)
+    .map(({ participant }) => participant);
+};
+
 /** 会议参会者：专家或玩家画像（ExpertAgent 形状 + 可选的 system prompt 覆盖） */
 type MeetingParticipant = ExpertAgent & { systemPrompt?: string };
 
@@ -194,7 +257,10 @@ const runExpertAgent = async (params: {
   continuity: TeamExpertState;
 }): Promise<ExpertRunOutcome> => {
   const { expert, session, brief, projectId, parentSignal, round, continuity } = params;
+  const expertStartedAt = Date.now();
   const toolsUsed = new Set<string>(continuity.toolsUsed);
+  const toolEventsSeen = new Set<string>();
+  let streamedPreview = '';
 
   const childContext: AgentContext = {
     projectId,
@@ -219,14 +285,37 @@ const runExpertAgent = async (params: {
         signal,
         allowedTools: SUB_AGENT_TOOLS,
         temperature: 0.7,
+        onToolCallArgumentsDelta: ({ name, argumentsText }) => {
+          if (name !== 'post_message') return;
+          const content = extractPartialContentArgument(argumentsText);
+          if (!content.startsWith(streamedPreview)) return;
+          const delta = content.slice(streamedPreview.length);
+          if (!delta) return;
+          streamedPreview = content;
+          emitTeamUpdate(session, 'expert_stream', {
+            agent: toExpertRef(expert),
+            delta,
+          });
+        },
       },
       // 阶段⑤：专家的工具调用实时上屏——占位卡显示"正在读取文档…"等活动状态，
       // 让用户知道并行发言的专家在做什么。仅转发 tool_start/tool_call 两个轻量事件。
       (status) => {
         if (status.phase === 'tool_start' || status.phase === 'tool_call') {
           if (status.toolName) toolsUsed.add(status.toolName);
+          const eventKey = `${status.toolId ?? status.toolName ?? 'unknown'}:${status.phase}`;
+          if (toolEventsSeen.has(eventKey)) return;
+          toolEventsSeen.add(eventKey);
           emitTeamUpdate(session, 'expert_tool', {
             agent: toExpertRef(expert),
+            audit: {
+              toolName: status.toolName,
+              toolPhase: status.phase === 'tool_call' ? 'complete' : 'start',
+              toolArguments: JSON.stringify(status.toolData?.arguments ?? {}).slice(0, 500),
+              toolResult: status.toolResult?.slice(0, 500),
+              success:
+                status.phase === 'tool_call' ? status.toolData?.success !== false : undefined,
+            },
             message: {
               id: `tool_${session.id}_${expert.id}_${status.toolId ?? ''}`,
               agentId: expert.id,
@@ -256,9 +345,39 @@ const runExpertAgent = async (params: {
         round,
         content: clampMessage(report),
       });
+      emitTeamUpdate(session, 'expert_done', {
+        agent: toExpertRef(expert),
+        audit: {
+          outcome: 'fallback',
+          messageCount: contentCount + 1,
+          cursor: continuity.messageCursor,
+          durationMs: Date.now() - expertStartedAt,
+        },
+      });
     }
     if (!alreadyPosted && (!report || contentCount >= MAX_TEAM_MESSAGES)) {
+      emitTeamUpdate(session, 'expert_done', {
+        agent: toExpertRef(expert),
+        audit: {
+          outcome: contentCount >= MAX_TEAM_MESSAGES ? 'skipped' : 'failed',
+          messageCount: contentCount,
+          cursor: continuity.messageCursor,
+          error: '专家没有产出有效发言或讨论板已达发言上限',
+          durationMs: Date.now() - expertStartedAt,
+        },
+      });
       return { ok: false, report: '', error: '专家没有产出有效发言（或讨论板已达发言上限）' };
+    }
+    if (alreadyPosted) {
+      emitTeamUpdate(session, 'expert_done', {
+        agent: toExpertRef(expert),
+        audit: {
+          outcome: 'posted',
+          messageCount: session.messages.length,
+          cursor: continuity.messageCursor,
+          durationMs: Date.now() - expertStartedAt,
+        },
+      });
     }
     let posted;
     for (let i = session.messages.length - 1; i >= 0; i--) {
@@ -277,7 +396,17 @@ const runExpertAgent = async (params: {
     return { ok: true, report: report || '' };
   } catch (error) {
     if (isAbortError(error)) throw error;
-    return { ok: false, report: '', error: toErrorMessage(error) };
+    const errorMessage = toErrorMessage(error);
+    emitTeamUpdate(session, 'expert_done', {
+      agent: toExpertRef(expert),
+      audit: {
+        outcome: 'failed',
+        cursor: continuity.messageCursor,
+        error: errorMessage,
+        durationMs: Date.now() - expertStartedAt,
+      },
+    });
+    return { ok: false, report: '', error: errorMessage };
   }
 };
 
@@ -295,6 +424,7 @@ const runMeetingRounds = async (params: {
   projectId: string;
   parentSignal?: AbortSignal;
   instructions: MeetingInstructions;
+  responseMode?: MeetingResponseMode;
 }): Promise<void> => {
   const { session, participants } = params;
   let interjectionsSeen = 0;
@@ -320,6 +450,12 @@ const runMeetingRounds = async (params: {
     ).length;
     // 冻结本轮简报输入：专家并发执行期间新增的消息统一留到下一轮。
     const roundStartMessages = session.messages.slice();
+    emitTeamUpdate(session, 'round_snapshot', {
+      audit: {
+        messageCount: roundStartMessages.filter((m) => m.role !== 'system').length,
+        cursor: roundStartCursor,
+      },
+    });
     // 本轮开始前未覆盖的主持人插话 → 本轮指令改为优先回应主持人
     const hasPendingInterjections = session.interjectionCount > interjectionsSeen;
     interjectionsSeen = session.interjectionCount;
@@ -333,15 +469,27 @@ const runMeetingRounds = async (params: {
 
 （主持人引导新议题：${guidanceTopics[0]}）`
       : params.task;
+    const activeParticipants =
+      params.responseMode === 'live'
+        ? selectLiveResponders(participants, session, round)
+        : participants;
 
     await Promise.all(
-      participants.map(async (participant) => {
+      activeParticipants.map(async (participant) => {
         emitTeamUpdate(session, 'expert_spawn', { agent: toExpertRef(participant) });
         const continuity = getExpertState(session, participant.id);
         const delta =
           round > 1
             ? renderTranscriptDeltaFromMessages(roundStartMessages, continuity.messageCursor).text
             : undefined;
+        emitTeamUpdate(session, 'expert_brief', {
+          agent: toExpertRef(participant),
+          audit: {
+            messageCount: roundStartMessages.filter((m) => m.role !== 'system').length,
+            cursor: continuity.messageCursor,
+            trigger: round === 1 ? 'initial_assignment' : 'respond_to_batch',
+          },
+        });
         const brief = buildExpertBrief({
           task: roundTask,
           material: round === 1 ? params.material : undefined,
@@ -375,7 +523,7 @@ const runMeetingRounds = async (params: {
       }),
     );
     if (round > 1) {
-      for (const participant of participants) {
+      for (const participant of activeParticipants) {
         updateExpertState(session, participant.id, { messageCursor: roundStartCursor });
       }
     }
@@ -579,6 +727,13 @@ export const registerRunRoundtableTool = (): void => {
           required: false,
         },
         {
+          name: 'mode',
+          type: 'string',
+          description:
+            '讨论模式：live=首轮全员并行、后续每批最多 2 位相关专家回应；rounds=每轮全员回应。默认 rounds。',
+          required: false,
+        },
+        {
           name: 'material',
           type: 'string',
           description: '背景材料：设计要点、相关文档结论等，避免专家盲猜',
@@ -590,6 +745,7 @@ export const registerRunRoundtableTool = (): void => {
       experts: z.array(z.string().min(1)).min(1, '至少需要一位专家').max(6),
       topic: z.string().min(1, '会议主题不能为空').max(500),
       rounds: z.number().int().min(1).max(6).optional(),
+      mode: z.enum(['rounds', 'live']).optional(),
       material: z.string().max(4000).optional(),
     }),
     handler: async (args, context) => {
@@ -611,6 +767,7 @@ export const registerRunRoundtableTool = (): void => {
         };
       }
       const capped = experts.slice(0, MAX_ROUNDTABLE_EXPERTS);
+      const responseMode = (args.mode as MeetingResponseMode | undefined) ?? 'rounds';
 
       const requestedRounds =
         typeof args.rounds === 'number' && Number.isFinite(args.rounds)
@@ -635,6 +792,7 @@ export const registerRunRoundtableTool = (): void => {
         topic: args.topic as string,
         experts: capped.map(toExpertRef),
         rounds,
+        responseMode,
       });
 
       try {
@@ -651,6 +809,7 @@ export const registerRunRoundtableTool = (): void => {
             followup: ROUNDTABLE_FOLLOWUP_INSTRUCTION,
             interjection: ROUNDTABLE_INTERJECTION_INSTRUCTION,
           },
+          responseMode,
         });
 
         const board = renderTranscriptSnapshot(session);

@@ -11,6 +11,7 @@ const roundtableState = {
   experts: null, // [{id, name, description, icon}]
   selected: {}, // expertId -> bool（默认全选，上限 4 位）
   rounds: 2, // 2 = 首轮发言 + 一轮互相回应（run_roundtable 默认语义）
+  responseMode: 'live', // live = 有界实时回应 | rounds = 每轮全员回应
   userTemplates: [], // 用户保存的会议模板（localStorage）
   appliedTemplateId: '', // 当前已应用的模板（供高亮/删除）
   savingTemplate: false, // 「存为模板」行展开中
@@ -95,6 +96,7 @@ function applyRoundtableTemplate(id) {
     roundtableState.selected[e.id] = true;
   });
   roundtableState.rounds = t.rounds === 3 ? 3 : 2;
+  roundtableState.responseMode = t.responseMode === 'rounds' ? 'rounds' : 'live';
   renderRoundtablePanel({ topicArg: t.topic || '' });
 }
 
@@ -138,6 +140,7 @@ function confirmSaveRoundtableTemplate() {
     mode: roundtableState.mode,
     participants,
     rounds: roundtableState.rounds,
+    responseMode: roundtableState.responseMode,
     topic: topicInput?.value.trim() || '',
   };
   roundtableState.userTemplates.push(template);
@@ -234,6 +237,11 @@ function setRoundtableRounds(rounds) {
   renderRoundtablePanel();
 }
 
+function setRoundtableResponseMode(mode) {
+  roundtableState.responseMode = mode === 'rounds' ? 'rounds' : 'live';
+  renderRoundtablePanel();
+}
+
 /** 切换模式（专家圆桌 / 玩家试玩）：重置为该模式下全选；手动切模式即脱离已应用模板 */
 function setRoundtableMode(mode) {
   if (roundtableState.mode === mode) return;
@@ -295,6 +303,14 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
   const topicPlaceholder = isPlaytest
     ? '设计要点：核心循环/卖点/付费模型（越具体推演越准）'
     : '议题：要推演的设计问题（留空则取输入框内容）';
+  const responseModeRow = isPlaytest
+    ? ''
+    : `<div class="roundtable-rounds">
+      <span class="roundtable-rounds-label">讨论方式</span>
+      <button type="button" class="roundtable-round-btn${roundtableState.responseMode === 'live' ? ' selected' : ''}" data-response-mode="live" aria-pressed="${roundtableState.responseMode === 'live'}">实时回应</button>
+      <button type="button" class="roundtable-round-btn${roundtableState.responseMode === 'rounds' ? ' selected' : ''}" data-response-mode="rounds" aria-pressed="${roundtableState.responseMode === 'rounds'}">全员轮次</button>
+      <span class="roundtable-rounds-hint">${roundtableState.responseMode === 'live' ? '首轮全员，后续每批最多 2 位相关专家' : '每轮所有专家都回应'}</span>
+    </div>`;
 
   // 模板选择器（内置预设 + 用户模板；选中即预填，▶ 一键按模板召开）
   const templates = allTemplates();
@@ -344,6 +360,7 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
     ${templateRow}
     ${saveRow}
     <div class="roundtable-experts">${expertRows}</div>
+    ${responseModeRow}
     <div class="roundtable-rounds">
       <span class="roundtable-rounds-label">轮数</span>
       <button type="button" class="roundtable-round-btn${roundtableState.rounds === 2 ? ' selected' : ''}" data-rounds="2" aria-pressed="${roundtableState.rounds === 2}">2 轮</button>
@@ -366,12 +383,15 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
 }
 
 /** 会议成本粗估：单参会者单轮约 1 万 tokens（persona+简报+工具循环+发言）+ 汇总与纪要开销 */
-function estimateRoundtableCost(participants, rounds) {
+function estimateRoundtableCost(participants, rounds, responseMode) {
   const PER_PARTICIPANT_ROUND = 10000;
   const OVERHEAD = 5000;
   // 期望轮数：计划轮 + 期望加时（插话落点随机，按 0.5 轮折算）；引导轮按 0 折算（用户注入才有）
   const expectedRounds = rounds + 0.5;
-  const total = Math.round(participants * expectedRounds * PER_PARTICIPANT_ROUND + OVERHEAD);
+  const expectedRuns = responseMode === 'live'
+    ? participants + Math.min(2, participants) * Math.max(0, expectedRounds - 1)
+    : participants * expectedRounds;
+  const total = Math.round(expectedRuns * PER_PARTICIPANT_ROUND + OVERHEAD);
   return { total, text: total >= 10000 ? `${(total / 10000).toFixed(1)} 万` : `${total}` };
 }
 
@@ -406,6 +426,7 @@ function startRoundtable() {
   const ids = selected.map((e) => e.id);
   const names = selected.map((e) => e.name).join('、');
   const rounds = roundtableState.rounds;
+  const responseMode = roundtableState.responseMode;
   const preset =
     roundtableState.mode === 'playtest'
       ? [
@@ -433,16 +454,20 @@ function startRoundtable() {
           '执行要求：',
           `1. 调用 run_roundtable 工具：experts=[${ids
             .map((i) => `'${i}'`)
-            .join(', ')}]、topic="${topic}"、rounds=${rounds}；把与议题相关的项目文档要点和已确认的关键设定作为 material 传入，避免专家盲猜。`,
+            .join(', ')}]、topic="${topic}"、rounds=${rounds}、mode="${responseMode}"；把与议题相关的项目文档要点和已确认的关键设定作为 material 传入，避免专家盲猜。`,
           '2. 讨论结束后向用户汇总：共识点、分歧点（如实呈现，不替我裁决）、建议的行动项。',
         ].join('\n');
 
   // 成本预估确认：会议是高消耗操作，召开前让用户看到估算并显式确认
   const isPlaytest = roundtableState.mode === 'playtest';
-  const est = estimateRoundtableCost(selected.length, rounds);
+  const est = estimateRoundtableCost(
+    selected.length,
+    rounds,
+    isPlaytest ? 'rounds' : responseMode,
+  );
   showConfirm(
     isPlaytest ? '召开玩家试玩推演' : '召开专家圆桌',
-    `预计消耗约 ${est.text} tokens（${selected.length} 位${isPlaytest ? '玩家' : '专家'} × 约 ${rounds + 0.5} 轮，含插话加时期望；会中引导新议题会再加轮数。估算值，实际取决于参会者读取文档的量）。确定召开吗？`,
+    `预计消耗约 ${est.text} tokens（${isPlaytest || responseMode === 'rounds' ? `${selected.length} 位${isPlaytest ? '玩家' : '专家'}参与每轮` : `${selected.length} 位专家首轮并行，后续每批最多 2 位回应`}；含插话加时期望，会中引导新议题会再增加消耗）。估算值，实际取决于参会者读取文档的量。确定召开吗？`,
     () => {
       closeRoundtablePanel();
       // 议题若来自输入框则清空，避免发送后残留
@@ -491,6 +516,11 @@ function setupRoundtablePanel() {
     const expertRow = e.target.closest('.roundtable-expert-row');
     if (expertRow) {
       toggleRoundtableExpert(expertRow.dataset.expert);
+      return;
+    }
+    const responseModeBtn = e.target.closest('[data-response-mode]');
+    if (responseModeBtn) {
+      setRoundtableResponseMode(responseModeBtn.dataset.responseMode);
       return;
     }
     const roundBtn = e.target.closest('.roundtable-round-btn');

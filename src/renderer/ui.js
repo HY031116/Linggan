@@ -954,7 +954,10 @@ function flushRender() {
   syncThinkingIndicator(thinking);
 
   // thinking 容器显示状态
-  const hasThinkingContent = reasoningContent || reactRounds.length > 0 || teamPanels.length > 0;
+  const hasThinkingContent =
+    reasoningContent ||
+    reactRounds.length > 0 ||
+    (!$('teamMeetingDockBody') && teamPanels.length > 0);
   thinking.style.display = hasThinkingContent ? 'flex' : 'none';
 
   // message-bubble 内容（保持原样重建，bubble 是简单容器无入场动画）
@@ -1189,7 +1192,7 @@ function syncThinkingIndicator(thinking) {
   const shouldShow =
     reactRounds.length === 0 &&
     !reasoningContent &&
-    teamPanels.length === 0 &&
+    (teamPanels.length === 0 || !!$('teamMeetingDockBody')) &&
     !isStreamingDone &&
     !fullResponse;
 
@@ -1288,13 +1291,15 @@ function buildTeamMessageHtml(m) {
   const sysBadge = m.role === 'system' ? '<span class="team-msg-sys">系统</span>' : '';
   let bodyHtml;
   if (m.pending) {
+    if (m.draftContent) {
+      bodyHtml = `<p class="team-msg-draft">${escapeHtml(m.draftContent)}<span class="team-msg-caret" aria-hidden="true"></span></p>`;
+    } else {
     // 阶段⑤：占位卡显示工具活动状态（"正在读取文档…"），无状态时退回三点动画
-    const activity = m.toolStatus
-      ? getToolLabel(m.toolStatus, {}, false)
-      : null;
-    bodyHtml = activity
-      ? `<span class="team-msg-activity"><span class="team-msg-activity__dots"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></span>${escapeHtml(activity.label)}…</span>`
-      : `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>`;
+      const activity = m.toolStatus ? getToolLabel(m.toolStatus, {}, false) : null;
+      bodyHtml = activity
+        ? `<span class="team-msg-activity"><span class="team-msg-activity__dots"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></span>${escapeHtml(activity.label)}…</span>`
+        : `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>`;
+    }
   } else if (m.role === 'system') {
     bodyHtml = `<p class="team-msg-sys-text">${escapeHtml(m.content)}</p>`;
   } else if (isModerator) {
@@ -1336,14 +1341,52 @@ function buildTeamPanelHeaderHtml(panel) {
   const cancelledBadge = panel.cancelled
     ? '<span class="team-panel-cancelled" title="会议被用户停止，半场讨论已保留">已取消</span>'
     : '';
+  const responseModeBadge =
+    panel.kind === 'roundtable' && panel.responseMode === 'live'
+      ? '<span class="team-panel-mode">实时回应</span>'
+      : '';
   return `<div class="team-panel-header">
     <i aria-hidden="true" data-lucide="users-round" class="icon-14"></i>
     <span class="team-panel-title">${kindLabel}</span>
     <span class="team-panel-topic">${escapeHtml(truncateText(panel.topic, 40))}</span>
+    ${responseModeBadge}
     ${progress}
     ${activity}
     ${cancelledBadge}
   </div>`;
+}
+
+/** 会议调度审计：展示统一快照、专家简报边界与发言落板方式。 */
+function buildTeamAuditHtml(panel) {
+  const entries = panel.auditLog || [];
+  if (entries.length === 0) return '';
+  const outcomeLabels = {
+    posted: '正式发言已提交',
+    fallback: '最终回答兜底上板',
+    failed: '发言失败',
+    skipped: '因上限跳过',
+  };
+  const rows = entries.map((entry) => {
+    if (entry.event === 'round_snapshot') {
+      return `<li>第 ${entry.round} 轮冻结快照：${entry.messageCount || 0} 条会议消息 · ${entry.elapsedMs || 0}ms</li>`;
+    }
+    if (entry.event === 'expert_brief') {
+      return `<li>${escapeHtml(entry.agentName)}收到统一快照：游标 ${entry.cursor || 0}，板上 ${entry.messageCount || 0} 条</li>`;
+    }
+    if (entry.event === 'expert_tool') {
+      const phase = entry.toolPhase === 'complete'
+        ? entry.success === false ? '失败' : '完成'
+        : '开始';
+      const args = entry.toolArguments && entry.toolArguments !== '{}'
+        ? ` · 参数 ${escapeHtml(entry.toolArguments)}`
+        : '';
+      const result = entry.toolResult ? ` · 结果 ${escapeHtml(entry.toolResult)}` : '';
+      return `<li>${escapeHtml(entry.agentName)}：${escapeHtml(entry.toolName || '工具')} ${phase}${args}${result}</li>`;
+    }
+    const duration = Number.isFinite(entry.durationMs) ? ` · ${entry.durationMs}ms` : '';
+    return `<li>${escapeHtml(entry.agentName)}：${escapeHtml(outcomeLabels[entry.outcome] || entry.outcome || '已结束')}${duration}</li>`;
+  });
+  return `<details class="team-audit" onclick="event.stopPropagation()" onkeydown="event.stopPropagation()"><summary>会议过程 · ${entries.length} 条</summary><ol>${rows.join('')}</ol></details>`;
 }
 
 /** 实时面板整体 HTML（新 panel 创建时）。panel.collapsed=true 时只显头部（可点展开） */
@@ -1357,6 +1400,7 @@ function buildTeamPanelHtml(panel) {
   return `<div class="team-panel${cancelledClass}${collapsedClass}" data-session-id="${escapeHtml(panel.sessionId)}" role="button" tabindex="0" aria-expanded="${panel.collapsed ? 'false' : 'true'}" onclick="toggleTeamPanelCollapse(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTeamPanelCollapse(this);}">
     ${buildTeamPanelHeaderHtml(panel)}
     ${summary}
+    ${buildTeamAuditHtml(panel)}
     <div class="team-panel-body"></div>
   </div>`;
 }
@@ -1405,8 +1449,10 @@ function buildHistoryTeamPanelsHtml(agentMeta) {
         kind: s.kind,
         topic: s.topic,
         rounds: s.rounds,
+        responseMode: s.responseMode || 'rounds',
         currentRound: s.rounds,
         cancelled: s.status === 'cancelled',
+        auditLog: Array.isArray(s.auditTrail) ? s.auditTrail : [],
       };
       const messages = s.transcript.map((m) => ({ ...m, pending: false }));
       // 历史纪要可补沉淀（UX 裁决）：把快照注册为"历史伪面板"（done=true 防状态条误报），
@@ -1419,10 +1465,12 @@ function buildHistoryTeamPanelsHtml(agentMeta) {
             kind: s.kind,
             topic: s.topic,
             rounds: s.rounds,
+            responseMode: panel.responseMode,
             currentRound: s.rounds,
             done: true,
             cancelled: panel.cancelled,
             messages,
+            auditLog: panel.auditLog,
             minutes: s.minutes,
           });
         }
@@ -1440,6 +1488,7 @@ function buildHistoryTeamPanelsHtml(agentMeta) {
       return `<div class="team-panel ${historyClass}" data-session-id="${escapeHtml(s.id || '')}" role="button" tabindex="0" aria-expanded="false" onclick="toggleTeamPanelCollapse(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTeamPanelCollapse(this);}">
         ${buildTeamPanelHeaderHtml(panel)}
         <span class="team-panel-summary">${summaryText}</span>
+        ${buildTeamAuditHtml(panel)}
         <div class="team-panel-body">${messages.map(buildTeamMessageHtml).join('')}</div>
         ${minutesHtml}
       </div>`;
@@ -1453,18 +1502,20 @@ function buildHistoryTeamPanelsHtml(agentMeta) {
  * 占位卡完成时只填充内容（保留入场动画、不重建）。
  */
 function syncTeamPanels(thinking) {
+  const dockBody = $('teamMeetingDockBody');
+  const host = dockBody || thinking;
   // 防御性清理：状态里已不存在的面板移除
-  thinking.querySelectorAll(':scope > .team-panel').forEach((el) => {
+  host.querySelectorAll(':scope > .team-panel').forEach((el) => {
     if (!teamPanels.find((p) => p.sessionId === el.dataset.sessionId)) el.remove();
   });
 
   teamPanels.forEach((panel) => {
-    let panelEl = thinking.querySelector(
+    let panelEl = host.querySelector(
       `:scope > .team-panel[data-session-id="${CSS.escape(panel.sessionId)}"]`,
     );
     if (!panelEl) {
-      thinking.insertAdjacentHTML('beforeend', buildTeamPanelHtml(panel));
-      panelEl = thinking.querySelector(
+      host.insertAdjacentHTML('beforeend', buildTeamPanelHtml(panel));
+      panelEl = host.querySelector(
         `:scope > .team-panel[data-session-id="${CSS.escape(panel.sessionId)}"]`,
       );
       if (!panelEl) return;
@@ -1529,6 +1580,15 @@ function syncTeamPanels(thinking) {
       progress.remove();
     }
 
+    const auditHtml = buildTeamAuditHtml(panel);
+    const auditEl = panelEl.querySelector(':scope > .team-audit');
+    if (auditHtml) {
+      if (auditEl) auditEl.outerHTML = auditHtml;
+      else panelEl.querySelector('.team-panel-body')?.insertAdjacentHTML('beforebegin', auditHtml);
+    } else if (auditEl) {
+      auditEl.remove();
+    }
+
     // 发言卡增量同步
     const body = panelEl.querySelector('.team-panel-body');
     if (!body) return;
@@ -1556,6 +1616,10 @@ function syncTeamPanels(thinking) {
         }
         const cardBody = cardEl.querySelector('.team-msg-body');
         if (cardBody) cardBody.innerHTML = renderMarkdown(m.content);
+      } else if (m.pending && m.draftContent) {
+        const cardBody = cardEl.querySelector('.team-msg-body');
+        const draftHtml = `<p class="team-msg-draft">${escapeHtml(m.draftContent)}<span class="team-msg-caret" aria-hidden="true"></span></p>`;
+        if (cardBody && cardBody.innerHTML !== draftHtml) cardBody.innerHTML = draftHtml;
       }
     });
 
@@ -1567,7 +1631,7 @@ function syncTeamPanels(thinking) {
 
 /**
  * 「圆桌进行中」常驻状态条（输入区上方，滚动到任何位置都可见）。
- * 显示最新活动的面板：运行中 spinner + 活动摘要 + 轮次进度 + 停止按钮。
+ * 显示最新会议：进行中展示活动与停止按钮，结束后保留查看入口，直到下一次发送或切换会话。
  * 超过 90s 无任何事件 → 显示"仍在运行（长任务），可点停止"防卡死焦虑。
  */
 function syncTeamStatusBar() {
@@ -1586,34 +1650,44 @@ function syncTeamStatusBar() {
       syncTeamStatusBar();
     }, 5000);
   }
-  if (active.length === 0) {
+  if (teamPanels.length === 0) {
     if (bar.style.display !== 'none') bar.style.display = 'none';
     return;
   }
-  // 活动面板取最后一个（最新召开的会议）
-  const panel = active[active.length - 1];
+  // 活跃会议优先，否则保留最后一场已结束会议的查看入口。
+  const panel = active[active.length - 1] || teamPanels[teamPanels.length - 1];
+  const isDone = !!panel.done;
   const idleMs = panel.lastActivityAt ? Date.now() - panel.lastActivityAt : 0;
-  const stalled = idleMs > 90000;
+  const stalled = !isDone && idleMs > 90000;
   const kindLabel = panel.kind === 'playtest' ? '玩家试玩推演' : '专家圆桌';
   const progress =
     panel.rounds > 1 && panel.currentRound
       ? ` · 第 ${panel.currentRound}/${panel.rounds} 轮`
       : '';
-  const activity = panel.activityText || '运行中';
+  const activity = isDone ? '讨论与会议过程已生成' : panel.activityText || '运行中';
   const staleHint = stalled
     ? ' · 已较长时间无新进展（长任务正常，可点停止终止）'
     : '';
+  const stateIcon = isDone
+    ? '<i aria-hidden="true" data-lucide="circle-check" class="team-status-bar__done icon-14"></i>'
+    : '<span class="team-status-bar__spinner"></span>';
+  const stopButton = isDone
+    ? ''
+    : `<button type="button" class="team-status-bar__stop" onclick="cancelGeneration()" title="停止生成">
+        <i aria-hidden="true" data-lucide="square" class="icon-12"></i>停止
+      </button>`;
   const html = `<div class="team-status-bar__inner${stalled ? ' team-status-bar__inner--stalled' : ''}">
-    <span class="team-status-bar__spinner"></span>
-    <span class="team-status-bar__kind">${kindLabel}进行中</span>
+    ${stateIcon}
+    <span class="team-status-bar__kind">${kindLabel}${isDone ? '已结束' : '进行中'}</span>
     <span class="team-status-bar__activity">${escapeHtml(activity)}${progress}${staleHint}</span>
-    <button type="button" class="team-status-bar__stop" onclick="cancelGeneration()" title="停止生成">
-      <i aria-hidden="true" data-lucide="square" class="icon-12"></i>停止
+    <button type="button" class="team-status-bar__view" onclick="openTeamMeetingDock()" title="查看实时会议">
+      <i aria-hidden="true" data-lucide="panel-right-open" class="icon-12"></i>查看
     </button>
+    ${stopButton}
   </div>`;
-  if (bar.dataset.sig !== `${panel.sessionId}:${activity}:${stalled}`) {
+  if (bar.dataset.sig !== `${panel.sessionId}:${activity}:${stalled}:${isDone}`) {
     bar.innerHTML = html;
-    bar.dataset.sig = `${panel.sessionId}:${activity}:${stalled}`;
+    bar.dataset.sig = `${panel.sessionId}:${activity}:${stalled}:${isDone}`;
     lucide.createIcons();
   }
   bar.style.display = '';

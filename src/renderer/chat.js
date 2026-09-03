@@ -138,6 +138,28 @@ function toolActivityLabel(toolName) {
 // lastActivityAt/activityText 供输入区上方的「圆桌进行中」状态条显示实时活动（不依赖滚动到面板）。
 let teamPanels = [];
 
+function openTeamMeetingDock() {
+  const dock = $('teamMeetingDock');
+  const preview = $('docPreviewCard');
+  if (!dock || !preview) return;
+  dock.classList.add('show');
+  dock.setAttribute('aria-hidden', 'false');
+  preview.classList.add('meeting-suppressed');
+}
+
+function closeTeamMeetingDock() {
+  const dock = $('teamMeetingDock');
+  const preview = $('docPreviewCard');
+  if (dock) {
+    dock.classList.remove('show');
+    dock.setAttribute('aria-hidden', 'true');
+  }
+  if (preview) preview.classList.remove('meeting-suppressed');
+}
+
+window.openTeamMeetingDock = openTeamMeetingDock;
+window.closeTeamMeetingDock = closeTeamMeetingDock;
+
 
 async function loadProjects() {
   try {
@@ -198,6 +220,7 @@ async function loadChatHistory(conversationId) {
     messages.innerHTML = '';
     historyRoundCounter = 0;
     teamPanels = []; // 历史伪面板不跨会话残留（save 定位以当前 teamPanels 为准）
+    closeTeamMeetingDock();
     state.currentConversationId = cid;
     if (result.success && result.data?.messages?.length > 0) {
       result.data.messages.forEach(msg => addChatMessage(msg.role, msg.content, [], false, null, msg.tool_calls, msg.agentMeta));
@@ -522,6 +545,7 @@ async function sendMessage(presetText) {
   docEdits = [];
   reactRounds = [];
   teamPanels = [];
+  closeTeamMeetingDock();
   reasoningContent = '';
   addTypingIndicator();
   // 会前空窗反馈：圆桌/试玩请求已发出、session_start 未到——状态条先显示 pending 态
@@ -827,8 +851,8 @@ async function sendMessage(presetText) {
     scheduleRender();
   });
 
-  // 多智能体协作事件（chat:team-update）：讨论时间线的数据源。
-  // expert_spawn 建占位卡（"发言中…"），message 整条填充（不做并行交错逐 token 流），session_end 收口。
+  // 多智能体协作事件（chat:team-update）：右侧实时会议的数据源。
+  // expert_spawn 建占位卡，expert_stream 只读展示草稿，message 用正式发言收口。
   const offTeamUpdate = window.api.chat.onTeamUpdate((data) => {
     if (hasError || !data || !data.sessionId) return;
     let panel = teamPanels.find(p => p.sessionId === data.sessionId);
@@ -837,9 +861,10 @@ async function sendMessage(presetText) {
       const pendingIdx = teamPanels.findIndex((p) => p._isPendingPlaceholder);
       if (pendingIdx >= 0) teamPanels.splice(pendingIdx, 1);
       if (!panel) {
-        panel = { sessionId: data.sessionId, kind: data.kind, topic: data.topic || '', rounds: data.rounds || 1, currentRound: 0, done: false, messages: [] };
+        panel = { sessionId: data.sessionId, kind: data.kind, topic: data.topic || '', rounds: data.rounds || 1, responseMode: data.responseMode || 'rounds', currentRound: 0, done: false, messages: [], auditLog: [] };
         teamPanels.push(panel);
       }
+      openTeamMeetingDock();
       // 圆桌/试玩进行中：输入框进入「主持人插话」模式（Enter 或可见按钮发送）
       if (data.kind === 'roundtable' || data.kind === 'playtest') {
         const input = $('chatInput');
@@ -868,6 +893,35 @@ async function sendMessage(presetText) {
       return;
     }
     if (!panel) return;
+    if (data.event === 'expert_stream') {
+      panel.lastActivityAt = Date.now();
+      panel.activityText = `${data.agent?.name || '专家'}正在发言`;
+      const holder = panel.messages.find(x => x.pending && x.agentId === data.agent?.id);
+      if (holder && data.delta) {
+        holder.draftContent = (holder.draftContent || '') + data.delta;
+        holder.toolStatus = '';
+        scheduleRender();
+      }
+      return;
+    }
+    if (data.event === 'round_snapshot' || data.event === 'expert_brief' || data.event === 'expert_done') {
+      panel.lastActivityAt = Date.now();
+      panel.auditLog ||= [];
+      panel.auditLog.push({
+        event: data.event,
+        round: data.currentRound || panel.currentRound,
+        agentName: data.agent?.name || '',
+        elapsedMs: data.elapsedMs,
+        ...data.audit,
+      });
+      if (data.event === 'round_snapshot') {
+        panel.activityText = `第 ${data.currentRound || panel.currentRound} 轮上下文已冻结`;
+      } else if (data.event === 'expert_brief') {
+        panel.activityText = `${data.agent?.name || '专家'}已收到统一会议快照`;
+      }
+      scheduleRender();
+      return;
+    }
     if (data.event === 'round_start' || data.event === 'round_end') {
       if (data.currentRound) panel.currentRound = data.currentRound;
       panel.lastActivityAt = Date.now();
@@ -900,6 +954,16 @@ async function sendMessage(presetText) {
     // 不改 pending（发言完成仍以 message 事件为准）；找不到占位卡时静默忽略
     if (data.event === 'expert_tool') {
       panel.lastActivityAt = Date.now();
+      panel.auditLog ||= [];
+      if (data.audit) {
+        panel.auditLog.push({
+          event: 'expert_tool',
+          round: data.currentRound || panel.currentRound,
+          agentName: data.agent?.name || '',
+          elapsedMs: data.elapsedMs,
+          ...data.audit,
+        });
+      }
       if (data.agent?.name) {
         panel.activityText = `${data.agent.name}·${toolActivityLabel(data.message?.content)}`;
       }
@@ -1478,4 +1542,3 @@ function startAiEditFromDoc() {
   const input = $('chatInput');
   if (input) input.focus();
 }
-

@@ -813,6 +813,10 @@ textarea {
   animation: teamPulse 1.6s ease-in-out infinite;
   flex-shrink: 0;
 }
+.team-status-bar__done {
+  flex-shrink: 0;
+  color: var(--color-success);
+}
 .team-status-bar__kind {
   color: var(--color-accent);
   font-weight: var(--font-semibold, 600);
@@ -823,11 +827,11 @@ textarea {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.team-status-bar__view,
 .team-status-bar__stop {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-left: auto;
   padding: 2px var(--space-2);
   flex-shrink: 0;
   font-size: var(--text-xs);
@@ -839,11 +843,20 @@ textarea {
   cursor: pointer;
   transition: background 0.15s ease-out, color 0.15s ease-out, border 0.15s ease-out;
 }
+.team-status-bar__view {
+  margin-left: auto;
+}
+.team-status-bar__view:hover {
+  color: var(--color-accent);
+  background: var(--color-accent-bg);
+  border-color: var(--color-accent);
+}
 .team-status-bar__stop:hover {
   color: var(--color-on-error);
   background: var(--color-error-hover);
   border-color: var(--color-error-hover);
 }
+.team-status-bar__view .icon-12,
 .team-status-bar__stop .icon-12 {
   width: 10px;
   height: 10px;
@@ -2081,7 +2094,8 @@ textarea {
 }
 /* 折叠态：只显头部 + 摘要行（同 thought-card 的 collapsed 语义） */
 .team-panel.collapsed > .team-panel-body,
-.team-panel.collapsed > .team-minutes {
+.team-panel.collapsed > .team-minutes,
+.team-panel.collapsed > .team-audit {
   display: none;
 }
 .team-panel-summary {
@@ -2120,6 +2134,14 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.team-panel-mode {
+  flex-shrink: 0;
+  padding: 1px var(--space-1);
+  color: var(--color-accent);
+  text-transform: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
 }
 .team-panel-progress {
   flex-shrink: 0;
@@ -2183,6 +2205,22 @@ textarea {
   flex-direction: column;
   gap: var(--space-2);
 }
+.team-audit {
+  margin-bottom: var(--space-2);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+}
+.team-audit summary {
+  cursor: pointer;
+  color: var(--color-text-secondary);
+}
+.team-audit ol {
+  margin: var(--space-2) 0 0;
+  padding-left: 20px;
+}
+.team-audit li + li {
+  margin-top: var(--space-1);
+}
 /* 单条专家发言卡 */
 .team-msg {
   background: var(--color-team-msg-bg);
@@ -2193,6 +2231,23 @@ textarea {
 }
 .team-msg--pending {
   opacity: 0.75;
+}
+.team-msg-draft {
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--color-text-secondary);
+}
+.team-msg-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.12em;
+  background: var(--color-accent);
+  animation: teamCaretBlink 0.8s steps(1) infinite;
+}
+@keyframes teamCaretBlink {
+  50% { opacity: 0; }
 }
 /* 占位卡的活动状态行（专家正在执行的工具，如"读取文档中…"） */
 .team-msg-activity {
@@ -3178,6 +3233,61 @@ textarea {
     opacity var(--transition-normal),
     border-left-width var(--transition-normal),
     visibility 0s var(--transition-normal);
+}
+.workspace-preview.meeting-suppressed {
+  display: none;
+}
+
+.workspace-meeting {
+  display: none;
+  flex: 1;
+  min-width: 380px;
+  overflow: hidden;
+  flex-direction: column;
+  background: var(--color-bg-secondary);
+  border-left: 1px solid var(--color-border-subtle);
+}
+.workspace-meeting.show {
+  display: flex;
+}
+.meeting-dock-header {
+  min-height: 54px;
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.meeting-dock-heading {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-accent);
+}
+.meeting-dock-heading > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.meeting-dock-heading strong {
+  color: var(--color-text-primary);
+  font-size: var(--text-sm);
+}
+.meeting-dock-heading span {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+}
+.meeting-dock-body {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+.meeting-dock-body > .team-panel {
+  margin: 0;
+  width: 100%;
 }
 
 .workspace-preview.editing-mode {
@@ -5030,6 +5140,13 @@ textarea {
   }
   .workspace-preview {
     display: none;
+  }
+  .workspace-meeting.show {
+    display: flex;
+    position: fixed;
+    inset: var(--titlebar-height) 0 0;
+    min-width: 0;
+    z-index: var(--z-dropdown);
   }
   #previewToggle {
     display: none;
