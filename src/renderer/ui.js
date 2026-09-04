@@ -619,7 +619,8 @@ async function pickImportProjectDir() {
   try {
     const result = await window.api.project.pickDocsDir(current);
     if (result.success && result.data?.path) $('importProjectDir').value = result.data.path;
-    else if (result.code !== 'CANCELLED') toast('选择项目目录失败：' + (result.error || '请重试'), 'error');
+    else if (result.code !== 'CANCELLED')
+      toast('选择项目目录失败：' + (result.error || '请重试'), 'error');
   } catch (e) {
     toast('选择项目目录失败：' + e.message, 'error');
   }
@@ -760,7 +761,15 @@ function showChatWelcome() {
 
 let historyRoundCounter = 0;
 
-function addChatMessage(role, content, sourceRefs = [], isError = false, retryText = null, toolCalls = null, agentMeta = null) {
+function addChatMessage(
+  role,
+  content,
+  sourceRefs = [],
+  isError = false,
+  retryText = null,
+  toolCalls = null,
+  agentMeta = null,
+) {
   // tool 消息不直接渲染（作为工具步骤的数据源，历史回看时暂不重建工具步骤）
   if (role === 'tool') return;
 
@@ -782,7 +791,9 @@ function addChatMessage(role, content, sourceRefs = [], isError = false, retryTe
         let args = {};
         try {
           args = tc.function?.arguments ? JSON.parse(tc.function.arguments) : {};
-        } catch (_) { /* 兼容历史脏数据 */ }
+        } catch (_) {
+          /* 兼容历史脏数据 */
+        }
         return {
           id: `${roundIndex}-${idx}`,
           tool: tc.function?.name || '',
@@ -937,12 +948,14 @@ function flushRender() {
   // 当内容高度超过视口后 distanceToBottom 重新变小 → 自动恢复跟随。
   const messagesEl = $('chatMessages');
   const stickToBottom =
-    !messagesEl ||
-    messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight <= 80;
+    !messagesEl || messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight <= 80;
 
   // 首次创建 .message-thinking 容器（addTypingIndicator 已创建，此处防御性兜底）
   if (!thinking) {
-    bubble.insertAdjacentHTML('beforebegin', '<div class="message-thinking" style="display:flex;"></div>');
+    bubble.insertAdjacentHTML(
+      'beforebegin',
+      '<div class="message-thinking" style="display:flex;"></div>',
+    );
     thinking = streamingMsg.querySelector('.message-thinking');
   }
 
@@ -1053,15 +1066,18 @@ function syncRoundReasoningCard(thinking, round, roundIndex) {
     // 新建：插到本轮 thought-card 之前（若已存在），否则追加到末尾
     const html = buildReasoningCardHtml(round.reasoning, roundIndex);
     if (!html) return;
-    const thoughtCard = thinking.querySelector(`:scope > .thought-card[data-round="${roundIndex}"]`);
+    const thoughtCard = thinking.querySelector(
+      `:scope > .thought-card[data-round="${roundIndex}"]`,
+    );
     if (thoughtCard) thoughtCard.insertAdjacentHTML('beforebegin', html);
     else thinking.insertAdjacentHTML('beforeend', html);
   } else {
     // 已存在：只更新 body
     const body = card.querySelector('.reasoning-card-body');
-    const bodyHtml = round.thoughtDone || round.reasoningDone || isStreamingDone
-      ? renderMarkdown(round.reasoning)
-      : escapeHtml(round.reasoning) + '<span class="streaming-cursor"></span>';
+    const bodyHtml =
+      round.thoughtDone || round.reasoningDone || isStreamingDone
+        ? renderMarkdown(round.reasoning)
+        : escapeHtml(round.reasoning) + '<span class="streaming-cursor"></span>';
     body.innerHTML = bodyHtml;
   }
 }
@@ -1099,7 +1115,9 @@ function syncThoughtCard(thinking, round, roundIndex) {
 function syncToolSteps(thinking, round, roundIndex) {
   const roundTools = toolSteps.filter((s) => round.toolIds.includes(s.id));
   const stepsEl = thinking.querySelector(`:scope > .tool-steps[data-round="${roundIndex}"]`);
-  const summaryEl = thinking.querySelector(`:scope > .tool-steps-summary[data-round="${roundIndex}"]`);
+  const summaryEl = thinking.querySelector(
+    `:scope > .tool-steps-summary[data-round="${roundIndex}"]`,
+  );
 
   if (roundTools.length === 0) {
     if (stepsEl) stepsEl.remove();
@@ -1139,9 +1157,7 @@ function syncToolSteps(thinking, round, roundIndex) {
  * 新 step 创建时播放 toolStepIn，已存在 step 只更新 done 状态和 icon，不重建 DOM
  */
 function syncToolStepItems(stepsEl, roundTools) {
-  const existingMap = new Map(
-    Array.from(stepsEl.children).map((el) => [el.dataset.stepId, el])
-  );
+  const existingMap = new Map(Array.from(stepsEl.children).map((el) => [el.dataset.stepId, el]));
 
   // 按 roundTools 顺序同步
   let cursor = null;
@@ -1198,7 +1214,10 @@ function syncThinkingIndicator(thinking) {
 
   if (shouldShow) {
     if (!indicator) {
-      thinking.insertAdjacentHTML('beforeend', '<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>');
+      thinking.insertAdjacentHTML(
+        'beforeend',
+        '<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>',
+      );
     }
   } else {
     if (indicator) indicator.remove();
@@ -1217,9 +1236,10 @@ function buildReasoningCardHtml(text, roundIndex = null) {
 
   // 读取当前 DOM 的展开状态（限定在 streamingMessage 内）
   const streamingMsg = $('streamingMessage');
-  const selector = roundIndex === null
-    ? '.reasoning-card:not([data-round])'
-    : `.reasoning-card[data-round="${roundIndex}"]`;
+  const selector =
+    roundIndex === null
+      ? '.reasoning-card:not([data-round])'
+      : `.reasoning-card[data-round="${roundIndex}"]`;
   const existingCard = streamingMsg?.querySelector(selector);
   const isExpanded = existingCard && !existingCard.classList.contains('collapsed');
   const collapsedClass = isExpanded ? '' : 'collapsed';
@@ -1283,18 +1303,89 @@ function toggleThoughtCard(toggleEl) {
 // 历史回放走 buildHistoryTeamPanelsHtml（agent_meta JSON），两者共用消息卡片构建。
 // ============================================================================
 
+function resolveTeamEvidenceDocument(source) {
+  const normalize = (value) =>
+    String(value || '')
+      .toLowerCase()
+      .replace(/[\s:：·《》「」\[\]()_—\-/\\]/g, '');
+  const needle = normalize(source);
+  if (!needle || needle.length < 2) return null;
+  return (state.documents || []).find((doc) => {
+    const title = normalize(doc.title);
+    return title === needle || title.includes(needle) || needle.includes(title);
+  });
+}
+
+function focusTeamMessage(button, event) {
+  event?.stopPropagation();
+  const replyId = button?.dataset?.replyId;
+  if (!replyId) return;
+  const panel = button.closest('.team-panel');
+  const target = panel?.querySelector(`.team-msg[data-msg-id="${CSS.escape(replyId)}"]`);
+  if (!target) {
+    toast('原发言不在当前记录中', 'info');
+    return;
+  }
+  const transcript = target.closest('.team-transcript-shell');
+  if (transcript && !transcript.open) transcript.open = true;
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  target.focus({ preventScroll: true });
+  target.classList.remove('team-msg--located');
+  requestAnimationFrame(() => target.classList.add('team-msg--located'));
+  setTimeout(() => target.classList.remove('team-msg--located'), 1800);
+}
+
+async function openTeamEvidenceSource(button, event) {
+  event?.stopPropagation();
+  const source = button?.dataset?.source || '';
+  const doc = resolveTeamEvidenceDocument(source);
+  if (!doc) {
+    toast('该依据未匹配到当前项目文档', 'info');
+    return;
+  }
+  closeTeamMeetingDock();
+  await selectDocument(doc.id);
+}
+
+window.focusTeamMessage = focusTeamMessage;
+window.openTeamEvidenceSource = openTeamEvidenceSource;
+
 /** 单条专家发言卡（pending = 发言中占位；moderator = 主持人/用户插话） */
-function buildTeamMessageHtml(m) {
+function buildTeamMessageHtml(m, transcript = []) {
   const isModerator = m.role === 'moderator';
   const icon = m.icon || 'user-round';
   const roundBadge = m.round ? `<span class="team-msg-round">第${m.round}轮</span>` : '';
   const sysBadge = m.role === 'system' ? '<span class="team-msg-sys">系统</span>' : '';
+  const replyTarget = m.replyToMessageId
+    ? transcript.find((candidate) => candidate.id === m.replyToMessageId)
+    : null;
+  const replyHtml = replyTarget
+    ? `<button type="button" class="team-msg-reply" data-reply-id="${escapeHtmlAttr(replyTarget.id)}" onclick="focusTeamMessage(this,event)" title="定位原发言"><i aria-hidden="true" data-lucide="corner-up-left" class="icon-11"></i>回应 ${escapeHtml(replyTarget.agentName)}</button>`
+    : '';
+  const evidence = Array.isArray(m.evidence) ? m.evidence.filter(Boolean).slice(0, 5) : [];
+  const evidenceItems = evidence
+    .map((source) => {
+      const matchedDoc = resolveTeamEvidenceDocument(source);
+      return matchedDoc
+        ? `<button type="button" class="team-evidence-source team-evidence-source--document" data-source="${escapeHtmlAttr(source)}" onclick="openTeamEvidenceSource(this,event)" title="打开项目文档 ${escapeHtmlAttr(matchedDoc.title)}"><i aria-hidden="true" data-lucide="file-text" class="icon-11"></i>${escapeHtml(source)}</button>`
+        : `<span class="team-evidence-source" title="背景材料或外部来源"><i aria-hidden="true" data-lucide="link" class="icon-11"></i>${escapeHtml(source)}</span>`;
+    })
+    .join('');
+  const evidenceHtml = evidence.length
+    ? `<details class="team-msg-evidence" onclick="event.stopPropagation()"><summary><i aria-hidden="true" data-lucide="book-open-check" class="icon-11"></i>依据 ${evidence.length}</summary><div class="team-evidence-list">${evidenceItems}</div></details>`
+    : !m.pending && m.role === 'expert'
+      ? '<span class="team-msg-no-evidence"><i aria-hidden="true" data-lucide="circle-dashed" class="icon-11"></i>未声明依据</span>'
+      : '';
+  const contextHtml =
+    replyHtml || evidenceHtml
+      ? `<div class="team-msg-context">${replyHtml}${evidenceHtml}</div>`
+      : '';
   let bodyHtml;
   if (m.pending) {
     if (m.draftContent) {
       bodyHtml = `<p class="team-msg-draft">${escapeHtml(m.draftContent)}<span class="team-msg-caret" aria-hidden="true"></span></p>`;
     } else {
-    // 阶段⑤：占位卡显示工具活动状态（"正在读取文档…"），无状态时退回三点动画
+      // 阶段⑤：占位卡显示工具活动状态（"正在读取文档…"），无状态时退回三点动画
       const activity = m.toolStatus ? getToolLabel(m.toolStatus, {}, false) : null;
       bodyHtml = activity
         ? `<span class="team-msg-activity"><span class="team-msg-activity__dots"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></span>${escapeHtml(activity.label)}…</span>`
@@ -1311,49 +1402,75 @@ function buildTeamMessageHtml(m) {
   } else {
     bodyHtml = renderMarkdown(m.content);
   }
-  return `<div class="team-msg${m.pending ? ' team-msg--pending' : ''}${m.role === 'system' ? ' team-msg--system' : ''}${isModerator ? ' team-msg--moderator' : ''}" data-msg-id="${escapeHtml(m.id)}">
+  const depth = Math.min(3, Math.max(0, Number(m.responseDepth) || 0));
+  return `<article class="team-msg${m.pending ? ' team-msg--pending' : ''}${m.role === 'system' ? ' team-msg--system' : ''}${isModerator ? ' team-msg--moderator' : ''}${m.replyToMessageId ? ' team-msg--reply' : ''}" data-msg-id="${escapeHtml(m.id)}" tabindex="-1" style="--thread-depth:${depth}">
     <div class="team-msg-header">
       <i aria-hidden="true" data-lucide="${icon}" class="icon-14"></i>
       <span class="team-msg-name">${escapeHtml(m.agentName)}</span>
       ${roundBadge}
       ${sysBadge}
     </div>
+    ${contextHtml}
     <div class="team-msg-body">${bodyHtml}</div>
-  </div>`;
+  </article>`;
 }
 
-/** 面板头部（圆桌/试玩/派发标识 + 主题 + 轮次进度 + 进行中活动摘要） */
+/** 会议驾驶舱抬头：主题是第一层，运行状态与模式为第二层。 */
 function buildTeamPanelHeaderHtml(panel) {
   const kindLabels = { roundtable: '专家圆桌', playtest: '玩家群像试玩', spawn: '专家派发' };
   const kindLabel = kindLabels[panel.kind] || '专家派发';
-  let progress = '';
-  if (panel.rounds > 1 && panel.currentRound) {
-    progress =
-      panel.currentRound > panel.rounds
-        ? `<span class="team-panel-progress">第 ${panel.currentRound} 轮 · 加时</span>`
-        : `<span class="team-panel-progress">第 ${panel.currentRound}/${panel.rounds} 轮</span>`;
-  }
-  // 进行中：头部尾部显示实时活动（谁在做什么）；取消：灰化「已取消」徽标
-  const live = !panel.done;
-  const activity = live && panel.activityText
-    ? `<span class="team-panel-live"><span class="team-panel-live__dot"></span>${escapeHtml(panel.activityText)}</span>`
-    : '';
-  const cancelledBadge = panel.cancelled
-    ? '<span class="team-panel-cancelled" title="会议被用户停止，半场讨论已保留">已取消</span>'
-    : '';
-  const responseModeBadge =
-    panel.kind === 'roundtable' && panel.responseMode === 'live'
-      ? '<span class="team-panel-mode">实时回应</span>'
-      : '';
-  return `<div class="team-panel-header">
-    <i aria-hidden="true" data-lucide="users-round" class="icon-14"></i>
-    <span class="team-panel-title">${kindLabel}</span>
-    <span class="team-panel-topic">${escapeHtml(truncateText(panel.topic, 40))}</span>
-    ${responseModeBadge}
-    ${progress}
-    ${activity}
-    ${cancelledBadge}
-  </div>`;
+  const phase = panel.cancelled
+    ? '已停止'
+    : panel.minutesPending
+      ? '整理结论'
+      : panel.done
+        ? '已结束'
+        : panel.currentRound
+          ? '讨论中'
+          : '准备中';
+  const roundText = panel.currentRound
+    ? panel.currentRound > panel.rounds
+      ? `第 ${panel.currentRound} 轮 · 加时`
+      : `第 ${panel.currentRound}/${panel.rounds} 轮`
+    : `计划 ${panel.rounds || 1} 轮`;
+  const messageCount = (panel.messages || []).filter((message) => !message.pending).length;
+  return `<header class="team-panel-header">
+    <div class="team-panel-eyebrow">
+      <span class="team-panel-kind"><i aria-hidden="true" data-lucide="users-round" class="icon-12"></i>${kindLabel}</span>
+      ${panel.responseMode === 'live' ? '<span class="team-panel-mode">实时回应</span>' : ''}
+      <span class="team-panel-phase${panel.done ? ' is-done' : ''}"><span class="team-panel-live__dot"></span>${phase}</span>
+    </div>
+    <h2 class="team-panel-topic">${escapeHtml(panel.topic || '未命名议题')}</h2>
+    <div class="team-panel-meta"><span>${roundText}</span><span>${messageCount} 条记录</span>${panel.activityText && !panel.done ? `<strong>${escapeHtml(panel.activityText)}</strong>` : ''}</div>
+  </header>`;
+}
+
+function buildTeamParticipantsHtml(panel) {
+  const experts = Array.isArray(panel.experts) ? panel.experts : [];
+  if (experts.length === 0) return '';
+  const statusLabels = {
+    waiting: '等待',
+    queued: '排队',
+    thinking: '思考',
+    researching: '取证',
+    speaking: '发言',
+    complete: '完成',
+  };
+  const items = experts
+    .map((expert) => {
+      const state = panel.participantStates?.[expert.id] || {
+        ...expert,
+        status: panel.done ? 'complete' : 'waiting',
+        detail: panel.done ? '会议已结束' : '等待开始',
+      };
+      const status = statusLabels[state.status] ? state.status : 'waiting';
+      return `<li class="team-participant team-participant--${status}" title="${escapeHtmlAttr(state.detail || statusLabels[status])}">
+        <span class="team-participant-icon"><i aria-hidden="true" data-lucide="${escapeHtmlAttr(expert.icon || 'user-round')}" class="icon-13"></i></span>
+        <span class="team-participant-copy"><strong>${escapeHtml(expert.name)}</strong><small>${statusLabels[status]}</small></span>
+      </li>`;
+    })
+    .join('');
+  return `<section class="team-participants" aria-label="参会者状态"><div class="team-section-label">参会者</div><ul>${items}</ul></section>`;
 }
 
 /** 会议调度审计：展示统一快照、专家简报边界与发言落板方式。 */
@@ -1367,6 +1484,17 @@ function buildTeamAuditHtml(panel) {
     skipped: '因上限跳过',
   };
   const rows = entries.map((entry) => {
+    if (entry.event === 'host_action') {
+      const actionLabels = {
+        schedule: '安排回应',
+        start: '开始回应',
+        skip_duplicate: '停止重复传播',
+        stop_depth: '达到讨论深度',
+        stop_budget: '达到会议预算',
+      };
+      const actor = entry.agentName ? `${escapeHtml(entry.agentName)} · ` : '';
+      return `<li class="team-audit-host">主持调度：${actor}${escapeHtml(actionLabels[entry.action] || '调整议程')}${entry.reason ? ` · ${escapeHtml(entry.reason)}` : ''}</li>`;
+    }
     if (entry.event === 'round_snapshot') {
       return `<li>第 ${entry.round} 轮冻结快照：${entry.messageCount || 0} 条会议消息 · ${entry.elapsedMs || 0}ms</li>`;
     }
@@ -1374,62 +1502,40 @@ function buildTeamAuditHtml(panel) {
       return `<li>${escapeHtml(entry.agentName)}收到统一快照：游标 ${entry.cursor || 0}，板上 ${entry.messageCount || 0} 条</li>`;
     }
     if (entry.event === 'expert_tool') {
-      const phase = entry.toolPhase === 'complete'
-        ? entry.success === false ? '失败' : '完成'
-        : '开始';
-      const args = entry.toolArguments && entry.toolArguments !== '{}'
-        ? ` · 参数 ${escapeHtml(entry.toolArguments)}`
-        : '';
+      const phase =
+        entry.toolPhase === 'complete' ? (entry.success === false ? '失败' : '完成') : '开始';
+      const args =
+        entry.toolArguments && entry.toolArguments !== '{}'
+          ? ` · 参数 ${escapeHtml(entry.toolArguments)}`
+          : '';
       const result = entry.toolResult ? ` · 结果 ${escapeHtml(entry.toolResult)}` : '';
       return `<li>${escapeHtml(entry.agentName)}：${escapeHtml(entry.toolName || '工具')} ${phase}${args}${result}</li>`;
     }
     const duration = Number.isFinite(entry.durationMs) ? ` · ${entry.durationMs}ms` : '';
     return `<li>${escapeHtml(entry.agentName)}：${escapeHtml(outcomeLabels[entry.outcome] || entry.outcome || '已结束')}${duration}</li>`;
   });
-  return `<details class="team-audit" onclick="event.stopPropagation()" onkeydown="event.stopPropagation()"><summary>会议过程 · ${entries.length} 条</summary><ol>${rows.join('')}</ol></details>`;
+  return `<details class="team-audit" onclick="event.stopPropagation()" onkeydown="event.stopPropagation()"><summary><i aria-hidden="true" data-lucide="list-checks" class="icon-12"></i>过程审计 · ${entries.length} 条</summary><ol>${rows.join('')}</ol></details>`;
 }
 
-/** 实时面板整体 HTML（新 panel 创建时）。panel.collapsed=true 时只显头部（可点展开） */
+function buildTeamHostStatusHtml(panel) {
+  if (!panel.hostActionText || panel.responseMode !== 'live') return '';
+  return `<div class="team-host-status" role="status"><i aria-hidden="true" data-lucide="waypoints" class="icon-13"></i><span>主持</span><strong>${escapeHtml(panel.hostActionText)}</strong></div>`;
+}
+
+/** 实时面板：结果在记录之前，完整发言由独立 details 收起。 */
 function buildTeamPanelHtml(panel) {
   const cancelledClass = panel.cancelled ? ' team-panel--cancelled' : '';
-  const collapsedClass = panel.collapsed ? ' collapsed' : '';
-  const summary =
-    panel.collapsed && panel.done
-      ? `<span class="team-panel-summary">${panel.messages.length} 条发言${panel.minutes ? ' · 纪要已生成' : ''}${panel.cancelled ? ' · 已取消' : ''}</span>`
-      : '';
-  return `<div class="team-panel${cancelledClass}${collapsedClass}" data-session-id="${escapeHtml(panel.sessionId)}" role="button" tabindex="0" aria-expanded="${panel.collapsed ? 'false' : 'true'}" onclick="toggleTeamPanelCollapse(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTeamPanelCollapse(this);}">
+  return `<section class="team-panel${cancelledClass}" data-session-id="${escapeHtml(panel.sessionId)}" aria-label="${escapeHtmlAttr(panel.topic || '会议')}">
     ${buildTeamPanelHeaderHtml(panel)}
-    ${summary}
+    ${buildTeamParticipantsHtml(panel)}
+    ${buildTeamHostStatusHtml(panel)}
+    <div class="team-result-slot"></div>
+    <details class="team-transcript-shell" open onclick="event.stopPropagation()">
+      <summary><span>讨论记录</span><small>${panel.messages.length} 条</small></summary>
+      <div class="team-panel-body"></div>
+    </details>
     ${buildTeamAuditHtml(panel)}
-    <div class="team-panel-body"></div>
-  </div>`;
-}
-
-/** 面板折叠切换（inline onclick）：读取当前 DOM 态翻转，并同步回 teamPanels 状态 */
-function toggleTeamPanelCollapse(panelEl) {
-  // 折叠操作目标 = 面板自身（onclick 绑在 .team-panel 上）
-  const sessionId = panelEl.dataset.sessionId;
-  const st = teamPanels.find((p) => p.sessionId === sessionId);
-  const willCollapse = !panelEl.classList.contains('collapsed');
-  panelEl.classList.toggle('collapsed', willCollapse);
-  panelEl.setAttribute('aria-expanded', willCollapse ? 'false' : 'true');
-  if (st) st.collapsed = willCollapse;
-  // 摘要行同步
-  let summary = panelEl.querySelector('.team-panel-summary');
-  const done = st ? st.done : panelEl.classList.contains('team-panel--history');
-  if (willCollapse && done) {
-    const msgs = st ? st.messages.length : panelEl.querySelectorAll('.team-msg').length;
-    const hasMinutes = st ? !!st.minutes : !!panelEl.querySelector('.team-minutes');
-    const cancelled = st ? !!st.cancelled : false;
-    const text = `${msgs} 条发言${hasMinutes ? ' · 纪要已生成' : ''}${cancelled ? ' · 已取消' : ''}`;
-    if (summary) summary.textContent = text;
-    else
-      panelEl
-        .querySelector('.team-panel-header')
-        .insertAdjacentHTML('afterend', `<span class="team-panel-summary">${text}</span>`);
-  } else if (summary) {
-    summary.remove();
-  }
+  </section>`;
 }
 
 /** 历史回放：agent_meta（JSON 数组）→ 静态面板 HTML（无占位、无动画） */
@@ -1451,8 +1557,11 @@ function buildHistoryTeamPanelsHtml(agentMeta) {
         rounds: s.rounds,
         responseMode: s.responseMode || 'rounds',
         currentRound: s.rounds,
+        done: true,
         cancelled: s.status === 'cancelled',
         auditLog: Array.isArray(s.auditTrail) ? s.auditTrail : [],
+        experts: Array.isArray(s.experts) ? s.experts : [],
+        messages: s.transcript,
       };
       const messages = s.transcript.map((m) => ({ ...m, pending: false }));
       // 历史纪要可补沉淀（UX 裁决）：把快照注册为"历史伪面板"（done=true 防状态条误报），
@@ -1471,27 +1580,34 @@ function buildHistoryTeamPanelsHtml(agentMeta) {
             cancelled: panel.cancelled,
             messages,
             auditLog: panel.auditLog,
+            experts: panel.experts,
+            participantStates: Object.fromEntries(
+              panel.experts.map((expert) => [
+                expert.id,
+                { ...expert, status: 'complete', detail: '会议已结束' },
+              ]),
+            ),
+            hostActionText: '',
             minutes: s.minutes,
           });
         }
       }
       // 有纪要的伪面板已在 teamPanels 中，live 渲染（含保存按钮）；无纪要保持只读
       const minutesHtml = s.minutes
-        ? buildTeamMinutesHtml(
-            { sessionId: s.id, topic: s.topic, minutes: s.minutes },
-            true,
-          )
+        ? buildTeamMinutesHtml({ sessionId: s.id, topic: s.topic, minutes: s.minutes }, true)
         : '';
-      // 历史面板默认折叠（摘要行 = N 条发言 + 纪要/取消标注），点击展开回看
-      const summaryText = `${messages.length} 条发言${s.minutes ? ' · 纪要已生成' : ''}${panel.cancelled ? ' · 已取消' : ''}`;
-      const historyClass = `team-panel--history${panel.cancelled ? ' team-panel--cancelled' : ''} collapsed`;
-      return `<div class="team-panel ${historyClass}" data-session-id="${escapeHtml(s.id || '')}" role="button" tabindex="0" aria-expanded="false" onclick="toggleTeamPanelCollapse(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTeamPanelCollapse(this);}">
+      const historyClass = `team-panel--history${panel.cancelled ? ' team-panel--cancelled' : ''}`;
+      return `<section class="team-panel ${historyClass}" data-session-id="${escapeHtml(s.id || '')}" aria-label="${escapeHtmlAttr(s.topic || '会议回放')}">
         ${buildTeamPanelHeaderHtml(panel)}
-        <span class="team-panel-summary">${summaryText}</span>
+        ${buildTeamParticipantsHtml(panel)}
+        ${buildTeamHostStatusHtml(panel)}
+        <div class="team-result-slot">${minutesHtml}</div>
+        <details class="team-transcript-shell" onclick="event.stopPropagation()">
+          <summary><span>讨论记录</span><small>${messages.length} 条</small></summary>
+          <div class="team-panel-body">${messages.map((message) => buildTeamMessageHtml(message, messages)).join('')}</div>
+        </details>
         ${buildTeamAuditHtml(panel)}
-        <div class="team-panel-body">${messages.map(buildTeamMessageHtml).join('')}</div>
-        ${minutesHtml}
-      </div>`;
+      </section>`;
     })
     .join('');
 }
@@ -1521,72 +1637,45 @@ function syncTeamPanels(thinking) {
       if (!panelEl) return;
     }
 
-    // 进行中活动摘要（头部尾部 live 节点，随 activityText 变化）
-    const liveEl = panelEl.querySelector('.team-panel-live');
-    if (!panel.done && panel.activityText) {
-      const liveHtml = `<span class="team-panel-live"><span class="team-panel-live__dot"></span>${escapeHtml(panel.activityText)}</span>`;
-      if (liveEl) {
-        if (liveEl.textContent !== panel.activityText) liveEl.outerHTML = liveHtml;
-      } else {
-        panelEl
-          .querySelector('.team-panel-header')
-          .insertAdjacentHTML('beforeend', liveHtml);
-      }
-    } else if (liveEl) {
-      liveEl.remove();
+    const headerEl = panelEl.querySelector(':scope > .team-panel-header');
+    if (headerEl) headerEl.outerHTML = buildTeamPanelHeaderHtml(panel);
+    const participantsHtml = buildTeamParticipantsHtml(panel);
+    const participantsEl = panelEl.querySelector(':scope > .team-participants');
+    if (participantsHtml) {
+      if (participantsEl) participantsEl.outerHTML = participantsHtml;
+      else panelEl.querySelector('.team-panel-header')?.insertAdjacentHTML('afterend', participantsHtml);
+    } else if (participantsEl) {
+      participantsEl.remove();
     }
+    panelEl.classList.toggle('team-panel--cancelled', !!panel.cancelled);
 
-    // 取消态：面板灰化 + 「已取消」徽标（session_end status=cancelled 时同步）
-    if (panel.cancelled && !panelEl.classList.contains('team-panel--cancelled')) {
-      panelEl.classList.add('team-panel--cancelled');
-      const header = panelEl.querySelector('.team-panel-header');
-      if (header && !header.querySelector('.team-panel-cancelled')) {
-        header.insertAdjacentHTML(
-          'beforeend',
-          '<span class="team-panel-cancelled" title="会议被用户停止，半场讨论已保留">已取消</span>',
-        );
-      }
-      const liveEl = panelEl.querySelector('.team-panel-live');
-      if (liveEl) liveEl.remove();
-    }
-
-    // 会议完成自动折叠（UX 裁决：结束的会议收成摘要行，点开可回看；用户手动展开后不再自动折）
-    if (panel.done && panel.collapsed === undefined) {
-      panel.collapsed = true;
-      panelEl.classList.add('collapsed');
-      panelEl.setAttribute('aria-expanded', 'false');
-      const summaryText = `${panel.messages.length} 条发言${panel.minutes ? ' · 纪要已生成' : ''}${panel.cancelled ? ' · 已取消' : ''}`;
-      panelEl
-        .querySelector('.team-panel-header')
-        .insertAdjacentHTML('afterend', `<span class="team-panel-summary">${summaryText}</span>`);
-    }
-
-    // 轮次进度（加时/引导语义：超过计划轮数时标注，与 header 构建逻辑一致）
-    const progress = panelEl.querySelector('.team-panel-progress');
-    const expectProgress = panel.rounds > 1 && panel.currentRound;
-    if (expectProgress) {
-      const text =
-        panel.currentRound > panel.rounds
-          ? `第 ${panel.currentRound} 轮 · 加时`
-          : `第 ${panel.currentRound}/${panel.rounds} 轮`;
-      if (progress) {
-        if (progress.textContent !== text) progress.textContent = text;
-      } else {
-        panelEl
-          .querySelector('.team-panel-header')
-          .insertAdjacentHTML('beforeend', `<span class="team-panel-progress">${text}</span>`);
-      }
-    } else if (progress) {
-      progress.remove();
+    const transcriptSummary = panelEl.querySelector('.team-transcript-shell > summary small');
+    if (transcriptSummary) transcriptSummary.textContent = `${panel.messages.length} 条`;
+    const transcriptShell = panelEl.querySelector('.team-transcript-shell');
+    if (panel.done && transcriptShell && !transcriptShell.dataset.autoCollapsed) {
+      transcriptShell.open = false;
+      transcriptShell.dataset.autoCollapsed = 'true';
     }
 
     const auditHtml = buildTeamAuditHtml(panel);
     const auditEl = panelEl.querySelector(':scope > .team-audit');
     if (auditHtml) {
       if (auditEl) auditEl.outerHTML = auditHtml;
-      else panelEl.querySelector('.team-panel-body')?.insertAdjacentHTML('beforebegin', auditHtml);
+      else panelEl.insertAdjacentHTML('beforeend', auditHtml);
     } else if (auditEl) {
       auditEl.remove();
+    }
+
+    const hostStatusHtml = buildTeamHostStatusHtml(panel);
+    const hostStatusEl = panelEl.querySelector(':scope > .team-host-status');
+    if (hostStatusHtml) {
+      if (hostStatusEl) hostStatusEl.outerHTML = hostStatusHtml;
+      else
+        panelEl
+          .querySelector('.team-result-slot, .team-transcript-shell')
+          ?.insertAdjacentHTML('beforebegin', hostStatusHtml);
+    } else if (hostStatusEl) {
+      hostStatusEl.remove();
     }
 
     // 发言卡增量同步
@@ -1598,24 +1687,13 @@ function syncTeamPanels(thinking) {
     panel.messages.forEach((m) => {
       let cardEl = body.querySelector(`:scope > .team-msg[data-msg-id="${CSS.escape(m.id)}"]`);
       if (!cardEl) {
-        body.insertAdjacentHTML('beforeend', buildTeamMessageHtml(m));
+        body.insertAdjacentHTML('beforeend', buildTeamMessageHtml(m, panel.messages));
         cardEl = body.querySelector(`:scope > .team-msg[data-msg-id="${CSS.escape(m.id)}"]`);
         return;
       }
       if (!m.pending && cardEl.classList.contains('team-msg--pending')) {
-        // 占位卡 → 完成卡：填充内容（含轮次徽标更新）
-        cardEl.classList.remove('team-msg--pending');
-        const roundBadge = cardEl.querySelector('.team-msg-round');
-        if (m.round && !roundBadge) {
-          cardEl
-            .querySelector('.team-msg-header')
-            .insertAdjacentHTML(
-              'beforeend',
-              `<span class="team-msg-round">第${m.round}轮</span>`,
-            );
-        }
-        const cardBody = cardEl.querySelector('.team-msg-body');
-        if (cardBody) cardBody.innerHTML = renderMarkdown(m.content);
+        // 占位卡 → 完成卡：整体替换，确保回应关系和证据来源一并出现。
+        cardEl.outerHTML = buildTeamMessageHtml(m, panel.messages);
       } else if (m.pending && m.draftContent) {
         const cardBody = cardEl.querySelector('.team-msg-body');
         const draftHtml = `<p class="team-msg-draft">${escapeHtml(m.draftContent)}<span class="team-msg-caret" aria-hidden="true"></span></p>`;
@@ -1625,6 +1703,23 @@ function syncTeamPanels(thinking) {
 
     syncTeamMinutes(panelEl, panel, true);
   });
+
+  const activePanel = [...teamPanels].reverse().find((panel) => !panel.done);
+  const visiblePanel = activePanel || teamPanels[teamPanels.length - 1];
+  const dockTitle = $('teamMeetingDockTitle');
+  const dockSubtitle = $('teamMeetingDockSubtitle');
+  const stopButton = $('teamMeetingStopBtn');
+  if (dockTitle) dockTitle.textContent = visiblePanel?.topic || '会议驾驶舱';
+  if (dockSubtitle) {
+    dockSubtitle.textContent = activePanel
+      ? activePanel.activityText || '会议进行中'
+      : visiblePanel
+        ? visiblePanel.cancelled
+          ? '会议已停止'
+          : '结论已生成'
+        : '等待会议开始';
+  }
+  if (stopButton) stopButton.hidden = !activePanel;
 
   syncTeamStatusBar();
 }
@@ -1661,13 +1756,9 @@ function syncTeamStatusBar() {
   const stalled = !isDone && idleMs > 90000;
   const kindLabel = panel.kind === 'playtest' ? '玩家试玩推演' : '专家圆桌';
   const progress =
-    panel.rounds > 1 && panel.currentRound
-      ? ` · 第 ${panel.currentRound}/${panel.rounds} 轮`
-      : '';
+    panel.rounds > 1 && panel.currentRound ? ` · 第 ${panel.currentRound}/${panel.rounds} 轮` : '';
   const activity = isDone ? '讨论与会议过程已生成' : panel.activityText || '运行中';
-  const staleHint = stalled
-    ? ' · 已较长时间无新进展（长任务正常，可点停止终止）'
-    : '';
+  const staleHint = stalled ? ' · 已较长时间无新进展（长任务正常，可点停止终止）' : '';
   const stateIcon = isDone
     ? '<i aria-hidden="true" data-lucide="circle-check" class="team-status-bar__done icon-14"></i>'
     : '<span class="team-status-bar__spinner"></span>';
@@ -1694,7 +1785,7 @@ function syncTeamStatusBar() {
 }
 
 /**
- * 圆桌纪要卡（三段式：共识/分歧/行动项 + 一键沉淀按钮）。
+ * 圆桌结论（共识/分歧/待验证/行动建议 + 沉淀按钮）。
  * 状态变化少（占位 → 纪要 → 按钮置灰），按签名重建整卡，避免复杂的局部同步。
  * @param live 实时面板（有保存按钮）；历史回放为只读
  */
@@ -1712,13 +1803,17 @@ function buildTeamMinutesHtml(panel, live) {
       const list = items.length
         ? `<ul class="team-minutes-list">${items.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ul>`
         : '<p class="team-minutes-empty">无</p>';
-      return `<div class="team-minutes-row"><i aria-hidden="true" data-lucide="${icon}" class="icon-12"></i><span class="team-minutes-label">${label}</span></div>${list}`;
+      return `<section class="team-minutes-section"><div class="team-minutes-row"><i aria-hidden="true" data-lucide="${icon}" class="icon-12"></i><span class="team-minutes-label">${label}</span></div>${list}</section>`;
     };
-    bodyHtml = `${section('check-circle', '共识', m.consensus)}${section(
-      'x-circle',
-      '分歧',
-      m.disagreements,
-    )}${section('arrow-right', '行动项', m.actionItems)}`;
+    bodyHtml = `<div class="team-minutes-grid">${section(
+      'check-circle',
+      '共识',
+      m.consensus || [],
+    )}${section('split', '分歧', m.disagreements || [])}${section(
+      'circle-help',
+      '待验证',
+      m.openQuestions || [],
+    )}${section('arrow-right', '行动建议', m.actionItems || [])}</div>`;
   }
   const actions =
     live && m
@@ -1730,7 +1825,7 @@ function buildTeamMinutesHtml(panel, live) {
   return `<div class="team-minutes" data-sig="${sig}">
     <div class="team-minutes-header">
       <i aria-hidden="true" data-lucide="clipboard-list" class="icon-14"></i>
-      <span>会议纪要</span>
+      <span>会议结论</span>
     </div>
     ${bodyHtml}
     ${actions}
@@ -1738,16 +1833,16 @@ function buildTeamMinutesHtml(panel, live) {
 }
 
 function syncTeamMinutes(panelEl, panel, live) {
-  const body = panelEl.querySelector('.team-panel-body');
-  if (!body) return;
+  const slot = panelEl.querySelector(':scope > .team-result-slot');
+  if (!slot) return;
   const html = buildTeamMinutesHtml(panel, live);
-  let el = panelEl.querySelector(':scope > .team-minutes');
+  let el = slot.querySelector(':scope > .team-minutes');
   if (!html) {
     if (el) el.remove();
     return;
   }
   if (!el) {
-    body.insertAdjacentHTML('afterend', html);
+    slot.innerHTML = html;
     return;
   }
   const nextSig = html.match(/data-sig="([^"]*)"/)?.[1] || '';
@@ -1773,7 +1868,8 @@ function buildTeamMinutesDocMarkdown(panel) {
     '',
     section('共识', m.consensus),
     section('分歧', m.disagreements),
-    section('行动项', m.actionItems),
+    section('待验证', m.openQuestions || []),
+    section('行动建议', m.actionItems),
     '---',
     '',
     '## 讨论板记录',
@@ -1819,13 +1915,13 @@ async function saveTeamMinutesToMemory(sessionId) {
     return;
   }
   const m = panel.minutes;
-  const section = (label, items) =>
-    items.length ? `${label}：${items.join('；')}` : '';
+  const section = (label, items) => (items.length ? `${label}：${items.join('；')}` : '');
   const content = [
     `圆桌「${panel.topic}」纪要`,
     section('共识', m.consensus),
     section('分歧', m.disagreements),
-    section('行动项', m.actionItems),
+    section('待验证', m.openQuestions || []),
+    section('行动建议', m.actionItems),
   ]
     .filter(Boolean)
     .join('\n');
@@ -1968,13 +2064,23 @@ function getToolLabel(toolName, args, isDone, skillName) {
     } else if (toolName === 'breakdown_game' && args.game_name) {
       target = `《${truncateText(args.game_name, 25)}》`;
     } else if (toolName === 'save_memory') {
-      const typeMap = { preference: '偏好', design_decision: '决策', lesson: '教训', project_arc: '脉络' };
+      const typeMap = {
+        preference: '偏好',
+        design_decision: '决策',
+        lesson: '教训',
+        project_arc: '脉络',
+      };
       const typeLabel = typeMap[args.type] || args.type;
       if (typeLabel) target = `[${typeLabel}]`;
     } else if (toolName === 'recall_memory') {
       if (args.keyword) target = `"${truncateText(args.keyword, 25)}"`;
       else if (args.type) {
-        const typeMap = { preference: '偏好', design_decision: '决策', lesson: '教训', project_arc: '脉络' };
+        const typeMap = {
+          preference: '偏好',
+          design_decision: '决策',
+          lesson: '教训',
+          project_arc: '脉络',
+        };
         const typeLabel = typeMap[args.type] || args.type;
         if (typeLabel) target = `[${typeLabel}]`;
       }
@@ -1983,7 +2089,10 @@ function getToolLabel(toolName, args, isDone, skillName) {
         const doc = state.documents.find((d) => d.id === args.doc_id);
         target = doc ? `《${truncateText(doc.title, 22)}》` : '';
       }
-      if (args.section) target = target ? `${target}·${truncateText(args.section, 15)}` : `·${truncateText(args.section, 15)}`;
+      if (args.section)
+        target = target
+          ? `${target}·${truncateText(args.section, 15)}`
+          : `·${truncateText(args.section, 15)}`;
     } else if (toolName === 'analyze_coverage') {
       if (args.doc_id) {
         const doc = state.documents.find((d) => d.id === args.doc_id);
@@ -2028,10 +2137,7 @@ function finishStreamingMessage() {
     }
     // 仅当用户位于底部附近时才跟随（流结束不打断回看上文）
     const messages = $('chatMessages');
-    if (
-      messages &&
-      messages.scrollHeight - messages.scrollTop - messages.clientHeight <= 80
-    ) {
+    if (messages && messages.scrollHeight - messages.scrollTop - messages.clientHeight <= 80) {
       messages.scrollTop = messages.scrollHeight;
     }
   }
@@ -2216,7 +2322,8 @@ function readProviderFields() {
 
 function applyProviderFields(providerId) {
   const preset = PROVIDER_PRESETS[providerId] || PROVIDER_PRESETS.custom;
-  const src = providerDrafts[providerId] || providerVault[providerId] || getPresetDefaults(providerId);
+  const src =
+    providerDrafts[providerId] || providerVault[providerId] || getPresetDefaults(providerId);
   $('cfgApiKey').value = src.api_key || '';
   $('cfgBaseUrl').value = src.base_url || '';
   $('cfgBaseUrl').placeholder = preset.defaultBaseUrl || 'https://…';
@@ -2367,7 +2474,8 @@ const PROVIDER_PRESETS = {
     title: '使用 DeepSeek AI 驱动',
     desc: '推荐使用 DeepSeek，首充 10 元可用数月，性价比高。你的 API Key 和数据都存储在本地，不会上传到第三方服务器。',
     hint: '推荐，首充 10 元可用数月，性价比高',
-    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://platform.deepseek.com/api_keys\')" style="color:var(--color-text-link)">DeepSeek 开放平台</a> 注册账号后获取 API Key',
+    apiKeyHint:
+      '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://platform.deepseek.com/api_keys\')" style="color:var(--color-text-link)">DeepSeek 开放平台</a> 注册账号后获取 API Key',
   },
   zhipu: {
     requiresAuth: true,
@@ -2378,7 +2486,8 @@ const PROVIDER_PRESETS = {
     title: '使用智谱 GLM 驱动',
     desc: '国内直连，GLM 系列模型，新用户有免费额度。API Key 和数据都存储在本地。',
     hint: '国内直连，GLM 系列模型，新用户有免费额度',
-    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://open.bigmodel.cn/usercenter/apikeys\')" style="color:var(--color-text-link)">智谱开放平台</a> 获取 API Key',
+    apiKeyHint:
+      '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://open.bigmodel.cn/usercenter/apikeys\')" style="color:var(--color-text-link)">智谱开放平台</a> 获取 API Key',
   },
   moonshot: {
     requiresAuth: true,
@@ -2389,7 +2498,8 @@ const PROVIDER_PRESETS = {
     title: '使用 Kimi 驱动',
     desc: 'Kimi 系列模型，长上下文能力强。API Key 和数据都存储在本地。',
     hint: 'Kimi 系列模型，长上下文能力强',
-    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://platform.moonshot.cn/console/api-keys\')" style="color:var(--color-text-link)">Moonshot 开放平台</a> 获取 API Key',
+    apiKeyHint:
+      '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://platform.moonshot.cn/console/api-keys\')" style="color:var(--color-text-link)">Moonshot 开放平台</a> 获取 API Key',
   },
   qwen: {
     requiresAuth: true,
@@ -2400,7 +2510,8 @@ const PROVIDER_PRESETS = {
     title: '使用通义千问 Qwen 驱动',
     desc: '阿里云百炼，qwen 系列模型，需先开通百炼服务。API Key 和数据都存储在本地。',
     hint: '阿里云百炼，qwen 系列模型，需先开通百炼服务',
-    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://bailian.console.aliyun.com/\')" style="color:var(--color-text-link)">阿里云百炼控制台</a> 开通服务并获取 API Key',
+    apiKeyHint:
+      '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://bailian.console.aliyun.com/\')" style="color:var(--color-text-link)">阿里云百炼控制台</a> 开通服务并获取 API Key',
   },
   doubao: {
     requiresAuth: true,
@@ -2411,7 +2522,8 @@ const PROVIDER_PRESETS = {
     title: '使用豆包（火山方舟）驱动',
     desc: '火山方舟，模型名可换成推理接入点 ID（ep- 开头）。API Key 和数据都存储在本地。',
     hint: '火山方舟，模型名可换成推理接入点 ID（ep- 开头）',
-    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://console.volcengine.com/ark\')" style="color:var(--color-text-link)">火山方舟控制台</a> 获取 API Key',
+    apiKeyHint:
+      '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://console.volcengine.com/ark\')" style="color:var(--color-text-link)">火山方舟控制台</a> 获取 API Key',
   },
   siliconflow: {
     requiresAuth: true,
@@ -2422,7 +2534,8 @@ const PROVIDER_PRESETS = {
     title: '使用硅基流动 SiliconFlow 驱动',
     desc: '国内聚合平台，托管 DeepSeek/Qwen 等开源模型，注册送额度。API Key 和数据都存储在本地。',
     hint: '国内聚合平台，托管 DeepSeek/Qwen 等开源模型，注册送额度',
-    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://cloud.siliconflow.cn/account/ak\')" style="color:var(--color-text-link)">硅基流动控制台</a> 获取 API Key',
+    apiKeyHint:
+      '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://cloud.siliconflow.cn/account/ak\')" style="color:var(--color-text-link)">硅基流动控制台</a> 获取 API Key',
   },
   openai: {
     requiresAuth: true,
@@ -2433,7 +2546,8 @@ const PROVIDER_PRESETS = {
     title: '使用 OpenAI 驱动',
     desc: '通过 OpenAI 官方 API 调用 GPT 系列模型，兼容所有 OpenAI 兼容服务。',
     hint: '官方协议，兼容所有 OpenAI 兼容服务',
-    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://platform.openai.com/api-keys\')" style="color:var(--color-text-link)">OpenAI Platform</a> 获取 API Key',
+    apiKeyHint:
+      '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://platform.openai.com/api-keys\')" style="color:var(--color-text-link)">OpenAI Platform</a> 获取 API Key',
   },
   gemini: {
     requiresAuth: true,
@@ -2444,7 +2558,8 @@ const PROVIDER_PRESETS = {
     title: '使用 Google Gemini 驱动',
     desc: 'Gemini 官方 OpenAI 兼容端点，国内使用需代理。API Key 和数据都存储在本地。',
     hint: 'Gemini 官方 OpenAI 兼容端点，国内使用需代理',
-    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://aistudio.google.com/apikey\')" style="color:var(--color-text-link)">Google AI Studio</a> 获取 API Key',
+    apiKeyHint:
+      '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://aistudio.google.com/apikey\')" style="color:var(--color-text-link)">Google AI Studio</a> 获取 API Key',
   },
   xai: {
     requiresAuth: true,
@@ -2455,7 +2570,8 @@ const PROVIDER_PRESETS = {
     title: '使用 xAI Grok 驱动',
     desc: 'Grok 系列模型，国内使用需代理。API Key 和数据都存储在本地。',
     hint: 'Grok 系列模型，国内使用需代理',
-    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://console.x.ai\')" style="color:var(--color-text-link)">xAI Console</a> 获取 API Key',
+    apiKeyHint:
+      '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://console.x.ai\')" style="color:var(--color-text-link)">xAI Console</a> 获取 API Key',
   },
   openrouter: {
     requiresAuth: true,
@@ -2466,7 +2582,8 @@ const PROVIDER_PRESETS = {
     title: '使用 OpenRouter 驱动',
     desc: '国际聚合平台，一个 Key 调用多家模型，国内使用需代理。API Key 和数据都存储在本地。',
     hint: '国际聚合平台，一个 Key 调用多家模型，国内使用需代理',
-    apiKeyHint: '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://openrouter.ai/settings/keys\')" style="color:var(--color-text-link)">OpenRouter Keys</a> 获取 API Key',
+    apiKeyHint:
+      '前往 <a href="#" onclick="event.preventDefault();window.api.app.openExternal(\'https://openrouter.ai/settings/keys\')" style="color:var(--color-text-link)">OpenRouter Keys</a> 获取 API Key',
   },
   ollama: {
     requiresAuth: false,
@@ -2794,12 +2911,15 @@ function showConfirm(title, message, callback, options = {}) {
   const isDanger = options.danger !== false;
   // 评审 P1-8：确认按钮须复述动作与对象，不用笼统的「确定」。
   // 默认从标题推导（删除对话→「删除对话」），调用方可用 options.okLabel 显式覆盖。
-  const derived =
-    /删除/.test(title) ? title :
-    /清空/.test(title) ? title :
-    /回滚/.test(title) ? '回滚到此版本' :
-    /放弃/.test(title) ? '放弃修改' :
-    null;
+  const derived = /删除/.test(title)
+    ? title
+    : /清空/.test(title)
+      ? title
+      : /回滚/.test(title)
+        ? '回滚到此版本'
+        : /放弃/.test(title)
+          ? '放弃修改'
+          : null;
   okBtn.textContent = options.okLabel || derived || '确认';
   okBtn.classList.toggle('btn-danger', isDanger);
   okBtn.classList.toggle('btn-primary', !isDanger);

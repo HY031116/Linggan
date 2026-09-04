@@ -516,6 +516,123 @@ describe('post_message — 专家讨论板发言', () => {
     finalizeTeamSessions(ctx.conversationId!);
   });
 
+  it('保存事件回应关系、深度、触发原因与证据来源', async () => {
+    const ctx = makeMainContext();
+    const session = createTeamSession({
+      conversationId: ctx.conversationId!,
+      kind: 'roundtable',
+      topic: '测试议题',
+      experts: [{ id: 'expert-alpha', name: '阿尔法专家' }],
+      rounds: 3,
+      responseMode: 'live',
+    });
+    addExpertMessage(session, 1, '首轮观点');
+    const parent = session.messages[0];
+
+    const result = await executeToolCall(
+      {
+        id: 'c7_meta',
+        name: 'post_message',
+        arguments: {
+          content: '针对首轮观点的回应',
+          evidence: ['核心循环设计', '关键设定：首局时长'],
+        },
+      },
+      {
+        ...ctx,
+        isSubAgent: true,
+        teamSessionId: session.id,
+        teamAgent: { id: 'expert-alpha', name: '阿尔法专家' },
+        teamRound: 2,
+        teamReplyToMessageId: parent.id,
+        teamResponseDepth: 1,
+        teamTrigger: 'expert_message',
+      },
+    );
+
+    expect(result.success).toBe(true);
+    expect(session.messages[1]).toMatchObject({
+      round: 2,
+      replyToMessageId: parent.id,
+      responseDepth: 1,
+      trigger: 'expert_message',
+      evidence: ['核心循环设计', '关键设定：首局时长'],
+    });
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(snapshots[0].transcript[1]).toMatchObject({
+      replyToMessageId: parent.id,
+      evidence: ['核心循环设计', '关键设定：首局时长'],
+    });
+  });
+
+  it('同一专家 turn 只允许提交一次正式发言', async () => {
+    const ctx = makeMainContext();
+    const session = createTeamSession({
+      conversationId: ctx.conversationId!,
+      kind: 'roundtable',
+      topic: '测试议题',
+      experts: [{ id: 'expert-alpha', name: '阿尔法专家' }],
+      rounds: 2,
+      responseMode: 'live',
+    });
+    const subContext = {
+      ...ctx,
+      isSubAgent: true,
+      teamSessionId: session.id,
+      teamAgent: { id: 'expert-alpha', name: '阿尔法专家' },
+      teamTurnId: 'turn_same',
+      teamRound: 1,
+    };
+
+    const first = await executeToolCall(
+      { id: 'c7_once', name: 'post_message', arguments: { content: '第一次正式发言' } },
+      subContext,
+    );
+    const duplicate = await executeToolCall(
+      { id: 'c7_twice', name: 'post_message', arguments: { content: '第二次重复提交' } },
+      subContext,
+    );
+
+    expect(first.success).toBe(true);
+    expect(duplicate.success).toBe(false);
+    expect(session.messages).toHaveLength(1);
+    finalizeTeamSessions(ctx.conversationId!);
+  });
+
+  it('同一专家可在同一深度的不同 turn 分别回应', async () => {
+    const ctx = makeMainContext();
+    const session = createTeamSession({
+      conversationId: ctx.conversationId!,
+      kind: 'roundtable',
+      topic: '并行观点',
+      experts: [{ id: 'expert-alpha', name: '阿尔法专家' }],
+      rounds: 2,
+      responseMode: 'live',
+    });
+    const baseContext = {
+      ...ctx,
+      isSubAgent: true,
+      teamSessionId: session.id,
+      teamAgent: { id: 'expert-alpha', name: '阿尔法专家' },
+      teamRound: 2,
+      teamResponseDepth: 1,
+    };
+
+    const first = await executeToolCall(
+      { id: 'c7_turn_a', name: 'post_message', arguments: { content: '回应 A' } },
+      { ...baseContext, teamTurnId: 'turn_a' },
+    );
+    const second = await executeToolCall(
+      { id: 'c7_turn_b', name: 'post_message', arguments: { content: '回应 B' } },
+      { ...baseContext, teamTurnId: 'turn_b' },
+    );
+
+    expect(first.success).toBe(true);
+    expect(second.success).toBe(true);
+    expect(session.messages.map((message) => message.turnId)).toEqual(['turn_a', 'turn_b']);
+    finalizeTeamSessions(ctx.conversationId!);
+  });
+
   it('无活跃讨论板时报错', async () => {
     const result = await executeToolCall(
       { id: 'c8', name: 'post_message', arguments: { content: 'x' } },
@@ -674,6 +791,269 @@ describe('run_roundtable — 圆桌推演', () => {
     expect(secondRoundSpawns).toHaveLength(2);
     const snapshots = finalizeTeamSessions(ctx.conversationId!);
     expect(snapshots[0].transcript.filter((message) => message.role === 'expert')).toHaveLength(6);
+  });
+
+  it('live 模式在慢专家首轮结束前启动已空闲专家的事件回应', async () => {
+    writeSkill('expert-gamma', '伽马专家', { role: 'agent', persona: '系统经济专家' });
+    writeSkill('expert-delta', '德尔塔专家', { role: 'agent', persona: '叙事节奏专家' });
+    let slowInitialsFinished = false;
+    let responseStartedBeforeSlowInitials = false;
+    let challengePromptSeen = false;
+    mocks.mockChatStream.mockImplementation(async (messages: Array<{ content: string }>) => {
+      const system = String(messages[0]?.content ?? '');
+      const brief = String(messages[1]?.content ?? '');
+      const isResponse = brief.includes('主持调度要求');
+      if (isResponse) {
+        if (!slowInitialsFinished) responseStartedBeforeSlowInitials = true;
+        if (brief.includes('作为反方直接验证')) challengePromptSeen = true;
+        return { content: `事件回应：${brief.slice(-24)}`, finishReason: 'stop' };
+      }
+      if (system.includes('expert-alpha')) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return { content: '请贝塔专家检查首局成长数值', finishReason: 'stop' };
+      }
+      if (system.includes('expert-beta')) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { content: '贝塔首轮：成长阈值需要前移', finishReason: 'stop' };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      slowInitialsFinished = true;
+      return { content: '慢专家首轮观点', finishReason: 'stop' };
+    });
+    mocks.mockChat.mockResolvedValue({
+      content: '{"consensus":[],"disagreements":[],"actionItems":[]}',
+      finishReason: 'stop',
+    });
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'c10_event_live',
+        name: 'run_roundtable',
+        arguments: {
+          experts: ['expert-alpha', 'expert-beta', 'expert-gamma', 'expert-delta'],
+          topic: '首局成长节奏',
+          rounds: 2,
+          mode: 'live',
+        },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    expect(responseStartedBeforeSlowInitials).toBe(true);
+    expect(challengePromptSeen).toBe(true);
+    expect(
+      teamEventsOf('host_action').some((event) => event.payload.audit?.action === 'schedule'),
+    ).toBe(true);
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    const replies = snapshots[0].transcript.filter((message) => message.replyToMessageId);
+    expect(replies).toHaveLength(2);
+    expect(replies.every((message) => message.responseDepth === 1)).toBe(true);
+    expect(snapshots[0].auditTrail?.some((entry) => entry.event === 'host_action')).toBe(true);
+  });
+
+  it('live 模式将主持人插话立即排入专家回应队列', async () => {
+    let injected = false;
+    let moderatorBriefCount = 0;
+    const ctx = makeMainContext();
+    mocks.mockChatStream.mockImplementation(async (messages: Array<{ content: string }>) => {
+      const brief = String(messages[1]?.content ?? '');
+      if (brief.includes('主持调度要求')) {
+        if (brief.includes('主持人（你）')) moderatorBriefCount++;
+        return { content: '已直接回应主持人的问题', finishReason: 'stop' };
+      }
+      if (!injected) {
+        injected = true;
+        addModeratorInterjection(
+          getActiveRoundtableSession(ctx.conversationId!)!,
+          '请先回答这个成长节奏问题',
+        );
+      }
+      return { content: '首批观点', finishReason: 'stop' };
+    });
+    mocks.mockChat.mockResolvedValue({
+      content: '{"consensus":[],"disagreements":[],"actionItems":[]}',
+      finishReason: 'stop',
+    });
+
+    const result = await executeToolCall(
+      {
+        id: 'c10_live_interjection',
+        name: 'run_roundtable',
+        arguments: {
+          experts: ['expert-alpha', 'expert-beta'],
+          topic: '成长节奏',
+          rounds: 1,
+          mode: 'live',
+        },
+      },
+      ctx,
+    );
+
+    expect(result.success).toBe(true);
+    expect(moderatorBriefCount).toBe(2);
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    const moderator = snapshots[0].transcript.find((message) => message.role === 'moderator');
+    expect(moderator).toBeDefined();
+    expect(
+      snapshots[0].transcript.filter(
+        (message) => message.replyToMessageId === moderator?.id && message.role === 'expert',
+      ),
+    ).toHaveLength(2);
+    expect(
+      snapshots[0].auditTrail?.some(
+        (entry) => entry.event === 'host_action' && entry.trigger === 'moderator_interjection',
+      ),
+    ).toBe(true);
+  });
+
+  it('live 模式发现回应复读后停止继续传播', async () => {
+    const firstByExpert = new Map<string, string>();
+    mocks.mockChatStream.mockImplementation(async (messages: Array<{ content: string }>) => {
+      const system = String(messages[0]?.content ?? '');
+      const expert = system.includes('expert-alpha') ? 'alpha' : 'beta';
+      const first = firstByExpert.get(expert) ?? `${expert} 的稳定观点：首局必须提供明确成长反馈`;
+      firstByExpert.set(expert, first);
+      return { content: first, finishReason: 'stop' };
+    });
+    mocks.mockChat.mockResolvedValue({
+      content: '{"consensus":[],"disagreements":[],"actionItems":[]}',
+      finishReason: 'stop',
+    });
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'c10_repeat_live',
+        name: 'run_roundtable',
+        arguments: {
+          experts: ['expert-alpha', 'expert-beta'],
+          topic: '首局反馈',
+          rounds: 3,
+          mode: 'live',
+        },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(snapshots[0].transcript.filter((message) => message.role === 'expert')).toHaveLength(4);
+    expect(
+      snapshots[0].auditTrail?.some(
+        (entry) => entry.event === 'host_action' && entry.action === 'skip_duplicate',
+      ),
+    ).toBe(true);
+  });
+
+  it('live 自动反方遵守一次调度冷却', async () => {
+    writeSkill('expert-gamma', '伽马专家', { role: 'agent', persona: '系统经济专家' });
+    let sequence = 0;
+    mocks.mockChatStream.mockImplementation(async () => ({
+      content: `独立论据 ${++sequence}：${'验证条件'.repeat(sequence)}`,
+      finishReason: 'stop',
+    }));
+    mocks.mockChat.mockResolvedValue({
+      content: '{"consensus":[],"disagreements":[],"actionItems":[]}',
+      finishReason: 'stop',
+    });
+    const ctx = makeMainContext();
+
+    const result = await executeToolCall(
+      {
+        id: 'c10_live_cooldown',
+        name: 'run_roundtable',
+        arguments: {
+          experts: ['expert-alpha', 'expert-beta', 'expert-gamma'],
+          topic: '反方轮换',
+          rounds: 3,
+          mode: 'live',
+        },
+      },
+      ctx,
+    );
+
+    expect(result.success).toBe(true);
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    const challengers =
+      snapshots[0].auditTrail
+        ?.filter(
+          (entry) =>
+            entry.event === 'host_action' &&
+            entry.action === 'schedule' &&
+            entry.reason?.includes('反方验证'),
+        )
+        .map((entry) => entry.agentId) ?? [];
+    expect(challengers.length).toBeGreaterThanOrEqual(2);
+    for (let index = 1; index < challengers.length; index++) {
+      expect(challengers[index]).not.toBe(challengers[index - 1]);
+    }
+  });
+
+  it('live 模式继承父取消信号并停止事件队列', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    mocks.mockChatStream.mockImplementation(
+      async (_messages: unknown, _onToken: unknown, options: { signal?: AbortSignal }) => {
+        if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        return { content: '不应生成', finishReason: 'stop' };
+      },
+    );
+    const ctx = makeMainContext({ signal: controller.signal });
+    const result = await executeToolCall(
+      {
+        id: 'c10_abort_live',
+        name: 'run_roundtable',
+        arguments: {
+          experts: ['expert-alpha', 'expert-beta'],
+          topic: '取消测试',
+          rounds: 3,
+          mode: 'live',
+        },
+      },
+      ctx,
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('取消');
+    expect(teamEventsOf('message')).toHaveLength(0);
+    finalizeTeamSessions(ctx.conversationId!);
+  });
+
+  it('live 深度模式始终受单场发言上限约束', async () => {
+    writeSkill('expert-gamma', '伽马专家', { role: 'agent', persona: '系统经济专家' });
+    writeSkill('expert-delta', '德尔塔专家', { role: 'agent', persona: '叙事节奏专家' });
+    let sequence = 0;
+    mocks.mockChatStream.mockImplementation(async () => ({
+      content: `独立观点 ${++sequence}：${'不同论据'.repeat(sequence)}`,
+      finishReason: 'stop',
+    }));
+    mocks.mockChat.mockResolvedValue({
+      content: '{"consensus":[],"disagreements":[],"actionItems":[]}',
+      finishReason: 'stop',
+    });
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'c10_budget_live',
+        name: 'run_roundtable',
+        arguments: {
+          experts: ['expert-alpha', 'expert-beta', 'expert-gamma', 'expert-delta'],
+          topic: '深度与成本上限',
+          rounds: 6,
+          mode: 'live',
+        },
+      },
+      ctx,
+    );
+
+    expect(result.success).toBe(true);
+    const snapshots = finalizeTeamSessions(ctx.conversationId!);
+    expect(
+      snapshots[0].transcript.filter((message) => message.role !== 'system').length,
+    ).toBeLessThanOrEqual(MAX_TEAM_MESSAGES);
+    expect(snapshots[0].rounds).toBeLessThanOrEqual(5);
   });
 
   it('rounds 超界收敛到 3', async () => {
@@ -865,7 +1245,7 @@ describe('extractTeamMinutes — 圆桌纪要提取', () => {
   it('正常提取：解析代码围栏包裹的 JSON 并截断超长条目', async () => {
     const session = makeSessionWithTranscript();
     mocks.mockChat.mockResolvedValue({
-      content: `不输出其他文字\n\`\`\`json\n{"consensus":["共识A","${'长'.repeat(250)}"],"disagreements":[],"actionItems":["行动B"]}\n\`\`\``,
+      content: `不输出其他文字\n\`\`\`json\n{"consensus":["共识A","${'长'.repeat(250)}"],"disagreements":[],"openQuestions":["缺少留存数据"],"actionItems":["行动B"]}\n\`\`\``,
       finishReason: 'stop',
     });
     const minutes = await extractTeamMinutes(session);
@@ -874,6 +1254,7 @@ describe('extractTeamMinutes — 圆桌纪要提取', () => {
     // 200 字硬截断 + 省略号
     expect(minutes!.consensus[1]!.length).toBeLessThanOrEqual(201);
     expect(minutes!.disagreements).toEqual([]);
+    expect(minutes!.openQuestions).toEqual(['缺少留存数据']);
     expect(minutes!.actionItems).toEqual(['行动B']);
     finalizeTeamSessions(session.conversationId);
   });
@@ -916,18 +1297,23 @@ describe('extractTeamMinutes — 圆桌纪要提取', () => {
     const text = renderMinutesAsText({
       consensus: ['C1'],
       disagreements: [],
+      openQuestions: ['Q1'],
       actionItems: ['A1'],
     });
     expect(text).toContain('共识：C1');
     expect(text).toContain('行动项：A1');
+    expect(text).toContain('待验证：Q1');
     expect(text).not.toContain('分歧：');
     const md = renderMinutesAsMarkdown('主题X', {
       consensus: ['C1'],
       disagreements: [],
+      openQuestions: ['Q1'],
       actionItems: [],
     });
     expect(md).toContain('# 圆桌纪要：主题X');
     expect(md).toContain('- C1');
+    expect(md).toContain('## 待验证');
+    expect(md).toContain('- Q1');
     expect(md).toContain('_（无）_');
   });
 });
@@ -1744,6 +2130,23 @@ describe('run_roundtable — 引导轮集成', () => {
       expect(p.user).toContain('顺便评估一下付费点设计');
       expect(p.user).toContain('【引导新议题】');
     }
+    finalizeTeamSessions(ctx.conversationId!);
+  });
+
+  it('live 模式引导由消息事件消费，不遗留轮次队列', async () => {
+    const ctx = makeMainContext();
+    const session = createTeamSession({
+      conversationId: ctx.conversationId!,
+      kind: 'roundtable',
+      topic: '实时引导',
+      experts: [{ id: 'expert-alpha', name: '阿尔法专家' }],
+      rounds: 3,
+      responseMode: 'live',
+    });
+
+    expect(addModeratorGuidance(session, '评估失败条件')).toBe(true);
+    expect(session.pendingGuidance).toEqual([]);
+    expect(session.messages[0]).toMatchObject({ trigger: 'moderator_guidance' });
     finalizeTeamSessions(ctx.conversationId!);
   });
 

@@ -1,7 +1,7 @@
 /**
  * 多智能体协作：圆桌会议纪要提取
  *
- * 圆桌结束后把讨论板提炼为结构化纪要（共识 / 分歧 / 行动项三段式），
+ * 圆桌结束后把讨论板提炼为结构化纪要（共识 / 分歧 / 待验证 / 行动项），
  * 供前端渲染纪要卡片并一键沉淀（保存为文档 / 存入长期记忆）。
  *
  * 实现模式与 key-settings / project-summary 的后台提取一致：
@@ -43,11 +43,17 @@ export const TeamMinutesSchema = z.object({
   consensus: z.array(z.string().min(1)).max(MINUTES_ITEMS_MAX).default([]),
   /** 专家之间的观点分歧（如实呈现，不裁决） */
   disagreements: z.array(z.string().min(1)).max(MINUTES_ITEMS_MAX).default([]),
+  /** 讨论尚未解决、需要数据或试玩继续验证的问题 */
+  openQuestions: z.array(z.string().min(1)).max(MINUTES_ITEMS_MAX).default([]),
   /** 建议的行动项（可执行、可验证） */
   actionItems: z.array(z.string().min(1)).max(MINUTES_ITEMS_MAX).default([]),
 });
 
-export type TeamMinutes = z.infer<typeof TeamMinutesSchema>;
+type ParsedTeamMinutes = z.infer<typeof TeamMinutesSchema>;
+/** openQuestions 可选以兼容升级前已经持久化的旧版历史纪要。 */
+export type TeamMinutes = Omit<ParsedTeamMinutes, 'openQuestions'> & {
+  openQuestions?: string[];
+};
 
 const clampItems = (items: string[]): string[] =>
   items
@@ -103,6 +109,7 @@ export const extractTeamMinutes = async (session: TeamSession): Promise<TeamMinu
     return {
       consensus: clampItems(parsed.data.consensus),
       disagreements: clampItems(parsed.data.disagreements),
+      openQuestions: clampItems(parsed.data.openQuestions),
       actionItems: clampItems(parsed.data.actionItems),
     };
   } catch (error) {
@@ -119,13 +126,14 @@ export const renderMinutesAsText = (minutes: TeamMinutes): string => {
   return [
     section('共识', minutes.consensus),
     section('分歧', minutes.disagreements),
+    section('待验证', minutes.openQuestions ?? []),
     section('行动项', minutes.actionItems),
   ]
     .filter(Boolean)
     .join('\n');
 };
 
-/** 纪要 → Markdown（保存为文档用，含三段式结构） */
+/** 纪要 → Markdown（保存为文档用，含完整结论结构） */
 export const renderMinutesAsMarkdown = (topic: string, minutes: TeamMinutes): string => {
   const lines: string[] = [`# 圆桌纪要：${topic}`, ''];
   const section = (title: string, items: string[]): void => {
@@ -139,6 +147,7 @@ export const renderMinutesAsMarkdown = (topic: string, minutes: TeamMinutes): st
   };
   section('共识', minutes.consensus);
   section('分歧', minutes.disagreements);
+  section('待验证', minutes.openQuestions ?? []);
   section('行动项', minutes.actionItems);
   return lines.join('\n');
 };

@@ -395,6 +395,38 @@
                 <div class="command-suggestions-header">可用命令</div>
                 <div class="command-list" id="commandList"></div>
               </div>
+              <div class="meeting-compose-bar" id="meetingComposeBar" hidden>
+                <div
+                  class="meeting-compose-modes"
+                  role="radiogroup"
+                  aria-label="主持发言方式"
+                  onkeydown="handleMeetingModeKeydown(event)"
+                >
+                  <button
+                    type="button"
+                    class="meeting-compose-mode active"
+                    data-mode="interject"
+                    role="radio"
+                    aria-checked="true"
+                    onclick="setMeetingInputMode('interject')"
+                  >
+                    <i aria-hidden="true" data-lucide="message-square-plus" class="icon-12"></i>
+                    <span>插话</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="meeting-compose-mode"
+                    data-mode="guide"
+                    role="radio"
+                    aria-checked="false"
+                    onclick="setMeetingInputMode('guide')"
+                  >
+                    <i aria-hidden="true" data-lucide="git-branch-plus" class="icon-12"></i>
+                    <span>引导新议题</span>
+                  </button>
+                </div>
+                <span class="meeting-compose-status" id="meetingComposeStatus" aria-live="polite">专家会优先回应</span>
+              </div>
               <div class="input-row">
                 <textarea
                   id="chatInput"
@@ -410,7 +442,7 @@
                   onclick="handleInterjectSendClick()"
                   disabled
                   aria-label="发送插话"
-                  title="发送插话（圆桌进行中，专家下一轮回应）；以 > 开头则注入新议题"
+                  title="发送主持发言"
                   style="display: none"
                 >
                   <i data-lucide="message-square-plus" class="icon-18" style="color: var(--color-text-inverse)"></i>
@@ -446,13 +478,25 @@
             <div class="meeting-dock-heading">
               <i aria-hidden="true" data-lucide="users-round" class="icon-16"></i>
               <div>
-                <strong>实时会议</strong>
-                <span>发言、取证与调度过程</span>
+                <strong id="teamMeetingDockTitle">会议驾驶舱</strong>
+                <span id="teamMeetingDockSubtitle">等待会议开始</span>
               </div>
             </div>
-            <button class="btn-icon" onclick="closeTeamMeetingDock()" title="返回文档" aria-label="返回文档">
-              <i aria-hidden="true" data-lucide="x" class="icon-16"></i>
-            </button>
+            <div class="meeting-dock-actions">
+              <button
+                class="btn-icon meeting-stop-btn"
+                id="teamMeetingStopBtn"
+                onclick="cancelGeneration()"
+                title="停止会议"
+                aria-label="停止会议"
+                hidden
+              >
+                <i aria-hidden="true" data-lucide="square" class="icon-14"></i>
+              </button>
+              <button class="btn-icon" onclick="closeTeamMeetingDock()" title="返回文档" aria-label="返回文档">
+                <i aria-hidden="true" data-lucide="x" class="icon-16"></i>
+              </button>
+            </div>
           </div>
           <div class="meeting-dock-body" id="teamMeetingDockBody"></div>
         </aside>

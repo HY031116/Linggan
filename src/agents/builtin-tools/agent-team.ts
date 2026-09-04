@@ -28,6 +28,7 @@ import { logger } from '../../utils/logger.js';
 import { listExperts, resolveExpert, toExpertRef, type ExpertAgent } from '../team/experts.js';
 import {
   addTeamMessage,
+  allocateTeamTurnId,
   createTeamSession,
   emitTeamUpdate,
   getTeamSession,
@@ -35,8 +36,11 @@ import {
   hasExpertPosted,
   renderTranscriptDeltaFromMessages,
   renderTranscriptSnapshot,
+  subscribeTeamMessages,
   updateExpertState,
   MAX_TEAM_MESSAGES,
+  type TeamAuditData,
+  type TeamMessage,
   type TeamSession,
   type TeamExpertState,
 } from '../team/session.js';
@@ -197,35 +201,39 @@ interface MeetingInstructions {
 
 type MeetingResponseMode = 'rounds' | 'live';
 
+const LIVE_REPEAT_THRESHOLD = 0.9;
+
 /**
- * 实时模式的有界回应者选择：点名优先，其次按专家职责与上一批发言的相关度排序。
- * 稳定使用原参会顺序破同分，保证相同输入得到相同调度结果。
+ * 事件驱动模式的回应者选择：点名优先，其次按职责相关度与已回应次数排序。
+ * 每位专家同一时刻只运行一个任务，选择结果稳定且不依赖完成先后之外的随机状态。
  */
-const selectLiveResponders = (
+const selectLiveResponseCandidates = (
   participants: MeetingParticipant[],
-  session: TeamSession,
-  round: number,
+  triggerMessage: TeamMessage,
+  responseCounts: ReadonlyMap<string, number>,
 ): MeetingParticipant[] => {
-  if (round === 1 || participants.length <= 2) return participants;
-  const previousBatch = session.messages
-    .filter((message) => message.round === round - 1 && message.role !== 'system')
-    .map((message) => message.content)
-    .join('\n');
+  const maxResponsesPerExpert = 2;
   return participants
+    .filter(
+      (participant) =>
+        participant.id !== triggerMessage.agentId &&
+        (responseCounts.get(participant.id) ?? 0) < maxResponsesPerExpert,
+    )
     .map((participant, index) => ({
       participant,
       index,
       score:
-        (previousBatch.includes(participant.name) || previousBatch.includes(participant.id)
-          ? 2
+        (triggerMessage.content.includes(participant.name) ||
+        triggerMessage.content.includes(participant.id)
+          ? 4
           : 0) +
         bigramSimilarity(
-          previousBatch,
+          triggerMessage.content,
           `${participant.name} ${participant.description} ${participant.persona}`,
-        ),
+        ) -
+        (responseCounts.get(participant.id) ?? 0) * 0.75,
     }))
     .sort((a, b) => b.score - a.score || a.index - b.index)
-    .slice(0, 2)
     .map(({ participant }) => participant);
 };
 
@@ -255,8 +263,12 @@ const runExpertAgent = async (params: {
   parentSignal?: AbortSignal;
   round: number;
   continuity: TeamExpertState;
+  replyToMessageId?: string;
+  responseDepth?: number;
+  trigger?: 'initial' | 'expert_message' | 'moderator_interjection' | 'moderator_guidance';
 }): Promise<ExpertRunOutcome> => {
   const { expert, session, brief, projectId, parentSignal, round, continuity } = params;
+  const turnId = allocateTeamTurnId(session, expert.id);
   const expertStartedAt = Date.now();
   const toolsUsed = new Set<string>(continuity.toolsUsed);
   const toolEventsSeen = new Set<string>();
@@ -269,6 +281,11 @@ const runExpertAgent = async (params: {
     isSubAgent: true,
     teamSessionId: session.id,
     teamAgent: toExpertRef(expert),
+    teamTurnId: turnId,
+    teamRound: round,
+    teamReplyToMessageId: params.replyToMessageId,
+    teamResponseDepth: params.responseDepth ?? Math.max(0, round - 1),
+    teamTrigger: params.trigger ?? (round === 1 ? 'initial' : 'expert_message'),
   };
   const signal = parentSignal ? AbortSignal.any([parentSignal]) : undefined;
 
@@ -295,6 +312,7 @@ const runExpertAgent = async (params: {
           emitTeamUpdate(session, 'expert_stream', {
             agent: toExpertRef(expert),
             delta,
+            currentRound: round,
           });
         },
       },
@@ -308,6 +326,7 @@ const runExpertAgent = async (params: {
           toolEventsSeen.add(eventKey);
           emitTeamUpdate(session, 'expert_tool', {
             agent: toExpertRef(expert),
+            currentRound: round,
             audit: {
               toolName: status.toolName,
               toolPhase: status.phase === 'tool_call' ? 'complete' : 'start',
@@ -333,7 +352,7 @@ const runExpertAgent = async (params: {
     session.totalTokens += result.tokenUsage.totalTokens;
 
     const report = (result.content || '').trim();
-    const alreadyPosted = hasExpertPosted(session, expert.id, round);
+    const alreadyPosted = hasExpertPosted(session, expert.id, round, turnId);
     // 发言总数硬上限：兜底路径与 post_message 同等受控（系统占位不计入）
     const contentCount = session.messages.filter((m) => m.role !== 'system').length;
     if (!alreadyPosted && report && contentCount < MAX_TEAM_MESSAGES) {
@@ -344,9 +363,14 @@ const runExpertAgent = async (params: {
         role: 'expert',
         round,
         content: clampMessage(report),
+        turnId,
+        replyToMessageId: params.replyToMessageId,
+        responseDepth: params.responseDepth ?? Math.max(0, round - 1),
+        trigger: params.trigger ?? (round === 1 ? 'initial' : 'expert_message'),
       });
       emitTeamUpdate(session, 'expert_done', {
         agent: toExpertRef(expert),
+        currentRound: round,
         audit: {
           outcome: 'fallback',
           messageCount: contentCount + 1,
@@ -358,6 +382,7 @@ const runExpertAgent = async (params: {
     if (!alreadyPosted && (!report || contentCount >= MAX_TEAM_MESSAGES)) {
       emitTeamUpdate(session, 'expert_done', {
         agent: toExpertRef(expert),
+        currentRound: round,
         audit: {
           outcome: contentCount >= MAX_TEAM_MESSAGES ? 'skipped' : 'failed',
           messageCount: contentCount,
@@ -371,6 +396,7 @@ const runExpertAgent = async (params: {
     if (alreadyPosted) {
       emitTeamUpdate(session, 'expert_done', {
         agent: toExpertRef(expert),
+        currentRound: round,
         audit: {
           outcome: 'posted',
           messageCount: session.messages.length,
@@ -382,7 +408,7 @@ const runExpertAgent = async (params: {
     let posted;
     for (let i = session.messages.length - 1; i >= 0; i--) {
       const message = session.messages[i];
-      if (message.agentId === expert.id && message.round === round) {
+      if (message.turnId === turnId) {
         posted = message;
         break;
       }
@@ -399,6 +425,7 @@ const runExpertAgent = async (params: {
     const errorMessage = toErrorMessage(error);
     emitTeamUpdate(session, 'expert_done', {
       agent: toExpertRef(expert),
+      currentRound: round,
       audit: {
         outcome: 'failed',
         cursor: continuity.messageCursor,
@@ -407,6 +434,350 @@ const runExpertAgent = async (params: {
       },
     });
     return { ok: false, report: '', error: errorMessage };
+  }
+};
+
+interface LiveRunRequest {
+  participant: MeetingParticipant;
+  triggerMessage?: TeamMessage;
+  responseDepth: number;
+  trigger: NonNullable<TeamMessage['trigger']>;
+  intent: 'initial' | 'answer' | 'challenge';
+  reason: string;
+  priority: number;
+}
+
+const isRepeatedLiveMessage = (session: TeamSession, message: TeamMessage): boolean => {
+  if ((message.responseDepth ?? 0) === 0) return false;
+  const previousOwnMessages = session.messages.filter(
+    (candidate) =>
+      candidate.role === 'expert' &&
+      candidate.agentId === message.agentId &&
+      candidate.id !== message.id,
+  );
+  if (
+    previousOwnMessages.some(
+      (candidate) => bigramSimilarity(candidate.content, message.content) >= LIVE_REPEAT_THRESHOLD,
+    )
+  ) {
+    return true;
+  }
+  const replyTarget = message.replyToMessageId
+    ? session.messages.find((candidate) => candidate.id === message.replyToMessageId)
+    : undefined;
+  return !!(
+    replyTarget && bigramSimilarity(replyTarget.content, message.content) >= LIVE_REPEAT_THRESHOLD
+  );
+};
+
+/**
+ * 事件驱动实时会议：首批全员并行；任何正式发言一落板即由主持调度器选择回应者。
+ * 同一专家内部严格串行，因此可以在慢专家尚未完成首轮时，由已空闲专家开始回应。
+ */
+const runLiveMeeting = async (params: {
+  session: TeamSession;
+  participants: MeetingParticipant[];
+  plannedRounds: number;
+  task: string;
+  material?: string;
+  projectId: string;
+  parentSignal?: AbortSignal;
+  instructions: MeetingInstructions;
+}): Promise<void> => {
+  const { session, participants } = params;
+  const maxResponseDepth = Math.max(0, params.plannedRounds - 1);
+  const plannedRunBudget = Math.min(MAX_TEAM_MESSAGES, participants.length + maxResponseDepth * 2);
+  const runningAgents = new Set<string>();
+  const queuedByAgent = new Map<string, LiveRunRequest>();
+  const scheduledPairs = new Set<string>();
+  const responseCounts = new Map<string, number>();
+  const pendingRuns = new Set<Promise<void>>();
+  const startedRounds = new Set<number>();
+  let reservedRuns = participants.length;
+  let lastChallengeResponderId: string | undefined;
+  let firstError: unknown;
+  let stopping = false;
+
+  const emitHostAction = (
+    action: NonNullable<TeamAuditData['action']>,
+    request: Partial<LiveRunRequest>,
+    reason: string,
+    responderIds?: string[],
+  ): void => {
+    const round = (request.responseDepth ?? 0) + 1;
+    emitTeamUpdate(session, 'host_action', {
+      currentRound: round,
+      agent: request.participant ? toExpertRef(request.participant) : undefined,
+      audit: {
+        action,
+        replyToMessageId: request.triggerMessage?.id,
+        responderIds,
+        trigger: request.trigger,
+        reason,
+      },
+    });
+  };
+
+  const ensureRoundStarted = (round: number): void => {
+    session.currentRound = Math.max(session.currentRound, round);
+    if (startedRounds.has(round)) return;
+    startedRounds.add(round);
+    emitTeamUpdate(session, 'round_start', { currentRound: round });
+  };
+
+  const reserveResponse = (request: LiveRunRequest): boolean => {
+    const participantId = request.participant.id;
+    const pairKey = `${participantId}:${request.triggerMessage?.id ?? 'initial'}`;
+    if (scheduledPairs.has(pairKey)) return false;
+
+    const existing = queuedByAgent.get(participantId);
+    if (existing) {
+      if (request.priority > existing.priority) {
+        scheduledPairs.delete(`${participantId}:${existing.triggerMessage?.id ?? 'initial'}`);
+        queuedByAgent.set(participantId, request);
+        scheduledPairs.add(pairKey);
+        emitHostAction('schedule', request, `${request.reason}；替换较低优先级的待回应任务`, [
+          participantId,
+        ]);
+        return true;
+      }
+      return false;
+    }
+
+    const moderatorCount = session.messages.filter(
+      (message) => message.role === 'moderator',
+    ).length;
+    const budget =
+      request.trigger === 'moderator_interjection' || request.trigger === 'moderator_guidance'
+        ? MAX_TEAM_MESSAGES - moderatorCount
+        : plannedRunBudget - moderatorCount;
+    if (reservedRuns >= Math.max(participants.length, budget)) {
+      emitHostAction('stop_budget', request, '已达到本场会议的回应预算');
+      return false;
+    }
+
+    reservedRuns++;
+    scheduledPairs.add(pairKey);
+    emitHostAction('schedule', request, request.reason, [participantId]);
+    if (runningAgents.has(participantId)) {
+      queuedByAgent.set(participantId, request);
+    } else {
+      launchRequest(request);
+    }
+    return true;
+  };
+
+  const scheduleFromMessage = (message: TeamMessage): void => {
+    if (stopping || message.role === 'system') return;
+    const responseDepth = message.responseDepth ?? Math.max(0, message.round - 1);
+    const isModerator = message.role === 'moderator';
+    if (!isModerator && responseDepth >= maxResponseDepth) {
+      emitHostAction(
+        'stop_depth',
+        { triggerMessage: message, responseDepth },
+        '回应链已达到用户选择的讨论深度',
+      );
+      return;
+    }
+    if (!isModerator && isRepeatedLiveMessage(session, message)) {
+      emitHostAction(
+        'skip_duplicate',
+        { triggerMessage: message, responseDepth },
+        '新发言与既有观点高度相似，停止继续传播',
+      );
+      return;
+    }
+
+    const trigger: LiveRunRequest['trigger'] = isModerator
+      ? message.content.startsWith('【引导新议题】')
+        ? 'moderator_guidance'
+        : 'moderator_interjection'
+      : 'expert_message';
+    const targetCount = isModerator ? 2 : 1;
+    const candidates = selectLiveResponseCandidates(participants, message, responseCounts);
+    const hasChallengeAlternative = candidates.some(
+      (participant) =>
+        participant.id !== lastChallengeResponderId &&
+        !message.content.includes(participant.name) &&
+        !message.content.includes(participant.id),
+    );
+    let scheduled = 0;
+    for (const participant of candidates) {
+      const explicitlyMentioned =
+        message.content.includes(participant.name) || message.content.includes(participant.id);
+      if (
+        !isModerator &&
+        !explicitlyMentioned &&
+        participant.id === lastChallengeResponderId &&
+        hasChallengeAlternative
+      ) {
+        continue;
+      }
+      const request: LiveRunRequest = {
+        participant,
+        triggerMessage: message,
+        responseDepth: isModerator
+          ? Math.max(1, Math.min(maxResponseDepth + 1, responseDepth + 1))
+          : responseDepth + 1,
+        trigger,
+        intent: isModerator || explicitlyMentioned ? 'answer' : 'challenge',
+        reason: isModerator
+          ? '主持人输入优先，立即安排回应'
+          : explicitlyMentioned
+            ? `发言点名了${participant.name}`
+            : `安排${participant.name}进行反方验证`,
+        priority: isModerator ? 3 : explicitlyMentioned ? 2 : 1,
+      };
+      if (reserveResponse(request)) {
+        if (request.intent === 'challenge') lastChallengeResponderId = participant.id;
+        scheduled++;
+      }
+      if (scheduled >= targetCount) break;
+    }
+  };
+
+  const unsubscribe = subscribeTeamMessages(session, scheduleFromMessage);
+
+  const launchRequest = (request: LiveRunRequest): void => {
+    if (stopping) return;
+    const { participant, triggerMessage, responseDepth, trigger } = request;
+    const round = responseDepth + 1;
+    runningAgents.add(participant.id);
+    if (triggerMessage) {
+      responseCounts.set(participant.id, (responseCounts.get(participant.id) ?? 0) + 1);
+      emitHostAction('start', request, `${participant.name}开始回应`);
+    }
+    ensureRoundStarted(round);
+    emitTeamUpdate(session, 'expert_spawn', {
+      agent: toExpertRef(participant),
+      currentRound: round,
+    });
+
+    const run = async (): Promise<void> => {
+      const continuity = getExpertState(session, participant.id);
+      const frozenMessages = session.messages.slice();
+      const delta =
+        triggerMessage && responseDepth > 0
+          ? renderTranscriptDeltaFromMessages(frozenMessages, continuity.messageCursor)
+          : { text: '', cursor: 0 };
+      if (triggerMessage) {
+        emitTeamUpdate(session, 'round_snapshot', {
+          currentRound: round,
+          agent: toExpertRef(participant),
+          audit: {
+            messageCount: frozenMessages.filter((message) => message.role !== 'system').length,
+            cursor: delta.cursor,
+            replyToMessageId: triggerMessage.id,
+            trigger,
+          },
+        });
+      }
+      emitTeamUpdate(session, 'expert_brief', {
+        agent: toExpertRef(participant),
+        currentRound: round,
+        audit: {
+          messageCount: frozenMessages.filter((message) => message.role !== 'system').length,
+          cursor: continuity.messageCursor,
+          replyToMessageId: triggerMessage?.id,
+          trigger,
+        },
+      });
+
+      const targetInstruction = triggerMessage
+        ? request.intent === 'challenge'
+          ? `\n\n主持调度要求：作为反方直接验证消息 ${triggerMessage.id}（${triggerMessage.agentName}）：\n${triggerMessage.content}\n优先寻找反例、失败条件或被忽略的代价；若最终认同，也必须补充可证伪的成立条件。`
+          : `\n\n主持调度要求：直接回应消息 ${triggerMessage.id}（${triggerMessage.agentName}）：\n${triggerMessage.content}\n明确说明你同意、反对或补充的部分，并提出至少一个新依据或可验证条件。`
+        : '';
+      const evidenceInstruction =
+        '\n\n调用 post_message 时，把本次实际依据的文档、关键设定或外部来源名称填入 evidence；没有可靠来源就留空，禁止编造。';
+      const baseInstruction =
+        trigger === 'moderator_guidance'
+          ? '主持人注入了新的讨论方向。结合此前立场重新判断，并直接回应新议题。用 post_message 提交发言，然后简短收尾。'
+          : trigger === 'moderator_interjection'
+            ? params.instructions.interjection
+            : triggerMessage
+              ? params.instructions.followup
+              : params.instructions.first;
+      const brief = buildExpertBrief({
+        task: params.task,
+        material: triggerMessage ? undefined : params.material,
+        continuity: triggerMessage ? continuity : undefined,
+        transcript: triggerMessage ? delta.text : undefined,
+        instruction: `${baseInstruction}${targetInstruction}${evidenceInstruction}`,
+      });
+      const outcome = await runExpertAgent({
+        expert: participant,
+        systemPrompt: participant.systemPrompt,
+        session,
+        brief,
+        projectId: params.projectId,
+        parentSignal: params.parentSignal,
+        round,
+        continuity,
+        replyToMessageId: triggerMessage?.id,
+        responseDepth,
+        trigger,
+      });
+      updateExpertState(session, participant.id, { messageCursor: delta.cursor });
+      if (!outcome.ok) {
+        addTeamMessage(session, {
+          agentId: 'system',
+          agentName: '系统',
+          role: 'system',
+          round,
+          content: `「${participant.name}」实时回应失败：${outcome.error ?? '未知原因'}`,
+          replyToMessageId: triggerMessage?.id,
+          responseDepth,
+          trigger,
+        });
+      }
+    };
+
+    const tracked: Promise<void> = run()
+      .catch((error: unknown) => {
+        if (firstError === undefined) firstError = error;
+        stopping = true;
+        queuedByAgent.clear();
+      })
+      .finally(() => {
+        runningAgents.delete(participant.id);
+        pendingRuns.delete(tracked);
+        if (!stopping) {
+          const queued = queuedByAgent.get(participant.id);
+          if (queued) {
+            queuedByAgent.delete(participant.id);
+            launchRequest(queued);
+          }
+        }
+      });
+    pendingRuns.add(tracked);
+  };
+
+  try {
+    emitTeamUpdate(session, 'round_snapshot', {
+      currentRound: 1,
+      audit: { messageCount: 0, cursor: 0, trigger: 'initial_assignment' },
+    });
+    for (const participant of participants) {
+      launchRequest({
+        participant,
+        responseDepth: 0,
+        trigger: 'initial',
+        intent: 'initial',
+        reason: '首批观点并行启动',
+        priority: 0,
+      });
+    }
+    while (pendingRuns.size > 0) {
+      await Promise.race([...pendingRuns]);
+    }
+    if (firstError !== undefined) throw firstError;
+    for (const round of [...startedRounds].sort((a, b) => a - b)) {
+      emitTeamUpdate(session, 'round_end', { currentRound: round });
+    }
+  } finally {
+    stopping = true;
+    unsubscribe();
   }
 };
 
@@ -427,6 +798,10 @@ const runMeetingRounds = async (params: {
   responseMode?: MeetingResponseMode;
 }): Promise<void> => {
   const { session, participants } = params;
+  if (params.responseMode === 'live') {
+    await runLiveMeeting(params);
+    return;
+  }
   let interjectionsSeen = 0;
   let round = 0;
   // 轮次上限：计划轮 + 1（插话加时）+ 引导轮数（动态，封顶防 token 失控）
@@ -469,10 +844,7 @@ const runMeetingRounds = async (params: {
 
 （主持人引导新议题：${guidanceTopics[0]}）`
       : params.task;
-    const activeParticipants =
-      params.responseMode === 'live'
-        ? selectLiveResponders(participants, session, round)
-        : participants;
+    const activeParticipants = participants;
 
     await Promise.all(
       activeParticipants.map(async (participant) => {
@@ -705,7 +1077,7 @@ export const registerRunRoundtableTool = (): void => {
     definition: {
       name: 'run_roundtable',
       description:
-        '召开专家圆桌：多位只读专家围绕一个设计议题轮流发言、互相回应（模拟方案推演），每轮内并行执行，返回完整讨论板。适用：重大设计决策需要多方视角碰撞、用户明确要求"圆桌/多专家讨论/推演"。成本高：一次约消耗数万 token，不要自行频繁召开，会后由你向用户汇总结论。',
+        '召开专家圆桌：多位只读专家围绕一个设计议题发言和互相回应，返回完整讨论板。rounds 模式每轮全员并行；live 模式在任一正式发言落板后立即调度相关或反方专家，无需等待整批结束。适用：重大设计决策需要多方视角碰撞、用户明确要求"圆桌/多专家讨论/推演"。成本高：一次约消耗数万 token，不要自行频繁召开，会后由你向用户汇总结论。',
       parameters: [
         {
           name: 'experts',
@@ -730,7 +1102,7 @@ export const registerRunRoundtableTool = (): void => {
           name: 'mode',
           type: 'string',
           description:
-            '讨论模式：live=首轮全员并行、后续每批最多 2 位相关专家回应；rounds=每轮全员回应。默认 rounds。',
+            '讨论模式：live=首批全员并行，每条正式发言落板后即时选择相关或反方专家回应；rounds=每轮全员回应。默认 rounds。',
           required: false,
         },
         {
@@ -774,11 +1146,15 @@ export const registerRunRoundtableTool = (): void => {
           ? Math.floor(args.rounds)
           : 2;
       let rounds = Math.min(6, Math.max(1, requestedRounds));
-      // 发言总数上限保护：专家数 × 轮数不超过 MAX_TEAM_MESSAGES，超出则压轮数
-      while (capped.length * rounds > MAX_TEAM_MESSAGES && rounds > 1) {
+      // rounds 模式每轮全员发言；live 模式每级最多新增两次事件回应。
+      const expectedRuns = () =>
+        responseMode === 'live'
+          ? capped.length + Math.max(0, rounds - 1) * 2
+          : capped.length * rounds;
+      while (expectedRuns() > MAX_TEAM_MESSAGES && rounds > 1) {
         rounds--;
       }
-      if (capped.length * rounds > MAX_TEAM_MESSAGES) {
+      if (expectedRuns() > MAX_TEAM_MESSAGES) {
         return {
           success: false,
           content: '',
@@ -820,7 +1196,7 @@ export const registerRunRoundtableTool = (): void => {
           success: true,
           content: `<roundtable_board topic="${args.topic}" experts="${capped.map((e) => e.name).join('、')}" rounds="${rounds}">\n${board}\n</roundtable_board>\n\n本次圆桌共 ${session.messages.length} 条发言，约消耗 ${session.totalTokens} tokens（估算）。${
             minutes
-              ? `结构化会议纪要已生成（共识 ${minutes.consensus.length} 条 / 分歧 ${minutes.disagreements.length} 条 / 行动项 ${minutes.actionItems.length} 条），已展示在圆桌面板中，用户可一键保存为文档或存入记忆——你的总结保持简短：一两句点题并提示用户查看纪要卡，不要复述纪要全文。`
+              ? `结构化会议纪要已生成（共识 ${minutes.consensus.length} 条 / 分歧 ${minutes.disagreements.length} 条 / 待验证 ${(minutes.openQuestions ?? []).length} 条 / 行动建议 ${minutes.actionItems.length} 条），已展示在圆桌面板中，用户可一键保存为文档或存入记忆——你的总结保持简短：一两句点题并提示用户查看纪要卡，不要复述纪要全文。`
               : '请向用户汇总结论：共识点、分歧点（如实呈现，不替用户裁决）、建议的行动项。'
           }任何落盘修改由你执行。${failedCount > 0 ? `\n注意：有 ${failedCount} 条系统提示，对应专家发言失败，汇总时如实说明。` : ''}`,
         };
@@ -972,7 +1348,7 @@ export const registerSimulatePlayersTool = (): void => {
           success: true,
           content: `<playtest_board players="${capped.map((p) => p.name).join('、')}" rounds="${rounds}">\n${board}\n</playtest_board>\n\n本次试玩共 ${session.messages.length} 条发言，约消耗 ${session.totalTokens} tokens（估算）。${
             minutes
-              ? `试玩结论纪要已生成（共识 ${minutes.consensus.length} 条 / 分歧 ${minutes.disagreements.length} 条 / 行动项 ${minutes.actionItems.length} 条），已展示在试玩面板中，用户可一键保存为文档或存入记忆——你的总结保持简短：点出最关键的流失点/留存判断并提示用户查看纪要卡，不要复述纪要全文。`
+              ? `试玩结论纪要已生成（共识 ${minutes.consensus.length} 条 / 分歧 ${minutes.disagreements.length} 条 / 待验证 ${(minutes.openQuestions ?? []).length} 条 / 行动建议 ${minutes.actionItems.length} 条），已展示在试玩面板中，用户可一键保存为文档或存入记忆——你的总结保持简短：点出最关键的流失点/留存判断并提示用户查看纪要卡，不要复述纪要全文。`
               : '请向用户总结：各玩家的留存/付费判断、共性的流失点（如实呈现）。'
           }设计改动建议由你汇总后执行。${failedCount > 0 ? `\n注意：有 ${failedCount} 条系统提示，对应玩家发言失败，汇总时如实说明。` : ''}`,
         };
@@ -1000,7 +1376,7 @@ export const registerPostMessageTool = (): void => {
     definition: {
       name: 'post_message',
       description:
-        '向当前讨论板提交你的正式发言（仅专家子 Agent 可用）。发言会实时展示给用户和其他与会专家；后续轮次的与会者会基于讨论板回应你。',
+        '向当前讨论板提交你的正式发言（仅专家子 Agent 可用）。发言会实时展示；实时模式下，主持调度器会在发言落板后立即选择相关或反方专家回应。',
       parameters: [
         {
           name: 'content',
@@ -1008,10 +1384,19 @@ export const registerPostMessageTool = (): void => {
           description: '发言内容（Markdown，建议 500 字以内，观点明确、引用具体细节）',
           required: true,
         },
+        {
+          name: 'evidence',
+          type: 'array',
+          description:
+            '支撑本次发言的项目文档、关键设定或外部来源名称。只填写实际读取或背景材料中明确出现的来源，最多 5 条。',
+          required: false,
+          items: { name: 'source', type: 'string', description: '证据来源名称' },
+        },
       ],
     },
     paramSchema: z.object({
       content: z.string().min(1, '发言内容不能为空').max(2000),
+      evidence: z.array(z.string().min(1).max(200)).max(5).optional(),
     }),
     handler: async (args, context) => {
       // 三重防护：schema 不暴露给主 Agent + SUB_AGENT_TOOLS 权限闸 + 此处显式校验
@@ -1032,18 +1417,26 @@ export const registerPostMessageTool = (): void => {
         return { success: false, content: '', error: '讨论板发言已达上限' };
       }
       const agent = context.teamAgent ?? { id: 'unknown', name: '未知专家' };
+      const round = context.teamRound ?? session.currentRound;
+      if (context.teamTurnId && hasExpertPosted(session, agent.id, round, context.teamTurnId)) {
+        return { success: false, content: '', error: '本次专家回应已经提交过正式发言' };
+      }
       addTeamMessage(session, {
         agentId: agent.id,
         agentName: agent.name,
         icon: agent.icon,
         role: 'expert',
-        round: session.currentRound,
+        round,
         content: clampMessage(args.content as string),
+        turnId: context.teamTurnId,
+        replyToMessageId: context.teamReplyToMessageId,
+        responseDepth: context.teamResponseDepth ?? Math.max(0, round - 1),
+        trigger: context.teamTrigger ?? (round === 1 ? 'initial' : 'expert_message'),
+        evidence: (args.evidence as string[] | undefined)
+          ?.map((item) => item.trim())
+          .filter(Boolean),
       });
-      logger.debug(
-        { sessionId: session.id, agentId: agent.id, round: session.currentRound },
-        '专家发言已上板',
-      );
+      logger.debug({ sessionId: session.id, agentId: agent.id, round }, '专家发言已上板');
       return {
         success: true,
         content: '发言已上板。请继续你的分析；若本轮发言已完整，直接给出简短的最终收尾即可。',

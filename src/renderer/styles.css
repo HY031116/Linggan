@@ -95,7 +95,7 @@
   --color-reasoning-accent: #8a92b4;
 
   /* Team Panel（多智能体讨论时间线）配色——延续暖棕系（单强调色铁律：身份靠图标区分，不引入彩色标签） */
-  --color-team-bg: rgba(74, 56, 36, 0.10);
+  --color-team-bg: rgba(74, 56, 36, 0.1);
   --color-team-border: rgba(180, 150, 100, 0.22);
   --color-team-msg-bg: rgba(42, 32, 20, 0.35);
   --color-team-msg-border: rgba(180, 150, 100, 0.12);
@@ -470,7 +470,9 @@ textarea {
   border-radius: var(--radius-md);
   cursor: pointer;
   position: relative;
-  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast);
   -webkit-app-region: no-drag;
   max-width: 180px;
   font: inherit;
@@ -540,7 +542,9 @@ textarea {
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
   border-radius: var(--radius-md);
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
   text-align: left;
   font-family: var(--font-body);
 }
@@ -562,7 +566,9 @@ textarea {
   color: var(--color-text-secondary);
   cursor: pointer;
   border-radius: var(--radius-md);
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
   font-family: var(--font-body);
 }
 .dropdown-project-item:hover {
@@ -646,7 +652,9 @@ textarea {
   cursor: pointer;
   text-align: left;
   font-family: var(--font-body);
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
 }
 .model-group-header:hover {
   background: var(--color-hover-wash);
@@ -697,7 +705,9 @@ textarea {
   border-radius: var(--radius-md);
   cursor: pointer;
   text-align: left;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
 }
 .model-option:hover {
   background: var(--color-hover-wash);
@@ -761,7 +771,9 @@ textarea {
   border-radius: var(--radius-md);
   cursor: pointer;
   text-align: left;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
 }
 .model-dropdown-footer-btn:hover {
   background: var(--color-hover-wash);
@@ -841,7 +853,10 @@ textarea {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background 0.15s ease-out, color 0.15s ease-out, border 0.15s ease-out;
+  transition:
+    background 0.15s ease-out,
+    color 0.15s ease-out,
+    border 0.15s ease-out;
 }
 .team-status-bar__view {
   margin-left: auto;
@@ -917,7 +932,10 @@ textarea {
   border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
   cursor: pointer;
-  transition: background 0.15s ease-out, color 0.15s ease-out, border 0.15s ease-out;
+  transition:
+    background 0.15s ease-out,
+    color 0.15s ease-out,
+    border 0.15s ease-out;
 }
 .roundtable-template-run:hover {
   color: var(--color-text-inverse);
@@ -944,7 +962,10 @@ textarea {
   border-radius: var(--radius-sm);
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s ease-out, color 0.15s ease-out, border 0.15s ease-out;
+  transition:
+    background 0.15s ease-out,
+    color 0.15s ease-out,
+    border 0.15s ease-out;
 }
 .roundtable-template-save:hover {
   color: var(--color-text-primary);
@@ -973,7 +994,9 @@ textarea {
   border: none;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background 0.15s ease-out, color 0.15s ease-out;
+  transition:
+    background 0.15s ease-out,
+    color 0.15s ease-out;
 }
 .roundtable-mode-btn:hover {
   color: var(--color-text-primary);
@@ -1005,7 +1028,9 @@ textarea {
   border-radius: var(--radius-sm);
   cursor: pointer;
   text-align: left;
-  transition: background 0.15s ease-out, border 0.15s ease-out;
+  transition:
+    background 0.15s ease-out,
+    border 0.15s ease-out;
 }
 .roundtable-expert-row:hover {
   background: var(--color-thought-bg);
@@ -1077,7 +1102,10 @@ textarea {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background 0.15s ease-out, border 0.15s ease-out, color 0.15s ease-out;
+  transition:
+    background 0.15s ease-out,
+    border 0.15s ease-out,
+    color 0.15s ease-out;
 }
 .roundtable-round-btn:hover {
   background: var(--color-thought-bg);
@@ -1095,7 +1123,9 @@ textarea {
   cursor: pointer;
   user-select: none;
   border-bottom: 1px dashed var(--color-border);
-  transition: color 0.15s ease-out, border 0.15s ease-out;
+  transition:
+    color 0.15s ease-out,
+    border 0.15s ease-out;
 }
 .roundtable-rounds-custom:hover {
   color: var(--color-accent);
@@ -1153,7 +1183,9 @@ textarea {
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
-  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast);
   -webkit-app-region: no-drag;
 }
 .search-box:focus-within {
@@ -1180,7 +1212,9 @@ textarea {
   justify-content: center;
   border-radius: var(--radius-md);
   color: var(--color-text-tertiary);
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
   -webkit-app-region: no-drag;
 }
 .icon-btn:hover {
@@ -1201,7 +1235,9 @@ textarea {
   align-items: center;
   justify-content: center;
   color: var(--color-text-tertiary);
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
 }
 .win-btn:hover {
   background: var(--color-hover-wash-strong);
@@ -1258,7 +1294,9 @@ textarea {
   height: 22px;
   border-radius: var(--radius-sm);
   color: var(--color-text-tertiary);
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
   flex-shrink: 0;
 }
 .btn-icon:hover {
@@ -1354,7 +1392,9 @@ textarea {
   cursor: pointer;
   font-size: var(--text-xs);
   color: var(--color-text-tertiary);
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
   position: relative;
   user-select: none;
   font-family: var(--font-body);
@@ -1450,7 +1490,9 @@ textarea {
   font-size: var(--text-xs);
   color: var(--color-warning);
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
   text-align: left;
   font-family: var(--font-body);
 }
@@ -1465,7 +1507,9 @@ textarea {
   gap: var(--space-2);
   padding: 4px var(--space-4);
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
   position: relative;
   font-size: var(--text-xs);
   font-family: var(--font-body);
@@ -1512,7 +1556,9 @@ textarea {
   border-radius: var(--radius-sm);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
 }
 .doc-tree-attach-btn:hover {
   background: var(--color-accent-bg);
@@ -1547,7 +1593,6 @@ textarea {
   background: var(--color-accent);
   flex-shrink: 0;
 }
-
 
 .workspace-chat {
   flex: 1;
@@ -1916,7 +1961,9 @@ textarea {
 .chat-message.assistant .message-bubble.markdown-body a {
   color: var(--color-text-link);
   border-bottom: 1px solid var(--color-accent-dim);
-  transition: color var(--transition-fast), border-bottom-color var(--transition-fast);
+  transition:
+    color var(--transition-fast),
+    border-bottom-color var(--transition-fast);
 }
 .chat-message.assistant .message-bubble.markdown-body a:hover {
   color: var(--color-accent);
@@ -1970,7 +2017,9 @@ textarea {
 .thought-card-body {
   white-space: pre-wrap;
   word-break: break-word;
-  transition: max-height 0.3s ease-out, opacity 0.3s ease-out;
+  transition:
+    max-height 0.3s ease-out,
+    opacity 0.3s ease-out;
 }
 /* 折叠态：只显示首行（约 1.6em），渐隐遮罩 */
 .thought-card.collapsed .thought-card-body {
@@ -1995,15 +2044,23 @@ textarea {
   opacity: 0.7;
   cursor: pointer;
   user-select: none;
-  transition: color 0.15s ease-out, opacity 0.15s ease-out;
+  transition:
+    color 0.15s ease-out,
+    opacity 0.15s ease-out;
 }
 .thought-card-toggle:hover {
   color: var(--color-accent);
   opacity: 1;
 }
 @keyframes thoughtIn {
-  from { opacity: 0; transform: translateY(-4px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 /* ===== End Thought Card ===== */
 
@@ -2043,7 +2100,9 @@ textarea {
 .reasoning-card-body {
   white-space: pre-wrap;
   word-break: break-word;
-  transition: max-height 0.3s ease-out, opacity 0.3s ease-out;
+  transition:
+    max-height 0.3s ease-out,
+    opacity 0.3s ease-out;
 }
 .reasoning-card.collapsed .reasoning-card-body {
   max-height: 1.6em;
@@ -2067,7 +2126,9 @@ textarea {
   opacity: 0.7;
   cursor: pointer;
   user-select: none;
-  transition: color 0.15s ease-out, opacity 0.15s ease-out;
+  transition:
+    color 0.15s ease-out,
+    opacity 0.15s ease-out;
 }
 .reasoning-card-toggle:hover {
   color: var(--color-reasoning-accent);
@@ -2078,25 +2139,17 @@ textarea {
 /* ===== Team Panel（多智能体讨论时间线）===== */
 .team-panel {
   width: 100%;
-  background: var(--color-team-bg);
-  border: 1px solid var(--color-team-border);
-  border-left: 2px solid var(--color-accent);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2);
-  margin-bottom: var(--space-2);
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
   font-family: var(--font-body);
-  animation: thoughtIn 0.25s ease-out;
-  cursor: pointer;
-  transition: background 0.15s ease-out;
+  cursor: default;
 }
-.team-panel:hover {
-  background: var(--color-thought-bg);
-}
-/* 折叠态：只显头部 + 摘要行（同 thought-card 的 collapsed 语义） */
-.team-panel.collapsed > .team-panel-body,
-.team-panel.collapsed > .team-minutes,
-.team-panel.collapsed > .team-audit {
-  display: none;
+.team-panel:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 .team-panel-summary {
   display: block;
@@ -2104,50 +2157,65 @@ textarea {
   font-size: var(--text-xs);
   color: var(--color-text-tertiary);
 }
-.team-panel.collapsed > .team-panel-header .team-panel-live,
-.team-panel.collapsed > .team-panel-header .team-panel-progress {
-  display: none;
-}
 .team-panel-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-base);
+  padding: var(--space-4);
+  background: color-mix(in srgb, var(--color-bg-secondary) 96%, transparent);
+  border-bottom: 1px solid var(--color-border-subtle);
+  backdrop-filter: blur(10px);
+}
+.team-panel-eyebrow,
+.team-panel-meta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-2);
-  margin-bottom: var(--space-2);
+  color: var(--color-text-tertiary);
   font-size: var(--text-xs);
+  letter-spacing: 0;
+}
+.team-panel-kind,
+.team-panel-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.team-panel-kind {
   color: var(--color-accent);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-.team-panel-header .icon-14 {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-}
-.team-panel-title {
-  flex-shrink: 0;
   font-weight: var(--font-semibold, 600);
 }
 .team-panel-topic {
-  color: var(--color-text-tertiary);
-  text-transform: none;
-  letter-spacing: normal;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  margin: var(--space-2) 0 var(--space-1);
+  color: var(--color-text-primary);
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: var(--font-semibold);
+  line-height: var(--leading-tight);
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
 }
 .team-panel-mode {
-  flex-shrink: 0;
   padding: 1px var(--space-1);
   color: var(--color-accent);
-  text-transform: none;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
 }
-.team-panel-progress {
-  flex-shrink: 0;
+.team-panel-phase {
   margin-left: auto;
-  color: var(--color-text-tertiary);
-  font-size: var(--text-xs);
+}
+.team-panel-phase.is-done .team-panel-live__dot {
+  animation: none;
+  background: var(--color-success);
+}
+.team-panel-meta strong {
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-weight: var(--font-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* 取消态：面板灰化（半场讨论保留可回看）+ 「已取消」徽标 */
 .team-panel--cancelled {
@@ -2197,22 +2265,163 @@ textarea {
   animation: teamPulse 1.6s ease-in-out infinite;
 }
 @keyframes teamPulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.35; transform: scale(0.75); }
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.75);
+  }
 }
 .team-panel-body {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  padding: 0 var(--space-4) var(--space-3);
 }
-.team-audit {
+.team-participants {
+  padding: var(--space-3) var(--space-4) 0;
+}
+.team-section-label {
   margin-bottom: var(--space-2);
   color: var(--color-text-tertiary);
   font-size: var(--text-xs);
 }
-.team-audit summary {
-  cursor: pointer;
+.team-participants ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-participant {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-tertiary);
+}
+.team-participant-icon {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
   color: var(--color-text-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+}
+.team-participant-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.team-participant-copy strong,
+.team-participant-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-participant-copy strong {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-medium);
+}
+.team-participant-copy small {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+}
+.team-participant--queued {
+  border-color: var(--color-border-subtle);
+  background: var(--color-team-bg);
+}
+.team-participant--thinking,
+.team-participant--researching,
+.team-participant--speaking {
+  color: var(--color-accent);
+  border-color: var(--color-accent-dim);
+  background: var(--color-accent-bg-faint);
+}
+.team-participant--thinking .team-participant-icon,
+.team-participant--researching .team-participant-icon,
+.team-participant--speaking .team-participant-icon {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+  animation: teamPulse 1.6s ease-in-out infinite;
+}
+.team-participant--complete .team-participant-icon {
+  color: var(--color-success);
+  border-color: var(--color-success-border);
+}
+.team-transcript-shell {
+  margin-top: var(--space-3);
+}
+.team-transcript-shell > summary {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 var(--space-4);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  list-style: none;
+  border-top: 1px solid var(--color-border-subtle);
+}
+.team-transcript-shell > summary::-webkit-details-marker {
+  display: none;
+}
+.team-transcript-shell > summary::before {
+  content: '›';
+  color: var(--color-accent);
+  font-size: var(--text-base);
+  transition: transform var(--transition-fast);
+}
+.team-transcript-shell[open] > summary::before {
+  transform: rotate(90deg);
+}
+.team-transcript-shell > summary small {
+  margin-left: auto;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+}
+.team-audit {
+  margin: 0 var(--space-4) var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border-subtle);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+}
+.team-audit summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  cursor: pointer;
+  color: var(--color-text-tertiary);
+  list-style: none;
+}
+.team-audit summary > i {
+  flex-shrink: 0;
+}
+.team-audit summary::-webkit-details-marker {
+  display: none;
+}
+.team-audit summary::before {
+  content: '›';
+  font-size: var(--text-base);
+  transform-origin: center;
+  transition: transform var(--transition-fast);
+}
+.team-audit[open] summary::before {
+  transform: rotate(90deg);
 }
 .team-audit ol {
   margin: var(--space-2) 0 0;
@@ -2221,13 +2430,81 @@ textarea {
 .team-audit li + li {
   margin-top: var(--space-1);
 }
+.team-audit-host {
+  color: var(--color-text-secondary);
+}
+.team-host-status {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  gap: var(--space-2);
+  margin: var(--space-3) var(--space-4) 0;
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  background: var(--color-accent-bg-faint);
+  border-left: 2px solid var(--color-accent);
+}
+.team-host-status > i {
+  flex-shrink: 0;
+  color: var(--color-accent);
+}
+.team-host-status > span {
+  flex-shrink: 0;
+}
+.team-host-status > strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-weight: var(--font-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* 单条专家发言卡 */
 .team-msg {
-  background: var(--color-team-msg-bg);
-  border: 1px solid var(--color-team-msg-border);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-3);
+  position: relative;
+  min-width: 0;
+  margin-left: min(calc(var(--thread-depth, 0) * 14px), 42px);
+  padding: var(--space-3) 0 var(--space-3) var(--space-5);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+  border-radius: 0;
   animation: thoughtIn 0.25s ease-out;
+}
+.team-msg::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 6px;
+  width: 1px;
+  background: var(--color-team-border);
+}
+.team-msg::after {
+  content: '';
+  position: absolute;
+  top: 18px;
+  left: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-bg-secondary);
+  border: 2px solid var(--color-accent);
+}
+.team-msg--reply::before {
+  background: linear-gradient(var(--color-accent-dim), var(--color-team-border));
+}
+.team-msg:focus-visible {
+  outline: 1px solid var(--color-accent);
+  outline-offset: 3px;
+}
+.team-msg--located {
+  animation: teamMessageLocated 1.8s ease-out;
+}
+@keyframes teamMessageLocated {
+  0%, 35% { background: var(--color-accent-bg); }
+  100% { background: transparent; }
 }
 .team-msg--pending {
   opacity: 0.75;
@@ -2247,7 +2524,9 @@ textarea {
   animation: teamCaretBlink 0.8s steps(1) infinite;
 }
 @keyframes teamCaretBlink {
-  50% { opacity: 0; }
+  50% {
+    opacity: 0;
+  }
 }
 /* 占位卡的活动状态行（专家正在执行的工具，如"读取文档中…"） */
 .team-msg-activity {
@@ -2305,6 +2584,86 @@ textarea {
   height: 14px;
   color: var(--color-accent);
   flex-shrink: 0;
+}
+.team-msg-context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+.team-msg-reply,
+.team-msg-evidence,
+.team-msg-no-evidence {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-tertiary);
+  font: inherit;
+}
+.team-msg-reply {
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.team-msg-reply:hover,
+.team-msg-reply:focus-visible {
+  color: var(--color-accent);
+}
+.team-msg-evidence summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  list-style: none;
+}
+.team-msg-evidence summary::-webkit-details-marker {
+  display: none;
+}
+.team-evidence-list {
+  width: min(320px, calc(100vw - 64px));
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  padding: var(--space-2);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+}
+.team-evidence-source {
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px var(--space-1);
+  color: var(--color-text-tertiary);
+  font: inherit;
+  overflow-wrap: anywhere;
+  background: transparent;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+}
+button.team-evidence-source {
+  cursor: pointer;
+}
+button.team-evidence-source:hover,
+button.team-evidence-source:focus-visible {
+  color: var(--color-accent);
+  border-color: var(--color-accent-dim);
+  background: var(--color-accent-bg-faint);
+}
+.team-msg-no-evidence {
+  opacity: 0.72;
+}
+.team-msg-context i {
+  flex-shrink: 0;
+  color: var(--color-accent);
 }
 .team-msg-name {
   color: var(--color-text-primary);
@@ -2364,13 +2723,15 @@ textarea {
   color: var(--color-text-tertiary);
   margin: 0;
 }
-/* 圆桌纪要卡（三段式：共识/分歧/行动项 + 一键沉淀按钮） */
+/* 会议结论优先于完整记录呈现。 */
+.team-result-slot {
+  padding: 0 var(--space-4);
+}
 .team-minutes {
-  margin-top: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  background: var(--color-team-msg-bg);
-  border: 1px solid var(--color-team-msg-border);
-  border-left: 2px solid var(--color-accent);
+  margin-top: var(--space-4);
+  padding: var(--space-3);
+  background: var(--color-accent-bg-faint);
+  border: 1px solid var(--color-accent-dim);
   border-radius: var(--radius-sm);
   animation: thoughtIn 0.25s ease-out;
 }
@@ -2381,8 +2742,7 @@ textarea {
   margin-bottom: var(--space-1);
   font-size: var(--text-xs);
   color: var(--color-accent);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0;
 }
 .team-minutes-header .icon-14 {
   width: 14px;
@@ -2395,6 +2755,14 @@ textarea {
   margin: var(--space-1) 0 2px;
   font-size: var(--text-xs);
   color: var(--color-text-tertiary);
+}
+.team-minutes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+}
+.team-minutes-section {
+  min-width: 0;
 }
 .team-minutes-row .icon-12 {
   width: 12px;
@@ -2535,7 +2903,10 @@ textarea {
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast);
   user-select: none;
   margin-top: var(--space-2);
   font-family: var(--font-body);
@@ -2629,7 +3000,10 @@ textarea {
   border: 1px solid var(--color-accent-dim);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast);
   font-family: var(--font-body);
 }
 .continue-btn:hover {
@@ -2654,7 +3028,9 @@ textarea {
   color: var(--color-accent);
   font-size: 11px;
   cursor: pointer;
-  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast);
   font-family: var(--font-body);
 }
 .source-ref:hover {
@@ -2712,7 +3088,10 @@ textarea {
   border: 1px solid var(--color-border);
   background: transparent;
   color: var(--color-text-secondary);
-  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast);
   font-family: var(--font-body);
 }
 .doc-edit-card__btn:hover {
@@ -2859,7 +3238,9 @@ textarea {
   border: none;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
   font-family: var(--font-body);
 }
 .message-action-btn:hover {
@@ -2963,7 +3344,10 @@ textarea {
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast);
   font-family: var(--font-body);
 }
 .attachment-chip:hover {
@@ -2992,7 +3376,9 @@ textarea {
   font-size: var(--text-xs);
   color: var(--color-text-tertiary);
   cursor: pointer;
-  transition: color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    color var(--transition-fast),
+    border-color var(--transition-fast);
   flex-shrink: 0;
   font-family: var(--font-body);
 }
@@ -3023,7 +3409,10 @@ textarea {
   color: var(--color-text-tertiary);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast);
 }
 .mode-lock-btn:hover {
   color: var(--color-text-secondary);
@@ -3117,6 +3506,58 @@ textarea {
   text-overflow: ellipsis;
 }
 
+.meeting-compose-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.meeting-compose-bar[hidden] {
+  display: none;
+}
+.meeting-compose-modes {
+  display: inline-flex;
+  min-width: 0;
+  padding: 2px;
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+}
+.meeting-compose-mode {
+  min-height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 var(--space-2);
+  color: var(--color-text-tertiary);
+  font: var(--font-medium) var(--text-xs) var(--font-body);
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.meeting-compose-mode:hover {
+  color: var(--color-text-secondary);
+}
+.meeting-compose-mode.active {
+  color: var(--color-text-primary);
+  background: var(--color-bg-elevated);
+}
+.meeting-compose-mode:focus-visible {
+  outline: 1px solid var(--color-accent);
+  outline-offset: 1px;
+}
+.meeting-compose-status {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .input-row {
   display: flex;
   align-items: flex-end;
@@ -3125,7 +3566,9 @@ textarea {
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
-  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast);
 }
 .input-row:focus-within {
   border-color: var(--color-accent-border);
@@ -3170,7 +3613,9 @@ textarea {
   border-radius: var(--radius-sm);
   background: var(--color-accent);
   flex-shrink: 0;
-  transition: background-color var(--transition-fast), transform var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    transform var(--transition-fast);
   border: none;
   color: var(--color-text-inverse);
   cursor: pointer;
@@ -3258,6 +3703,7 @@ textarea {
   justify-content: space-between;
   gap: var(--space-3);
   border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-secondary);
 }
 .meeting-dock-heading {
   min-width: 0;
@@ -3272,18 +3718,35 @@ textarea {
   flex-direction: column;
 }
 .meeting-dock-heading strong {
+  max-width: min(360px, 42vw);
+  overflow: hidden;
   color: var(--color-text-primary);
   font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .meeting-dock-heading span {
+  max-width: min(360px, 42vw);
+  overflow: hidden;
   color: var(--color-text-tertiary);
   font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.meeting-dock-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+.meeting-stop-btn {
+  color: var(--color-error-text);
 }
 .meeting-dock-body {
   min-height: 0;
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-4);
+  padding: 0;
 }
 .meeting-dock-body > .team-panel {
   margin: 0;
@@ -3397,7 +3860,9 @@ textarea {
   font-family: var(--font-body);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
   text-align: left;
 }
 .doc-actions-item:hover:not(:disabled) {
@@ -3499,7 +3964,10 @@ textarea {
   font-weight: var(--font-regular);
   vertical-align: middle;
   border: none;
-  transition: opacity var(--transition-fast), color var(--transition-fast), background-color var(--transition-fast);
+  transition:
+    opacity var(--transition-fast),
+    color var(--transition-fast),
+    background-color var(--transition-fast);
   padding: 2px 6px;
   border-radius: var(--radius-sm);
 }
@@ -3630,7 +4098,9 @@ textarea {
   z-index: 10;
   opacity: 0;
   visibility: hidden;
-  transition: opacity var(--transition-fast), visibility var(--transition-fast);
+  transition:
+    opacity var(--transition-fast),
+    visibility var(--transition-fast);
 }
 .doc-preview-toc-backdrop.visible {
   opacity: 1;
@@ -3687,7 +4157,10 @@ textarea {
   font-size: var(--text-sm);
   line-height: 1.4;
   border-radius: var(--radius-sm);
-  transition: color var(--transition-fast), background-color var(--transition-fast), border-left-color var(--transition-fast);
+  transition:
+    color var(--transition-fast),
+    background-color var(--transition-fast),
+    border-left-color var(--transition-fast);
   border-left: 2px solid transparent;
   cursor: pointer;
   font-family: var(--font-display);
@@ -3749,7 +4222,9 @@ textarea {
   text-decoration: none;
   border-bottom: 1px solid transparent;
   border-bottom-color: var(--color-accent-dim);
-  transition: color var(--transition-fast), border-bottom-color var(--transition-fast);
+  transition:
+    color var(--transition-fast),
+    border-bottom-color var(--transition-fast);
   padding-bottom: 1px;
 }
 .doc-preview-content.markdown-body a:hover {
@@ -3876,7 +4351,9 @@ textarea {
   color: var(--color-text-tertiary);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
 }
 .code-copy-btn:hover {
   background: var(--color-accent-bg);
@@ -4132,7 +4609,11 @@ textarea {
   font-size: 12px;
   font-family: var(--font-body);
   font-weight: 600;
-  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast),
+    transform var(--transition-fast);
   gap: 3px;
 }
 .doc-toolbar-btn:hover {
@@ -4298,7 +4779,10 @@ textarea {
   padding: 2px var(--space-2);
   font-size: var(--text-xs);
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast);
   white-space: nowrap;
   font-family: var(--font-body);
 }
@@ -4518,7 +5002,9 @@ textarea {
   color: var(--color-text-tertiary);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
 }
 .modal-close:hover {
   background: var(--color-bg-hover);
@@ -4537,7 +5023,10 @@ textarea {
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: var(--font-medium);
-  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast);
   white-space: nowrap;
   -webkit-app-region: no-drag;
   font-family: var(--font-body);
@@ -4565,7 +5054,10 @@ textarea {
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
   font-weight: var(--font-medium);
-  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast);
   white-space: nowrap;
   font-family: var(--font-body);
 }
@@ -4619,7 +5111,9 @@ textarea {
   color: var(--color-text-tertiary);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
   font-family: var(--font-body);
 }
 .btn-ghost:hover {
@@ -4638,7 +5132,9 @@ textarea {
   padding: var(--space-4);
   opacity: 0;
   visibility: hidden;
-  transition: opacity var(--transition-normal), visibility var(--transition-normal);
+  transition:
+    opacity var(--transition-normal),
+    visibility var(--transition-normal);
   overscroll-behavior: contain;
 }
 .modal-overlay.show {
@@ -4724,7 +5220,9 @@ textarea {
   color: var(--color-text-primary);
   font-size: var(--text-sm);
   outline: none;
-  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+  transition:
+    border-color var(--transition-fast),
+    background-color var(--transition-fast);
   font-family: var(--font-body);
 }
 .form-group select {
@@ -4911,7 +5409,9 @@ textarea {
   color: var(--color-text-tertiary);
   list-style: none;
   font-family: var(--font-body);
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
 }
 .settings-advanced-toggle:hover {
   color: var(--color-text-secondary);
@@ -5148,8 +5648,71 @@ textarea {
     min-width: 0;
     z-index: var(--z-dropdown);
   }
+  body:has(.workspace-meeting.show) .chat-input-area:has(.interject-active) {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: calc(var(--z-dropdown) + 1);
+    padding: var(--space-3);
+    box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.24);
+  }
+  body:has(.workspace-meeting.show) .workspace-meeting.show {
+    bottom: 154px;
+  }
   #previewToggle {
     display: none;
+  }
+
+  .team-participants ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .team-msg {
+    margin-left: calc(min(var(--thread-depth), 2) * 12px);
+  }
+
+  .team-minutes-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .meeting-compose-bar {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .meeting-compose-modes {
+    width: 100%;
+  }
+
+  .meeting-compose-mode {
+    flex: 1;
+  }
+}
+
+@media (max-width: 420px) {
+  body:has(.workspace-meeting.show) .workspace-meeting.show {
+    bottom: 154px;
+  }
+
+  .team-participants ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .team-panel-header,
+  .team-participants,
+  .team-host-status,
+  .team-result-slot,
+  .team-transcript-shell,
+  .team-audit {
+    margin-left: var(--space-3);
+    margin-right: var(--space-3);
+  }
+
+  .team-panel-header {
+    padding-left: 0;
+    padding-right: 0;
   }
 }
 
@@ -5205,7 +5768,11 @@ textarea {
   font-size: var(--text-sm);
   font-family: var(--font-body);
   text-align: left;
-  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast), padding-left var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast),
+    padding-left var(--transition-fast);
   cursor: pointer;
 }
 
@@ -5883,7 +6450,9 @@ textarea {
   background: var(--color-overlay);
   opacity: 0;
   visibility: hidden;
-  transition: opacity var(--transition-normal), visibility var(--transition-normal);
+  transition:
+    opacity var(--transition-normal),
+    visibility var(--transition-normal);
   z-index: var(--z-drawer-overlay);
 }
 .ks-drawer-overlay.open {
@@ -5949,7 +6518,9 @@ textarea {
   color: var(--color-text-tertiary);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
 }
 .ks-drawer-close:hover {
   background: var(--color-bg-hover);
@@ -5974,7 +6545,9 @@ textarea {
   font-size: var(--text-xs);
   font-family: var(--font-body);
   cursor: pointer;
-  transition: color var(--transition-fast), background-color var(--transition-fast);
+  transition:
+    color var(--transition-fast),
+    background-color var(--transition-fast);
   border-bottom: 2px solid transparent;
 }
 .ks-tab:hover {
@@ -6181,11 +6754,11 @@ textarea {
   color: var(--color-text-secondary);
 }
 /* a11y：[aria-selected="true"] 与 .active 等效，便于键盘导航与屏幕阅读器 */
-.ks-tab[aria-selected="true"] {
+.ks-tab[aria-selected='true'] {
   color: var(--color-accent);
   border-bottom-color: var(--color-accent);
 }
-.ks-tab[aria-selected="true"] .ks-tab-count {
+.ks-tab[aria-selected='true'] .ks-tab-count {
   background: var(--color-accent-bg-strong);
   color: var(--color-accent);
 }
@@ -6430,7 +7003,9 @@ textarea {
   font-family: var(--font-body);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
 }
 .doc-sync-badge:hover {
   background: var(--color-warning-dim);
@@ -6661,7 +7236,7 @@ textarea {
 .cov-doc-toggle:hover {
   border-color: var(--color-border);
 }
-.cov-doc-toggle input[type="checkbox"] {
+.cov-doc-toggle input[type='checkbox'] {
   margin: 0;
   cursor: pointer;
 }

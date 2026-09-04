@@ -6,10 +6,10 @@
 
 结合两种多智能体范式：
 
-| 形态 | 参考范式 | 工具 | 适用场景 |
-| :--- | :--- | :--- | :--- |
-| **单点派发** | Claude Code 的 subagent 派发 | `spawn_agent` | 需要某类专业深度分析（对抗性评审、系统五问、试玩归因），不需要多方讨论 |
-| **圆桌推演** | 多 Agent 模拟事件发展（Generative Agents 式多角色会议） | `run_roundtable` | 重大设计决策需要多方视角互相碰撞；专家轮流发言、读讨论板互相回应 |
+| 形态         | 参考范式                                                | 工具             | 适用场景                                                               |
+| :----------- | :------------------------------------------------------ | :--------------- | :--------------------------------------------------------------------- |
+| **单点派发** | Claude Code 的 subagent 派发                            | `spawn_agent`    | 需要某类专业深度分析（对抗性评审、系统五问、试玩归因），不需要多方讨论 |
+| **圆桌推演** | 多 Agent 模拟事件发展（Generative Agents 式多角色会议） | `run_roundtable` | 重大设计决策需要多方视角互相碰撞；专家轮流发言、读讨论板互相回应       |
 
 主 Agent 是唯一的用户对话入口与协调者：会前布置任务简报，会后汇总讨论板结论。专家不直接面向用户。
 
@@ -25,8 +25,8 @@
 ---
 name: 恶魔代言人评审
 description: 对游戏设计/机制/文档做对抗性审查……
-role: agent      # 可被 spawn_agent / run_roundtable 派发
-icon: swords     # lucide 图标名（讨论时间线头像），缺省 user-round
+role: agent # 可被 spawn_agent / run_roundtable 派发
+icon: swords # lucide 图标名（讨论时间线头像），缺省 user-round
 ---
 ```
 
@@ -37,35 +37,43 @@ icon: swords     # lucide 图标名（讨论时间线头像），缺省 user-rou
 
 ### 2.2 共享讨论板（TeamSession，blackboard 模式）
 
-专家之间的交流机制——**每轮派发专家时把讨论板快照注入其任务简报，专家用 `post_message` 发言写入讨论板**：
+专家之间通过共享讨论板交流，专家用 `post_message` 写入正式发言。`rounds` 模式按轮次注入快照；`live` 模式按落板事件触发回应：
 
 ```
 R1: spawn(专家A, 简报=主题+材料)  ──post_message──→ 讨论板
 R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言 → 回应
+
+live: 专家A正式发言落板 ──主持调度──→ 相关/反方专家B立即回应消息A
 ```
 
 - 一个 `TeamSession` = 主 Agent 一次回复流中的一次协作（单点派发或一场圆桌），内存按 conversationId 管理（`src/agents/team/session.ts`）。
 - 快照超长（>6000 字符）从最早开始截断，保留最近发言（后轮回应依赖前轮内容）。
-- 专家忘发 post_message 时，最终回答自动兜底上板（按专家+轮次去重）。
+- 每次专家运行分配稳定 `turnId`；同一 turn 最多一条正式发言。专家忘发 `post_message` 时，最终回答自动兜底上板，不会把工具后的“ok”重复写入。
+- 正式发言可携带 `replyToMessageId`、回应深度、触发来源和证据来源；这些元数据随会议快照持久化，不进入主对话上下文。
 - 单 session 发言上限 12 条（含系统占位），防 token 失控。
 
 ### 2.3 圆桌编排是确定性代码，不是 LLM 自由发挥
 
-`run_roundtable` 在工具 handler 内确定性循环：`R1 并行 spawn → 收发言 → R2 回应（简报含每位专家的持续会议状态 + 本轮新增讨论板）→ …`。`mode=rounds` 保持每轮全员回应；`mode=live` 首批全员并行，后续批次按点名和专家职责相关度稳定选择最多两位回应者。每批开始冻结统一消息快照，未被选择的专家不推进游标，避免漏读。每位专家在同一场会议内保留压缩的上一轮立场、未解决问题和已用工具摘要；后续批次不复制完整 ReAct/tool 历史，默认只回应增量发言，必要时才进行一次关键只读查询。
+`run_roundtable` 的主持层由确定性代码控制。`mode=rounds` 保持传统的“每轮全员并行，整轮结束后进入下一轮”；`mode=live` 则首批专家并行启动，任一正式发言落板后立即触发调度，无需等待同批慢专家结束。
+
+实时主持调度遵循以下规则：点名或用户输入安排直接回应；无点名时按专家职责相关度选择一位反方验证，要求寻找反例、失败条件或可证伪条件；自动反方启用一次调度冷却，有其他可用人选时不连续选同一专家，点名和主持人输入不受此限制；同一专家内部严格串行，每位专家只保留一个待回应任务，高优先级用户输入可替换普通待回应；每位专家最多回应两次；同一“专家 + 被回应消息”只调度一次；回应链受用户选择的深度、单场计划预算和 12 条硬上限约束；新回应与本人旧观点或目标发言高度重复时停止继续传播。
+
+每次回应启动时冻结自己的讨论板快照并按该专家游标提取增量，完成后写回实际返回的 `cursor`。因此并发期间新落板的消息不会被误算为本次已读，也不会因统一批次游标而丢失。每位专家保留压缩的上一轮立场、未解决问题和已用工具摘要，不复制完整 ReAct/tool 历史。
 
 正式发言的 `post_message.content` 工具参数支持只读流式预览：前端实时显示草稿，但工具仍要等待完整 JSON 和 `finishReason` 后才执行，不绕过 B4 截断保护，也不会用草稿触发其他专家。事件载荷包含距会议开始耗时与专家执行耗时，用于观测首反馈和首观点延迟。
 
 ## 3. 工具与权限
 
-| 工具 | 暴露给 | 权限分组 | 说明 |
-| :--- | :--- | :--- | :--- |
-| `spawn_agent(expert, task, background?)` | 主 Agent | READ_ONLY_TOOLS | Ask/Edit 均可用；专家只读所以派发链路安全 |
-| `run_roundtable(experts[], topic, rounds?, mode?, material?)` | 主 Agent | READ_ONLY_TOOLS | mode=`rounds`（默认）或 `live`；专家数 ≤4；后续批次使用持续专家状态与增量讨论板 |
-| `post_message(content)` | 仅专家 | 不进 READ/WRITE 分组 | 主 Agent schema 永远不可见 |
+| 工具                                                          | 暴露给   | 权限分组             | 说明                                                                            |
+| :------------------------------------------------------------ | :------- | :------------------- | :------------------------------------------------------------------------------ |
+| `spawn_agent(expert, task, background?)`                      | 主 Agent | READ_ONLY_TOOLS      | Ask/Edit 均可用；专家只读所以派发链路安全                                       |
+| `run_roundtable(experts[], topic, rounds?, mode?, material?)` | 主 Agent | READ_ONLY_TOOLS      | mode=`rounds`（默认）或 `live`；专家数 ≤4；live 按正式发言事件立即调度回应      |
+| `post_message(content, evidence?)`                            | 仅专家   | 不进 READ/WRITE 分组 | 正式发言及证据来源；主 Agent schema 永远不可见                                  |
 
 **专家子 Agent 白名单 `SUB_AGENT_TOOLS`**（tools.ts）：search_docs / get_document / list_documents / get_current_project / check_consistency / check_terminology / analyze_coverage / recall_memory / web_search / fetch_url / post_message。
 
 **三重递归防护**：
+
 1. `SUB_AGENT_TOOLS` 不含 spawn_agent / run_roundtable（专家 schema 看不到）；
 2. `executeToolCall` 权限闸的 `isSubAgent` 分支（专家上下文硬闸）；
 3. handler 内 `guardCoordinatorContext` 二次校验。
@@ -78,7 +86,7 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 
 ### 4.1 事件通道 `chat:team-update`
 
-由工具 handler 内直接广播（`emitToRenderer` 模式，动态 import main.ts getter），**不经** chat.ts 的 onStatus 链路（那是有序单流语义，多路并发会交错）。核心事件：`session_start / round_snapshot / expert_brief / expert_spawn / expert_stream / expert_tool / expert_done / message / round_start / round_end / session_end`，payload 按事件携带 sessionId、kind、topic、rounds、currentRound、agent、message、delta、audit 与耗时信息。
+由工具 handler 内直接广播（`emitToRenderer` 模式，动态 import main.ts getter），**不经** chat.ts 的 onStatus 链路（那是有序单流语义，多路并发会交错）。核心事件：`session_start / round_snapshot / expert_brief / expert_spawn / expert_stream / expert_tool / expert_done / host_action / message / round_start / round_end / session_end`，payload 按事件携带 sessionId、kind、topic、rounds、currentRound、agent、message、delta、audit 与耗时信息。`host_action` 记录调度、启动、重复抑制、深度停止和预算停止及其原因。
 
 > 实现细节：`emitToRenderer` 必须缓存 import promise——圆桌会在同一 tick 内连续 emit 多条事件，每次重新 import 会因模块加载竞态导致只有第一条事件送达（key-settings.ts 的无缓存版本无此问题，因其 emit 是低频离散调用）。
 
@@ -86,6 +94,7 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 
 - 当前进行中的圆桌/试玩固定呈现在工作台右侧会议区，会议开始时临时替换文档预览；用户可返回文档，并通过输入区上方状态条随时重新打开会议。窄屏下会议区覆盖工作台，避免压缩对话内容。已结束会议仍内嵌在对应 assistant 消息中回放，保持历史语境完整。
 - 前端状态：`chat.js` 模块级 `teamPanels`（同 reactRounds 模式）；`expert_spawn` 建占位卡，`expert_stream` 只读展示各专家 `post_message.content` 草稿，`message` 到达后用已校验的正式发言替换草稿。草稿不会入板、触发回应或持久化。
+- 右侧会议区显示主持人当前调度动作；发言卡显示直接回应对象和证据来源，用户可从结果回溯到触发它的具体消息。审计区同步保留主持选择与停止理由。
 - 渲染：`ui.js` 的 `syncTeamPanels` 挂进 `flushRender` 增量同步链（按 data-session-id / data-msg-id 定位，新卡才建 DOM）。
 - 样式：`.team-panel` / `.team-msg`（styles.css「Team Panel」节）。**守单强调色铁律**：延续暖棕系 token（`--color-team-*`），身份靠图标区分（swords/sparkles/git-branch/gamepad-2），不引入彩色专家标签。
 - 工具步骤联动：spawn_agent / run_roundtable 的 tool_start/tool_call 照常走 tool-steps（`getToolLabel` 有中文文案），讨论细节在 team-panel 展开。
@@ -113,12 +122,12 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 
 ### 4.5 结构化会议纪要（Phase ① 已落地）
 
-圆桌结束后自动把讨论板提炼为三段式纪要，打通「讨论 → 沉淀」闭环：
+圆桌结束后自动把讨论板提炼为四段式结论，打通「讨论 → 沉淀」闭环：
 
-- **提取**：`src/agents/team/minutes.ts` 的 `extractTeamMinutes(session)`——`llm.chat()` 非流式（temperature 0.2）+ Zod 校验（`TeamMinutesSchema`：consensus / disagreements / actionItems，各 ≤6 条、单条 ≤200 字硬截断）+ 代码围栏 JSON 提取；失败返回 null 降级为无纪要，AbortError 走取消语义
+- **提取**：`src/agents/team/minutes.ts` 的 `extractTeamMinutes(session)`——`llm.chat()` 非流式（temperature 0.2）+ Zod 校验（`TeamMinutesSchema`：consensus / disagreements / openQuestions / actionItems，各 ≤6 条、单条 ≤200 字硬截断）+ 代码围栏 JSON 提取；失败返回 null 降级为无纪要，AbortError 走取消语义
 - **时机**：`run_roundtable` 轮次循环结束后**同步 await** 提取（几秒级），纪要挂到 `session.minutes` 并随快照持久化到 `agent_meta`——避免流结束后异步补写消息行的竞态；事件序列 `minutes_start`（前端"提炼中…"占位）→ `minutes`（携纪要）
-- **前端**：纪要卡渲染在圆桌面板尾部（`.team-minutes`），三段式 + 「保存为文档 / 存入记忆」按钮；历史回放只读展示纪要（无按钮）
-- **一键沉淀**：保存为文档 = `document:create`（纪要三段式 + 完整讨论板记录，成功后刷新文档树）；存入记忆 = `memory:create`（design_decision 类型、importance 3、tag「圆桌纪要」、用户点击即视为已确认）。按钮点击成功后置灰防重复
+- **前端**：会议结束后先展示共识 / 分歧 / 待验证 / 行动建议，完整讨论记录折叠在其后；提供「保存为文档 / 存入记忆」按钮
+- **一键沉淀**：保存为文档 = `document:create`（四段式结论 + 完整讨论板记录，成功后刷新文档树）；存入记忆 = `memory:create`（design_decision 类型、importance 3、tag「圆桌纪要」、用户点击即视为已确认）。按钮点击成功后置灰防重复
 - **主 Agent 协作**：纪要生成后工具结果指示主 Agent 总结保持简短（一两句点题 + 提示查看纪要卡），不复述纪要全文，避免重复
 
 ### 4.6 会中插话（Phase ② 已落地，用户主持人化）
@@ -126,9 +135,9 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 用户从"只读直播"的观众变为圆桌主持人，讨论进行中可插话并得到专家回应：
 
 - **通道**：新 IPC `chat:interject`（chat.ts）——定位当前对话中最后一个进行中的圆桌（`getActiveRoundtableSession`，spawn 会话与已收口会话不匹配），插话经 `addModeratorInterjection` 写入讨论板：role `moderator`、agentId `user`、署名「主持人（你）」、计数 `session.interjectionCount++`
-- **专家如何看到**：讨论板快照（`renderTranscriptSnapshot`）现在包含 moderator 消息，下一轮专家简报自动携带；专家协作纪律 + 插话轮指令均声明「主持人发言来自用户本人，优先级最高，必须优先回应」
-- **加时轮**：插话落在计划最后一轮（没有任何后续轮次能覆盖）时，编排器自动追加 1 轮（`rounds + 1` 封顶）专门回应主持人；轮进度徽标显示「第 N 轮 · 插话加时」
-- **前端**：`session_start`（roundtable）时输入框进入插话模式（accent 色 placeholder 提示，Enter 走 `sendInterjection` 而非 `sendMessage`，发送按钮仍是停止生成）；`session_end` 且无其他进行中圆桌时恢复常态。插话卡 accent 左边框区分、纯文本正文
+- **专家如何看到**：讨论板快照包含 moderator 消息；`rounds` 模式在下一轮优先回应，`live` 模式在消息落板后立即调度最多两位专家直接回应，无需等当前批次结束。
+- **加时/预算**：`rounds` 模式在插话落于计划最后一轮时追加 1 轮；`live` 模式允许主持人输入使用剩余硬上限预算，但仍受单专家串行和 12 条总上限约束。
+- **前端**：`session_start`（roundtable）时输入区显示「插话 / 引导新议题」分段控制；Enter 按当前模式发送，停止会议仍在驾驶舱抬头区可见；`session_end` 且无其他进行中圆桌时恢复常态。插话卡 accent 左边框区分、纯文本正文
 - **持久化边界**：插话只入讨论板（随 agent_meta 持久化、历史回放重建主持人卡），不写入对话消息流——避免污染 LLM 上下文与 user 消息计数；取消/失败路径下插话同样不持久化
 - **聊天流不中断**：插话不 abort 主循环，主 Agent 的 ReAct 循环继续等待 `run_roundtable` 返回；插话对主 Agent 透明（只体现在讨论板与最终纪要中）
 
@@ -186,10 +195,10 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 用户不仅能在讨论中插话（回应式），还能**注入新的讨论方向**——编排器追加一轮围绕该议题的讨论：
 
 - **与插话的分工**：插话 = 对进行中讨论的即时发言（下一轮被回应，加时轮语义）；引导 = 新讨论线（专门开一轮，所有参会者围绕新议题重新表态）。两者都入板为 moderator 消息，专家均可见
-- **注入通道**：`chat:guide` IPC → `addModeratorGuidance`——入板消息带【引导新议题】前缀 + 入 `session.pendingGuidance` 队列（单条截断 500 字）；已收口会议/发言上限已满时返回 false
-- **编排语义**：`runMeetingRounds` 每轮开始从队列取 1 条引导——计划轮数内则并入下一轮，**计划轮已跑完则追加引导轮**（上限 2 轮，防连续注入无限拉长会议）；引导轮的简报任务 = 原议题 + 新议题附注，指令声明"新议题优先级最高，结合你此前的观点展开"
+- **注入通道**：`chat:guide` IPC → `addModeratorGuidance`——入板消息带【引导新议题】前缀；`rounds` 模式另入 `session.pendingGuidance` 队列（单条截断 500 字），`live` 模式由落板事件直接消费；已收口会议/发言上限已满时返回 false
+- **编排语义**：`rounds` 模式每轮开始从队列取 1 条引导，计划轮已跑完则追加引导轮（上限 2 轮）；`live` 模式在引导消息落板后立即调度最多两位专家，且可替换其尚未开始的普通回应。简报声明新议题优先级最高，并要求结合此前立场重新判断。
 - **收敛检测跳过引导轮**：新议题下的首轮发言相对旧议题可能"高度相似"（其实是在表态新议题），判定复读会误杀——引导轮不调用收敛检测
-- **前端**：圆桌/试玩进行中输入框插话模式支持 `>` 前缀路由——`> 新议题` 发为引导（聊天流回显〔引导新议题〕），无前缀为普通插话；placeholder 说明双通道用法
+- **前端**：圆桌/试玩进行中通过显式分段控制选择「插话」或「引导新议题」，不依赖文本前缀；聊天流分别回显〔插话〕与〔引导新议题〕
 
 ### 4.14 轮数自定义与上限口径（阶段⑥ 收尾）
 
@@ -197,7 +206,7 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 - **成本预估口径补齐**：确认弹窗从"参会者 × 计划轮数"改为"参会者 × 约（计划轮数 + 0.5）"（插话加时期望折算），文案注明"会中引导新议题会再加轮数"
 - **发言上限硬闸补齐**：此前 `post_message` 有上限检查，但两条旁路不受控——(1) 专家忘发言时的自动兜底上板：`runExpertAgent` 现在计入 contentCount（系统占位不计），满员时不兜底、返回失败占位；(2) 主持人插话：满员时挤掉最早一条专家发言（插话保证可见，总数不超限）
 
-## 5. UI/UX 设计规范（2026-09-02 重设计第一期固化）
+## 5. UI/UX 设计规范（2026-09-04 会议驾驶舱）
 
 圆桌/试玩 UI 的体验裁决（后续迭代必须遵守）：
 
@@ -206,57 +215,60 @@ R2: spawn(专家A, 简报=主题+材料+快照[R1]) ──→ 读到 B 的发言
 - **取消语义**：取消不再无痕——半场讨论快照挂取消消息的 agent_meta 可回看，面板灰化 + 「已取消」徽标；session_end 事件必须携带 status（done/cancelled）
 - **主持人输入反馈对称**：插话回显〔插话〕前缀、引导回显〔引导新议题〕前缀；面板内 moderator 卡按内容前缀推导种类徽标
 - **历史沉淀**：回放中带 minutes 的快照注册历史伪面板（done=true），纪要卡 live 渲染保存按钮——任何时候都能补沉淀
-- **面板折叠**：进行中展开、完成自动折叠为摘要行、回放默认折叠；头部可点击/Enter 切换
-- **状态条**：输入区上方常驻（role=status aria-live=polite），活动文本随事件更新，90s 无进展切警示态；会前空窗显示「筹备中」pending 态
-- **插话模式**：wrapper accent 左边框 + 徽标 + 可见「发送插话」按钮（鼠标可达，不强迫键盘）
+- **信息层级**：右侧抬头固定议题、阶段与停止/返回；其后依次为参会者状态、主持调度、会后结论、讨论记录、过程审计
+- **因果时间线**：回应标签可定位原发言并高亮；回复深度只做有限缩进，窄屏最多两级，避免挤压正文
+- **专家状态**：参会者轨道明确等待、排队、思考、取证、发言、完成；当前活动同步到抬头和主持状态
+- **依据透明度**：依据默认收起；匹配到当前项目文档时可直接打开，未声明依据与外部背景材料分别标识
+- **完成态**：共识 / 分歧 / 待验证 / 行动建议优先展示，讨论记录默认折叠；过程审计始终位于末尾且默认收起
+- **主持输入**：显式「插话 / 引导新议题」分段控制，支持鼠标、Tab、方向键和 Enter，不解析正文前缀
 
-## 5. Token 成本控制
+## 6. Token 成本控制
 
 - 专家 `maxIterations = 6`（低于主 Agent 默认 10）；专家上下文 = persona + 简报 + 快照，天然小。
-- 单条发言 persona 纪律 ≤500 字 + 硬截断 2000 字符；快照截断 6000 字符；材料截断 4000 字符；发言总数上限 12 条（超限压轮数）。
+- 单条发言 persona 纪律 ≤500 字 + 硬截断 2000 字符；快照截断 6000 字符；材料截断 4000 字符；发言总数上限 12 条。实时模式计划运行数为“首批专家数 + 每层最多 2 次回应”，并由主持调度继续执行深度、重复和预算停止。
 - session 累计子 Agent token 估算（`totalTokens`），圆桌返回值附消耗提示；主 Agent system prompt 明确"圆桌约数万 token，仅重大决策使用"。
 - 主 Agent 自己的 token_warning 阈值只统计主循环（子 Agent 消耗通过工具结果告知）。
 
-## 6. 文件清单
+## 7. 文件清单
 
-| 文件 | 职责 |
-| :--- | :--- |
-| `src/agents/team/session.ts` | TeamSession 内存管理、讨论板、快照渲染、事件广播、finalize/cancel |
-| `src/agents/team/experts.ts` | 专家枚举（role: agent 技能）、persona/花名册 |
-| `src/agents/team/player-personas.ts` | 模拟玩家画像注册表（hardcore/casual/f2p/social，第一人称 profile） |
-| `src/agents/team/minutes.ts` | 圆桌会议纪要提取（LLM + Zod）与文本/Markdown 渲染 |
-| `src/agents/team/convergence.ts` | 收敛检测纯函数（bigram 相似度，全员复读提前结束） |
-| `src/agents/builtin-tools/agent-team.ts` | spawn_agent / run_roundtable / simulate_players / post_message 工具 + 共享多轮编排 + 专家/玩家子 Agent runner |
-| `src/prompts/expert-spawn-prompt.md` / `player-sim-prompt.md` / `team-minutes-prompt.md` | 专家 system 模板 / 玩家试玩模板 / 纪要提取提示词 |
-| `src/agents/tools.ts` | SUB_AGENT_TOOLS 分组、AgentContext 扩展（isSubAgent/teamSessionId/teamAgent/signal）、权限闸 |
-| `src/agents/agent.ts` | effectiveAllowedTools 的 isSubAgent 分支 |
-| `src/main/db.ts` | messages.agent_meta 列 + 旧库迁移 |
-| `src/main/services/conversation.ts` / `src/main/ipc/chat-shared.ts` | addMessage agentMeta 透传 |
-| `src/main/ipc/chat.ts` | 上下文注入 signal、finalize/cancel 收口、chat:history 回放 zip |
-| `src/main/ipc/chat-context.ts` | SYSTEM_PROMPT 多智能体协作章节 + 可派发专家花名册动态注入 |
-| `src/main/ipc/skill.ts` | `skill:listExperts` 通道；`skill:create`/`skill:update` 支持 role/icon（专家库 UI 写入路径） |
-| `src/main/preload.ts` | `onTeamUpdate` + `skill.listExperts` |
-| `src/renderer/chat.js` | teamPanels 状态 + onTeamUpdate 订阅 + `/roundtable` 命令分支 |
-| `src/renderer/roundtable.js` | 工具栏「圆桌」按钮弹层（模式/模板/专家勾选/轮数/议题/成本确认 → 结构化请求发送） |
-| `src/renderer/index.html` / `state.js` | 工具栏按钮与面板容器 + 脚本引入；SLASH_COMMANDS `/roundtable` |
-| `src/renderer/ui.js` | 团队面板构建/增量同步/历史回放 + 工具文案 + 占位卡活动状态 |
-| `src/renderer/skills.js` | 专家徽标/筛选芯片/编辑器专家字段（专家库 UI） |
-| `src/renderer/styles.css` | `.team-panel*` / `.team-msg*` / `.team-minutes*`（--color-team-* token） |
-| `tests/agent-team.test.ts` | 58 用例（见 §7，含收敛检测/工具上屏/引导轮/上限硬闸） |
-| `tests/skill-loader.test.ts` | 含 role/icon 写入与取消身份往返（+2 用例） |
+| 文件                                                                                     | 职责                                                                                                          |
+| :--------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
+| `src/agents/team/session.ts`                                                             | TeamSession 内存管理、讨论板、快照渲染、事件广播、finalize/cancel                                             |
+| `src/agents/team/experts.ts`                                                             | 专家枚举（role: agent 技能）、persona/花名册                                                                  |
+| `src/agents/team/player-personas.ts`                                                     | 模拟玩家画像注册表（hardcore/casual/f2p/social，第一人称 profile）                                            |
+| `src/agents/team/minutes.ts`                                                             | 圆桌会议纪要提取（LLM + Zod）与文本/Markdown 渲染                                                             |
+| `src/agents/team/convergence.ts`                                                         | 收敛检测纯函数（bigram 相似度，全员复读提前结束）                                                             |
+| `src/agents/builtin-tools/agent-team.ts`                                                 | spawn_agent / run_roundtable / simulate_players / post_message 工具 + 共享多轮编排 + 专家/玩家子 Agent runner |
+| `src/prompts/expert-spawn-prompt.md` / `player-sim-prompt.md` / `team-minutes-prompt.md` | 专家 system 模板 / 玩家试玩模板 / 纪要提取提示词                                                              |
+| `src/agents/tools.ts`                                                                    | SUB_AGENT_TOOLS 分组、AgentContext 扩展（isSubAgent/teamSessionId/teamAgent/signal）、权限闸                  |
+| `src/agents/agent.ts`                                                                    | effectiveAllowedTools 的 isSubAgent 分支                                                                      |
+| `src/main/db.ts`                                                                         | messages.agent_meta 列 + 旧库迁移                                                                             |
+| `src/main/services/conversation.ts` / `src/main/ipc/chat-shared.ts`                      | addMessage agentMeta 透传                                                                                     |
+| `src/main/ipc/chat.ts`                                                                   | 上下文注入 signal、finalize/cancel 收口、chat:history 回放 zip                                                |
+| `src/main/ipc/chat-context.ts`                                                           | SYSTEM_PROMPT 多智能体协作章节 + 可派发专家花名册动态注入                                                     |
+| `src/main/ipc/skill.ts`                                                                  | `skill:listExperts` 通道；`skill:create`/`skill:update` 支持 role/icon（专家库 UI 写入路径）                  |
+| `src/main/preload.ts`                                                                    | `onTeamUpdate` + `skill.listExperts`                                                                          |
+| `src/renderer/chat.js`                                                                   | teamPanels 状态 + onTeamUpdate 订阅 + `/roundtable` 命令分支                                                  |
+| `src/renderer/roundtable.js`                                                             | 工具栏「圆桌」按钮弹层（模式/模板/专家勾选/轮数/议题/成本确认 → 结构化请求发送）                              |
+| `src/renderer/index.html` / `state.js`                                                   | 工具栏按钮与面板容器 + 脚本引入；SLASH_COMMANDS `/roundtable`                                                 |
+| `src/renderer/ui.js`                                                                     | 团队面板构建/增量同步/历史回放 + 工具文案 + 占位卡活动状态                                                    |
+| `src/renderer/skills.js`                                                                 | 专家徽标/筛选芯片/编辑器专家字段（专家库 UI）                                                                 |
+| `src/renderer/styles.css`                                                                | `.team-panel*` / `.team-msg*` / `.team-minutes*`（--color-team-* token）                                      |
+| `tests/agent-team.test.ts`                                                               | 多智能体集成用例（见 §8，含事件时序/去重/取消/主持调度/持久化/上限）                                          |
+| `tests/skill-loader.test.ts`                                                             | 含 role/icon 写入与取消身份往返（+2 用例）                                                                    |
 
-## 7. 测试（tests/agent-team.test.ts）
+## 8. 测试（tests/agent-team.test.ts）
 
 集成测试：真实 fs 临时目录（os.tmpdir + 唯一后缀，跨平台铁律）+ 脚本化 LLM（按专家 persona 与轮次路由）+ 真实工具注册表/权限闸/agent.ts ReAct 循环，`vi.mock` 捕获 chat:team-update 事件。
 
 - 专家注册：role 过滤、icon 兜底、非法目录跳过、花名册格式
 - 权限：分组归属、post_message 主 Agent 不可见、ask 模式拦截、递归防护两层
 - spawn_agent：报告返回 + 自动上板、专家不存在、abort 取消语义、post_message 去重
-- post_message：署名入板 + 事件、无讨论板报错
-- run_roundtable：轮次事件、R2 简报含 R1 快照（互相交流的核心机制）、单专家失败不炸全场、参数校验
+- post_message：署名入板 + 事件、回应/证据元数据、同 turn 重复抑制、同层不同 turn 可独立发言、无讨论板报错
+- run_roundtable：轮次模式快照；live 发言落板即回应、主持动作、反方验证、重复传播停止、取消级联、深度与成本上限；单专家失败不炸全场、参数校验
 - session 生命周期：finalize/cancel、空 session 不持久化、快照截断、发言上限
 
-## 8. 演进路线（未实现部分）
+## 9. 演进路线（未实现部分）
 
 多智能体系统的当前形态不是终点（2026-09-01 评审确立的演进优先级，阶段①②③④⑤⑥ 及配套项均已落地）：
 

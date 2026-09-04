@@ -131,6 +131,12 @@ export interface AgentContext {
   teamSessionId?: string;
   /** 专家身份（post_message 发言署名） */
   teamAgent?: { id: string; name: string; icon?: string };
+  /** 事件驱动会议中当前专家运行的稳定轮次与回应关系。 */
+  teamTurnId?: string;
+  teamRound?: number;
+  teamReplyToMessageId?: string;
+  teamResponseDepth?: number;
+  teamTrigger?: 'initial' | 'expert_message' | 'moderator_interjection' | 'moderator_guidance';
 }
 
 const tools: Map<string, Tool> = new Map();

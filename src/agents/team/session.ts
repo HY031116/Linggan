@@ -39,6 +39,16 @@ export interface TeamMessage {
   round: number;
   content: string;
   createdAt: number;
+  /** 专家单次运行的稳定 ID；同一 turn 最多允许一条正式发言。 */
+  turnId?: string;
+  /** 事件驱动实时会议中，本条发言直接回应的讨论板消息。 */
+  replyToMessageId?: string;
+  /** 初始观点为 0；每经过一次专家回应递增，用于限制回应链深度。 */
+  responseDepth?: number;
+  /** 发言为何被触发，供主持调度审计与前端解释。 */
+  trigger?: 'initial' | 'expert_message' | 'moderator_interjection' | 'moderator_guidance';
+  /** 专家在正式发言中声明的项目证据或外部来源，最多保留 5 条。 */
+  evidence?: string[];
 }
 
 export interface TeamExpertState {
@@ -64,10 +74,14 @@ export interface TeamAuditData {
   toolArguments?: string;
   toolResult?: string;
   success?: boolean;
+  action?: 'schedule' | 'start' | 'skip_duplicate' | 'stop_depth' | 'stop_budget';
+  replyToMessageId?: string;
+  responderIds?: string[];
+  reason?: string;
 }
 
 export interface TeamAuditEntry extends TeamAuditData {
-  event: 'round_snapshot' | 'expert_brief' | 'expert_done' | 'expert_tool';
+  event: 'round_snapshot' | 'expert_brief' | 'expert_done' | 'expert_tool' | 'host_action';
   round: number;
   eventAt: number;
   elapsedMs: number;
@@ -101,6 +115,8 @@ export interface TeamSession {
   expertStates: Record<string, TeamExpertState>;
   /** 可持久化的会议调度审计；不包含高频流式草稿。 */
   auditTrail: TeamAuditEntry[];
+  /** 仅运行期使用的专家 turn 自增序号，不进入持久化快照。 */
+  turnSequence: number;
 }
 
 /** 持久化到 messages.agent_meta 的可序列化快照 */
@@ -131,6 +147,7 @@ export interface TeamUpdateEvent {
     | 'expert_brief'
     | 'expert_stream'
     | 'expert_done'
+    | 'host_action'
     | 'session_end'
     | 'minutes_start'
     | 'minutes'
@@ -139,6 +156,8 @@ export interface TeamUpdateEvent {
   sessionId: string;
   kind: TeamSessionKind;
   topic: string;
+  /** 完整参会者名单，供右侧会议驾驶舱重建参与者状态。 */
+  experts: TeamExpertRef[];
   rounds: number;
   responseMode: 'rounds' | 'live';
   currentRound: number;
@@ -169,6 +188,30 @@ export const TRANSCRIPT_SNAPSHOT_MAX_CHARS = 6000;
  */
 const sessionsByConversation = new Map<string, TeamSession[]>();
 
+type TeamMessageListener = (message: TeamMessage) => void;
+/** 运行期消息订阅不进入 session 快照，供事件驱动主持调度器监听正式落板。 */
+const messageListeners = new WeakMap<TeamSession, Set<TeamMessageListener>>();
+
+export const subscribeTeamMessages = (
+  session: TeamSession,
+  listener: TeamMessageListener,
+): (() => void) => {
+  const listeners = messageListeners.get(session) ?? new Set<TeamMessageListener>();
+  listeners.add(listener);
+  messageListeners.set(session, listeners);
+  return () => listeners.delete(listener);
+};
+
+const notifyTeamMessageListeners = (session: TeamSession, message: TeamMessage): void => {
+  for (const listener of messageListeners.get(session) ?? []) {
+    try {
+      listener(message);
+    } catch (error) {
+      logger.warn({ error, sessionId: session.id }, 'Team message listener 执行失败');
+    }
+  }
+};
+
 /**
  * 推送事件到渲染进程；窗口未就绪时安全跳过。
  * 与 key-settings.ts 的 emitToRenderer 同一模式：非 IPC 上下文的工具 handler
@@ -198,7 +241,8 @@ const emitToRenderer = (channel: string, payload: unknown): void => {
 export const emitTeamUpdate = (
   session: TeamSession,
   event: TeamUpdateEvent['event'],
-  extra?: Pick<TeamUpdateEvent, 'agent' | 'message' | 'minutes' | 'status' | 'audit' | 'delta'>,
+  extra?: Pick<TeamUpdateEvent, 'agent' | 'message' | 'minutes' | 'status' | 'audit' | 'delta'> &
+    Partial<Pick<TeamUpdateEvent, 'currentRound'>>,
 ): void => {
   const eventAt = Date.now();
   const payload: TeamUpdateEvent = {
@@ -206,9 +250,10 @@ export const emitTeamUpdate = (
     sessionId: session.id,
     kind: session.kind,
     topic: session.topic,
+    experts: session.experts,
     rounds: session.rounds,
     responseMode: session.responseMode,
-    currentRound: session.currentRound,
+    currentRound: extra?.currentRound ?? session.currentRound,
     eventAt,
     elapsedMs: Math.max(0, eventAt - session.startedAt),
     ...extra,
@@ -218,11 +263,12 @@ export const emitTeamUpdate = (
     (event === 'round_snapshot' ||
       event === 'expert_brief' ||
       event === 'expert_done' ||
-      event === 'expert_tool')
+      event === 'expert_tool' ||
+      event === 'host_action')
   ) {
     session.auditTrail.push({
       event,
-      round: session.currentRound,
+      round: payload.currentRound,
       eventAt,
       elapsedMs: payload.elapsedMs,
       agentId: payload.agent?.id,
@@ -257,6 +303,7 @@ export const createTeamSession = (input: {
     interjectionCount: 0,
     pendingGuidance: [],
     auditTrail: [],
+    turnSequence: 0,
     expertStates: Object.fromEntries(
       input.experts.map((expert) => [
         expert.id,
@@ -300,7 +347,12 @@ export const getActiveRoundtableSession = (conversationId: string): TeamSession 
 export const addTeamMessage = (
   session: TeamSession,
   msg: Pick<TeamMessage, 'agentId' | 'agentName' | 'role' | 'round' | 'content'> &
-    Partial<Pick<TeamMessage, 'icon'>>,
+    Partial<
+      Pick<
+        TeamMessage,
+        'icon' | 'turnId' | 'replyToMessageId' | 'responseDepth' | 'trigger' | 'evidence'
+      >
+    >,
 ): TeamMessage => {
   const message: TeamMessage = {
     id: generateId('tmsg'),
@@ -310,10 +362,11 @@ export const addTeamMessage = (
   };
   session.messages.push(message);
   emitTeamUpdate(session, 'message', { message });
+  notifyTeamMessageListeners(session, message);
   return message;
 };
 
-/** 主持人（用户）会中插话：写入讨论板 + 计数，下一轮专家简报自动携带 */
+/** 主持人（用户）会中插话：写入讨论板 + 计数，由当前编排模式安排专家回应 */
 export const addModeratorInterjection = (session: TeamSession, content: string): TeamMessage => {
   session.interjectionCount++;
   // 发言总数硬上限（系统占位不计入）：超限时截断最早专家发言，保证插话可见
@@ -330,24 +383,31 @@ export const addModeratorInterjection = (session: TeamSession, content: string):
     role: 'moderator',
     round: session.currentRound,
     content: content.slice(0, 2000),
+    responseDepth: Math.max(0, session.currentRound - 1),
+    trigger: 'moderator_interjection',
   });
 };
 
 /**
  * 主持人（用户）会中引导：注入新的讨论方向/议题（区别于插话——引导开启新讨论线）。
- * 入板为 moderator 消息（专家可见），并入 pendingGuidance 队列驱动编排器追加引导轮。
+ * 入板为 moderator 消息（专家可见）。rounds 模式同时进入 pendingGuidance 队列；
+ * live 模式由消息订阅即时消费，不保留轮次队列状态。
  * @returns false = 会议已结束或发言上限已满，无法引导
  */
 export const addModeratorGuidance = (session: TeamSession, content: string): boolean => {
   if (session.status !== 'active') return false;
   if (session.messages.length >= MAX_TEAM_MESSAGES) return false;
-  session.pendingGuidance.push(content.slice(0, 500));
+  if (session.responseMode !== 'live') {
+    session.pendingGuidance.push(content.slice(0, 500));
+  }
   addTeamMessage(session, {
     agentId: 'user',
     agentName: '主持人（你）',
     role: 'moderator',
     round: session.currentRound,
     content: `【引导新议题】${content.slice(0, 2000)}`,
+    responseDepth: Math.max(0, session.currentRound - 1),
+    trigger: 'moderator_guidance',
   });
   return true;
 };
@@ -403,7 +463,8 @@ export const renderTranscriptDeltaFromMessages = (
   const fresh = relevant.slice(Math.max(0, cursor));
   if (fresh.length === 0) return { text: '', cursor: nextCursor };
   const lines = fresh.map(
-    (message) => `[第${message.round}轮·${message.agentName}]\n${message.content}\n`,
+    (message) =>
+      `[第${message.round}轮·${message.agentName}] [消息 ${message.id}${message.replyToMessageId ? ` · 回应 ${message.replyToMessageId}` : ''}]\n${message.content}\n`,
   );
   let text = lines.join('\n');
   if (text.length > maxChars) {
@@ -444,9 +505,21 @@ export const updateExpertState = (
   return state;
 };
 
+export const allocateTeamTurnId = (session: TeamSession, agentId: string): string => {
+  session.turnSequence++;
+  return `${session.id}:${session.turnSequence}:${agentId}`;
+};
+
 /** 某专家在本轮是否已经上过板（post_message 或自动兜底），防止重复发言 */
-export const hasExpertPosted = (session: TeamSession, agentId: string, round: number): boolean => {
-  return session.messages.some((m) => m.agentId === agentId && m.round === round);
+export const hasExpertPosted = (
+  session: TeamSession,
+  agentId: string,
+  round: number,
+  turnId?: string,
+): boolean => {
+  return session.messages.some((message) =>
+    turnId ? message.turnId === turnId : message.agentId === agentId && message.round === round,
+  );
 };
 
 export const toSessionSnapshot = (session: TeamSession): TeamSessionSnapshot => {
