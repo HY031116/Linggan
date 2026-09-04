@@ -1051,6 +1051,7 @@ async function sendMessage(presetText) {
           responseMode: data.responseMode || 'rounds',
           currentRound: 0,
           done: false,
+          acceptingInput: true,
           messages: [],
           auditLog: [],
           experts: Array.isArray(data.experts) ? data.experts : [],
@@ -1231,6 +1232,7 @@ async function sendMessage(presetText) {
     }
     if (data.event === 'session_end') {
       panel.done = true;
+      panel.acceptingInput = false;
       panel.cancelled = data.status === 'cancelled';
       panel.minutesPending = false;
       panel.messages.forEach((x) => {
@@ -1245,9 +1247,11 @@ async function sendMessage(presetText) {
       return;
     }
     if (data.event === 'minutes_start') {
+      panel.acceptingInput = false;
       panel.minutesPending = true;
       panel.lastActivityAt = Date.now();
       panel.activityText = '正在提炼会议纪要';
+      restoreRoundtableInput();
       scheduleRender();
       return;
     }
@@ -1476,7 +1480,7 @@ function handleChatKeydown(e) {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     // 圆桌进行中：Enter 按显式选中的主持发言模式发送。
-    if (state.isLoading && hasActiveTeamPanel()) {
+    if (state.isLoading && hasInteractiveTeamPanel()) {
       const text = $('chatInput').value.trim();
       if (text) {
         if (meetingInputMode === 'guide') sendGuidance(text);
@@ -1491,6 +1495,10 @@ function handleChatKeydown(e) {
 // 圆桌进行中判定：任一面板未收口（session_end 前 done=false）
 function hasActiveTeamPanel() {
   return teamPanels.some((p) => !p.done);
+}
+
+function hasInteractiveTeamPanel() {
+  return teamPanels.some((panel) => !panel.done && panel.acceptingInput !== false);
 }
 
 // 状态条/主持发送按钮的可见入口，与 Enter 等效。
@@ -1527,7 +1535,7 @@ async function sendGuidance(text) {
 
 // 圆桌全部收口后恢复输入框常态（占位符 + 插话模式样式）
 function restoreRoundtableInput() {
-  if (hasActiveTeamPanel()) return;
+  if (hasInteractiveTeamPanel()) return;
   const input = $('chatInput');
   if (input && input.dataset.originalPlaceholder) {
     input.placeholder = input.dataset.originalPlaceholder;

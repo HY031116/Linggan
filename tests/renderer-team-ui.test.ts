@@ -14,6 +14,10 @@ describe('实时会议右侧区', () => {
     expect(styles).toMatch(
       /@media \(max-width: 900px\)[\s\S]*?body:has\(\.workspace-meeting\.show\) \.chat-input-area:has\(\.interject-active\)[\s\S]*?position:\s*fixed;[\s\S]*?bottom:\s*0;/,
     );
+    expect(styles).toMatch(
+      /body:has\(\.workspace-meeting\.show\):has\(\.chat-input-area \.interject-active\)[\s\S]*?\.workspace-meeting\.show\s*\{[\s\S]*?bottom:\s*154px;/,
+    );
+    expect(styles).not.toContain('body:has(.workspace-meeting.show) .workspace-meeting.show {');
   });
 
   it('主持发言使用显式可键盘操作的插话/引导分段控制', () => {
@@ -54,6 +58,14 @@ describe('实时会议右侧区', () => {
     expect(ui).toContain('team-evidence-source--document');
     expect(ui).toContain('未声明依据');
     expect(ui).toContain('<details class="team-msg-evidence"');
+    expect(ui).toContain('doc.project_id === state.currentProjectId');
+  });
+
+  it('纪要阶段关闭主持输入资格，但会议面板继续展示', () => {
+    expect(chat).toContain('function hasInteractiveTeamPanel()');
+    expect(chat).toMatch(
+      /data\.event === 'minutes_start'[\s\S]*?panel\.acceptingInput = false;[\s\S]*?restoreRoundtableInput\(\);/,
+    );
   });
 
   it('完成态先显示四段结论，再显示默认收起的讨论记录', () => {

@@ -117,6 +117,8 @@ export interface TeamSession {
   auditTrail: TeamAuditEntry[];
   /** 仅运行期使用的专家 turn 自增序号，不进入持久化快照。 */
   turnSequence: number;
+  /** 讨论调度器仍可消费主持输入；纪要阶段开始前关闭。 */
+  acceptingInput: boolean;
 }
 
 /** 持久化到 messages.agent_meta 的可序列化快照 */
@@ -304,6 +306,7 @@ export const createTeamSession = (input: {
     pendingGuidance: [],
     auditTrail: [],
     turnSequence: 0,
+    acceptingInput: true,
     expertStates: Object.fromEntries(
       input.experts.map((expert) => [
         expert.id,
@@ -339,7 +342,7 @@ export const getActiveRoundtableSession = (conversationId: string): TeamSession 
   if (!sessions) return undefined;
   for (let i = sessions.length - 1; i >= 0; i--) {
     const s = sessions[i];
-    if (s.kind !== 'spawn' && s.status === 'active') return s;
+    if (s.kind !== 'spawn' && s.status === 'active' && s.acceptingInput) return s;
   }
   return undefined;
 };

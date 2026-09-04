@@ -137,7 +137,7 @@ live: 专家A正式发言落板 ──主持调度──→ 相关/反方专家B
 - **通道**：新 IPC `chat:interject`（chat.ts）——定位当前对话中最后一个进行中的圆桌（`getActiveRoundtableSession`，spawn 会话与已收口会话不匹配），插话经 `addModeratorInterjection` 写入讨论板：role `moderator`、agentId `user`、署名「主持人（你）」、计数 `session.interjectionCount++`
 - **专家如何看到**：讨论板快照包含 moderator 消息；`rounds` 模式在下一轮优先回应，`live` 模式在消息落板后立即调度最多两位专家直接回应，无需等当前批次结束。
 - **加时/预算**：`rounds` 模式在插话落于计划最后一轮时追加 1 轮；`live` 模式允许主持人输入使用剩余硬上限预算，但仍受单专家串行和 12 条总上限约束。
-- **前端**：`session_start`（roundtable）时输入区显示「插话 / 引导新议题」分段控制；Enter 按当前模式发送，停止会议仍在驾驶舱抬头区可见；`session_end` 且无其他进行中圆桌时恢复常态。插话卡 accent 左边框区分、纯文本正文
+- **输入生命周期**：`session_start`（roundtable）时输入区显示「插话 / 引导新议题」分段控制；Enter 按当前模式发送。讨论调度队列收口后立即关闭后端输入资格，`minutes_start` 同步收回前端主持控件，避免纪要阶段接受却无人回应；停止会议仍在驾驶舱抬头区可见。插话卡 accent 左边框区分、纯文本正文
 - **持久化边界**：插话只入讨论板（随 agent_meta 持久化、历史回放重建主持人卡），不写入对话消息流——避免污染 LLM 上下文与 user 消息计数；取消/失败路径下插话同样不持久化
 - **聊天流不中断**：插话不 abort 主循环，主 Agent 的 ReAct 循环继续等待 `run_roundtable` 返回；插话对主 Agent 透明（只体现在讨论板与最终纪要中）
 

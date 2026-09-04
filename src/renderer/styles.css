@@ -5657,7 +5657,8 @@ button.team-evidence-source:focus-visible {
     padding: var(--space-3);
     box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.24);
   }
-  body:has(.workspace-meeting.show) .workspace-meeting.show {
+  body:has(.workspace-meeting.show):has(.chat-input-area .interject-active)
+    .workspace-meeting.show {
     bottom: 154px;
   }
   #previewToggle {
@@ -5692,7 +5693,8 @@ button.team-evidence-source:focus-visible {
 }
 
 @media (max-width: 420px) {
-  body:has(.workspace-meeting.show) .workspace-meeting.show {
+  body:has(.workspace-meeting.show):has(.chat-input-area .interject-active)
+    .workspace-meeting.show {
     bottom: 154px;
   }
 

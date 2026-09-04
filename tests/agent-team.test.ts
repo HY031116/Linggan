@@ -908,6 +908,40 @@ describe('run_roundtable — 圆桌推演', () => {
     ).toBe(true);
   });
 
+  it('live 调度结束后在纪要阶段关闭主持输入资格', async () => {
+    mocks.mockChatStream.mockResolvedValue({
+      content: '首批观点',
+      finishReason: 'stop',
+    });
+    let foundInteractiveSessionDuringMinutes = true;
+    const ctx = makeMainContext();
+    mocks.mockChat.mockImplementation(async () => {
+      foundInteractiveSessionDuringMinutes = !!getActiveRoundtableSession(ctx.conversationId!);
+      return {
+        content: '{"consensus":[],"disagreements":[],"actionItems":[]}',
+        finishReason: 'stop',
+      };
+    });
+
+    const result = await executeToolCall(
+      {
+        id: 'c10_live_input_lifecycle',
+        name: 'run_roundtable',
+        arguments: {
+          experts: ['expert-alpha', 'expert-beta'],
+          topic: '输入生命周期',
+          rounds: 1,
+          mode: 'live',
+        },
+      },
+      ctx,
+    );
+
+    expect(result.success).toBe(true);
+    expect(foundInteractiveSessionDuringMinutes).toBe(false);
+    finalizeTeamSessions(ctx.conversationId!);
+  });
+
   it('live 模式发现回应复读后停止继续传播', async () => {
     const firstByExpert = new Map<string, string>();
     mocks.mockChatStream.mockImplementation(async (messages: Array<{ content: string }>) => {

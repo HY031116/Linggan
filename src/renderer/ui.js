@@ -1310,10 +1310,12 @@ function resolveTeamEvidenceDocument(source) {
       .replace(/[\s:：·《》「」\[\]()_—\-/\\]/g, '');
   const needle = normalize(source);
   if (!needle || needle.length < 2) return null;
-  return (state.documents || []).find((doc) => {
-    const title = normalize(doc.title);
-    return title === needle || title.includes(needle) || needle.includes(title);
-  });
+  return (state.documents || [])
+    .filter((doc) => doc.project_id === state.currentProjectId)
+    .find((doc) => {
+      const title = normalize(doc.title);
+      return title === needle || title.includes(needle) || needle.includes(title);
+    });
 }
 
 function focusTeamMessage(button, event) {

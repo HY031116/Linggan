@@ -1186,6 +1186,8 @@ export const registerRunRoundtableTool = (): void => {
             interjection: ROUNDTABLE_INTERJECTION_INSTRUCTION,
           },
           responseMode,
+        }).finally(() => {
+          session.acceptingInput = false;
         });
 
         const board = renderTranscriptSnapshot(session);
@@ -1338,6 +1340,8 @@ export const registerSimulatePlayersTool = (): void => {
             followup: PLAYTEST_FOLLOWUP_INSTRUCTION,
             interjection: PLAYTEST_INTERJECTION_INSTRUCTION,
           },
+        }).finally(() => {
+          session.acceptingInput = false;
         });
 
         const board = renderTranscriptSnapshot(session);
