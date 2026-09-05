@@ -52,6 +52,7 @@ import {
   createNewConvState,
   removeConversationState,
   removeProjectConversationStates,
+  setConversationPermissionMode,
 } from '../src/main/ipc/conversation-state.js';
 
 const SYSTEM_PROMPT = { role: 'system' as const, content: 'You are a helpful assistant.' };
@@ -78,6 +79,7 @@ describe('getOrCreateConvState', () => {
   it('新建对话状态 attachedDocIds 为空数组', () => {
     const state = getOrCreateConvState(uniqueConvId(), 'proj-1', SYSTEM_PROMPT);
     expect(state.attachedDocIds).toEqual([]);
+    expect(state.attachedFilePaths).toEqual([]);
   });
 
   it('新建对话状态 guideState = null, guideMode = none', () => {
@@ -113,6 +115,32 @@ describe('getOrCreateConvState', () => {
   it('projectId 正确传递到状态', () => {
     const state = getOrCreateConvState(uniqueConvId(), 'proj-42', SYSTEM_PROMPT);
     expect(state.projectId).toBe('proj-42');
+  });
+
+  it('拒绝把已有对话与另一个项目组合使用', () => {
+    const id = uniqueConvId();
+    getOrCreateConvState(id, 'proj-A', SYSTEM_PROMPT);
+    expect(() => getOrCreateConvState(id, 'proj-B', SYSTEM_PROMPT)).toThrowError(
+      expect.objectContaining({ code: 'PROJECT_MISMATCH' }),
+    );
+  });
+});
+
+describe('setConversationPermissionMode', () => {
+  it('Edit 切到 Ask 时先取消在途请求并清空可写文档附件', () => {
+    const state = getOrCreateConvState(uniqueConvId(), 'proj-1', SYSTEM_PROMPT);
+    const controller = new AbortController();
+    state.abortController = controller;
+    state.attachedDocIds = ['doc-1'];
+    state.attachedFilePaths = ['balance.xlsx'];
+
+    setConversationPermissionMode(state, 'ask');
+
+    expect(state.permissionMode).toBe('ask');
+    expect(controller.signal.aborted).toBe(true);
+    expect(state.abortController).toBeNull();
+    expect(state.attachedDocIds).toEqual([]);
+    expect(state.attachedFilePaths).toEqual(['balance.xlsx']);
   });
 });
 

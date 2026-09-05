@@ -554,18 +554,14 @@ export const closeDatabase = async (): Promise<void> => {
 };
 
 /**
- * 同步触发一次数据库持久化（不清除 debounce 定时器，不关闭连接）。
+ * Export an immutable in-memory database image for a backup job.
  *
- * 用途：备份服务在复制 db 文件前调用，确保最新内存数据已落盘。
- * 若 db 未初始化或正在保存，安全跳过。
+ * The returned Uint8Array is detached when transferred to the filesystem worker. Unlike reading
+ * linggan.db later, it cannot drift when a subsequent debounced save atomically replaces that file.
  */
-export const flushDatabaseSync = (): void => {
-  if (!db) return;
-  if (saveTimer) {
-    clearTimeout(saveTimer);
-    saveTimer = null;
-  }
-  saveDatabaseSync();
+export const exportDatabaseSnapshot = (): Uint8Array => {
+  if (!db) throw new Error('数据库未初始化，无法创建备份快照');
+  return db.export();
 };
 
 export const query = <T>(sql: string, params: unknown[] = []): T[] => {

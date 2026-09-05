@@ -146,7 +146,11 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
       }
       return {
         success: true,
-        data: { project: imported.project, documentCount: imported.documentCount },
+        data: {
+          project: imported.project,
+          documentCount: imported.documentCount,
+          projectFileCount: imported.projectFileCount,
+        },
       };
     } catch (error) {
       logger.error({ error }, '导入已有项目失败');

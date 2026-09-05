@@ -306,6 +306,10 @@ export const runAgentStream = async (
       if (result.newContent !== undefined) toolData.newContent = result.newContent;
       if (result.activatedSkillId) toolData.activatedSkillId = result.activatedSkillId;
       if (result.activatedSkillName) toolData.activatedSkillName = result.activatedSkillName;
+      if (result.filePath) toolData.filePath = result.filePath;
+      if (result.fileType) toolData.fileType = result.fileType;
+      if (result.fileChanged !== undefined) toolData.fileChanged = result.fileChanged;
+      if (result.sha256) toolData.sha256 = result.sha256;
       toolData.success = result.success;
       if (result.error) toolData.error = result.error;
       if (!result.documentId && WRITE_TOOL_NAMES.has(tcName)) {

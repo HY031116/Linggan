@@ -8,7 +8,7 @@ import { registerIpcHandlers } from './ipc/index.js';
 import { loadConfig, setDataPath } from '../config/index.js';
 import { registerBuiltinTools } from '../agents/builtin-tools.js';
 import { initSkillRegistry } from '../agents/skills/index.js';
-import { createBackup, startScheduledBackup, stopScheduledBackup } from './services/backup.js';
+import { createBackupAsync, startScheduledBackup, stopScheduledBackup } from './services/backup.js';
 import { startMemorySampling, stopMemorySampling } from '../utils/memory-sampler.js';
 import { initEmbeddingService, disposeEmbeddingWorker } from '../services/embedding.js';
 
@@ -136,12 +136,25 @@ app.whenReady().then(async () => {
     logger.error({ error }, '数据库初始化失败');
   }
 
-  // 启动备份 + 定时备份（在 initDatabase 之后，确保 flushDatabaseSync 可用）
+  // 启动备份 + 定时备份（在 initDatabase 之后，确保可序列化不可变数据库字节）
   try {
-    const startupBackup = createBackup('startup');
-    if (startupBackup) {
-      logger.info({ backupName: startupBackup.name }, '启动备份已创建');
-    }
+    void createBackupAsync('startup')
+      .then((startupBackup) => {
+        if (startupBackup) {
+          const context = {
+            backupName: startupBackup.name,
+            unavailableProjectCount: startupBackup.unavailableProjectCount,
+          };
+          if (startupBackup.partial) {
+            logger.warn(context, '启动备份仅部分完成，请检查不可用项目目录');
+          } else {
+            logger.info(context, '启动备份已创建');
+          }
+        }
+      })
+      .catch((error: unknown) => {
+        logger.error({ error }, '启动备份后台任务失败（不阻塞主流程）');
+      });
     startScheduledBackup();
   } catch (error) {
     logger.error({ error }, '启动备份失败（不阻塞主流程）');

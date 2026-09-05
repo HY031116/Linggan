@@ -103,6 +103,19 @@ describe('executeToolCall — ask 模式（只读）', () => {
     expect(result.success).toBe(true);
   });
 
+  it('ask 模式允许读取项目结构化文件', async () => {
+    expect((await executeToolCall(makeToolCall('list_project_files'), askCtx)).success).toBe(true);
+    expect((await executeToolCall(makeToolCall('read_project_file'), askCtx)).success).toBe(true);
+  });
+
+  it('ask 模式禁止改写 JSON、表格和 DOCX', async () => {
+    for (const name of ['edit_json_file', 'edit_spreadsheet', 'edit_docx_file']) {
+      const result = await executeToolCall(makeToolCall(name), askCtx);
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('权限不足');
+    }
+  });
+
   it('ask 模式禁止执行写工具（create_document）', async () => {
     const result = await executeToolCall(makeToolCall('create_document'), askCtx);
     expect(result.success).toBe(false);
@@ -183,6 +196,27 @@ describe('executeToolCall — edit 模式（可写）', () => {
   it('edit 模式允许执行写工具（breakdown_game）', async () => {
     const result = await executeToolCall(makeToolCall('breakdown_game'), editCtx);
     expect(result.success).toBe(true);
+  });
+
+  it('edit 模式允许改写 JSON、表格和 DOCX', async () => {
+    for (const name of ['edit_json_file', 'edit_spreadsheet', 'edit_docx_file']) {
+      expect((await executeToolCall(makeToolCall(name), editCtx)).success).toBe(true);
+    }
+  });
+
+  it('工具执行前重新读取权限，Edit 请求切到 Ask 后不再执行写工具', async () => {
+    let currentMode: 'ask' | 'edit' = 'edit';
+    const context: AgentContext = {
+      projectId: 'proj_test',
+      permissionMode: 'edit',
+      getPermissionMode: () => currentMode,
+    };
+    currentMode = 'ask';
+
+    const result = await executeToolCall(makeToolCall('edit_json_file'), context);
+
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('Ask');
   });
 });
 
@@ -271,6 +305,9 @@ describe('READ_ONLY_TOOLS / WRITE_TOOLS 常量不变式', () => {
     expect(writeOnly).toContain('update_document');
     expect(writeOnly).toContain('update_project');
     expect(writeOnly).toContain('breakdown_game');
+    expect(writeOnly).toContain('edit_json_file');
+    expect(writeOnly).toContain('edit_spreadsheet');
+    expect(writeOnly).toContain('edit_docx_file');
   });
 
   it('READ_ONLY_TOOLS 不包含任何写工具', () => {
@@ -279,6 +316,9 @@ describe('READ_ONLY_TOOLS / WRITE_TOOLS 常量不变式', () => {
     expect(READ_ONLY_TOOLS).not.toContain('update_document');
     expect(READ_ONLY_TOOLS).not.toContain('update_project');
     expect(READ_ONLY_TOOLS).not.toContain('breakdown_game');
+    expect(READ_ONLY_TOOLS).not.toContain('edit_json_file');
+    expect(READ_ONLY_TOOLS).not.toContain('edit_spreadsheet');
+    expect(READ_ONLY_TOOLS).not.toContain('edit_docx_file');
   });
 
   it('READ_ONLY_TOOLS 包含 use_skill（自主激活归只读）', () => {
@@ -295,5 +335,10 @@ describe('READ_ONLY_TOOLS / WRITE_TOOLS 常量不变式', () => {
 
   it('READ_ONLY_TOOLS 包含 check_terminology（术语一致性校验归只读）', () => {
     expect(READ_ONLY_TOOLS).toContain('check_terminology');
+  });
+
+  it('READ_ONLY_TOOLS 包含项目文件列表和结构化读取工具', () => {
+    expect(READ_ONLY_TOOLS).toContain('list_project_files');
+    expect(READ_ONLY_TOOLS).toContain('read_project_file');
   });
 });

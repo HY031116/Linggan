@@ -1,17 +1,17 @@
 // 选区编辑常量
-const CONTEXT_LEN = 50;              // 选区上下文锚点长度（字符）
-const MAX_PANEL_WIDTH = 520;         // 编辑面板最大宽度（px）
-const PANEL_HEIGHT_RATIO = 0.7;      // 面板高度占视口比例
-const BUBBLE_HEIGHT = 34;            // 浮层气泡高度（px）
-const BUBBLE_DEBOUNCE_MS = 300;      // 选区稳定后气泡显示延迟（ms）
-const HIGHLIGHT_DURATION_MS = 600;   // 替换文本高亮持续时间（ms）
-const ANIMATION_FAST_MS = 100;       // 快速动画时长（ms）
-const ANIMATION_NORMAL_MS = 150;     // 标准动画时长（ms）
-const TEXTAREA_MAX_HEIGHT = 120;     // textarea 最大高度（px）
-const APPLY_DELAY_MS = 200;          // 接受替换后延迟（ms）
-const UNDO_TOAST_DURATION = 3000;    // 撤销提示显示时长（ms）
-const TOAST_FADE_MS = 200;           // toast 消失动画时长（ms）
-const SPACE_THRESHOLD = 20;         // 空间判定阈值（px）
+const CONTEXT_LEN = 50; // 选区上下文锚点长度（字符）
+const MAX_PANEL_WIDTH = 520; // 编辑面板最大宽度（px）
+const PANEL_HEIGHT_RATIO = 0.7; // 面板高度占视口比例
+const BUBBLE_HEIGHT = 34; // 浮层气泡高度（px）
+const BUBBLE_DEBOUNCE_MS = 300; // 选区稳定后气泡显示延迟（ms）
+const HIGHLIGHT_DURATION_MS = 600; // 替换文本高亮持续时间（ms）
+const ANIMATION_FAST_MS = 100; // 快速动画时长（ms）
+const ANIMATION_NORMAL_MS = 150; // 标准动画时长（ms）
+const TEXTAREA_MAX_HEIGHT = 120; // textarea 最大高度（px）
+const APPLY_DELAY_MS = 200; // 接受替换后延迟（ms）
+const UNDO_TOAST_DURATION = 3000; // 撤销提示显示时长（ms）
+const TOAST_FADE_MS = 200; // toast 消失动画时长（ms）
+const SPACE_THRESHOLD = 20; // 空间判定阈值（px）
 
 function getSelectionContext(contentEl, range) {
   const selectedText = range.toString();
@@ -38,9 +38,10 @@ function captureSelectionFromDOM() {
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount) return null;
   const range = sel.getRangeAt(0);
-  const contentEl = range.commonAncestorContainer.nodeType === 3
-    ? range.commonAncestorContainer.parentElement?.closest('.doc-preview-content')
-    : range.commonAncestorContainer.closest?.('.doc-preview-content');
+  const contentEl =
+    range.commonAncestorContainer.nodeType === 3
+      ? range.commonAncestorContainer.parentElement?.closest('.doc-preview-content')
+      : range.commonAncestorContainer.closest?.('.doc-preview-content');
   if (!contentEl || !contentEl.contains(range.commonAncestorContainer)) return null;
   const text = sel.toString().trim();
   if (text.length < 2) return null;
@@ -50,7 +51,7 @@ function captureSelectionFromDOM() {
 function positionPanelNearSelection(panel, range) {
   const rect = range.getBoundingClientRect();
   const panelWidth = Math.min(MAX_PANEL_WIDTH, window.innerWidth - 48);
-  const panelHeight = panel.offsetHeight || (window.innerHeight * PANEL_HEIGHT_RATIO);
+  const panelHeight = panel.offsetHeight || window.innerHeight * PANEL_HEIGHT_RATIO;
 
   let left = rect.left;
   let top;
@@ -114,15 +115,65 @@ function positionBubbleNearSelection(bubble, range) {
 }
 
 let selectionBubbleTimeout = null;
+let selectionEditRequestToken = 0;
+let selectionEditInvocation = null;
+let selectionEditCancellationBarrier = Promise.resolve();
+
+function setSelectionEditContext() {
+  state.selectionEdit.projectId = state.currentProjectId;
+  state.selectionEdit.conversationId = state.currentConversationId;
+  state.selectionEdit.docId = state.currentDocumentId;
+  state.selectionEdit.requestToken = ++selectionEditRequestToken;
+}
+
+function captureSelectionEditRequestContext() {
+  const se = state.selectionEdit;
+  return {
+    projectId: se.projectId,
+    conversationId: se.conversationId,
+    docId: se.docId,
+    requestToken: se.requestToken,
+  };
+}
+
+function isSelectionEditTargetCurrent(context) {
+  return !!(
+    context &&
+    context.projectId === state.currentProjectId &&
+    context.conversationId === state.currentConversationId &&
+    context.docId === state.currentDocumentId &&
+    isChatContextReady() &&
+    state.permissionMode === 'edit'
+  );
+}
+
+function isCurrentSelectionEditRequest(context) {
+  const se = state.selectionEdit;
+  return !!(
+    isSelectionEditTargetCurrent(context) &&
+    se.active &&
+    se.projectId === context.projectId &&
+    se.conversationId === context.conversationId &&
+    se.docId === context.docId &&
+    se.requestToken === context.requestToken &&
+    context.requestToken === selectionEditRequestToken
+  );
+}
+
+function captureCurrentSelectionEditRequest() {
+  const context = captureSelectionEditRequestContext();
+  return isCurrentSelectionEditRequest(context) ? context : null;
+}
 
 function setupSelectionEdit() {
   window.api.chat.onEditSelectionToken((data) => {
-    if (!data || !state.selectionEdit.streaming) return;
+    if (!data || !state.selectionEdit.streaming || !captureCurrentSelectionEditRequest()) return;
     state.selectionEdit.streamingText += data.token || '';
     updateSelectionEditPanel();
   });
 
   window.api.chat.onEditSelectionDone((data) => {
+    if (!data || !captureCurrentSelectionEditRequest()) return;
     state.selectionEdit.streaming = false;
     state.selectionEdit.done = true;
     state.selectionEdit.streamingText = data.newText || state.selectionEdit.streamingText;
@@ -130,6 +181,7 @@ function setupSelectionEdit() {
   });
 
   window.api.chat.onEditSelectionError((data) => {
+    if (!data || !captureCurrentSelectionEditRequest()) return;
     const err = data.error || '未知错误';
     state.selectionEdit.streaming = false;
     if (err === '已取消') {
@@ -150,11 +202,17 @@ function setupSelectionEdit() {
     }
 
     const contentEl = e.target.closest('.doc-preview-content');
-    if (!contentEl) { hideSelectionBubble(); return; }
+    if (!contentEl) {
+      hideSelectionBubble();
+      return;
+    }
 
     selectionBubbleTimeout = setTimeout(() => {
       const ctx = captureSelectionFromDOM();
-      if (!ctx) { hideSelectionBubble(); return; }
+      if (!ctx) {
+        hideSelectionBubble();
+        return;
+      }
       showSelectionBubble(ctx.contentEl, ctx.range, ctx.selectedText, ctx.prefix, ctx.suffix);
     }, BUBBLE_DEBOUNCE_MS);
   });
@@ -174,16 +232,20 @@ function setupSelectionEdit() {
     }
   });
 
-  window.addEventListener('scroll', (e) => {
-    const panel = $('selectionEditPanel');
-    if (panel && panel.contains(e.target)) return;
-    if (state.selectionEdit.streaming) return;
-    if (state.selectionEdit.active) {
-      closeSelectionEdit();
-    } else {
-      hideSelectionBubble();
-    }
-  }, true);
+  window.addEventListener(
+    'scroll',
+    (e) => {
+      const panel = $('selectionEditPanel');
+      if (panel && panel.contains(e.target)) return;
+      if (state.selectionEdit.streaming) return;
+      if (state.selectionEdit.active) {
+        closeSelectionEdit();
+      } else {
+        hideSelectionBubble();
+      }
+    },
+    true,
+  );
 
   window.addEventListener('resize', () => {
     if (state.selectionEdit.active || $('selectionEditBubble')) {
@@ -193,9 +255,9 @@ function setupSelectionEdit() {
   });
 }
 
-
 function showSelectionBubble(contentEl, range, text, prefix, suffix) {
   hideSelectionBubble();
+  setSelectionEditContext();
   state.selectionEdit.selectedText = text;
   state.selectionEdit.prefix = prefix || '';
   state.selectionEdit.suffix = suffix || '';
@@ -214,7 +276,6 @@ function showSelectionBubble(contentEl, range, text, prefix, suffix) {
   lucide.createIcons();
   positionBubbleNearSelection(bubble, range);
 }
-
 
 function wrapSelectionWithMark(range) {
   const mark = document.createElement('mark');
@@ -271,7 +332,6 @@ function highlightReplacedText(newText) {
   }
 }
 
-
 function hideSelectionBubble() {
   const bubble = $('selectionEditBubble');
   if (bubble) {
@@ -284,15 +344,21 @@ function hideSelectionBubble() {
   }
 }
 
-
 function startSelectionEdit() {
   hideSelectionBubble();
-  if (!state.currentDocumentId || !state.selectionEdit.selectedText) return;
+  if (
+    !state.currentDocumentId ||
+    !state.selectionEdit.selectedText ||
+    !isSelectionEditTargetCurrent(captureSelectionEditRequestContext())
+  ) {
+    invalidateSelectionEditContext();
+    return;
+  }
   if (state.selectionEdit._range) {
     state.selectionEdit._markEl = wrapSelectionWithMark(state.selectionEdit._range);
   }
   state.selectionEdit.active = true;
-  state.selectionEdit.docId = state.currentDocumentId;
+  setSelectionEditContext();
   state.selectionEdit.instruction = '';
   state.selectionEdit.streamingText = '';
   state.selectionEdit.streaming = false;
@@ -300,12 +366,15 @@ function startSelectionEdit() {
   renderSelectionEditPanel();
 }
 
-
 function triggerSelectionEditFromShortcut() {
   const ctx = captureSelectionFromDOM();
-  if (!ctx) { toast('请先在文档区域选中文本', 'info'); return; }
+  if (!ctx) {
+    toast('请先在文档区域选中文本', 'info');
+    return;
+  }
   showPreviewPanel();
   hideSelectionBubble();
+  setSelectionEditContext();
   state.selectionEdit.selectedText = ctx.selectedText;
   state.selectionEdit.prefix = ctx.prefix;
   state.selectionEdit.suffix = ctx.suffix;
@@ -313,14 +382,12 @@ function triggerSelectionEditFromShortcut() {
   state.selectionEdit._contentEl = ctx.contentEl;
   state.selectionEdit._markEl = wrapSelectionWithMark(ctx.range);
   state.selectionEdit.active = true;
-  state.selectionEdit.docId = state.currentDocumentId;
   state.selectionEdit.instruction = '';
   state.selectionEdit.streamingText = '';
   state.selectionEdit.streaming = false;
   state.selectionEdit.done = false;
   renderSelectionEditPanel();
 }
-
 
 function renderSelectionEditPanel() {
   const existing = $('selectionEditPanel');
@@ -329,7 +396,7 @@ function renderSelectionEditPanel() {
 
   const se = state.selectionEdit;
   const selectedWordCount = countWords(se.selectedText);
-  const isAskMode = state.permissionMode === 'ask';
+  const isAskMode = !isChatContextReady() || state.permissionMode !== 'edit';
   let panelHTML = '';
 
   if (!se.streaming && !se.done) {
@@ -360,27 +427,33 @@ function renderSelectionEditPanel() {
   } else {
     const closeBtn = `<button class="selection-edit-panel-close" onclick="closeSelectionEdit()" aria-label="关闭" tabindex="-1"><i aria-hidden="true" data-lucide="x" class="icon-14"></i></button>`;
 
-    const thinkingHTML = se.streaming && !se.streamingText ? `
+    const thinkingHTML =
+      se.streaming && !se.streamingText
+        ? `
       <div class="selection-edit-thinking">
         <span class="thinking-dot"></span>
         <span class="thinking-dot"></span>
         <span class="thinking-dot"></span>
         <span class="selection-edit-thinking-text">AI 正在思考...</span>
       </div>
-    ` : '';
+    `
+        : '';
 
-    const streamingActions = se.streaming ? `
+    const streamingActions = se.streaming
+      ? `
       <div class="selection-edit-actions">
         <button class="selection-edit-btn-cancel-stream" onclick="cancelSelectionEditStream()" aria-label="取消生成">
           <i aria-hidden="true" data-lucide="square" class="icon-14"></i>
           取消生成
         </button>
       </div>
-    ` : '';
+    `
+      : '';
 
     const acceptBtnText = isAskMode ? '插入到文档' : '替换';
     const acceptBtnShortcut = isAskMode ? '' : ' (Enter)';
-    const doneActions = se.done ? `
+    const doneActions = se.done
+      ? `
       <div class="selection-edit-actions">
         <button class="selection-edit-btn-cancel" onclick="rejectSelectionEdit()" aria-label="放弃修改">放弃</button>
         <button class="selection-edit-btn-accept" id="selectionEditAcceptBtn" onclick="acceptSelectionEdit()" aria-label="替换选中内容">
@@ -388,7 +461,8 @@ function renderSelectionEditPanel() {
           ${acceptBtnText}${acceptBtnShortcut}
         </button>
       </div>
-    ` : '';
+    `
+      : '';
 
     panelHTML = `
       <div class="selection-edit-panel" id="selectionEditPanel">
@@ -435,22 +509,26 @@ function renderSelectionEditPanel() {
     if (btn) {
       btn.focus();
       btn.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !isAskMode) { e.preventDefault(); acceptSelectionEdit(); }
-        if (e.key === 'Escape') { e.preventDefault(); closeSelectionEdit(); }
+        if (e.key === 'Enter' && !isAskMode) {
+          e.preventDefault();
+          acceptSelectionEdit();
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeSelectionEdit();
+        }
       });
     }
   }
 }
-
 
 function autoResizeTextarea(textarea) {
   textarea.style.height = 'auto';
   textarea.style.height = Math.min(textarea.scrollHeight, TEXTAREA_MAX_HEIGHT) + 'px';
 }
 
-
 function handleSelectionEditKeydown(e) {
-  const isAskMode = state.permissionMode === 'ask';
+  const isAskMode = !isChatContextReady() || state.permissionMode !== 'edit';
   if (e.key === 'Enter' && !e.shiftKey) {
     if (!isAskMode) {
       e.preventDefault();
@@ -462,7 +540,6 @@ function handleSelectionEditKeydown(e) {
     closeSelectionEdit();
   }
 }
-
 
 function updateSelectionEditPanel() {
   if (!state.selectionEdit.active) return;
@@ -483,8 +560,12 @@ function updateSelectionEditPanel() {
   renderSelectionEditPanel();
 }
 
-
-function submitSelectionEdit() {
+async function submitSelectionEdit() {
+  const contextBeforeBarrier = captureSelectionEditRequestContext();
+  if (!isSelectionEditTargetCurrent(contextBeforeBarrier)) {
+    toast('当前对话不是可编辑状态', 'info');
+    return;
+  }
   const input = $('selectionEditInput');
   if (!input) return;
   const instruction = input.value.trim();
@@ -493,24 +574,51 @@ function submitSelectionEdit() {
     input.focus();
     return;
   }
+  await selectionEditCancellationBarrier;
+  if (!isSelectionEditTargetCurrent(contextBeforeBarrier) || !state.selectionEdit.active) return;
+  const requestContext = {
+    ...contextBeforeBarrier,
+    requestToken: contextBeforeBarrier.requestToken,
+  };
+  state.selectionEdit.requestToken = requestContext.requestToken;
   state.selectionEdit.instruction = instruction;
   state.selectionEdit.streaming = true;
   state.selectionEdit.streamingText = '';
   state.selectionEdit.done = false;
   renderSelectionEditPanel();
-  window.api.chat.editSelection(
-    state.selectionEdit.docId,
-    state.selectionEdit.selectedText,
-    state.selectionEdit.prefix,
-    state.selectionEdit.suffix,
-    instruction,
+  const invocation = Promise.resolve(
+    window.api.chat.editSelection(
+      requestContext.docId,
+      state.selectionEdit.selectedText,
+      state.selectionEdit.prefix,
+      state.selectionEdit.suffix,
+      instruction,
+    ),
   );
+  selectionEditInvocation = { requestToken: requestContext.requestToken, promise: invocation };
+  try {
+    await invocation;
+  } catch (e) {
+    if (!isCurrentSelectionEditRequest(requestContext)) return;
+    state.selectionEdit.streaming = false;
+    updateSelectionEditPanel();
+    toast('选区编辑失败：' + (e?.message || '请重试'), 'error');
+  } finally {
+    if (selectionEditInvocation?.requestToken === requestContext.requestToken) {
+      selectionEditInvocation = null;
+    }
+  }
 }
-
 
 async function acceptSelectionEdit() {
   const se = state.selectionEdit;
-  if (!se.done || !se.streamingText) return;
+  const requestContext = captureCurrentSelectionEditRequest();
+  if (!requestContext || !se.done || !se.streamingText) return;
+  const docId = se.docId;
+  const oldText = se.selectedText;
+  const prefix = se.prefix;
+  const suffix = se.suffix;
+  const replacedText = se.streamingText;
 
   const acceptBtn = $('selectionEditAcceptBtn');
   if (acceptBtn) acceptBtn.disabled = true;
@@ -520,28 +628,38 @@ async function acceptSelectionEdit() {
     panel.classList.add('closing');
   }
 
-  const result = await window.api.chat.applySelectionEdit(
-    se.docId,
-    se.selectedText,
-    se.prefix,
-    se.suffix,
-    se.streamingText,
-  );
-
-  setTimeout(async () => {
+  try {
+    const result = await window.api.chat.applySelectionEdit(
+      docId,
+      oldText,
+      prefix,
+      suffix,
+      replacedText,
+    );
+    if (!isCurrentSelectionEditRequest(requestContext)) return;
+    await new Promise((resolve) => setTimeout(resolve, APPLY_DELAY_MS));
+    if (!isCurrentSelectionEditRequest(requestContext)) return;
     if (result.success) {
-      // 在 closeSelectionEdit 置空字段前捕获所需值
-      const docId = se.docId;
-      const replacedText = se.streamingText;
       showUndoToast(docId, result.data?.versionId);
       closeSelectionEdit();
+      const refreshGuardToken = selectionEditRequestToken;
       try {
         const refreshed = await window.api.document.get(docId);
+        if (
+          refreshGuardToken !== selectionEditRequestToken ||
+          !isSelectionEditTargetCurrent(requestContext)
+        )
+          return;
         if (refreshed.success && refreshed.data) {
-          const idx = state.documents.findIndex(d => d.id === docId);
+          const idx = state.documents.findIndex((d) => d.id === docId);
           if (idx >= 0) state.documents[idx] = refreshed.data;
         }
       } catch (e) {
+        if (
+          refreshGuardToken !== selectionEditRequestToken ||
+          !isSelectionEditTargetCurrent(requestContext)
+        )
+          return;
         reportError(e, '刷新替换后文档失败');
       }
       renderDocPreview();
@@ -552,9 +670,13 @@ async function acceptSelectionEdit() {
       if (panel) panel.classList.remove('closing');
       if (acceptBtn) acceptBtn.disabled = false;
     }
-  }, APPLY_DELAY_MS);
+  } catch (e) {
+    if (!isCurrentSelectionEditRequest(requestContext)) return;
+    toast('替换失败：' + (e?.message || '请重试'), 'error');
+    if (panel) panel.classList.remove('closing');
+    if (acceptBtn) acceptBtn.disabled = false;
+  }
 }
-
 
 function showUndoToast(docId, versionId) {
   const container = $('toastContainer');
@@ -585,7 +707,6 @@ function showUndoToast(docId, versionId) {
   }, UNDO_TOAST_DURATION);
 }
 
-
 async function undoSelectionEdit(docId, versionId, toastEl) {
   try {
     const rollback = await window.api.document.versionRollback(versionId);
@@ -594,7 +715,7 @@ async function undoSelectionEdit(docId, versionId, toastEl) {
       if (state.currentDocumentId === docId) {
         const refreshed = await window.api.document.get(docId);
         if (refreshed.success && refreshed.data) {
-          const idx = state.documents.findIndex(d => d.id === docId);
+          const idx = state.documents.findIndex((d) => d.id === docId);
           if (idx >= 0) state.documents[idx] = refreshed.data;
           renderDocPreview();
         }
@@ -614,22 +735,30 @@ async function undoSelectionEdit(docId, versionId, toastEl) {
   }
 }
 
-
 function rejectSelectionEdit() {
   closeSelectionEdit();
 }
 
-
 function cancelSelectionEditStream() {
-  window.api.chat.cancelEditSelection();
   closeSelectionEdit();
   toast('已取消生成', 'info');
 }
 
-
 function closeSelectionEdit() {
-  if (state.selectionEdit.streaming) {
-    window.api.chat.cancelEditSelection();
+  const wasStreaming = state.selectionEdit.streaming;
+  const invocation = selectionEditInvocation?.promise;
+  selectionEditRequestToken += 1;
+  selectionEditInvocation = null;
+  if (wasStreaming) {
+    let cancellation;
+    try {
+      cancellation = Promise.resolve(window.api.chat.cancelEditSelection());
+    } catch (_) {
+      cancellation = Promise.resolve();
+    }
+    selectionEditCancellationBarrier = Promise.allSettled(
+      invocation ? [cancellation, invocation] : [cancellation],
+    ).then(() => undefined);
   }
   unwrapSelectionMark();
   const panel = $('selectionEditPanel');
@@ -639,7 +768,10 @@ function closeSelectionEdit() {
   }
   hideSelectionBubble();
   state.selectionEdit.active = false;
+  state.selectionEdit.projectId = null;
+  state.selectionEdit.conversationId = null;
   state.selectionEdit.docId = null;
+  state.selectionEdit.requestToken = null;
   state.selectionEdit.selectedText = '';
   state.selectionEdit.prefix = '';
   state.selectionEdit.suffix = '';
@@ -650,4 +782,9 @@ function closeSelectionEdit() {
   state.selectionEdit._range = null;
   state.selectionEdit._contentEl = null;
   state.selectionEdit._markEl = null;
+}
+
+function invalidateSelectionEditContext() {
+  closeSelectionEdit();
+  hideSelectionBubble();
 }

@@ -16,6 +16,15 @@ import { clearTeamSessions } from '../../agents/team/session.js';
 type GuideMode = 'none' | 'guide';
 export type PermissionMode = 'ask' | 'edit';
 
+export class ConversationProjectMismatchError extends Error {
+  readonly code = 'PROJECT_MISMATCH';
+
+  constructor() {
+    super('对话不属于当前项目');
+    this.name = 'ConversationProjectMismatchError';
+  }
+}
+
 export interface ConversationState {
   messages: LLMMessage[];
   guideState: GuideState | null;
@@ -25,6 +34,7 @@ export interface ConversationState {
   projectId: string | null;
   permissionMode: PermissionMode;
   attachedDocIds: string[];
+  attachedFilePaths: string[];
   abortController: AbortController | null;
   lastCreatedDocId: string | null;
   lastUpdatedDocIds: string[];
@@ -32,7 +42,29 @@ export interface ConversationState {
   activeSkillIds: string[];
 }
 
+export const setConversationPermissionMode = (
+  state: ConversationState,
+  mode: PermissionMode,
+): void => {
+  state.permissionMode = mode;
+  if (mode !== 'ask') return;
+  state.attachedDocIds = [];
+  if (state.abortController) {
+    state.abortController.abort();
+    state.abortController = null;
+  }
+};
+
 const conversations: Map<string, ConversationState> = new Map();
+
+const assertConversationProject = (
+  conversationProjectId: string | null,
+  requestedProjectId: string | null,
+): void => {
+  if (conversationProjectId !== requestedProjectId) {
+    throw new ConversationProjectMismatchError();
+  }
+};
 
 // 注册 skill 挂接变更回调，同步更新内存状态
 registerConvStateUpdater((conversationId, skillIds) => {
@@ -81,7 +113,9 @@ export const getOrCreateConvState = (
   systemPrompt: LLMMessage,
 ): ConversationState => {
   if (conversationId && conversations.has(conversationId)) {
-    return conversations.get(conversationId)!;
+    const cached = conversations.get(conversationId)!;
+    assertConversationProject(cached.projectId, projectId);
+    return cached;
   }
 
   let convData;
@@ -90,9 +124,11 @@ export const getOrCreateConvState = (
   } else {
     convData = getOrCreateConversation(projectId);
   }
+  assertConversationProject(convData.conversation.project_id || null, projectId);
 
   const existing = conversations.get(convData.conversation.id);
   if (existing) {
+    assertConversationProject(existing.projectId, projectId);
     return existing;
   }
 
@@ -109,6 +145,7 @@ export const getOrCreateConvState = (
     projectId: convData.conversation.project_id || null,
     permissionMode: 'edit',
     attachedDocIds: [],
+    attachedFilePaths: [],
     abortController: null,
     lastCreatedDocId: null,
     lastUpdatedDocIds: [],
@@ -132,6 +169,7 @@ export const createNewConvState = (
     projectId,
     permissionMode: 'edit',
     attachedDocIds: [],
+    attachedFilePaths: [],
     abortController: null,
     lastCreatedDocId: null,
     lastUpdatedDocIds: [],

@@ -20,6 +20,7 @@ import {
   parseMultiDocCoverage,
 } from '../../services/design-coverage.js';
 import { getProjectById } from '../services/project.js';
+import { exportProjectToDirectoryAsync, type ExportResult } from '../services/backup.js';
 import { getConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
 import { toErrorMessage } from '../../utils/error.js';
@@ -202,10 +203,6 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       if (!project) {
         return { success: false, error: '项目不存在', code: 'NOT_FOUND' };
       }
-      const docs = getProjectDocuments(projectId);
-      if (docs.length === 0) {
-        return { success: false, error: '该项目下没有可导出的文档' };
-      }
 
       const win = BrowserWindow.fromWebContents(_event.sender);
       const defaultDir = getExportDefaultDir();
@@ -222,50 +219,36 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       }
 
       const baseDir = filePaths[0];
-      const projectDirName = safeFileName(project.name || 'project');
-      const projectDir = path.join(baseDir, projectDirName);
-      // 直接使用 recursive mkdir（对已存在目录幂等），避免 existsSync 竞态。
-      // Windows 上目录被其他程序占用（资源管理器/编辑器/杀软）时会抛 EPERM，
-      // 需单独处理并给出可操作的提示。
+      let exportResult: ExportResult;
       try {
-        fs.mkdirSync(projectDir, { recursive: true });
+        exportResult = await exportProjectToDirectoryAsync(projectId, project.name, baseDir);
       } catch (error) {
         const code = (error as NodeJS.ErrnoException)?.code;
         if (code === 'EPERM' || code === 'EACCES') {
           return {
             success: false,
-            error: `无法创建目录 "${projectDir}"，该位置可能被其他程序占用（如资源管理器、编辑器或杀毒软件正在扫描）。请关闭相关程序后重试，或选择其他导出位置。`,
+            error: `无法在 "${baseDir}" 创建导出目录，该位置可能被其他程序占用（如资源管理器、编辑器或杀毒软件正在扫描）。请关闭相关程序后重试，或选择其他导出位置。`,
             code: 'DIR_LOCKED',
           };
         }
         throw error;
       }
-
-      const usedNames = new Set<string>();
-      let exported = 0;
-      for (const doc of docs) {
-        const content = readDocumentContent(doc.id);
-        if (content === null) continue;
-        const baseName = safeFileName(doc.title);
-        let fileName = `${baseName}.md`;
-        let suffix = 2;
-        while (usedNames.has(fileName) || fs.existsSync(path.join(projectDir, fileName))) {
-          fileName = `${baseName} (${suffix}).md`;
-          suffix += 1;
-        }
-        usedNames.add(fileName);
-        fs.writeFileSync(path.join(projectDir, fileName), content, 'utf-8');
-        exported += 1;
-      }
-
-      if (exported === 0) {
-        return { success: false, error: '没有可导出的文档内容' };
-      }
-      logger.info({ projectId, projectDir, exported }, '项目文档已导出');
-      return { success: true, data: { dir: projectDir, count: exported } };
+      logger.info(
+        { projectId, projectDir: exportResult.exportPath, exported: exportResult.fileCount },
+        '完整项目目录已导出',
+      );
+      return {
+        success: true,
+        data: { dir: exportResult.exportPath, count: exportResult.fileCount },
+      };
     } catch (error) {
       logger.error({ error, projectId }, '导出项目文档失败');
-      return { success: false, error: toErrorMessage(error) };
+      const code = (error as NodeJS.ErrnoException)?.code;
+      return {
+        success: false,
+        error: toErrorMessage(error),
+        ...(code ? { code } : {}),
+      };
     }
   });
 

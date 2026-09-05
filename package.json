@@ -35,15 +35,26 @@
   "dependencies": {
     "@larksuiteoapi/node-sdk": "^1.10.2",
     "@xenova/transformers": "^2.17.2",
+    "@xmldom/xmldom": "^0.9.12",
+    "csv-parse": "^6.1.0",
+    "csv-stringify": "^6.6.0",
+    "docx": "^9.7.1",
+    "exceljs": "^4.4.0",
     "js-yaml": "^4.1.0",
+    "jsonc-parser": "^3.3.1",
+    "jszip": "^3.10.1",
     "pino": "^9.2.0",
     "pino-pretty": "^11.2.1",
+    "saxes": "^5.0.1",
     "sql.js": "^1.10.3",
+    "unzipper": "^0.12.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "^3.23.8"
   },
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^20.14.9",
+    "@types/unzipper": "^0.10.11",
     "@typescript-eslint/eslint-plugin": "^7.15.0",
     "@typescript-eslint/parser": "^7.15.0",
     "electron": "^43.0.0",
@@ -90,7 +101,10 @@
       "shortcutName": "灵感 Linggan",
       "deleteAppDataOnUninstall": false,
       "displayLanguageSelector": false,
-      "installerLanguages": ["zh_CN", "en_US"],
+      "installerLanguages": [
+        "zh_CN",
+        "en_US"
+      ],
       "language": "2052"
     },
     "mac": {

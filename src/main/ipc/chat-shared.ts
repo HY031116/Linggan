@@ -1,4 +1,3 @@
-import type { WebContents } from 'electron';
 import { LLMMessage, estimateMessagesTokens } from '../../services/llm.js';
 import { addMessage as persistMessage, deleteLastMessage } from '../services/conversation.js';
 import type { ConversationState } from './conversation-state.js';
@@ -9,11 +8,37 @@ import type { ConversationState } from './conversation-state.js';
 
 export type DoneType = 'text' | 'gdd_generated' | 'doc_created' | 'doc_updated';
 
+export interface GenerationEventIdentity {
+  projectId: string | null;
+  conversationId: string | null;
+  requestId: string;
+}
+
+export interface IpcEventSender {
+  readonly generationIdentity?: GenerationEventIdentity;
+  send: (channel: string, payload: unknown) => void;
+}
+
+export const createGenerationEventSender = (
+  sender: IpcEventSender,
+  identity: GenerationEventIdentity,
+): IpcEventSender => ({
+  generationIdentity: identity,
+  send: (channel, payload) => {
+    const eventPayload =
+      payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>)
+        : { payload };
+    sender.send(channel, { ...eventPayload, ...identity });
+  },
+});
+
 export interface RespondPayload {
   content: string;
   type: DoneType;
   projectId: string | null;
-  conversationId?: string;
+  conversationId?: string | null;
+  requestId?: string;
   conversationTitle?: string;
   documentId?: string | null;
   createdDocId?: string;
@@ -40,11 +65,13 @@ export interface DispatchCtx {
   conversationId: string | null;
   documentId: string | null | undefined;
   conv: ConversationState;
-  sender: WebContents;
+  sender: IpcEventSender;
   signal: AbortSignal;
+  requestId: string;
 }
 
-export type DispatchResult = { success: true } | { success: false; error: string; type: 'error' };
+export type DispatchResult =
+  { success: true } | { success: false; error: string; type: 'error'; code?: string };
 
 export type CommandHandler = (ctx: DispatchCtx) => Promise<DispatchResult>;
 
@@ -53,22 +80,25 @@ export type CommandHandler = (ctx: DispatchCtx) => Promise<DispatchResult>;
 // ============================================================================
 
 export const respond = (
-  sender: WebContents,
+  sender: IpcEventSender,
   payload: RespondPayload,
 ): { success: true; data: RespondPayload } => {
-  sender.send('chat:stream-done', {
+  const response = {
     toolCalls: 0,
     ...payload,
-  });
-  return { success: true, data: { toolCalls: 0, ...payload } };
+    ...(sender.generationIdentity ?? {}),
+  };
+  sender.send('chat:stream-done', response);
+  return { success: true, data: response };
 };
 
 export const respondError = (
-  sender: WebContents,
+  sender: IpcEventSender,
   error: string,
-): { success: false; error: string; type: 'error' } => {
-  sender.send('chat:stream-error', { error });
-  return { success: false, error, type: 'error' };
+  code?: string,
+): { success: false; error: string; type: 'error'; code?: string } => {
+  sender.send('chat:stream-error', { error, ...(code ? { code } : {}) });
+  return { success: false, error, type: 'error', ...(code ? { code } : {}) };
 };
 
 // ============================================================================

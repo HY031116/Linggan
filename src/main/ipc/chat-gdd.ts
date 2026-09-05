@@ -1,4 +1,3 @@
-import type { WebContents } from 'electron';
 import {
   generateGDDStream,
   initGuideState,
@@ -9,6 +8,7 @@ import { isAbortError } from '../../services/llm.js';
 import { logger } from '../../utils/logger.js';
 import {
   type CommandHandler,
+  type IpcEventSender,
   respond,
   respondError,
   addMessage,
@@ -44,7 +44,7 @@ const streamGDDToDocument = async (
   projectId: string,
   description: string,
   templateId: string,
-  sender: WebContents,
+  sender: IpcEventSender,
   signal?: AbortSignal,
 ): Promise<Awaited<ReturnType<typeof generateGDDStream>>> => {
   let streamDocId: string | null = null;

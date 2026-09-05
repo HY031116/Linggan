@@ -1,28 +1,41 @@
+let documentSelectionRequestToken = 0;
+
 function setupDocumentStreaming() {
   window.api.document.onStreamingStart((data) => {
+    const generationContext = captureGenerationEventContext(data);
+    if (!generationContext) return;
     const { documentId, title } = data;
     state.streamingDocId = documentId;
     state.streamingDocContent = '';
-    const existingIdx = state.documents.findIndex(d => d.id === documentId);
+    const existingIdx = state.documents.findIndex((d) => d.id === documentId);
     const tempDoc = {
-      id: documentId, project_id: state.currentProjectId,
-      title: title || '正在生成...', content: '', word_count: 0,
-      template_id: '', file_path: '',
-      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      id: documentId,
+      project_id: state.currentProjectId,
+      title: title || '正在生成...',
+      content: '',
+      word_count: 0,
+      template_id: '',
+      file_path: '',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
     };
-    if (existingIdx >= 0) state.documents[existingIdx] = { ...state.documents[existingIdx], ...tempDoc };
+    if (existingIdx >= 0)
+      state.documents[existingIdx] = { ...state.documents[existingIdx], ...tempDoc };
     else state.documents.unshift(tempDoc);
     state.currentDocumentId = documentId;
     state.editingDocId = null;
     showPreviewPanel();
-    renderDocTree(); renderDocPreview();
+    renderDocTree();
+    renderDocPreview();
   });
 
   window.api.document.onStreamingUpdate((data) => {
+    const generationContext = captureGenerationEventContext(data);
+    if (!generationContext) return;
     const { documentId, token } = data;
     if (!documentId || state.streamingDocId !== documentId) return;
     state.streamingDocContent += token;
-    const docIdx = state.documents.findIndex(d => d.id === documentId);
+    const docIdx = state.documents.findIndex((d) => d.id === documentId);
     if (docIdx >= 0) state.documents[docIdx].content = state.streamingDocContent;
     if (state.currentDocumentId === documentId) {
       renderDocPreview();
@@ -32,22 +45,37 @@ function setupDocumentStreaming() {
   });
 
   window.api.document.onStreamingError(async (data) => {
+    const generationContext = captureGenerationEventContext(data);
+    if (!generationContext) return;
     const { documentId, error } = data;
     if (documentId) {
       try {
         const result = await window.api.document.get(documentId);
+        if (!isActiveGenerationContext(generationContext)) return;
         if (result.success && result.data) {
-          const docIdx = state.documents.findIndex(d => d.id === documentId);
+          const docIdx = state.documents.findIndex((d) => d.id === documentId);
           if (docIdx >= 0) state.documents[docIdx] = result.data;
         }
-      } catch (e) { reportError(e, '恢复文档失败'); }
-      if (state.streamingDocId === documentId) { state.streamingDocId = null; state.streamingDocContent = ''; }
+      } catch (e) {
+        if (!isActiveGenerationContext(generationContext)) return;
+        reportError(e, '恢复文档失败');
+      }
+      if (!isActiveGenerationContext(generationContext)) return;
+      if (state.streamingDocId === documentId) {
+        state.streamingDocId = null;
+        state.streamingDocContent = '';
+      }
     }
     toast(`文档生成失败：${error || '未知错误'}`, 'error');
-    if (state.currentDocumentId === documentId) { renderDocPreview(); renderDocTree(); }
+    if (state.currentDocumentId === documentId) {
+      renderDocPreview();
+      renderDocTree();
+    }
   });
 
   window.api.document.onAiUpdating((data) => {
+    const generationContext = captureGenerationEventContext(data);
+    if (!generationContext) return;
     const { documentId, title, editSummary, isOnlyRename, creatingTitle, isCreating } = data;
     if (isCreating) {
       state.aiUpdatingDocId = null;
@@ -65,19 +93,26 @@ function setupDocumentStreaming() {
   });
 
   window.api.document.onAiPreview((data) => {
+    const generationContext = captureGenerationEventContext(data);
+    if (!generationContext) return;
     const { documentId, content, title } = data;
     if (!documentId) return;
     showPreviewPanel();
     state.aiPreviewDocId = documentId;
     state.aiPreviewContent = content || '';
     if (title) state.aiPreviewTitle = title;
-    let docIdx = state.documents.findIndex(d => d.id === documentId);
+    let docIdx = state.documents.findIndex((d) => d.id === documentId);
     if (docIdx < 0) {
       state.documents.unshift({
-        id: documentId, project_id: state.currentProjectId,
-        title: title || '正在修改...', content: content || '', word_count: countWords(content || ''),
-        template_id: '', file_path: '',
-        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+        id: documentId,
+        project_id: state.currentProjectId,
+        title: title || '正在修改...',
+        content: content || '',
+        word_count: countWords(content || ''),
+        template_id: '',
+        file_path: '',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       });
       docIdx = 0;
     }
@@ -92,6 +127,8 @@ function setupDocumentStreaming() {
   });
 
   window.api.document.onAiDone(async (data) => {
+    const generationContext = captureGenerationEventContext(data);
+    if (!generationContext) return;
     const { documentId } = data;
     state.aiPreviewDocId = null;
     state.aiPreviewContent = '';
@@ -102,73 +139,99 @@ function setupDocumentStreaming() {
     if (documentId) {
       try {
         const result = await window.api.document.get(documentId);
+        if (!isActiveGenerationContext(generationContext)) return;
         if (result.success && result.data) {
-          const idx = state.documents.findIndex(d => d.id === documentId);
+          const idx = state.documents.findIndex((d) => d.id === documentId);
           if (idx >= 0) state.documents[idx] = result.data;
           else state.documents.push(result.data);
         }
-      } catch (e) { reportError(e, '刷新AI修改后的文档失败'); }
+      } catch (e) {
+        if (!isActiveGenerationContext(generationContext)) return;
+        reportError(e, '刷新AI修改后的文档失败');
+      }
     }
+    if (!isActiveGenerationContext(generationContext)) return;
     renderDocPreview();
     renderDocTree();
   });
 }
 
-
 function setupDocumentEvents() {
   if (window.api.document.onCreated) {
     window.api.document.onCreated(async (data) => {
+      const generationContext = captureGenerationEventContext(data);
+      if (!generationContext) return;
       const { documentId } = data;
-      await refreshDocs();
+      const refreshed = await refreshDocs(generationContext.projectId, generationContext);
+      if (!refreshed || !isActiveGenerationContext(generationContext)) return;
       if (documentId) {
-        const doc = state.documents.find(d => d.id === documentId);
+        const doc = state.documents.find((d) => d.id === documentId);
         if (doc) {
           state.currentDocumentId = documentId;
           renderDocTree();
           await selectDocument(documentId);
+          if (!isActiveGenerationContext(generationContext)) return;
         }
       }
     });
   }
   if (window.api.document.onUpdated) {
     window.api.document.onUpdated(async (data) => {
+      const generationContext = captureGenerationEventContext(data);
+      if (!generationContext) return;
       const { documentId } = data;
       if (state.currentDocumentId === documentId) {
-        await refreshDoc(documentId);
+        await refreshDoc(documentId, generationContext);
       } else {
-        await refreshDocs();
+        await refreshDocs(generationContext.projectId, generationContext);
       }
     });
   }
 }
 
-
-async function refreshDocs() {
-  if (!state.currentProjectId) return;
+async function refreshDocs(projectId = state.currentProjectId, generationContext = null) {
+  if (!projectId) return false;
+  const isCurrentRequest = () =>
+    projectId === state.currentProjectId &&
+    (!generationContext || isActiveGenerationContext(generationContext));
   try {
-    const result = await window.api.document.list(state.currentProjectId);
+    const result = await window.api.document.list(projectId);
+    if (!isCurrentRequest()) return false;
     if (result.success) {
-      const currentDocs = state.documents.filter(d => d.project_id !== state.currentProjectId);
+      const currentDocs = state.documents.filter((d) => d.project_id !== projectId);
       state.documents = [...currentDocs, ...result.data];
       renderDocTree();
     }
-  } catch (e) { reportError(e, '刷新文档列表失败'); }
+    return result.success === true;
+  } catch (e) {
+    if (!isCurrentRequest()) return false;
+    reportError(e, '刷新文档列表失败');
+    return false;
+  }
 }
 
-
-async function refreshDoc(docId) {
+async function refreshDoc(docId, generationContext = null) {
+  const projectId = generationContext?.projectId ?? state.currentProjectId;
+  const isCurrentRequest = () =>
+    projectId === state.currentProjectId &&
+    (!generationContext || isActiveGenerationContext(generationContext));
   try {
     const result = await window.api.document.get(docId);
+    if (!isCurrentRequest()) return false;
     if (result.success && result.data) {
-      const idx = state.documents.findIndex(d => d.id === docId);
+      const idx = state.documents.findIndex((d) => d.id === docId);
       if (idx >= 0) state.documents[idx] = result.data;
       else state.documents.push(result.data);
       renderDocPreview();
       renderDocTree();
     }
-  } catch (e) { reportError(e, '刷新文档失败'); }
+    return result.success === true;
+  } catch (e) {
+    if (!isCurrentRequest()) return false;
+    reportError(e, '刷新文档失败');
+    return false;
+  }
 }
-
 
 function updateEditorStatus() {
   const editor = $('docEditor');
@@ -177,13 +240,13 @@ function updateEditorStatus() {
   const wordsEl = $('editorWordCount');
   const charsEl = $('editorCharCount');
   if (dirtyEl) {
-    const isDirty = state.editOriginalContent !== null && editor.value !== state.editOriginalContent;
+    const isDirty =
+      state.editOriginalContent !== null && editor.value !== state.editOriginalContent;
     dirtyEl.style.display = isDirty ? 'inline-flex' : 'none';
   }
   if (wordsEl) wordsEl.textContent = countWords(editor.value) + ' 字';
   if (charsEl) charsEl.textContent = editor.value.length + ' 字符';
 }
-
 
 function getEditorLineInfo(editor, pos) {
   const lineStart = editor.value.lastIndexOf('\n', pos - 1) + 1;
@@ -226,14 +289,18 @@ function setupEditorShortcuts(editor) {
         if (after.startsWith(indent)) {
           editor.value = before + after.substring(indent.length);
           const newPos = Math.max(lineStart, start - indent.length);
-          editor.selectionStart = editor.selectionEnd = start === end ? newPos : newPos + (end - start);
+          editor.selectionStart = editor.selectionEnd =
+            start === end ? newPos : newPos + (end - start);
         }
       } else if (start === end) {
         editor.value = editor.value.substring(0, start) + indent + editor.value.substring(end);
         editor.selectionStart = editor.selectionEnd = start + indent.length;
       } else {
         const selectedText = editor.value.substring(start, end);
-        const indented = selectedText.split('\n').map(line => indent + line).join('\n');
+        const indented = selectedText
+          .split('\n')
+          .map((line) => indent + line)
+          .join('\n');
         editor.value = editor.value.substring(0, start) + indented + editor.value.substring(end);
         editor.selectionStart = start;
         editor.selectionEnd = start + indented.length;
@@ -242,7 +309,14 @@ function setupEditorShortcuts(editor) {
       return;
     }
 
-    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
+    if (
+      e.key === 'Enter' &&
+      !e.shiftKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.isComposing
+    ) {
       const start = editor.selectionStart;
       const end = editor.selectionEnd;
       if (start === end) {
@@ -259,7 +333,8 @@ function setupEditorShortcuts(editor) {
         }
         if (prefix) {
           e.preventDefault();
-          editor.value = editor.value.substring(0, start) + '\n' + prefix + editor.value.substring(end);
+          editor.value =
+            editor.value.substring(0, start) + '\n' + prefix + editor.value.substring(end);
           const newPos = start + 1 + prefix.length;
           editor.selectionStart = editor.selectionEnd = newPos;
           updateEditorStatus();
@@ -278,7 +353,8 @@ function setupEditorShortcuts(editor) {
           const prefixLen = lineContent.length;
           if (cursorInLine === prefixLen) {
             e.preventDefault();
-            editor.value = editor.value.substring(0, lineStart) + editor.value.substring(lineStart + prefixLen);
+            editor.value =
+              editor.value.substring(0, lineStart) + editor.value.substring(lineStart + prefixLen);
             editor.selectionStart = editor.selectionEnd = lineStart;
             updateEditorStatus();
             return;
@@ -287,7 +363,13 @@ function setupEditorShortcuts(editor) {
       }
     }
 
-    if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && editor.selectionStart === editor.selectionEnd) {
+    if (
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.isComposing &&
+      editor.selectionStart === editor.selectionEnd
+    ) {
       const pairs = {
         '`': { pair: '`', skip: true },
         '[': { pair: ']()', placeholder: '链接文字' },
@@ -319,7 +401,7 @@ function setupEditorShortcuts(editor) {
         }
         const shouldPair = !pair.onlyAtStart || isWordBoundary(prevChar) || pos === 0;
         if (shouldPair && !(pair.onlyAtStart && isAlphaNum(prevChar))) {
-          if (char === '[' ) {
+          if (char === '[') {
             e.preventDefault();
             const placeholder = pair.placeholder || '';
             const insertText = char + placeholder + pair.pair;
@@ -343,20 +425,56 @@ function setupEditorShortcuts(editor) {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && !e.shiftKey && !e.altKey) {
       switch (e.key.toLowerCase()) {
-        case 's': e.preventDefault(); e.stopPropagation(); saveDocEdit(); return;
-        case 'b': e.preventDefault(); e.stopPropagation(); wrapEditorSelection(editor, '**', '**', '粗体文字'); return;
-        case 'i': e.preventDefault(); e.stopPropagation(); wrapEditorSelection(editor, '*', '*', '斜体文字'); return;
-        case 'e': e.preventDefault(); e.stopPropagation(); wrapEditorSelection(editor, '`', '`', '代码'); return;
-        case 'k': e.preventDefault(); e.stopPropagation(); wrapEditorSelection(editor, '[', '](https://)', '链接文字'); return;
-        case 'enter': e.preventDefault(); e.stopPropagation(); saveDocEdit(); return;
+        case 's':
+          e.preventDefault();
+          e.stopPropagation();
+          saveDocEdit();
+          return;
+        case 'b':
+          e.preventDefault();
+          e.stopPropagation();
+          wrapEditorSelection(editor, '**', '**', '粗体文字');
+          return;
+        case 'i':
+          e.preventDefault();
+          e.stopPropagation();
+          wrapEditorSelection(editor, '*', '*', '斜体文字');
+          return;
+        case 'e':
+          e.preventDefault();
+          e.stopPropagation();
+          wrapEditorSelection(editor, '`', '`', '代码');
+          return;
+        case 'k':
+          e.preventDefault();
+          e.stopPropagation();
+          wrapEditorSelection(editor, '[', '](https://)', '链接文字');
+          return;
+        case 'enter':
+          e.preventDefault();
+          e.stopPropagation();
+          saveDocEdit();
+          return;
       }
     }
     if (mod && e.shiftKey && !e.altKey) {
       switch (e.key) {
-        case '1': e.preventDefault(); insertEditorLinePrefix(editor, '# '); return;
-        case '2': e.preventDefault(); insertEditorLinePrefix(editor, '## '); return;
-        case '3': e.preventDefault(); insertEditorLinePrefix(editor, '### '); return;
-        case '`': e.preventDefault(); wrapEditorSelection(editor, '```\n', '\n```', '代码块'); return;
+        case '1':
+          e.preventDefault();
+          insertEditorLinePrefix(editor, '# ');
+          return;
+        case '2':
+          e.preventDefault();
+          insertEditorLinePrefix(editor, '## ');
+          return;
+        case '3':
+          e.preventDefault();
+          insertEditorLinePrefix(editor, '### ');
+          return;
+        case '`':
+          e.preventDefault();
+          wrapEditorSelection(editor, '```\n', '\n```', '代码块');
+          return;
       }
     }
   });
@@ -364,32 +482,36 @@ function setupEditorShortcuts(editor) {
   editor.addEventListener('input', updateEditorStatus);
 }
 
-
 function renderDocPreview(onComplete) {
   const previewPanel = $('docPreviewCard');
+  if (state.currentProjectFilePath && typeof renderProjectFilePreview === 'function') {
+    renderProjectFilePreview();
+    return;
+  }
   // 文档切换时隐藏覆盖度面板
   if (typeof hideCoveragePanelIfVisible === 'function') {
     hideCoveragePanelIfVisible();
   }
   if (!state.currentDocumentId) {
-    const hasDocs = state.documents.some(d => d.project_id === state.currentProjectId);
+    const hasDocs = state.documents.some((d) => d.project_id === state.currentProjectId);
     const ctaHtml = hasDocs
       ? `<p>从左侧选择文档查看和编辑</p>`
-      : (state.currentProjectId && state.hasLLMConfig
+      : state.currentProjectId && state.hasLLMConfig
         ? `<p>开始对话生成你的第一个游戏设计文档</p>
            <button class="btn-primary" onclick="useQuickPrompt('帮我生成一份完整的游戏设计文档')" style="margin-top:var(--space-4);">
              <i aria-hidden="true" data-lucide="sparkles" class="icon-16"></i>
              <span>生成 GDD</span>
            </button>`
-        : (!state.currentProjectId
+        : !state.currentProjectId
           ? `<p>选择或创建项目后，即可生成和查看文档</p>`
           : `<p>请先配置 AI 模型才能生成文档</p>
              <button class="btn-secondary" onclick="openSettingsModal()" style="margin-top:var(--space-4);">
                <i aria-hidden="true" data-lucide="settings" class="icon-16"></i>
                <span>去配置</span>
-             </button>`));
+             </button>`;
 
-    const aiBanner = state.aiUpdatingDocId ? `
+    const aiBanner = state.aiUpdatingDocId
+      ? `
       <button class="doc-ai-banner" onclick="jumpToAiDoc()">
         <span class="doc-ai-banner-dot"></span>
         <span class="doc-ai-banner-text">
@@ -400,9 +522,12 @@ function renderDocPreview(onComplete) {
           <i aria-hidden="true" data-lucide="arrow-right" class="icon-12" style="vertical-align:-2px;"></i>
           查看
         </span>
-      </button>` : '';
+      </button>`
+      : '';
 
-    previewPanel.innerHTML = aiBanner + `
+    previewPanel.innerHTML =
+      aiBanner +
+      `
       <div class="doc-preview-empty">
         <div class="preview-empty-mark">✧</div>
         <h3>文档预览</h3>
@@ -412,7 +537,7 @@ function renderDocPreview(onComplete) {
     return;
   }
 
-  const doc = state.documents.find(d => d.id === state.currentDocumentId);
+  const doc = state.documents.find((d) => d.id === state.currentDocumentId);
   if (!doc) return;
 
   const isStreaming = state.streamingDocId === doc.id;
@@ -422,14 +547,18 @@ function renderDocPreview(onComplete) {
   const displayDoc = isAiPreview
     ? { ...doc, content: state.aiPreviewContent, title: state.aiPreviewTitle || doc.title }
     : doc;
-  const docTitle = isStreaming ? doc.title.replace(/^正在生成：/, '') : (displayDoc.title || '未命名文档');
+  const docTitle = isStreaming
+    ? doc.title.replace(/^正在生成：/, '')
+    : displayDoc.title || '未命名文档';
 
   let statusBadges = '';
   if (isStreaming) {
     statusBadges += `<span class="badge badge--streaming"><span class="badge--streaming-dot"></span>生成中</span>`;
   }
   if (isAiUpdating && !isStreaming) {
-    const summary = state.aiUpdatingMeta?.isOnlyRename ? '重命名中' : (state.aiUpdatingMeta?.editSummary || '修改中');
+    const summary = state.aiUpdatingMeta?.isOnlyRename
+      ? '重命名中'
+      : state.aiUpdatingMeta?.editSummary || '修改中';
     statusBadges += `<span class="badge badge--streaming"><span class="badge--streaming-dot"></span>AI ${escapeHtml(summary)}</span>`;
   }
   if (isAiPreview) {
@@ -441,7 +570,7 @@ function renderDocPreview(onComplete) {
       content ||
         (isStreaming
           ? '*正在生成文档内容...*'
-          : '*暂无内容。可以在左侧对话中让 AI 生成，或点击「编辑」直接撰写。*')
+          : '*暂无内容。可以在左侧对话中让 AI 生成，或点击「编辑」直接撰写。*'),
     );
     if (withCursor) return html + '<span class="ai-cursor"></span>';
     return html;
@@ -463,9 +592,13 @@ function renderDocPreview(onComplete) {
       </button>`;
   } else {
     actionButtons = `
-      ${hasToc ? `<button id="tocToggleBtn" class="btn-secondary-sm ${state.tocVisible ? 'active' : ''}" onclick="toggleToc()" title="目录" aria-label="目录" ${disableActions ? 'disabled' : ''}>
+      ${
+        hasToc
+          ? `<button id="tocToggleBtn" class="btn-secondary-sm ${state.tocVisible ? 'active' : ''}" onclick="toggleToc()" title="目录" aria-label="目录" ${disableActions ? 'disabled' : ''}>
         <i aria-hidden="true" data-lucide="list" class="icon-14"></i>
-      </button>` : ''}
+      </button>`
+          : ''
+      }
       <button class="btn-secondary-sm" onclick="toggleCoveragePanel()" title="单文档覆盖度" aria-label="单文档覆盖度" ${disableActions ? 'disabled' : ''}>
         <i aria-hidden="true" data-lucide="layout-dashboard" class="icon-14"></i>
       </button>
@@ -484,7 +617,9 @@ function renderDocPreview(onComplete) {
         <button class="btn-secondary-sm doc-actions-trigger" onclick="toggleDocActionsMenu(event)" title="更多" aria-label="更多">
           <i aria-hidden="true" data-lucide="more-horizontal" class="icon-14"></i>
         </button>
-        ${state.docActionsMenuOpen ? `
+        ${
+          state.docActionsMenuOpen
+            ? `
           <div class="doc-actions-dropdown">
             <button class="doc-actions-item" onclick="closeDocActionsMenu(); openVersionHistory();" ${disableActions ? 'disabled' : ''}>
               <i aria-hidden="true" data-lucide="history" class="icon-14"></i>
@@ -505,11 +640,15 @@ function renderDocPreview(onComplete) {
               <span>删除</span>
             </button>
           </div>
-        ` : ''}
+        `
+            : ''
+        }
       </div>`;
   }
 
-  const aiBanner = (!isEditing && !isStreaming && state.aiUpdatingDocId && state.aiUpdatingDocId !== doc.id) ? `
+  const aiBanner =
+    !isEditing && !isStreaming && state.aiUpdatingDocId && state.aiUpdatingDocId !== doc.id
+      ? `
     <button class="doc-ai-banner" onclick="jumpToAiDoc()">
       <span class="doc-ai-banner-dot"></span>
       <span class="doc-ai-banner-text">
@@ -519,9 +658,11 @@ function renderDocPreview(onComplete) {
         <i aria-hidden="true" data-lucide="arrow-right" class="icon-12" style="vertical-align:-2px;"></i>
         跳转查看
       </span>
-    </button>` : '';
+    </button>`
+      : '';
 
-  const editorToolbar = isEditing ? `
+  const editorToolbar = isEditing
+    ? `
     <div class="doc-editor-toolbar">
       <div class="doc-editor-toolbar-group">
         <button class="doc-toolbar-btn doc-toolbar-btn--bold" onclick="wrapEditorSelection($('docEditor'),'**','**','粗体')" title="粗体 (Ctrl+B)">B</button>
@@ -560,9 +701,11 @@ function renderDocPreview(onComplete) {
           <i aria-hidden="true" data-lucide="square" class="icon-13"></i>
         </button>
       </div>
-    </div>` : '';
+    </div>`
+    : '';
 
-  const contentArea = isEditing ? `
+  const contentArea = isEditing
+    ? `
     <div class="doc-editor-wrapper">
       <textarea id="docEditor" class="doc-editor-textarea" name="docEditor" spellcheck="false" autocomplete="off">${escapeHtml(doc.content || '')}</textarea>
       <div class="doc-editor-statusbar">
@@ -578,16 +721,21 @@ function renderDocPreview(onComplete) {
         </div>
       </div>
     </div>
-  ` : `
+  `
+    : `
     <div class="doc-preview-body">
-      ${hasToc ? `
+      ${
+        hasToc
+          ? `
         <div class="doc-preview-toc-backdrop${state.tocVisible ? ' visible' : ''}" onclick="toggleToc()"></div>
         <div class="doc-preview-toc${state.tocVisible ? ' visible' : ''}" id="docPreviewToc">
           <div class="doc-preview-toc-inner">
             ${tocHtml}
           </div>
         </div>
-      ` : ''}
+      `
+          : ''
+      }
       <div class="doc-preview-content markdown-body${isStreaming ? ' ai-streaming' : ''}${isAiPreview ? ' ai-preview' : ''}">
         ${renderedHtml}
       </div>
@@ -631,7 +779,6 @@ function renderDocPreview(onComplete) {
   }
 }
 
-
 function toggleToc() {
   state.tocVisible = !state.tocVisible;
   const tocEl = $('docPreviewToc');
@@ -648,13 +795,11 @@ function toggleToc() {
   }
 }
 
-
 function toggleDocActionsMenu(event) {
   if (event) event.stopPropagation();
   state.docActionsMenuOpen = !state.docActionsMenuOpen;
   renderDocPreview();
 }
-
 
 function closeDocActionsMenu() {
   if (!state.docActionsMenuOpen) return;
@@ -665,13 +810,11 @@ function closeDocActionsMenu() {
   });
 }
 
-
 function jumpToAiDoc() {
   if (state.aiUpdatingDocId) {
     selectDocument(state.aiUpdatingDocId);
   }
 }
-
 
 function extractDocToc(html) {
   if (!html) return [];
@@ -681,30 +824,33 @@ function extractDocToc(html) {
   while ((match = re.exec(html)) !== null) {
     const level = parseInt(match[1].substring(1), 10);
     const id = match[3];
-    const text = match[4].replace(/<[^>]+>/g, '').replace(/#\s*$/, '').trim();
+    const text = match[4]
+      .replace(/<[^>]+>/g, '')
+      .replace(/#\s*$/, '')
+      .trim();
     if (text) items.push({ level, id, text });
   }
   return items;
 }
 
-
 function renderDocToc(items) {
   if (!items || items.length < 3) return '';
-  const minLevel = Math.min(...items.map(i => i.level));
+  const minLevel = Math.min(...items.map((i) => i.level));
   return `
     <div class="doc-toc-header">
       <i aria-hidden="true" data-lucide="list" class="icon-12"></i>
       <span>目录</span>
     </div>
     <nav class="doc-toc-nav" aria-label="文档目录">
-      ${items.map(item => {
-        const indent = item.level - minLevel;
-        return `<a href="#${item.id}" class="doc-toc-link doc-toc-link--${item.level}" data-target="${item.id}" style="padding-left: calc(var(--space-2) + ${indent} * var(--space-3));">${escapeHtml(item.text)}</a>`;
-      }).join('')}
+      ${items
+        .map((item) => {
+          const indent = item.level - minLevel;
+          return `<a href="#${item.id}" class="doc-toc-link doc-toc-link--${item.level}" data-target="${item.id}" style="padding-left: calc(var(--space-2) + ${indent} * var(--space-3));">${escapeHtml(item.text)}</a>`;
+        })
+        .join('')}
     </nav>
   `;
 }
-
 
 let tocObserver = null;
 let tocScrollHandler = null;
@@ -750,7 +896,7 @@ function setupTocObserver() {
     }
     if (activeId === currentActiveId) return;
     currentActiveId = activeId;
-    tocEl.querySelectorAll('.doc-toc-link').forEach(link => {
+    tocEl.querySelectorAll('.doc-toc-link').forEach((link) => {
       const isActive = link.getAttribute('data-target') === activeId;
       link.classList.toggle('active', isActive);
       if (isActive && navEl) {
@@ -789,15 +935,23 @@ function setupTocObserver() {
   requestAnimationFrame(() => updateActive());
 }
 
-
 async function selectDocument(docId) {
   if (state.editingDocId && state.editingDocId !== docId) {
     const editor = $('docEditor');
-    if (editor && state.editOriginalContent !== null && editor.value !== state.editOriginalContent) {
-      showConfirm('放弃修改', '当前文档有未保存的修改，切换文档将丢失修改。确定要继续吗？', async () => {
-        cancelEditDoc(true);
-        await doSelectDocument(docId);
-      }, { danger: false });
+    if (
+      editor &&
+      state.editOriginalContent !== null &&
+      editor.value !== state.editOriginalContent
+    ) {
+      showConfirm(
+        '放弃修改',
+        '当前文档有未保存的修改，切换文档将丢失修改。确定要继续吗？',
+        async () => {
+          cancelEditDoc(true);
+          await doSelectDocument(docId);
+        },
+        { danger: false },
+      );
       return;
     }
     cancelEditDoc(true);
@@ -805,28 +959,54 @@ async function selectDocument(docId) {
   await doSelectDocument(docId);
 }
 
-
 async function doSelectDocument(docId) {
+  const requestToken = ++documentSelectionRequestToken;
+  const projectId = state.currentProjectId;
+  const isCurrentRequest = () =>
+    requestToken === documentSelectionRequestToken &&
+    projectId === state.currentProjectId &&
+    docId === state.currentDocumentId;
   if (state.selectionEdit.active) closeSelectionEdit();
+  state.currentProjectFilePath = null;
+  state.projectFilePreview = null;
+  state.projectFilePreviewCursor = 0;
+  state.projectFilePreviewBackStack = [];
   state.currentDocumentId = docId;
   showPreviewPanel();
   renderDocTree();
+  renderProjectFileList();
   renderAttachmentChips();
   try {
     const result = await window.api.document.get(docId);
+    if (!isCurrentRequest()) return false;
     if (result.success && result.data) {
-      const docIndex = state.documents.findIndex(d => d.id === docId);
+      const docIndex = state.documents.findIndex((d) => d.id === docId);
       if (docIndex >= 0) state.documents[docIndex] = result.data;
       else state.documents.push(result.data);
       renderDocPreview();
-    } else { toast('加载文档失败', 'error'); state.currentDocumentId = null; renderDocTree(); renderDocPreview(); renderAttachmentChips(); }
-  } catch (e) { reportError(e, '加载文档失败'); toast('加载文档失败', 'error'); state.currentDocumentId = null; renderDocTree(); renderDocPreview(); renderAttachmentChips(); }
+    } else {
+      toast('加载文档失败', 'error');
+      state.currentDocumentId = null;
+      renderDocTree();
+      renderDocPreview();
+      renderAttachmentChips();
+    }
+  } catch (e) {
+    if (!isCurrentRequest()) return false;
+    reportError(e, '加载文档失败');
+    toast('加载文档失败', 'error');
+    state.currentDocumentId = null;
+    renderDocTree();
+    renderDocPreview();
+    renderAttachmentChips();
+  }
+  if (!isCurrentRequest()) return false;
   if (typeof refreshSyncStatuses === 'function') {
     // 不 await，避免阻塞 selectDocument 调用方；refreshSyncStatuses 内部异步刷新徽标
     refreshSyncStatuses();
   }
+  return true;
 }
-
 
 async function createNewDocument() {
   if (!state.currentProjectId) {
@@ -836,35 +1016,59 @@ async function createNewDocument() {
   useQuickPrompt('帮我生成一份完整的游戏设计文档');
 }
 
-
 async function deleteCurrentDoc() {
-  if (!state.currentDocumentId) return;
-  const doc = state.documents.find(d => d.id === state.currentDocumentId);
+  const docId = state.currentDocumentId;
+  const projectId = state.currentProjectId;
+  if (!docId) return;
+  if (state.isLoading) {
+    toast('请先停止当前生成，再删除文档', 'info');
+    return;
+  }
+  const doc = state.documents.find((d) => d.id === docId);
   if (!doc) return;
-  showConfirm('删除文档', `确定要删除文档「${doc.title || '未命名文档'}」吗？此操作不可恢复。`, async () => {
-    try {
-      const result = await window.api.document.delete(state.currentDocumentId);
-      if (result.success) {
-        toast('文档已删除', 'success');
-        state.documents = state.documents.filter(d => d.id !== state.currentDocumentId);
-        state.attachedDocs = state.attachedDocs.filter(id => id !== state.currentDocumentId);
-        state.currentDocumentId = null; state.editingDocId = null; state.editOriginalContent = null;
-        renderAttachmentChips();
-        renderDocTree(); renderDocPreview(); updateEmptyState();
-        const projectDocs = state.documents.filter(d => d.project_id === state.currentProjectId);
-        if (projectDocs.length > 0) await selectDocument(projectDocs[0].id);
-      } else toast('删除失败：' + result.error, 'error');
-    } catch (e) { toast('删除失败：' + e.message, 'error'); }
-  });
+  showConfirm(
+    '删除文档',
+    `确定要删除文档「${doc.title || '未命名文档'}」吗？此操作不可恢复。`,
+    async () => {
+      if (state.isLoading) {
+        toast('请先停止当前生成，再删除文档', 'info');
+        return;
+      }
+      try {
+        const result = await window.api.document.delete(docId);
+        if (projectId !== state.currentProjectId) return;
+        if (result.success) {
+          toast('文档已删除', 'success');
+          state.documents = state.documents.filter((d) => d.id !== docId);
+          state.attachedDocs = state.attachedDocs.filter((id) => id !== docId);
+          if (state.currentDocumentId === docId) state.currentDocumentId = null;
+          state.editingDocId = null;
+          state.editOriginalContent = null;
+          renderAttachmentChips();
+          renderDocTree();
+          renderDocPreview();
+          updateEmptyState();
+          const projectDocs = state.documents.filter(
+            (d) => d.project_id === state.currentProjectId,
+          );
+          if (projectDocs.length > 0) await selectDocument(projectDocs[0].id);
+        } else toast('删除失败：' + result.error, 'error');
+      } catch (e) {
+        if (projectId === state.currentProjectId) toast('删除失败：' + e.message, 'error');
+      }
+    },
+  );
 }
-
 
 function startEditDoc() {
   if (!state.currentDocumentId) return;
-  if (state.isLoading) { toast('请等待AI生成完成', 'error'); return; }
+  if (state.isLoading) {
+    toast('请等待AI生成完成', 'error');
+    return;
+  }
   if (state.selectionEdit.active) closeSelectionEdit();
   showPreviewPanel();
-  const doc = state.documents.find(d => d.id === state.currentDocumentId);
+  const doc = state.documents.find((d) => d.id === state.currentDocumentId);
   state.editingDocId = state.currentDocumentId;
   state.editOriginalContent = doc ? doc.content : '';
   renderDocPreview();
@@ -876,12 +1080,22 @@ function startEditDoc() {
 
 function cancelEditDoc(force) {
   const editor = $('docEditor');
-  if (!force && editor && state.editOriginalContent !== null && editor.value !== state.editOriginalContent) {
-    showConfirm('放弃修改', '你有未保存的修改，确定要放弃吗？', () => {
-      state.editingDocId = null;
-      state.editOriginalContent = null;
-      renderDocPreview();
-    }, { danger: false });
+  if (
+    !force &&
+    editor &&
+    state.editOriginalContent !== null &&
+    editor.value !== state.editOriginalContent
+  ) {
+    showConfirm(
+      '放弃修改',
+      '你有未保存的修改，确定要放弃吗？',
+      () => {
+        state.editingDocId = null;
+        state.editOriginalContent = null;
+        renderDocPreview();
+      },
+      { danger: false },
+    );
     return;
   }
   state.editingDocId = null;
@@ -889,13 +1103,12 @@ function cancelEditDoc(force) {
   renderDocPreview();
 }
 
-
 async function saveDocEdit() {
   if (!state.currentDocumentId) return;
   const editor = $('docEditor');
   if (!editor) return;
   const newContent = editor.value;
-  const doc = state.documents.find(d => d.id === state.currentDocumentId);
+  const doc = state.documents.find((d) => d.id === state.currentDocumentId);
   if (!doc) return;
   if (newContent === doc.content) {
     state.editingDocId = null;
@@ -913,31 +1126,39 @@ async function saveDocEdit() {
       try {
         const refreshed = await window.api.document.get(state.currentDocumentId);
         if (refreshed.success && refreshed.data) {
-          const idx = state.documents.findIndex(d => d.id === state.currentDocumentId);
+          const idx = state.documents.findIndex((d) => d.id === state.currentDocumentId);
           if (idx >= 0) state.documents[idx] = refreshed.data;
         }
-      } catch(e) {}
+      } catch (e) {}
       renderDocPreview();
       renderDocTree();
-      if (typeof renderVersionList === 'function' && $('versionHistoryModal')?.classList.contains('show')) {
-        try { const vResult = await window.api.document.versions(state.currentDocumentId); if (vResult.success) renderVersionList(vResult.data); } catch(e) {}
+      if (
+        typeof renderVersionList === 'function' &&
+        $('versionHistoryModal')?.classList.contains('show')
+      ) {
+        try {
+          const vResult = await window.api.document.versions(state.currentDocumentId);
+          if (vResult.success) renderVersionList(vResult.data);
+        } catch (e) {}
       }
       toast('文档已保存', 'success');
-    }
-    else toast('保存失败：' + result.error, 'error');
-  } catch (e) { toast('保存失败：' + e.message, 'error'); }
+    } else toast('保存失败：' + result.error, 'error');
+  } catch (e) {
+    toast('保存失败：' + e.message, 'error');
+  }
 }
 
 // ==========================================================================
 // 选区级 AI 编辑
 // ==========================================================================
 
-
 let selectedVersionId = null;
 
-
 async function openVersionHistory() {
-  if (!state.currentDocumentId) { toast('请先选择文档', 'error'); return; }
+  if (!state.currentDocumentId) {
+    toast('请先选择文档', 'error');
+    return;
+  }
   selectedVersionId = null;
   $('rollbackVersionBtn').style.display = 'none';
   $('versionPreview').innerHTML = '<p class="version-preview-empty">选择一个版本查看内容</p>';
@@ -946,68 +1167,98 @@ async function openVersionHistory() {
   try {
     const result = await window.api.document.versions(state.currentDocumentId);
     if (result.success) renderVersionList(result.data);
-    else $('versionList').innerHTML = `<p class="version-error">加载失败：${escapeHtml(result.error || '未知错误')}</p>`;
-  } catch (e) { $('versionList').innerHTML = `<p class="version-error">加载失败：${escapeHtml(e.message || String(e))}</p>`; }
+    else
+      $('versionList').innerHTML =
+        `<p class="version-error">加载失败：${escapeHtml(result.error || '未知错误')}</p>`;
+  } catch (e) {
+    $('versionList').innerHTML =
+      `<p class="version-error">加载失败：${escapeHtml(e.message || String(e))}</p>`;
+  }
 }
 
-
-function closeVersionHistory() { closeModal('versionHistoryModal'); selectedVersionId = null; }
-
+function closeVersionHistory() {
+  closeModal('versionHistoryModal');
+  selectedVersionId = null;
+}
 
 function renderVersionList(versions) {
   const list = $('versionList');
-  if (!versions || versions.length === 0) { list.innerHTML = '<p class="version-error" style="color:var(--color-text-tertiary);">暂无历史版本</p>'; return; }
-  const reasonLabels = { 'create': { label: '创建', class: 'version-reason--create' }, 'manual_edit': { label: '手动编辑', class: 'version-reason--manual' }, 'ai_edit': { label: 'AI修改', class: 'version-reason--ai' }, 'gdd_generate': { label: 'GDD生成', class: 'version-reason--gdd' }, 'rollback': { label: '版本回滚', class: 'version-reason--rollback' } };
-  list.innerHTML = versions.map(v => {
-    const reason = reasonLabels[v.reason] || { label: v.reason, class: 'version-reason--manual' };
-    const date = new Date(v.created_at + 'Z');
-    const timeStr = date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-    return `<div class="version-item" data-vid="${v.id}" onclick="selectVersion('${v.id}')"><div class="version-item-header"><span class="version-reason ${reason.class}">${reason.label}</span><span class="version-time">${timeStr}</span></div><div class="version-wordcount">${v.word_count} 字</div></div>`;
-  }).join('');
+  if (!versions || versions.length === 0) {
+    list.innerHTML =
+      '<p class="version-error" style="color:var(--color-text-tertiary);">暂无历史版本</p>';
+    return;
+  }
+  const reasonLabels = {
+    create: { label: '创建', class: 'version-reason--create' },
+    manual_edit: { label: '手动编辑', class: 'version-reason--manual' },
+    ai_edit: { label: 'AI修改', class: 'version-reason--ai' },
+    gdd_generate: { label: 'GDD生成', class: 'version-reason--gdd' },
+    rollback: { label: '版本回滚', class: 'version-reason--rollback' },
+  };
+  list.innerHTML = versions
+    .map((v) => {
+      const reason = reasonLabels[v.reason] || { label: v.reason, class: 'version-reason--manual' };
+      const date = new Date(v.created_at + 'Z');
+      const timeStr = date.toLocaleString('zh-CN', {
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      return `<div class="version-item" data-vid="${v.id}" onclick="selectVersion('${v.id}')"><div class="version-item-header"><span class="version-reason ${reason.class}">${reason.label}</span><span class="version-time">${timeStr}</span></div><div class="version-wordcount">${v.word_count} 字</div></div>`;
+    })
+    .join('');
 }
-
 
 async function selectVersion(versionId) {
   selectedVersionId = versionId;
   $('rollbackVersionBtn').style.display = 'inline-flex';
   const list = $('versionList');
-  list.querySelectorAll('.version-item').forEach(el => el.classList.remove('selected'));
+  list.querySelectorAll('.version-item').forEach((el) => el.classList.remove('selected'));
   const selectedEl = list.querySelector(`[data-vid="${versionId}"]`);
   if (selectedEl) selectedEl.classList.add('selected');
   try {
     const result = await window.api.document.versionGet(versionId);
     if (result.success) {
       const v = result.data;
-      $('versionPreview').innerHTML = `<div class="version-preview-header">${new Date(v.created_at + 'Z').toLocaleString('zh-CN')} · ${v.word_count} 字</div><div class="doc-preview-content" style="font-size:13px;">${renderMarkdown(v.content || '')}</div>`;
+      $('versionPreview').innerHTML =
+        `<div class="version-preview-header">${new Date(v.created_at + 'Z').toLocaleString('zh-CN')} · ${v.word_count} 字</div><div class="doc-preview-content" style="font-size:13px;">${renderMarkdown(v.content || '')}</div>`;
       lucide.createIcons();
     } else {
-      $('versionPreview').innerHTML = `<p class="version-error">加载失败：${escapeHtml(result.error || '未知错误')}</p>`;
+      $('versionPreview').innerHTML =
+        `<p class="version-error">加载失败：${escapeHtml(result.error || '未知错误')}</p>`;
     }
   } catch (e) {
-    $('versionPreview').innerHTML = `<p class="version-error">加载失败：${escapeHtml(e.message || String(e))}</p>`;
+    $('versionPreview').innerHTML =
+      `<p class="version-error">加载失败：${escapeHtml(e.message || String(e))}</p>`;
   }
 }
 
-
 async function rollbackToSelectedVersion() {
   if (!selectedVersionId || !state.currentDocumentId) return;
-  const doc = state.documents.find(d => d.id === state.currentDocumentId);
-  const docName = doc ? (doc.title || '文档') : '当前文档';
-  showConfirm('版本回滚', `确定要将「${docName}」回滚到所选版本吗？当前内容将作为新版本自动保存，不会丢失历史。`, async () => {
-    try {
-      const result = await window.api.document.versionRollback(selectedVersionId);
-      if (result.success) {
-        toast('已回滚到所选版本', 'success');
-        closeVersionHistory();
-        await selectDocument(state.currentDocumentId);
-        renderDocTree();
-      } else {
-        toast('回滚失败：' + result.error, 'error');
+  const doc = state.documents.find((d) => d.id === state.currentDocumentId);
+  const docName = doc ? doc.title || '文档' : '当前文档';
+  showConfirm(
+    '版本回滚',
+    `确定要将「${docName}」回滚到所选版本吗？当前内容将作为新版本自动保存，不会丢失历史。`,
+    async () => {
+      try {
+        const result = await window.api.document.versionRollback(selectedVersionId);
+        if (result.success) {
+          toast('已回滚到所选版本', 'success');
+          closeVersionHistory();
+          await selectDocument(state.currentDocumentId);
+          renderDocTree();
+        } else {
+          toast('回滚失败：' + result.error, 'error');
+        }
+      } catch (e) {
+        toast('回滚失败：' + e.message, 'error');
       }
-    } catch (e) { toast('回滚失败：' + e.message, 'error'); }
-  }, { danger: false });
+    },
+    { danger: false },
+  );
 }
 
 window.addEventListener('error', (e) => reportError(e.error, '全局错误'));
 window.addEventListener('unhandledrejection', (e) => reportError(e.reason, '未处理的Promise拒绝'));
-

@@ -1,8 +1,7 @@
 document.addEventListener('DOMContentLoaded', async () => {
   lucide.createIcons();
   setupSettingsEvents();
-  checkLLMConfig();
-  loadProjects();
+  await checkLLMConfig();
   try {
     const info = await window.api.app.info();
     if (info?.success && info.data) {
@@ -23,6 +22,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupProjectSummary();
   setupModelSwitcher();
   setupRoundtablePanel();
+  setupProjectFiles();
+  if (window.api.chat.onModeChanged) {
+    window.api.chat.onModeChanged((data) => {
+      handlePermissionModeChanged(data);
+    });
+  }
   setupModalBackdropClose();
   document.addEventListener('click', (e) => {
     const wrapper = $('chatInputWrapper');
@@ -53,26 +58,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       updateMaximizeIcon();
     });
   }
-  try {
-    if (window.api.chat.getMode) {
-      const modeResult = await window.api.chat.getMode();
-      if (modeResult && modeResult.success && modeResult.data) {
-        state.permissionMode = modeResult.data.mode || 'edit';
-        state.attachedDocs = modeResult.data.attachedDocIds || [];
-      }
-    }
-  } catch (_) {}
-  setPermissionMode(state.permissionMode, true);
-  if (window.api.chat.onModeChanged) {
-    window.api.chat.onModeChanged((data) => {
-      const newMode = data?.mode || data;
-      if (newMode !== state.permissionMode) {
-        state.attachedDocs = data?.attachedDocIds || state.attachedDocs;
-        setPermissionMode(newMode, true);
-        renderAttachmentChips();
-      }
-    });
-  }
+  await loadProjects();
+  syncContextControls();
   syncSidebarLayout(true);
   syncPreviewPanelLayout();
   window.addEventListener('resize', () => {

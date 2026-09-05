@@ -14,7 +14,12 @@ import {
   findSourceEnd,
   findInNormalized,
 } from '../services/selection-edit-matcher.js';
-import { getOrCreateConvState, createNewConvState } from './conversation-state.js';
+import {
+  ConversationProjectMismatchError,
+  getOrCreateConvState,
+  createNewConvState,
+  setConversationPermissionMode,
+} from './conversation-state.js';
 import { SYSTEM_PROMPT, buildContextMessages } from './chat-context.js';
 import {
   finalizeTeamSessions,
@@ -29,6 +34,7 @@ import {
   type DispatchCtx,
   type DispatchResult,
   type CommandHandler,
+  createGenerationEventSender,
   respond,
   respondError,
   addMessage,
@@ -37,6 +43,12 @@ import {
 } from './chat-shared.js';
 import { handleGddCommandStream, handleGuideModeStream } from './chat-gdd.js';
 import { validateIpcInput } from './validate.js';
+import {
+  normalizeProjectRelativePath,
+  ProjectFileError,
+  readProjectFileBuffer,
+  resolveProjectFilePath,
+} from '../services/project-file.js';
 
 // ============================================================================
 // Helpers
@@ -54,8 +66,36 @@ const initLLMConfig = () => {
   });
 };
 
+const resolveConversationState = (
+  conversationId: string | null | undefined,
+  projectId: string | null,
+) => {
+  try {
+    return {
+      success: true as const,
+      state: getOrCreateConvState(conversationId, projectId, SYSTEM_PROMPT),
+    };
+  } catch (error) {
+    if (error instanceof ConversationProjectMismatchError) {
+      return {
+        success: false as const,
+        response: { success: false as const, error: error.message, code: error.code },
+      };
+    }
+    logger.error({ error, conversationId, projectId }, '读取对话状态失败');
+    return {
+      success: false as const,
+      response: {
+        success: false as const,
+        error: '无法读取对话状态，请重新选择对话后重试。',
+        code: 'CONVERSATION_STATE_ERROR',
+      },
+    };
+  }
+};
+
 const handleAgentStream: CommandHandler = async (ctx) => {
-  const { message, projectId, documentId, conv, sender, signal } = ctx;
+  const { message, projectId, documentId, conv, sender, signal, requestId } = ctx;
   addMessage(conv, 'user', message);
 
   const contextMessages = buildContextMessages(conv, projectId, documentId);
@@ -75,7 +115,9 @@ const handleAgentStream: CommandHandler = async (ctx) => {
         projectId,
         documentId: documentId || undefined,
         conversationId: conv.conversationId,
+        requestId,
         permissionMode: conv.permissionMode,
+        getPermissionMode: () => conv.permissionMode,
         attachedDocIds: conv.attachedDocIds,
         // 传递给多智能体工具：spawn_agent/run_roundtable 据此派生子 Agent（AbortSignal.any 级联取消）
         signal,
@@ -200,6 +242,19 @@ const handleAgentStream: CommandHandler = async (ctx) => {
             if (status.toolData?.success !== false) {
               projectUpdated = true;
             }
+          }
+          if (
+            status.phase === 'tool_call' &&
+            status.toolData?.success !== false &&
+            status.toolData?.fileChanged === true &&
+            typeof status.toolData.filePath === 'string'
+          ) {
+            sender.send('project-file:changed', {
+              projectId,
+              path: status.toolData.filePath,
+              fileType: status.toolData.fileType,
+              sha256: status.toolData.sha256,
+            });
           }
         }
         // 无条件转发所有 phase（包括 thinking_start/thinking_end/responding）
@@ -327,6 +382,7 @@ const dispatchMessage = async (ctx: DispatchCtx): Promise<DispatchResult> => {
     ctx.conv.guideState = null;
     ctx.conv.guideMode = 'none';
     ctx.conv.attachedDocIds = [];
+    ctx.conv.attachedFilePaths = [];
     ctx.conv.lastCreatedDocId = null;
     ctx.conv.lastUpdatedDocIds = [];
     return respond(ctx.sender, {
@@ -337,7 +393,7 @@ const dispatchMessage = async (ctx: DispatchCtx): Promise<DispatchResult> => {
     });
   }
   if (msg === '/help') {
-    const helpContent = `**灵感 GDD 帮助**\n\n**命令：**\n- \`/gdd [描述]\` — 快速生成GDD（/gdd mini 迷你版，/gdd standard 标准版）\n- \`/new\` — 开始新对话\n- \`/clear\` — 清空当前对话\n- \`/help\` — 显示此帮助\n\n**模式切换：**\n- Edit模式（默认）：可以创建和修改文档\n- Ask模式：只读，可以搜索、阅读、讨论\n- 点击输入框上方右侧的锁图标或按 Ctrl+E 切换\n\n**多对话：**\n- 左侧边栏显示当前项目的所有对话，点击切换\n- 点击「+」按钮创建新对话\n- 右键对话可重命名或删除\n\n**快捷键：**\n- Ctrl+K：搜索文档\n- Ctrl+B：切换侧边栏\n- Ctrl+N：新对话\n- Ctrl+E：切换Ask/Edit模式\n- Esc：关闭弹窗`;
+    const helpContent = `**灵感 GDD 帮助**\n\n**命令：**\n- \`/gdd [描述]\` — 快速生成GDD（/gdd mini 迷你版，/gdd standard 标准版）\n- \`/new\` — 开始新对话\n- \`/clear\` — 清空当前对话\n- \`/help\` — 显示此帮助\n\n**模式切换：**\n- Edit模式（默认）：可以创建和修改 Markdown 文档及项目文件\n- Ask模式：只读，可以搜索、阅读、讨论项目内容\n- 点击输入框上方右侧的锁图标或按 Ctrl+E 切换\n\n**多对话：**\n- 左侧边栏显示当前项目的所有对话，点击切换\n- 点击「+」按钮创建新对话\n- 右键对话可重命名或删除\n\n**快捷键：**\n- Ctrl+K：搜索文档\n- Ctrl+B：切换侧边栏\n- Ctrl+N：新对话\n- Ctrl+E：切换Ask/Edit模式\n- Esc：关闭弹窗`;
     addMessage(ctx.conv, 'user', msg);
     addMessage(ctx.conv, 'assistant', helpContent);
     return respond(ctx.sender, {
@@ -371,9 +427,24 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     cid: string | null | undefined,
     message: string,
     documentId: string | null | undefined,
-    sender: WebContents,
+    requestId: string,
+    rawSender: WebContents,
   ) => {
-    const conv = getOrCreateConvState(cid, pid, SYSTEM_PROMPT);
+    const provisionalSender = createGenerationEventSender(rawSender, {
+      projectId: pid,
+      conversationId: cid ?? null,
+      requestId,
+    });
+    const stateResult = resolveConversationState(cid, pid);
+    if (!stateResult.success) {
+      return respondError(provisionalSender, stateResult.response.error, stateResult.response.code);
+    }
+    const conv = stateResult.state;
+    const sender = createGenerationEventSender(rawSender, {
+      projectId: pid,
+      conversationId: conv.conversationId,
+      requestId,
+    });
 
     if (conv.abortController) {
       conv.abortController.abort();
@@ -391,6 +462,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
         conv,
         sender,
         signal,
+        requestId,
       });
     } catch (error) {
       if (isAbortError(error)) {
@@ -421,13 +493,14 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
         projectId: z.string().nullable().optional(),
         conversationId: z.string().nullable().optional(),
         documentId: z.string().nullable().optional(),
+        requestId: z.string().min(1).max(200),
       }),
       raw,
     );
     if (!result.success) return result;
-    const { message, projectId, conversationId, documentId } = result.data;
+    const { message, projectId, conversationId, documentId, requestId } = result.data;
     const pid = projectId || getCurrentProjectId();
-    return runDispatch(pid, conversationId || null, message, documentId, event.sender);
+    return runDispatch(pid, conversationId || null, message, documentId, requestId, event.sender);
   });
 
   // chat:interject — 会中插话（用户主持人化）：写入进行中圆桌的讨论板，
@@ -449,7 +522,14 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
         { conversationId, sessionId: session.id, round: session.currentRound },
         '主持人插话已写入讨论板',
       );
-      return { success: true };
+      return {
+        success: true,
+        data: {
+          projectId: session.projectId,
+          conversationId: session.conversationId,
+          requestId: session.requestId,
+        },
+      };
     } catch (error) {
       logger.error({ error }, 'chat:interject 失败');
       return { success: false, error: error instanceof Error ? error.message : String(error) };
@@ -478,7 +558,14 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
         { conversationId, sessionId: session.id, round: session.currentRound },
         '主持人引导议题已注入',
       );
-      return { success: true };
+      return {
+        success: true,
+        data: {
+          projectId: session.projectId,
+          conversationId: session.conversationId,
+          requestId: session.requestId,
+        },
+      };
     } catch (error) {
       logger.error({ error }, 'chat:guide 失败');
       return { success: false, error: error instanceof Error ? error.message : String(error) };
@@ -496,7 +583,9 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     if (!result.success) return result;
     const { projectId, conversationId } = result.data;
     const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+    const stateResult = resolveConversationState(conversationId || null, pid);
+    if (!stateResult.success) return stateResult.response;
+    const conv = stateResult.state;
     if (conv.abortController) {
       conv.abortController.abort();
       conv.abortController = null;
@@ -517,7 +606,9 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     const { projectId, conversationId } = result.data;
     try {
       const pid = projectId || getCurrentProjectId();
-      const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+      const stateResult = resolveConversationState(conversationId || null, pid);
+      if (!stateResult.success) return stateResult.response;
+      const conv = stateResult.state;
       const nonSystemMessages = conv.messages.filter((m) => m.role !== 'system');
       // 多智能体讨论板回放：conv.messages（内存）与 DB 行按插入顺序一一对齐
       // （system 仅在内存首部，不入库），按 index + role 双重校验挂载 agent_meta。
@@ -563,7 +654,9 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     if (!result.success) return result;
     const { projectId, conversationId } = result.data;
     const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+    const stateResult = resolveConversationState(conversationId || null, pid);
+    if (!stateResult.success) return stateResult.response;
+    const conv = stateResult.state;
     try {
       if (conv.abortController) {
         conv.abortController.abort();
@@ -573,6 +666,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
       conv.guideState = null;
       conv.guideMode = 'none';
       conv.attachedDocIds = [];
+      conv.attachedFilePaths = [];
       conv.lastCreatedDocId = null;
       conv.lastUpdatedDocIds = [];
       return { success: true, data: { cleared: true, conversationId: conv.conversationId } };
@@ -594,14 +688,19 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     if (!result.success) return result;
     const { projectId, conversationId, mode } = result.data;
     const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
-    conv.permissionMode = mode;
-    if (mode === 'ask') {
-      conv.attachedDocIds = [];
-    }
-    _event.sender.send('chat:mode-changed', { mode, conversationId: conv.conversationId });
+    const stateResult = resolveConversationState(conversationId || null, pid);
+    if (!stateResult.success) return stateResult.response;
+    const conv = stateResult.state;
+    setConversationPermissionMode(conv, mode);
+    const modeData = {
+      mode,
+      attachedDocIds: conv.attachedDocIds,
+      attachedFilePaths: conv.attachedFilePaths,
+      conversationId: conv.conversationId,
+    };
+    _event.sender.send('chat:mode-changed', modeData);
     logger.info({ projectId: pid, conversationId: conv.conversationId, mode }, '切换权限模式');
-    return { success: true, data: { mode, conversationId: conv.conversationId } };
+    return { success: true, data: modeData };
   });
 
   ipcMain.handle('chat:get-mode', async (_event, raw) => {
@@ -615,12 +714,15 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     if (!result.success) return result;
     const { projectId, conversationId } = result.data;
     const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+    const stateResult = resolveConversationState(conversationId || null, pid);
+    if (!stateResult.success) return stateResult.response;
+    const conv = stateResult.state;
     return {
       success: true,
       data: {
         mode: conv.permissionMode,
         attachedDocIds: conv.attachedDocIds,
+        attachedFilePaths: conv.attachedFilePaths,
         conversationId: conv.conversationId,
       },
     };
@@ -638,7 +740,9 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     if (!result.success) return result;
     const { projectId, conversationId, docId } = result.data;
     const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+    const stateResult = resolveConversationState(conversationId || null, pid);
+    if (!stateResult.success) return stateResult.response;
+    const conv = stateResult.state;
     const doc = getDocumentById(docId);
     if (!doc) {
       return { success: false, error: '文档不存在' };
@@ -675,11 +779,95 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     if (!result.success) return result;
     const { projectId, conversationId, docId } = result.data;
     const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+    const stateResult = resolveConversationState(conversationId || null, pid);
+    if (!stateResult.success) return stateResult.response;
+    const conv = stateResult.state;
     conv.attachedDocIds = conv.attachedDocIds.filter((id) => id !== docId);
     return {
       success: true,
       data: { attachedDocIds: conv.attachedDocIds, conversationId: conv.conversationId },
+    };
+  });
+
+  ipcMain.handle('chat:attach-file', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        projectId: z.string().nullable().optional(),
+        conversationId: z.string().nullable().optional(),
+        path: z.string().min(1).max(1024),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { projectId, conversationId, path: relativePath } = result.data;
+    const pid = projectId || getCurrentProjectId();
+    if (!pid) return { success: false, error: '请先选择项目', code: 'PROJECT_REQUIRED' };
+
+    try {
+      const stateResult = resolveConversationState(conversationId || null, pid);
+      if (!stateResult.success) return stateResult.response;
+      const conv = stateResult.state;
+      const resolved = resolveProjectFilePath(pid, relativePath, { mustExist: true });
+      readProjectFileBuffer(pid, resolved.relativePath);
+      if (!conv.attachedFilePaths.includes(resolved.relativePath)) {
+        if (conv.attachedFilePaths.length >= 20) {
+          return { success: false, error: '单个对话最多添加 20 个项目文件', code: 'LIMIT' };
+        }
+        conv.attachedFilePaths.push(resolved.relativePath);
+      }
+      logger.info(
+        { projectId: pid, conversationId: conv.conversationId, path: resolved.relativePath },
+        '附件项目文件',
+      );
+      return {
+        success: true,
+        data: {
+          attachedFilePaths: conv.attachedFilePaths,
+          conversationId: conv.conversationId,
+        },
+      };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : '添加项目文件失败',
+        ...(error instanceof ProjectFileError ? { code: error.code } : {}),
+      };
+    }
+  });
+
+  ipcMain.handle('chat:detach-file', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        projectId: z.string().nullable().optional(),
+        conversationId: z.string().nullable().optional(),
+        path: z.string().min(1).max(1024),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    const { projectId, conversationId, path: relativePath } = result.data;
+    const pid = projectId || getCurrentProjectId();
+    if (!pid) return { success: false, error: '请先选择项目', code: 'PROJECT_REQUIRED' };
+    const stateResult = resolveConversationState(conversationId || null, pid);
+    if (!stateResult.success) return stateResult.response;
+    const conv = stateResult.state;
+    let normalizedPath: string;
+    try {
+      normalizedPath = normalizeProjectRelativePath(relativePath);
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : '文件路径无效',
+        ...(error instanceof ProjectFileError ? { code: error.code } : {}),
+      };
+    }
+    conv.attachedFilePaths = conv.attachedFilePaths.filter((path) => path !== normalizedPath);
+    return {
+      success: true,
+      data: {
+        attachedFilePaths: conv.attachedFilePaths,
+        conversationId: conv.conversationId,
+      },
     };
   });
 
@@ -694,8 +882,11 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     if (!result.success) return result;
     const { projectId, conversationId } = result.data;
     const pid = projectId || getCurrentProjectId();
-    const conv = getOrCreateConvState(conversationId || null, pid, SYSTEM_PROMPT);
+    const stateResult = resolveConversationState(conversationId || null, pid);
+    if (!stateResult.success) return stateResult.response;
+    const conv = stateResult.state;
     conv.attachedDocIds = [];
+    conv.attachedFilePaths = [];
     return { success: true, data: { conversationId: conv.conversationId } };
   });
 

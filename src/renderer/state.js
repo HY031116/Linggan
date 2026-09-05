@@ -9,8 +9,24 @@ const state = {
   documentsSyncStatus: [],
   // Map<docId, DocumentSyncStatus>，由 refreshSyncStatuses 维护，renderDocTree O(1) 查找
   documentsSyncStatusMap: {},
+  projectFiles: [],
+  projectFilesTruncated: false,
+  attachedProjectFiles: [],
+  currentProjectFilePath: null,
+  projectFilePreview: null,
+  projectFilePreviewLoading: false,
+  projectFilePreviewCursor: 0,
+  projectFilePreviewBackStack: [],
+  projectFilePreviewSheet: null,
   isLoading: false,
-  permissionMode: 'edit',
+  projectSelectionPending: false,
+  conversationSelectionPending: false,
+  chatHistoryReady: false,
+  permissionMode: null,
+  permissionModeReady: false,
+  permissionModeLoading: true,
+  permissionModeError: false,
+  permissionModeChangePending: false,
   attachedDocs: [],
   commandSuggestionsVisible: false,
   selectedCommandIndex: 0,
@@ -36,7 +52,10 @@ const state = {
   docActionsMenuOpen: false,
   selectionEdit: {
     active: false,
+    projectId: null,
+    conversationId: null,
     docId: null,
+    requestToken: null,
     selectedText: '',
     prefix: '',
     suffix: '',
@@ -47,19 +66,42 @@ const state = {
     _range: null,
     _contentEl: null,
     _markEl: null,
-  }
+  },
 };
 
-
 const SLASH_COMMANDS = [
-  { command: '/gdd', icon: 'sparkles', title: '/gdd', description: '快速生成迷你版 GDD（直接描述游戏想法）' },
-  { command: '/gdd mini', icon: 'file-text', title: '/gdd mini', description: '生成迷你版 GDD（可带描述）' },
-  { command: '/gdd standard', icon: 'file-plus-2', title: '/gdd standard', description: '生成标准版完整 GDD（可带描述）' },
-  { command: '/roundtable', icon: 'users-round', title: '/roundtable', description: '专家圆桌：多位只读专家多轮互相讨论推演（可附议题）' },
-  { command: '/help', icon: 'help-circle', title: '/help', description: '查看所有可用命令和使用说明' },
+  {
+    command: '/gdd',
+    icon: 'sparkles',
+    title: '/gdd',
+    description: '快速生成迷你版 GDD（直接描述游戏想法）',
+  },
+  {
+    command: '/gdd mini',
+    icon: 'file-text',
+    title: '/gdd mini',
+    description: '生成迷你版 GDD（可带描述）',
+  },
+  {
+    command: '/gdd standard',
+    icon: 'file-plus-2',
+    title: '/gdd standard',
+    description: '生成标准版完整 GDD（可带描述）',
+  },
+  {
+    command: '/roundtable',
+    icon: 'users-round',
+    title: '/roundtable',
+    description: '专家圆桌：多位只读专家多轮互相讨论推演（可附议题）',
+  },
+  {
+    command: '/help',
+    icon: 'help-circle',
+    title: '/help',
+    description: '查看所有可用命令和使用说明',
+  },
   { command: '/clear', icon: 'eraser', title: '/clear', description: '清空当前对话历史' },
-  { command: '/new', icon: 'message-square-plus', title: '/new', description: '开始新对话' }
+  { command: '/new', icon: 'message-square-plus', title: '/new', description: '开始新对话' },
 ];
-
 
 const $ = (id) => document.getElementById(id);

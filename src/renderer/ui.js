@@ -341,12 +341,80 @@ async function checkLLMConfig() {
 
 function updateConfigWarning() {
   const badge = $('configWarningBadge');
+  if (badge) badge.style.display = state.hasLLMConfig ? 'none' : 'flex';
+  syncContextControls();
+  updateEmptyState();
+}
+
+function isChatContextReady() {
+  return !!(
+    state.hasLLMConfig &&
+    state.currentProjectId &&
+    state.currentConversationId &&
+    state.chatHistoryReady &&
+    state.permissionModeReady &&
+    !state.permissionModeLoading &&
+    !state.permissionModeChangePending &&
+    !state.projectSelectionPending &&
+    !state.conversationSelectionPending
+  );
+}
+
+function syncContextControls() {
+  const contextReady = isChatContextReady();
+  const projectSwitchBlocked =
+    state.isLoading || state.projectSelectionPending || state.conversationSelectionPending;
   const chatInput = $('chatInput');
   const sendBtn = $('sendBtn');
-  if (badge) badge.style.display = state.hasLLMConfig ? 'none' : 'flex';
-  if (chatInput) chatInput.disabled = !state.hasLLMConfig || !state.currentProjectId;
-  if (sendBtn) sendBtn.disabled = !state.hasLLMConfig || !state.currentProjectId;
-  updateEmptyState();
+  const modeLockBtn = $('modeLockBtn');
+  const projectSwitcher = $('projectSwitcher');
+  const newConversationBtn = $('newConversationBtn');
+  const quickGddBtn = $('gddQuickBtn');
+
+  if (chatInput) {
+    chatInput.disabled = !state.hasLLMConfig || !state.currentProjectId;
+  }
+  if (sendBtn) {
+    // 生成期间按钮承担“停止”职责；其他时候必须等历史与权限都确认。
+    sendBtn.disabled = state.isLoading ? false : !contextReady;
+    sendBtn.title = contextReady || state.isLoading ? '' : '正在确认当前对话权限';
+  }
+  if (modeLockBtn) {
+    modeLockBtn.disabled =
+      !state.currentProjectId ||
+      !state.currentConversationId ||
+      !state.chatHistoryReady ||
+      !state.permissionModeReady ||
+      state.permissionModeLoading ||
+      state.permissionModeChangePending ||
+      state.projectSelectionPending ||
+      state.conversationSelectionPending;
+  }
+  if (projectSwitcher) {
+    projectSwitcher.classList.toggle('is-disabled', projectSwitchBlocked);
+    projectSwitcher.setAttribute('aria-disabled', projectSwitchBlocked ? 'true' : 'false');
+    projectSwitcher.tabIndex = projectSwitchBlocked ? -1 : 0;
+    if (projectSwitchBlocked) $('projectDropdown')?.classList.remove('show');
+  }
+  if (newConversationBtn) {
+    newConversationBtn.disabled =
+      state.isLoading || state.projectSelectionPending || state.conversationSelectionPending;
+  }
+  if (quickGddBtn) {
+    quickGddBtn.disabled = !contextReady || state.permissionMode !== 'edit' || state.isLoading;
+  }
+
+  document.querySelectorAll('.dropdown-project-item').forEach((item) => {
+    item.classList.toggle('is-disabled', projectSwitchBlocked);
+    item.setAttribute('aria-disabled', projectSwitchBlocked ? 'true' : 'false');
+    item.tabIndex = projectSwitchBlocked ? -1 : 0;
+  });
+  document.querySelectorAll('[data-project-open]').forEach((button) => {
+    button.disabled = projectSwitchBlocked;
+  });
+  document.querySelectorAll('[data-project-mutation]').forEach((button) => {
+    button.disabled = projectSwitchBlocked;
+  });
 }
 
 function updateEmptyState() {
@@ -434,14 +502,26 @@ function updateEmptyState() {
     }
   }
   lucide.createIcons();
-  const chatInput = $('chatInput');
-  const sendBtn = $('sendBtn');
-  if (chatInput) chatInput.disabled = !state.hasLLMConfig || !state.currentProjectId;
-  if (sendBtn) sendBtn.disabled = !state.hasLLMConfig || !state.currentProjectId;
+  syncContextControls();
 }
 
 function toggleProjectDropdown() {
+  if (state.isLoading || state.projectSelectionPending || state.conversationSelectionPending) {
+    toast('请等待当前操作完成后再切换项目', 'info');
+    return;
+  }
   $('projectDropdown').classList.toggle('show');
+}
+
+async function chooseProject(projectId, closeManager = false) {
+  if (state.isLoading || state.projectSelectionPending || state.conversationSelectionPending) {
+    toast('请等待当前操作完成后再切换项目', 'info');
+    return false;
+  }
+  $('projectDropdown')?.classList.remove('show');
+  const selected = await selectProject(projectId);
+  if (selected && closeManager) closeProjectManager();
+  return selected;
 }
 
 function renderProjectLists() {
@@ -453,6 +533,7 @@ function renderProjectLists() {
     dropdownList.innerHTML = '';
     switcherName.textContent = '选择项目';
     if (chatProjectName) chatProjectName.textContent = '未选择项目';
+    syncContextControls();
     return;
   }
 
@@ -460,7 +541,7 @@ function renderProjectLists() {
     .map((p) => {
       const active = p.id === state.currentProjectId;
       const dotClass = active ? 'dot--active' : 'dot--inactive';
-      return `<div class="dropdown-project-item ${active ? 'active' : ''}" role="button" tabindex="0" onclick="selectProject('${p.id}'); toggleProjectDropdown();" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectProject('${p.id}');toggleProjectDropdown();}">
+      return `<div class="dropdown-project-item ${active ? 'active' : ''}" role="button" tabindex="0" onclick="chooseProject('${p.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();chooseProject('${p.id}');}">
       <span class="dot ${dotClass}"></span>
       <span>${escapeHtml(p.name)}</span>
     </div>`;
@@ -471,6 +552,7 @@ function renderProjectLists() {
   const name = current ? current.name : '选择项目';
   switcherName.textContent = name;
   if (chatProjectName) chatProjectName.textContent = current ? current.name : '未选择项目';
+  syncContextControls();
 }
 
 function renderDocTree() {
@@ -556,6 +638,7 @@ function renderProjectManager() {
   if (state.projects.length === 0) {
     list.innerHTML =
       '<p style="text-align:center;color:var(--color-text-tertiary);padding:40px;">暂无项目</p>';
+    syncContextControls();
     return;
   }
   list.innerHTML = state.projects
@@ -577,8 +660,8 @@ function renderProjectManager() {
           <button class="btn-secondary-sm" onclick="exportProject('${p.id}')" title="导出整个项目">
             <i aria-hidden="true" data-lucide="download" class="icon-14"></i>
           </button>
-          <button class="btn-primary-sm" onclick="selectProject('${p.id}'); closeProjectManager();">打开</button>
-          <button class="btn-secondary-sm btn-danger-sm" onclick="deleteProjectFromManager('${p.id}')">
+          <button class="btn-primary-sm" data-project-open onclick="chooseProject('${p.id}', true)">打开</button>
+          <button class="btn-secondary-sm btn-danger-sm" data-project-mutation onclick="deleteProjectFromManager('${p.id}')">
             <i aria-hidden="true" data-lucide="trash-2" class="icon-14"></i>
           </button>
         </div>
@@ -586,6 +669,7 @@ function renderProjectManager() {
     })
     .join('');
   lucide.createIcons();
+  syncContextControls();
 }
 
 function openProjectManager() {
@@ -632,7 +716,7 @@ async function importExistingProject() {
   const name = $('importProjectName').value.trim();
   const description = $('importProjectDesc').value.trim();
   if (!docsDir) {
-    toast('还没有选择项目目录，请选择包含 Markdown 文档的文件夹。', 'error');
+    toast('还没有选择项目目录，请选择包含文档或项目文件的文件夹。', 'error');
     return;
   }
   importingProject = true;
@@ -646,7 +730,17 @@ async function importExistingProject() {
       return;
     }
     closeModal('importProjectModal');
-    toast(`项目已添加，导入 ${result.data?.documentCount || 0} 篇文档`, 'success');
+    const documentCount = result.data?.documentCount || 0;
+    const projectFileCount = result.data?.projectFileCount || 0;
+    const importedParts = [];
+    if (documentCount > 0) importedParts.push(`${documentCount} 篇 Markdown 文档`);
+    if (projectFileCount > 0) importedParts.push(`${projectFileCount} 个项目文件`);
+    toast(
+      importedParts.length > 0
+        ? `项目已添加，已识别 ${importedParts.join('、')}`
+        : '项目已添加，未发现可识别的 Markdown 或项目文件',
+      'success',
+    );
     await loadProjects();
     if (result.data?.project?.id) await selectProject(result.data.project.id);
   } catch (e) {
@@ -1645,7 +1739,10 @@ function syncTeamPanels(thinking) {
     const participantsEl = panelEl.querySelector(':scope > .team-participants');
     if (participantsHtml) {
       if (participantsEl) participantsEl.outerHTML = participantsHtml;
-      else panelEl.querySelector('.team-panel-header')?.insertAdjacentHTML('afterend', participantsHtml);
+      else
+        panelEl
+          .querySelector('.team-panel-header')
+          ?.insertAdjacentHTML('afterend', participantsHtml);
     } else if (participantsEl) {
       participantsEl.remove();
     }
@@ -1996,6 +2093,11 @@ function getToolIcon(toolName) {
     spawn_agent: 'send',
     run_roundtable: 'users-round',
     simulate_players: 'gamepad-2',
+    list_project_files: 'folder-search',
+    read_project_file: 'file-search',
+    edit_json_file: 'braces',
+    edit_spreadsheet: 'table-2',
+    edit_docx_file: 'file-pen',
   };
   return iconMap[toolName] || 'check-circle';
 }
@@ -2041,6 +2143,11 @@ function getToolLabel(toolName, args, isDone, skillName) {
     spawn_agent: isDone ? '专家已返回报告' : '专家调研中',
     run_roundtable: isDone ? '圆桌讨论已完成' : '圆桌讨论进行中',
     simulate_players: isDone ? '玩家试玩推演已完成' : '玩家试玩推演进行中',
+    list_project_files: isDone ? '查看了项目文件列表' : '正在查看项目文件',
+    read_project_file: isDone ? '读取了项目文件' : '正在读取项目文件',
+    edit_json_file: isDone ? '修改了 JSON 文件' : '正在修改 JSON 文件',
+    edit_spreadsheet: isDone ? '修改了表格文件' : '正在修改表格文件',
+    edit_docx_file: isDone ? '修改了 Word 文件' : '正在修改 Word 文件',
   };
   const label = labelMap[toolName] || toolName;
   let target = '';
@@ -2111,6 +2218,15 @@ function getToolLabel(toolName, args, isDone, skillName) {
       if (args.topic) target = `"${truncateText(args.topic, 25)}"`;
     } else if (toolName === 'simulate_players') {
       if (args.design_brief) target = `"${truncateText(args.design_brief, 25)}"`;
+    } else if (
+      ['read_project_file', 'edit_json_file', 'edit_spreadsheet', 'edit_docx_file'].includes(
+        toolName,
+      ) &&
+      args.file_path
+    ) {
+      target = `「${truncateText(projectFileName(args.file_path), 25)}」`;
+    } else if (toolName === 'list_project_files' && args.extension) {
+      target = `.${args.extension}`;
     }
   }
   return { label, target };
@@ -2893,7 +3009,7 @@ async function exportProject(projectId) {
   try {
     const result = await window.api.document.exportProject(projectId);
     if (result.success)
-      toast(`已导出 ${result.data.count} 篇文档到：${result.data.dir}`, 'success');
+      toast(`已导出 ${result.data.count} 个文件到：${result.data.dir}`, 'success');
     else if (result.code === 'CANCELLED') {
       /* 用户取消，不打扰 */
     } else toast('导出失败：' + result.error, 'error');
@@ -2949,6 +3065,10 @@ function handleConfirmOk() {
 }
 
 async function deleteProject(projectId) {
+  if (state.isLoading) {
+    toast('请先停止当前生成，再删除项目', 'info');
+    return;
+  }
   const project = state.projects.find((p) => p.id === projectId);
   if (!project) return;
   return new Promise((resolve) => {
@@ -2956,6 +3076,11 @@ async function deleteProject(projectId) {
       '删除项目',
       `确定要删除项目「${project.name}」吗？项目下的所有文档和对话都将被删除，此操作不可恢复。`,
       async () => {
+        if (state.isLoading) {
+          toast('请先停止当前生成，再删除项目', 'info');
+          resolve();
+          return;
+        }
         try {
           const result = await window.api.project.delete(projectId);
           if (result.success) {
@@ -2965,10 +3090,15 @@ async function deleteProject(projectId) {
             if (state.currentProjectId === projectId) {
               state.currentProjectId = null;
               state.currentDocumentId = null;
+              state.currentProjectFilePath = null;
               state.attachedDocs = [];
+              state.attachedProjectFiles = [];
+              state.projectFiles = [];
+              state.projectFilesTruncated = false;
             }
             renderProjectLists();
             renderDocTree();
+            renderProjectFileList();
             renderDocPreview();
             renderAttachmentChips();
             updateConfigWarning();
@@ -2998,18 +3128,27 @@ async function clearCurrentConversation() {
     return;
   }
   if (!state.currentConversationId) return;
+  if (state.isLoading) {
+    toast('请先停止当前生成，再清空对话', 'info');
+    return;
+  }
+  const requestContext = captureChatContext();
   showConfirm('清空对话', '确定要清空当前对话的所有消息吗？此操作不可恢复。', async () => {
     try {
+      if (!isCurrentChatContext(requestContext) || state.isLoading) return;
       const result = await window.api.chat.clear(
-        state.currentProjectId,
-        state.currentConversationId,
+        requestContext.projectId,
+        requestContext.conversationId,
       );
+      if (!isCurrentChatContext(requestContext)) return;
+      if (result.success && (result.data?.conversationId ?? null) !== requestContext.conversationId)
+        return;
       if (result.success) {
         toast('对话已清空', 'success');
-        loadChatHistory(state.currentConversationId);
+        loadChatHistory(requestContext.conversationId);
       } else toast('清空失败：' + result.error, 'error');
     } catch (e) {
-      toast('清空失败：' + e.message, 'error');
+      if (isCurrentChatContext(requestContext)) toast('清空失败：' + e.message, 'error');
     }
   });
 }

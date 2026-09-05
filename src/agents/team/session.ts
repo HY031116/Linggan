@@ -92,6 +92,9 @@ export interface TeamAuditEntry extends TeamAuditData {
 export interface TeamSession {
   id: string;
   conversationId: string;
+  /** Live-event ownership. Empty only in isolated legacy/unit-test sessions. */
+  projectId: string | null;
+  requestId: string;
   kind: TeamSessionKind;
   topic: string;
   experts: TeamExpertRef[];
@@ -139,6 +142,9 @@ export interface TeamSessionSnapshot {
 
 /** 推送到渲染进程的事件载荷（chat:team-update 通道） */
 export interface TeamUpdateEvent {
+  projectId: string | null;
+  conversationId: string;
+  requestId: string;
   event:
     | 'session_start'
     | 'expert_spawn'
@@ -248,6 +254,9 @@ export const emitTeamUpdate = (
 ): void => {
   const eventAt = Date.now();
   const payload: TeamUpdateEvent = {
+    projectId: session.projectId,
+    conversationId: session.conversationId,
+    requestId: session.requestId,
     event,
     sessionId: session.id,
     kind: session.kind,
@@ -283,6 +292,8 @@ export const emitTeamUpdate = (
 
 export const createTeamSession = (input: {
   conversationId: string;
+  projectId?: string | null;
+  requestId?: string;
   kind: TeamSessionKind;
   topic: string;
   experts: TeamExpertRef[];
@@ -292,6 +303,8 @@ export const createTeamSession = (input: {
   const session: TeamSession = {
     id: generateId('team'),
     conversationId: input.conversationId,
+    projectId: input.projectId ?? null,
+    requestId: input.requestId ?? '',
     kind: input.kind,
     topic: input.topic,
     experts: input.experts,

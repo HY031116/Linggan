@@ -13,6 +13,8 @@ export const READ_ONLY_TOOLS = [
   'recall_memory',
   'web_search',
   'fetch_url',
+  'list_project_files',
+  'read_project_file',
   // 多智能体协作（Ask/Edit 模式均可用，专家只读所以派发链路安全）
   'spawn_agent',
   'run_roundtable',
@@ -27,6 +29,9 @@ export const WRITE_TOOLS = [
   'breakdown_game',
   'save_memory',
   'generate_image',
+  'edit_json_file',
+  'edit_spreadsheet',
+  'edit_docx_file',
 ];
 /**
  * 专家子 Agent（spawn_agent / run_roundtable 派发的只读专家）可用工具白名单。
@@ -51,6 +56,8 @@ export const SUB_AGENT_TOOLS = [
   'recall_memory',
   'web_search',
   'fetch_url',
+  'list_project_files',
+  'read_project_file',
   'post_message',
 ];
 
@@ -59,6 +66,7 @@ export interface ToolParameter {
   type: 'string' | 'number' | 'boolean' | 'array' | 'object';
   description: string;
   required?: boolean;
+  enum?: Array<string | number | boolean>;
   items?: ToolParameter;
   properties?: Record<string, ToolParameter>;
 }
@@ -97,6 +105,14 @@ export interface ToolResult {
   activatedSkillId?: string;
   /** use_skill 工具激活的 skill 名称（供前端展示） */
   activatedSkillName?: string;
+  /** 结构化项目文件工具返回的项目内相对路径 */
+  filePath?: string;
+  /** 结构化项目文件类型 */
+  fileType?: 'json' | 'spreadsheet' | 'document';
+  /** 是否实际修改了结构化项目文件 */
+  fileChanged?: boolean;
+  /** 文件修改后的 SHA-256，用于下一次并发保护 */
+  sha256?: string;
 }
 
 export interface Tool {
@@ -118,7 +134,11 @@ export interface AgentContext {
   projectId: string | null;
   documentId?: string;
   conversationId?: string;
+  /** Renderer-generated identity for isolating one chat generation's live events. */
+  requestId?: string;
   permissionMode?: 'ask' | 'edit';
+  /** 在工具真正执行前读取最新权限，防止运行中的 Edit -> Ask 切换沿用旧快照。 */
+  getPermissionMode?: () => 'ask' | 'edit';
   attachedDocIds?: string[];
   /**
    * 主 Agent 的取消信号（chat.ts 构造 context 时传入）。
@@ -178,29 +198,7 @@ const parametersToJsonSchema = (params: ToolParameter[]): Record<string, unknown
   const required: string[] = [];
 
   for (const param of params) {
-    const prop: Record<string, unknown> = {
-      type: param.type,
-      description: param.description,
-    };
-
-    if (param.type === 'array' && param.items) {
-      prop.items = {
-        type: param.items.type,
-        description: param.items.description,
-      };
-    }
-
-    if (param.type === 'object' && param.properties) {
-      prop.properties = {};
-      for (const [key, value] of Object.entries(param.properties)) {
-        (prop.properties as Record<string, unknown>)[key] = {
-          type: value.type,
-          description: value.description,
-        };
-      }
-    }
-
-    properties[param.name] = prop;
+    properties[param.name] = parameterToJsonSchema(param);
 
     if (param.required) {
       required.push(param.name);
@@ -213,6 +211,30 @@ const parametersToJsonSchema = (params: ToolParameter[]): Record<string, unknown
     required,
     additionalProperties: false,
   };
+};
+
+const parameterToJsonSchema = (param: ToolParameter): Record<string, unknown> => {
+  const schema: Record<string, unknown> = {
+    type: param.type,
+    description: param.description,
+  };
+  if (param.enum) schema.enum = param.enum;
+
+  if (param.type === 'array' && param.items) {
+    schema.items = parameterToJsonSchema(param.items);
+  }
+  if (param.type === 'object' && param.properties) {
+    const properties: Record<string, unknown> = {};
+    const required: string[] = [];
+    for (const [key, child] of Object.entries(param.properties)) {
+      properties[key] = parameterToJsonSchema(child);
+      if (child.required) required.push(key);
+    }
+    schema.properties = properties;
+    schema.additionalProperties = false;
+    if (required.length > 0) schema.required = required;
+  }
+  return schema;
 };
 
 export const executeToolCall = async (
@@ -230,14 +252,20 @@ export const executeToolCall = async (
 
   // 专家子 Agent 走独立白名单（含 post_message、不含派发工具，防递归 + 专家只读）；
   // 主 Agent 按权限模式分流。ask 模式含 spawn_agent / run_roundtable（派发链路只读安全）。
+  let currentPermissionMode: 'ask' | 'edit' = 'ask';
+  try {
+    currentPermissionMode = context.getPermissionMode?.() ?? context.permissionMode ?? 'ask';
+  } catch {
+    // Permission lookup failures are fail-closed.
+  }
   const allowedTools = context.isSubAgent
     ? SUB_AGENT_TOOLS
-    : context.permissionMode === 'edit'
+    : currentPermissionMode === 'edit'
       ? WRITE_TOOLS
       : READ_ONLY_TOOLS;
   if (!allowedTools.includes(toolCall.name)) {
     const isSubAgent = context.isSubAgent === true;
-    const isAskMode = !context.isSubAgent && context.permissionMode !== 'edit';
+    const isAskMode = !context.isSubAgent && currentPermissionMode !== 'edit';
     const modeLabel = isSubAgent ? '专家（只读）' : isAskMode ? 'Ask（只读）' : 'Edit（可写）';
     return {
       success: false,

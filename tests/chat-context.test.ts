@@ -44,6 +44,7 @@ const makeConv = (overrides: Partial<ConversationState> = {}): ConversationState
   projectId: 'proj_test',
   permissionMode: 'edit',
   attachedDocIds: [],
+  attachedFilePaths: [],
   abortController: null,
   lastCreatedDocId: null,
   lastUpdatedDocIds: [],

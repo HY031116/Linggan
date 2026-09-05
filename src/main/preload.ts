@@ -59,6 +59,16 @@ contextBridge.exposeInMainWorld('api', {
     // 订阅项目总览提取完成事件（异步提取结果通过此事件推送）
     onSummaryExtracted: (callback: (data: unknown) => void) =>
       safeOn('project:summary-extracted', callback),
+    listFiles: (projectId: string) => safeInvoke('project-file:list', { projectId }),
+    importFiles: (projectId: string) => safeInvoke('project-file:import', { projectId }),
+    previewFile: (projectId: string, path: string, cursor = 0, sheet?: string) =>
+      safeInvoke('project-file:preview', {
+        projectId,
+        path,
+        cursor,
+        ...(sheet ? { sheet } : {}),
+      }),
+    onFileChanged: (callback: (data: unknown) => void) => safeOn('project-file:changed', callback),
   },
   document: {
     list: (projectId: string) => safeInvoke('document:list', { projectId }),
@@ -100,8 +110,13 @@ contextBridge.exposeInMainWorld('api', {
     onAiDone: (callback: (data: unknown) => void) => safeOn('document:ai-done', callback),
   },
   chat: {
-    stream: (message: string, projectId?: string, conversationId?: string, documentId?: string) =>
-      safeInvoke('chat:stream', { message, projectId, conversationId, documentId }),
+    stream: (
+      message: string,
+      projectId?: string,
+      conversationId?: string,
+      documentId?: string,
+      requestId?: string,
+    ) => safeInvoke('chat:stream', { message, projectId, conversationId, documentId, requestId }),
     cancel: (projectId?: string, conversationId?: string) =>
       safeInvoke('chat:cancel', { projectId, conversationId }),
     history: (projectId?: string, conversationId?: string) =>
@@ -116,6 +131,10 @@ contextBridge.exposeInMainWorld('api', {
       safeInvoke('chat:attach-doc', { docId, projectId, conversationId }),
     detachDoc: (docId: string, projectId?: string, conversationId?: string) =>
       safeInvoke('chat:detach-doc', { docId, projectId, conversationId }),
+    attachFile: (path: string, projectId?: string, conversationId?: string) =>
+      safeInvoke('chat:attach-file', { path, projectId, conversationId }),
+    detachFile: (path: string, projectId?: string, conversationId?: string) =>
+      safeInvoke('chat:detach-file', { path, projectId, conversationId }),
     clearAttachments: (projectId?: string, conversationId?: string) =>
       safeInvoke('chat:clear-attachments', { projectId, conversationId }),
     editSelection: (

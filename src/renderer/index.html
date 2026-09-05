@@ -112,7 +112,12 @@
           >
             <i aria-hidden="true" data-lucide="file-text" class="icon-18"></i>
           </button>
-          <button class="icon-btn" onclick="openMemoryDrawer()" title="长期记忆" aria-label="长期记忆">
+          <button
+            class="icon-btn"
+            onclick="openMemoryDrawer()"
+            title="长期记忆"
+            aria-label="长期记忆"
+          >
             <i aria-hidden="true" data-lucide="brain" class="icon-18"></i>
           </button>
           <button class="icon-btn" onclick="openSettingsModal()" title="设置" aria-label="设置">
@@ -164,6 +169,7 @@
               <div style="display: flex; gap: var(--space-1); align-items: center">
                 <button
                   class="btn-icon"
+                  id="newConversationBtn"
                   onclick="newConversation()"
                   title="新对话"
                   aria-label="新对话"
@@ -178,7 +184,7 @@
               </div>
             </div>
           </div>
-          <div class="sidebar-section">
+          <div class="sidebar-section sidebar-section--documents">
             <div class="sidebar-header">
               <span class="sidebar-title">文档</span>
               <button
@@ -227,6 +233,22 @@
                 ></i>
                 <p>选择或创建项目以开始</p>
               </div>
+            </div>
+          </div>
+          <div class="sidebar-section sidebar-section--files">
+            <div class="sidebar-header">
+              <span class="sidebar-title">项目文件</span>
+              <button
+                class="btn-icon"
+                onclick="importProjectFiles()"
+                title="导入 JSON、Excel 或 Word 文件"
+                aria-label="导入项目文件"
+              >
+                <i aria-hidden="true" data-lucide="file-up" class="icon-16"></i>
+              </button>
+            </div>
+            <div class="sidebar-project-files" id="projectFileList">
+              <div class="sidebar-empty sidebar-empty--compact"><p>暂无项目文件</p></div>
             </div>
           </div>
           <div class="sidebar-footer">
@@ -297,7 +319,13 @@
             </div>
           </div>
 
-          <div class="team-status-bar" id="teamStatusBar" role="status" aria-live="polite" style="display:none;"></div>
+          <div
+            class="team-status-bar"
+            id="teamStatusBar"
+            role="status"
+            aria-live="polite"
+            style="display: none"
+          ></div>
           <div class="chat-input-area">
             <div class="attachments-bar" id="attachmentsBar" style="display: none">
               <div class="attachments-label">
@@ -320,7 +348,8 @@
                   class="mode-lock-btn"
                   id="modeLockBtn"
                   onclick="toggleReadOnlyMode()"
-                  title="只读模式：AI只能回答问题，不能修改文档"
+                  disabled
+                  title="只读模式：AI 可以阅读文档和项目文件，但不会修改内容"
                   aria-label="切换只读模式"
                 >
                   <i id="modeLockIcon" data-lucide="lock-open" class="icon-14"></i>
@@ -425,7 +454,9 @@
                     <span>引导新议题</span>
                   </button>
                 </div>
-                <span class="meeting-compose-status" id="meetingComposeStatus" aria-live="polite">专家会优先回应</span>
+                <span class="meeting-compose-status" id="meetingComposeStatus" aria-live="polite"
+                  >专家会优先回应</span
+                >
               </div>
               <div class="input-row">
                 <textarea
@@ -445,7 +476,11 @@
                   title="发送主持发言"
                   style="display: none"
                 >
-                  <i data-lucide="message-square-plus" class="icon-18" style="color: var(--color-text-inverse)"></i>
+                  <i
+                    data-lucide="message-square-plus"
+                    class="icon-18"
+                    style="color: var(--color-text-inverse)"
+                  ></i>
                 </button>
                 <button
                   class="send-btn"
@@ -473,7 +508,12 @@
             <p>开始对话生成文档，或从左侧选择文档查看</p>
           </div>
         </aside>
-        <aside class="workspace-meeting" id="teamMeetingDock" aria-label="实时会议" aria-hidden="true">
+        <aside
+          class="workspace-meeting"
+          id="teamMeetingDock"
+          aria-label="实时会议"
+          aria-hidden="true"
+        >
           <div class="meeting-dock-header">
             <div class="meeting-dock-heading">
               <i aria-hidden="true" data-lucide="users-round" class="icon-16"></i>
@@ -493,7 +533,12 @@
               >
                 <i aria-hidden="true" data-lucide="square" class="icon-14"></i>
               </button>
-              <button class="btn-icon" onclick="closeTeamMeetingDock()" title="返回文档" aria-label="返回文档">
+              <button
+                class="btn-icon"
+                onclick="closeTeamMeetingDock()"
+                title="返回文档"
+                aria-label="返回文档"
+              >
                 <i aria-hidden="true" data-lucide="x" class="icon-16"></i>
               </button>
             </div>
@@ -583,11 +628,7 @@
             </div>
             <div class="form-group">
               <label for="cfgProvider">AI 服务商</label>
-              <select
-                id="cfgProvider"
-                onchange="onProviderChange()"
-                autocomplete="off"
-              >
+              <select id="cfgProvider" onchange="onProviderChange()" autocomplete="off">
                 <option value="deepseek">DeepSeek</option>
                 <option value="zhipu">智谱 GLM</option>
                 <option value="moonshot">Kimi（月之暗面）</option>
@@ -609,12 +650,7 @@
                 <span class="label-badge" id="cfgApiKeyBadge">必填</span>
               </label>
               <div class="input-with-button">
-                <input
-                  type="password"
-                  id="cfgApiKey"
-                  placeholder="sk-…"
-                  autocomplete="off"
-                />
+                <input type="password" id="cfgApiKey" placeholder="sk-…" autocomplete="off" />
                 <button
                   type="button"
                   class="btn-secondary-sm"
@@ -702,11 +738,7 @@
               </div>
             </details>
             <div class="settings-actions">
-              <button
-                class="btn-secondary"
-                id="testConnectionBtn"
-                onclick="testLLMConnection()"
-              >
+              <button class="btn-secondary" id="testConnectionBtn" onclick="testLLMConnection()">
                 <i aria-hidden="true" data-lucide="zap" class="icon-14"></i>
                 <span id="testConnectionText">测试连接</span>
               </button>
@@ -747,7 +779,14 @@
           <!-- Tavily API Key 配置 -->
           <div class="settings-section" id="tavilySettingsSection">
             <div class="settings-section-title">联网搜索（Tavily）</div>
-            <div class="settings-section-desc">用于 Agent 联网搜索游戏信息，突破 LLM 知识截止日期限制。<a href="#" class="settings-link" onclick="window.api.app.openExternal('https://app.tavily.com')">免费注册获取 API Key</a>（每月 1000 次免费额度）</div>
+            <div class="settings-section-desc">
+              用于 Agent 联网搜索游戏信息，突破 LLM 知识截止日期限制。<a
+                href="#"
+                class="settings-link"
+                onclick="window.api.app.openExternal('https://app.tavily.com')"
+                >免费注册获取 API Key</a
+              >（每月 1000 次免费额度）
+            </div>
             <div class="form-group">
               <label for="cfgTavilyApiKey">Tavily API Key</label>
               <input
@@ -765,7 +804,21 @@
           <!-- 图像生成 API 配置 -->
           <div class="settings-section" id="imageGenSettingsSection">
             <div class="settings-section-title">图像生成（AI 生图）</div>
-            <div class="settings-section-desc">用于 Agent 为设计文档生成概念图/氛围图，图片保存到项目 assets 目录并可插入文档（按张计费）。<a href="#" class="settings-link" onclick="window.api.app.openExternal('https://open.bigmodel.cn')">智谱开放平台</a>（CogView-3-Flash 免费）或 <a href="#" class="settings-link" onclick="window.api.app.openExternal('https://bailian.console.aliyun.com')">阿里云百炼</a>（通义万相）获取 API Key</div>
+            <div class="settings-section-desc">
+              用于 Agent 为设计文档生成概念图/氛围图，图片保存到项目 assets
+              目录并可插入文档（按张计费）。<a
+                href="#"
+                class="settings-link"
+                onclick="window.api.app.openExternal('https://open.bigmodel.cn')"
+                >智谱开放平台</a
+              >（CogView-3-Flash 免费）或
+              <a
+                href="#"
+                class="settings-link"
+                onclick="window.api.app.openExternal('https://bailian.console.aliyun.com')"
+                >阿里云百炼</a
+              >（通义万相）获取 API Key
+            </div>
             <div class="form-group">
               <label for="cfgImageGenProvider">服务商</label>
               <select
@@ -828,12 +881,7 @@
         </div>
         <div class="modal-actions settings-footer">
           <button class="btn-ghost" onclick="closeSettingsModal()">关闭</button>
-          <button
-            class="btn-primary"
-            id="saveSettingsBtn"
-            onclick="saveSettings()"
-            disabled
-          >
+          <button class="btn-primary" id="saveSettingsBtn" onclick="saveSettings()" disabled>
             保存配置
           </button>
         </div>
@@ -960,14 +1008,28 @@
         <div class="form-group">
           <label for="importProjectDir">项目文件夹</label>
           <div class="input-with-button">
-            <input type="text" id="importProjectDir" placeholder="选择包含 Markdown 文档的文件夹" readonly />
-            <button type="button" class="btn-secondary" onclick="pickImportProjectDir()">选择文件夹</button>
+            <input
+              type="text"
+              id="importProjectDir"
+              placeholder="选择包含文档或项目文件的文件夹"
+              readonly
+            />
+            <button type="button" class="btn-secondary" onclick="pickImportProjectDir()">
+              选择文件夹
+            </button>
           </div>
-          <div class="form-hint">仅导入文件夹第一层的 Markdown 文档，原文件不会被移动或覆盖。</div>
+          <div class="form-hint">
+            识别 Markdown、JSON、Excel、CSV、TSV 和 DOCX；原文件不会被移动或覆盖。
+          </div>
         </div>
         <div class="form-group">
           <label for="importProjectName">项目名称</label>
-          <input type="text" id="importProjectName" placeholder="默认使用文件夹名称" autocomplete="off" />
+          <input
+            type="text"
+            id="importProjectName"
+            placeholder="默认使用文件夹名称"
+            autocomplete="off"
+          />
         </div>
         <div class="form-group">
           <label for="importProjectDesc">项目描述（可选）</label>
@@ -975,7 +1037,9 @@
         </div>
         <div class="modal-actions">
           <button class="btn-secondary" onclick="closeImportProjectModal()">取消</button>
-          <button class="btn-primary" id="importProjectSubmitBtn" onclick="importExistingProject()">添加项目</button>
+          <button class="btn-primary" id="importProjectSubmitBtn" onclick="importExistingProject()">
+            添加项目
+          </button>
         </div>
       </div>
     </div>
@@ -1056,10 +1120,7 @@
               <input type="checkbox" id="skillIsExpert" />
               作为可派发专家（多智能体）
             </label>
-            <div
-              id="skillExpertFields"
-              style="display: none; margin-top: 8px; padding-left: 22px"
-            >
+            <div id="skillExpertFields" style="display: none; margin-top: 8px; padding-left: 22px">
               <div class="form-group" style="margin-bottom: 8px">
                 <label style="font-size: 12px">头像图标（lucide 图标名，可留空）</label>
                 <input
@@ -1070,7 +1131,8 @@
                 />
               </div>
               <div class="form-hint">
-                勾选后此技能会出现在输入区「圆桌」的专家列表中，可被主 Agent 派发或组队讨论（只读角色）。正文将作为专家的角色剧本。
+                勾选后此技能会出现在输入区「圆桌」的专家列表中，可被主 Agent
+                派发或组队讨论（只读角色）。正文将作为专家的角色剧本。
               </div>
             </div>
           </div>
@@ -1106,12 +1168,12 @@
             style="display: flex; flex-direction: column; gap: var(--space-2)"
           ></div>
         </div>
-        <div class="modal-actions" style="justify-content: space-between;">
+        <div class="modal-actions" style="justify-content: space-between">
           <button class="btn-ghost" onclick="openSkillManager()">
             <i aria-hidden="true" data-lucide="bookmark" class="icon-14"></i>
             管理技能
           </button>
-          <div style="display:flex;gap:var(--space-2);">
+          <div style="display: flex; gap: var(--space-2)">
             <button class="btn-secondary" onclick="closeSkillPicker()">取消</button>
             <button class="btn-primary" onclick="applyConversationSkills()">应用</button>
           </div>
@@ -1135,14 +1197,23 @@
           技能管理
         </h3>
         <div class="skill-editor-body">
-          <div class="form-group" style="padding: 0 var(--space-5);">
+          <div class="form-group" style="padding: 0 var(--space-5)">
             <div class="form-hint" style="margin-bottom: var(--space-3)">
-              技能是一份可分享的 Markdown 指令文件，挂载到对话后作为 AI 的参考知识。你也可以将他人制作的技能文件夹放入 data/skills/ 目录即用。
+              技能是一份可分享的 Markdown 指令文件，挂载到对话后作为 AI
+              的参考知识。你也可以将他人制作的技能文件夹放入 data/skills/ 目录即用。
             </div>
           </div>
-          <div id="skillList" style="display: flex; flex-direction: column; gap: var(--space-2); padding: 0 var(--space-5);"></div>
-          <div style="padding: 0 var(--space-5); margin-top: var(--space-3);">
-            <button class="btn-secondary" style="width: 100%;" onclick="openSkillEditor()">
+          <div
+            id="skillList"
+            style="
+              display: flex;
+              flex-direction: column;
+              gap: var(--space-2);
+              padding: 0 var(--space-5);
+            "
+          ></div>
+          <div style="padding: 0 var(--space-5); margin-top: var(--space-3)">
+            <button class="btn-secondary" style="width: 100%" onclick="openSkillEditor()">
               <i aria-hidden="true" data-lucide="plus" class="icon-14"></i>
               新建技能
             </button>
@@ -1157,7 +1228,14 @@
     <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
 
     <div class="ks-drawer-overlay" id="ksDrawerOverlay" onclick="closeKeySettingsDrawer()"></div>
-    <aside class="ks-drawer" id="ksDrawer" role="dialog" aria-modal="true" aria-labelledby="ksDrawerTitle" aria-hidden="true">
+    <aside
+      class="ks-drawer"
+      id="ksDrawer"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ksDrawerTitle"
+      aria-hidden="true"
+    >
       <header class="ks-drawer-header">
         <div class="ks-drawer-title" id="ksDrawerTitle">
           <i data-lucide="key-round" class="icon-18"></i>
@@ -1168,24 +1246,60 @@
         </button>
       </header>
       <div class="ks-tabs" role="tablist" aria-label="KeySettings 分类">
-        <button class="ks-tab active" role="tab" id="ks-tab-pending" data-tab="pending" aria-selected="true" aria-controls="ksDrawerBody" onclick="switchKeySettingsTab('pending')">
+        <button
+          class="ks-tab active"
+          role="tab"
+          id="ks-tab-pending"
+          data-tab="pending"
+          aria-selected="true"
+          aria-controls="ksDrawerBody"
+          onclick="switchKeySettingsTab('pending')"
+        >
           <i data-lucide="circle-dot" class="icon-14"></i>
           待审核 <span class="ks-tab-count" id="ksPendingCount">0</span>
         </button>
-        <button class="ks-tab" role="tab" id="ks-tab-verified" data-tab="verified" aria-selected="false" aria-controls="ksDrawerBody" onclick="switchKeySettingsTab('verified')">
+        <button
+          class="ks-tab"
+          role="tab"
+          id="ks-tab-verified"
+          data-tab="verified"
+          aria-selected="false"
+          aria-controls="ksDrawerBody"
+          onclick="switchKeySettingsTab('verified')"
+        >
           <i data-lucide="check-circle-2" class="icon-14"></i>
           已确认 <span class="ks-tab-count" id="ksVerifiedCount">0</span>
         </button>
-        <button class="ks-tab" role="tab" id="ks-tab-sync" data-tab="sync" aria-selected="false" aria-controls="ksDrawerBody" onclick="switchKeySettingsTab('sync')">
+        <button
+          class="ks-tab"
+          role="tab"
+          id="ks-tab-sync"
+          data-tab="sync"
+          aria-selected="false"
+          aria-controls="ksDrawerBody"
+          onclick="switchKeySettingsTab('sync')"
+        >
           <i data-lucide="refresh-cw" class="icon-14"></i>
           待同步 <span class="ks-tab-count" id="ksSyncCount">0</span>
         </button>
       </div>
-      <div class="ks-drawer-body" id="ksDrawerBody" role="tabpanel" aria-labelledby="ks-tab-pending"></div>
+      <div
+        class="ks-drawer-body"
+        id="ksDrawerBody"
+        role="tabpanel"
+        aria-labelledby="ks-tab-pending"
+      ></div>
     </aside>
 
     <div class="ks-drawer-overlay" id="memoryDrawerOverlay" onclick="closeMemoryDrawer()"></div>
-    <aside class="ks-drawer" id="memoryDrawer" role="dialog" aria-modal="true" aria-labelledby="memoryDrawerTitle" aria-hidden="true">
+    <aside
+      class="ks-drawer"
+      id="memoryDrawer"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="memoryDrawerTitle"
+      aria-hidden="true"
+    >
       <header class="ks-drawer-header">
         <div class="ks-drawer-title" id="memoryDrawerTitle">
           <i data-lucide="brain" class="icon-18"></i>
@@ -1196,30 +1310,92 @@
         </button>
       </header>
       <div class="ks-tabs" role="tablist" aria-label="Memory 分类">
-        <button class="ks-tab active" role="tab" id="mem-tab-pending" data-tab="pending" aria-selected="true" aria-controls="memoryDrawerBody" onclick="switchMemoryTab('pending')">
+        <button
+          class="ks-tab active"
+          role="tab"
+          id="mem-tab-pending"
+          data-tab="pending"
+          aria-selected="true"
+          aria-controls="memoryDrawerBody"
+          onclick="switchMemoryTab('pending')"
+        >
           <i data-lucide="circle-dot" class="icon-14"></i>
           待审核 <span class="ks-tab-count" id="memPendingCount">0</span>
         </button>
-        <button class="ks-tab" role="tab" id="mem-tab-confirmed" data-tab="confirmed" aria-selected="false" aria-controls="memoryDrawerBody" onclick="switchMemoryTab('confirmed')">
+        <button
+          class="ks-tab"
+          role="tab"
+          id="mem-tab-confirmed"
+          data-tab="confirmed"
+          aria-selected="false"
+          aria-controls="memoryDrawerBody"
+          onclick="switchMemoryTab('confirmed')"
+        >
           <i data-lucide="check-circle-2" class="icon-14"></i>
           已确认 <span class="ks-tab-count" id="memConfirmedCount">0</span>
         </button>
-        <button class="ks-tab" role="tab" id="mem-tab-preference" data-tab="preference" aria-selected="false" aria-controls="memoryDrawerBody" onclick="switchMemoryTab('preference')">
+        <button
+          class="ks-tab"
+          role="tab"
+          id="mem-tab-preference"
+          data-tab="preference"
+          aria-selected="false"
+          aria-controls="memoryDrawerBody"
+          onclick="switchMemoryTab('preference')"
+        >
           <i data-lucide="user" class="icon-14"></i>
           跨项目偏好
         </button>
       </div>
-      <div class="ks-drawer-toolbar" style="padding: 8px 16px; border-bottom: 1px solid var(--color-border); display: flex; gap: 8px; align-items: center;">
-        <input type="text" id="memorySearchInput" placeholder="搜索记忆内容或标签..." style="flex: 1; padding: 6px 10px; background: var(--color-bg-secondary); border: 1px solid var(--color-border); border-radius: var(--radius-sm); color: var(--color-text);" oninput="onMemorySearchInput(this.value)">
+      <div
+        class="ks-drawer-toolbar"
+        style="
+          padding: 8px 16px;
+          border-bottom: 1px solid var(--color-border);
+          display: flex;
+          gap: 8px;
+          align-items: center;
+        "
+      >
+        <input
+          type="text"
+          id="memorySearchInput"
+          placeholder="搜索记忆内容或标签..."
+          style="
+            flex: 1;
+            padding: 6px 10px;
+            background: var(--color-bg-secondary);
+            border: 1px solid var(--color-border);
+            border-radius: var(--radius-sm);
+            color: var(--color-text);
+          "
+          oninput="onMemorySearchInput(this.value)"
+        />
         <button class="btn-primary btn-sm" onclick="openMemoryCreateForm()">
           <i data-lucide="plus" class="icon-14"></i> 新增
         </button>
       </div>
-      <div class="ks-drawer-body" id="memoryDrawerBody" role="tabpanel" aria-labelledby="mem-tab-pending"></div>
+      <div
+        class="ks-drawer-body"
+        id="memoryDrawerBody"
+        role="tabpanel"
+        aria-labelledby="mem-tab-pending"
+      ></div>
     </aside>
 
-    <div class="ks-drawer-overlay" id="projectSummaryDrawerOverlay" onclick="closeProjectSummaryDrawer()"></div>
-    <aside class="ks-drawer" id="projectSummaryDrawer" role="dialog" aria-modal="true" aria-labelledby="projectSummaryDrawerTitle" aria-hidden="true">
+    <div
+      class="ks-drawer-overlay"
+      id="projectSummaryDrawerOverlay"
+      onclick="closeProjectSummaryDrawer()"
+    ></div>
+    <aside
+      class="ks-drawer"
+      id="projectSummaryDrawer"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="projectSummaryDrawerTitle"
+      aria-hidden="true"
+    >
       <header class="ks-drawer-header">
         <div class="ks-drawer-title" id="projectSummaryDrawerTitle">
           <i data-lucide="file-text" class="icon-18"></i>
@@ -1236,6 +1412,7 @@
     <script src="utils.js"></script>
     <script src="error-reporter.js"></script>
     <script src="ui.js"></script>
+    <script src="project-files.js"></script>
     <script src="document.js"></script>
     <script src="chat.js"></script>
     <script src="selection-edit.js"></script>

@@ -173,6 +173,116 @@ function toolActivityLabel(toolName) {
 // lastActivityAt/activityText 供输入区上方的「圆桌进行中」状态条显示实时活动（不依赖滚动到面板）。
 let teamPanels = [];
 let meetingInputMode = 'interject';
+let projectSelectionRequestToken = 0;
+let projectListRequestToken = 0;
+let documentListRequestToken = 0;
+let generationRequestToken = 0;
+let activeGenerationContext = null;
+
+function captureChatContext(projectId, conversationId) {
+  return {
+    projectId: projectId === undefined ? (state.currentProjectId ?? null) : projectId,
+    conversationId:
+      conversationId === undefined ? (state.currentConversationId ?? null) : conversationId,
+  };
+}
+
+function chatContextsMatch(left, right) {
+  return left?.projectId === right?.projectId && left?.conversationId === right?.conversationId;
+}
+
+function isCurrentChatContext(context) {
+  return chatContextsMatch(context, captureChatContext());
+}
+
+function responseMatchesChatContext(payload, context) {
+  if (!payload || typeof payload !== 'object' || !isCurrentChatContext(context)) return false;
+  if ((payload.conversationId ?? null) !== context.conversationId) return false;
+  if (
+    Object.prototype.hasOwnProperty.call(payload, 'projectId') &&
+    (payload.projectId ?? null) !== context.projectId
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function beginChatContextLoad(context, { resetHistory = true } = {}) {
+  if (!isCurrentChatContext(context)) return false;
+  if (typeof invalidateSelectionEditContext === 'function') {
+    invalidateSelectionEditContext();
+  }
+  if (typeof invalidateSkillPickerContext === 'function') {
+    invalidateSkillPickerContext();
+  }
+  if (
+    pendingPermissionModeContext &&
+    !permissionModeContextsMatch(pendingPermissionModeContext, context)
+  ) {
+    permissionModeChangeRequestToken += 1;
+    permissionModeChangePending = false;
+    state.permissionModeChangePending = false;
+    pendingPermissionModeContext = null;
+  }
+  if (resetHistory) state.chatHistoryReady = false;
+  state.permissionMode = null;
+  state.permissionModeReady = false;
+  state.permissionModeLoading = true;
+  state.permissionModeError = false;
+  const workspace = $('workspace');
+  workspace?.classList.remove('edit-mode', 'readonly-mode');
+  const lockBtn = $('modeLockBtn');
+  const lockIcon = $('modeLockIcon');
+  const input = $('chatInput');
+  if (lockBtn) lockBtn.title = '正在确认当前对话权限';
+  if (lockIcon) lockIcon.setAttribute('data-lucide', 'loader-circle');
+  if (input) input.placeholder = '正在加载当前对话与权限…';
+  syncContextControls();
+  lucide.createIcons();
+  return true;
+}
+
+function failChatContextLoad(context, message) {
+  if (!isCurrentChatContext(context)) return false;
+  state.permissionMode = null;
+  state.permissionModeReady = false;
+  state.permissionModeLoading = false;
+  state.permissionModeError = true;
+  const lockBtn = $('modeLockBtn');
+  const lockIcon = $('modeLockIcon');
+  const input = $('chatInput');
+  if (lockBtn) lockBtn.title = '权限确认失败，请重新选择当前对话重试';
+  if (lockIcon) lockIcon.setAttribute('data-lucide', 'circle-alert');
+  if (input) input.placeholder = '权限确认失败，请重新选择当前对话重试';
+  syncContextControls();
+  lucide.createIcons();
+  if (message) toast(message, 'error');
+  return true;
+}
+
+function isActiveGenerationContext(context) {
+  return !!(
+    context &&
+    activeGenerationContext?.requestToken === context.requestToken &&
+    chatContextsMatch(activeGenerationContext, context) &&
+    isCurrentChatContext(context)
+  );
+}
+
+function generationEventMatchesContext(payload, context) {
+  if (!isActiveGenerationContext(context)) return false;
+  if (!payload || typeof payload !== 'object') return false;
+  return (
+    (payload.projectId ?? null) === context.projectId &&
+    (payload.conversationId ?? null) === context.conversationId &&
+    payload.requestId === context.requestId
+  );
+}
+
+function captureGenerationEventContext(payload) {
+  const context = activeGenerationContext;
+  return generationEventMatchesContext(payload, context) ? context : null;
+}
 
 function updateTeamParticipant(panel, agent, status, detail) {
   if (!panel || !agent?.id) return;
@@ -191,7 +301,8 @@ function setMeetingInputMode(mode) {
   });
   const input = $('chatInput');
   if (input && hasActiveTeamPanel()) {
-    input.placeholder = mode === 'guide' ? '输入需要专家重新讨论的方向…' : '输入要追问或补充的内容…';
+    input.placeholder =
+      mode === 'guide' ? '输入需要专家重新讨论的方向…' : '输入要追问或补充的内容…';
   }
   const status = $('meetingComposeStatus');
   if (status) {
@@ -238,12 +349,18 @@ function closeTeamMeetingDock() {
 window.openTeamMeetingDock = openTeamMeetingDock;
 window.closeTeamMeetingDock = closeTeamMeetingDock;
 
-async function loadProjects() {
+async function loadProjects(requestGuard = null) {
+  const requestToken = ++projectListRequestToken;
+  const isCurrentRequest = () =>
+    requestToken === projectListRequestToken && (!requestGuard || requestGuard());
   try {
     const result = await window.api.project.list();
+    if (!isCurrentRequest()) return false;
     if (result.success) {
-      state.projects = result.data;
-      await loadAllDocuments();
+      const projects = result.data || [];
+      const documentsLoaded = await loadAllDocuments(projects, isCurrentRequest);
+      if (!documentsLoaded || !isCurrentRequest()) return false;
+      state.projects = projects;
       renderProjectLists();
       renderDocTree();
       updateConfigWarning();
@@ -253,57 +370,96 @@ async function loadProjects() {
       if (typeof refreshEditProjectModal === 'function') refreshEditProjectModal();
       if (state.projects.length > 0 && !state.currentProjectId)
         await selectProject(state.projects[0].id);
+      if (!isCurrentRequest()) return false;
+      return true;
     }
+    return false;
   } catch (e) {
+    if (!isCurrentRequest()) return false;
     reportError(e, '加载项目失败');
+    return false;
   }
 }
 
-async function loadAllDocuments() {
-  state.documents = [];
-  for (const p of state.projects) {
+async function loadAllDocuments(projects = state.projects, requestGuard = null) {
+  const requestToken = ++documentListRequestToken;
+  const isCurrentRequest = () =>
+    requestToken === documentListRequestToken && (!requestGuard || requestGuard());
+  const documents = [];
+  for (const p of projects) {
     try {
       const result = await window.api.document.list(p.id);
-      if (result.success) state.documents.push(...result.data);
+      if (!isCurrentRequest()) return false;
+      if (result.success) documents.push(...result.data);
       else toast('加载文档列表失败', 'error');
     } catch (e) {
+      if (!isCurrentRequest()) return false;
       reportError(e, '加载文档失败');
       toast('加载文档失败', 'error');
     }
   }
+  if (!isCurrentRequest()) return false;
+  state.documents = documents;
+  return true;
 }
 
-async function loadConversations() {
-  if (!state.currentProjectId) {
+async function loadConversations(projectId = state.currentProjectId, requestGuard = null) {
+  const isCurrentRequest = () =>
+    projectId === state.currentProjectId && (!requestGuard || requestGuard());
+  if (!projectId) {
     state.conversations = [];
     state.currentConversationId = null;
     renderConvList();
-    return;
+    return true;
   }
   try {
-    const result = await window.api.conversation.list(state.currentProjectId);
+    const result = await window.api.conversation.list(projectId);
+    if (!isCurrentRequest()) return false;
     if (result.success && result.data) {
       state.conversations = result.data;
     } else {
       state.conversations = [];
+      renderConvList();
+      return false;
     }
   } catch (e) {
+    if (!isCurrentRequest()) return false;
     reportError(e, '加载对话列表失败');
     state.conversations = [];
+    renderConvList();
+    return false;
   }
   renderConvList();
+  return true;
 }
 
-async function loadChatHistory(conversationId) {
+let conversationSelectionRequestToken = 0;
+
+async function loadChatHistory(conversationId, selectionToken = conversationSelectionRequestToken) {
+  const projectId = state.currentProjectId;
   const cid = conversationId || state.currentConversationId;
   if (!cid) {
+    state.chatHistoryReady = false;
     const messages = $('chatMessages');
     messages.innerHTML = '';
     updateEmptyState();
-    return;
+    return true;
   }
   try {
-    const result = await window.api.chat.history(state.currentProjectId, cid);
+    const result = await window.api.chat.history(projectId, cid);
+    if (
+      selectionToken !== conversationSelectionRequestToken ||
+      state.currentProjectId !== projectId ||
+      state.currentConversationId !== cid
+    ) {
+      return false;
+    }
+    if (!result?.success) {
+      reportError(new Error(result?.error || '加载历史对话失败'), '加载历史对话失败');
+      toast(result?.error || '加载历史对话失败', 'error');
+      return false;
+    }
+    state.chatHistoryReady = true;
     const messages = $('chatMessages');
     messages.innerHTML = '';
     historyRoundCounter = 0;
@@ -325,32 +481,74 @@ async function loadChatHistory(conversationId) {
     renderConvList();
     updateChatHeader();
     lucide.createIcons();
+    syncContextControls();
+    return true;
   } catch (e) {
-    reportError(e, '加载历史对话失败');
-    toast('加载历史对话失败', 'error');
+    if (
+      selectionToken === conversationSelectionRequestToken &&
+      state.currentProjectId === projectId &&
+      state.currentConversationId === cid
+    ) {
+      reportError(e, '加载历史对话失败');
+      toast('加载历史对话失败', 'error');
+    }
+    return false;
   }
 }
 
 async function selectConversation(conversationId) {
   if (!conversationId || state.isLoading) return;
-  if (conversationId === state.currentConversationId) return;
+  const projectId = state.currentProjectId;
+  if (!projectId) return false;
+  const selectionToken = ++conversationSelectionRequestToken;
+  permissionModeReadRequestToken += 1;
+  state.conversationSelectionPending = true;
   state.currentConversationId = conversationId;
   state.attachedDocs = [];
+  state.attachedProjectFiles = [];
+  beginChatContextLoad(captureChatContext(projectId, conversationId));
+  syncPermissionModeLock();
   const conv = state.conversations.find((c) => c.id === conversationId);
   state.currentConversationTitle = conv?.title || '新对话';
-  await loadChatHistory(conversationId);
   try {
-    const modeResult = await window.api.chat.getMode(state.currentProjectId, conversationId);
-    if (modeResult?.success && modeResult.data) {
-      state.permissionMode = modeResult.data.mode || 'edit';
-      state.attachedDocs = modeResult.data.attachedDocIds || [];
-      setPermissionMode(state.permissionMode, true);
+    const historyLoaded = await loadChatHistory(conversationId, selectionToken);
+    if (
+      !historyLoaded ||
+      selectionToken !== conversationSelectionRequestToken ||
+      state.currentProjectId !== projectId ||
+      state.currentConversationId !== conversationId
+    ) {
+      if (selectionToken === conversationSelectionRequestToken) {
+        failChatContextLoad(captureChatContext(projectId, conversationId));
+      }
+      return false;
     }
-  } catch (_) {}
-  renderAttachmentChips();
-  renderConvList();
-  updateChatHeader();
-  refreshSkillBadgeForConversation(conversationId);
+    const modeLoaded = await loadPermissionModeForContext(projectId, conversationId);
+    if (
+      !modeLoaded ||
+      selectionToken !== conversationSelectionRequestToken ||
+      state.currentProjectId !== projectId ||
+      state.currentConversationId !== conversationId
+    ) {
+      return false;
+    }
+    renderAttachmentChips();
+    renderProjectFileList();
+    if (state.currentProjectFilePath) renderProjectFilePreview();
+    renderConvList();
+    updateChatHeader();
+    refreshSkillBadgeForConversation(conversationId);
+    return true;
+  } finally {
+    if (
+      selectionToken === conversationSelectionRequestToken &&
+      state.currentProjectId === projectId &&
+      state.currentConversationId === conversationId
+    ) {
+      state.conversationSelectionPending = false;
+      syncContextControls();
+    }
+  }
 }
 
 async function newConversation() {
@@ -362,28 +560,87 @@ async function newConversation() {
     toast('请等待当前对话完成', 'error');
     return;
   }
+  if (state.conversationSelectionPending) return false;
+  const projectId = state.currentProjectId;
+  const previousContext = captureChatContext();
+  const previousContextStatus = {
+    chatHistoryReady: state.chatHistoryReady,
+    permissionMode: state.permissionMode,
+    permissionModeReady: state.permissionModeReady,
+    permissionModeLoading: state.permissionModeLoading,
+    permissionModeError: state.permissionModeError,
+  };
+  const createToken = ++conversationSelectionRequestToken;
+  state.conversationSelectionPending = true;
+  beginChatContextLoad(previousContext, { resetHistory: false });
   try {
-    const result = await window.api.conversation.create(state.currentProjectId, '新对话');
+    const result = await window.api.conversation.create(projectId, '新对话');
+    if (createToken !== conversationSelectionRequestToken || state.currentProjectId !== projectId) {
+      return false;
+    }
     if (result.success && result.data) {
+      const selectionToken = createToken;
+      permissionModeReadRequestToken += 1;
       state.currentConversationId = result.data.id;
       state.currentConversationTitle = result.data.title || '新对话';
       state.attachedDocs = [];
-      await loadConversations();
-      await loadChatHistory(result.data.id);
-      try {
-        await window.api.chat.setMode('edit', state.currentProjectId, state.currentConversationId);
-      } catch (_) {}
-      state.permissionMode = 'edit';
-      setPermissionMode('edit', true);
+      state.attachedProjectFiles = [];
+      beginChatContextLoad(captureChatContext(projectId, result.data.id));
+      syncPermissionModeLock();
+      const conversationsLoaded = await loadConversations(
+        projectId,
+        () =>
+          createToken === conversationSelectionRequestToken && state.currentProjectId === projectId,
+      );
+      if (
+        !conversationsLoaded ||
+        createToken !== conversationSelectionRequestToken ||
+        state.currentProjectId !== projectId
+      ) {
+        return false;
+      }
+      const historyLoaded = await loadChatHistory(result.data.id, selectionToken);
+      if (
+        !historyLoaded ||
+        selectionToken !== conversationSelectionRequestToken ||
+        state.currentProjectId !== projectId ||
+        state.currentConversationId !== result.data.id
+      ) {
+        return false;
+      }
+      const modeLoaded = await loadPermissionModeForContext(projectId, result.data.id);
+      if (!modeLoaded) return false;
       renderAttachmentChips();
+      renderProjectFileList();
+      if (state.currentProjectFilePath) renderProjectFilePreview();
       renderConvList();
       updateChatHeader();
+      return true;
     } else {
       toast('创建新对话失败: ' + (result.error || ''), 'error');
+      return false;
     }
   } catch (e) {
-    reportError(e, '创建新对话失败');
-    toast('创建新对话失败', 'error');
+    if (createToken === conversationSelectionRequestToken && state.currentProjectId === projectId) {
+      reportError(e, '创建新对话失败');
+      toast('创建新对话失败', 'error');
+    }
+    return false;
+  } finally {
+    if (createToken === conversationSelectionRequestToken && state.currentProjectId === projectId) {
+      state.conversationSelectionPending = false;
+      if (state.currentConversationId === previousContext.conversationId) {
+        Object.assign(state, previousContextStatus);
+        if (
+          previousContextStatus.permissionModeReady &&
+          (previousContextStatus.permissionMode === 'ask' ||
+            previousContextStatus.permissionMode === 'edit')
+        ) {
+          applyPermissionMode(previousContextStatus.permissionMode);
+        }
+      }
+      syncContextControls();
+    }
   }
 }
 
@@ -455,32 +712,57 @@ function showRenameConvInput(id, currentTitle) {
 }
 
 async function deleteConversation(id) {
+  if (state.isLoading) {
+    toast('请先停止当前生成，再删除对话', 'info');
+    return;
+  }
   showConfirm(
     '删除对话',
     '确定要删除这个对话吗？对话中的所有消息将被永久删除，此操作不可撤销。',
     async () => {
+      if (state.isLoading) {
+        toast('请先停止当前生成，再删除对话', 'info');
+        return;
+      }
+      const projectId = state.currentProjectId;
       try {
         const result = await window.api.conversation.delete(id);
+        if (projectId !== state.currentProjectId) return;
         if (result.success) {
           toast('对话已删除', 'success');
-          await loadConversations();
+          await loadConversations(projectId);
           if (id === state.currentConversationId) {
             if (state.conversations.length > 0) {
               await selectConversation(state.conversations[0].id);
             } else {
               state.currentConversationId = null;
               state.currentConversationTitle = '新对话';
+              state.attachedDocs = [];
+              state.attachedProjectFiles = [];
+              state.chatHistoryReady = false;
+              state.permissionMode = null;
+              state.permissionModeReady = false;
+              state.permissionModeLoading = false;
+              state.permissionModeError = false;
+              permissionModeReadRequestToken += 1;
+              syncPermissionModeLock();
               const messages = $('chatMessages');
               messages.innerHTML = '';
               updateEmptyState();
               renderConvList();
+              renderDocTree();
+              renderProjectFileList();
+              renderAttachmentChips();
+              if (state.currentProjectFilePath) renderProjectFilePreview();
               updateChatHeader();
             }
           }
         }
       } catch (e) {
-        reportError(e, '删除对话失败');
-        toast('删除对话失败', 'error');
+        if (projectId === state.currentProjectId) {
+          reportError(e, '删除对话失败');
+          toast('删除对话失败', 'error');
+        }
       }
     },
     { danger: true },
@@ -488,37 +770,83 @@ async function deleteConversation(id) {
 }
 
 async function selectProject(projectId) {
+  if (!projectId) return false;
+  if (state.isLoading || state.conversationSelectionPending) {
+    toast('请等待当前操作完成后再切换项目', 'info');
+    return false;
+  }
+  const requestToken = ++projectSelectionRequestToken;
+  const isCurrentRequest = () =>
+    requestToken === projectSelectionRequestToken && state.currentProjectId === projectId;
+  state.projectSelectionPending = true;
+  syncContextControls();
   if (state.editingDocId) cancelEditDoc(true);
+  conversationSelectionRequestToken += 1;
+  permissionModeReadRequestToken += 1;
   state.currentProjectId = projectId;
   state.currentDocumentId = null;
+  state.currentProjectFilePath = null;
+  state.projectFilePreview = null;
+  state.projectFilePreviewCursor = 0;
+  state.projectFilePreviewBackStack = [];
+  state.projectFilePreviewSheet = null;
   state.currentConversationId = null;
   state.currentConversationTitle = '新对话';
   state.attachedDocs = [];
+  state.attachedProjectFiles = [];
+  state.projectFiles = [];
+  state.projectFilesTruncated = false;
+  beginChatContextLoad(captureChatContext(projectId, null));
+  syncPermissionModeLock();
   renderProjectLists();
   renderDocTree();
+  renderProjectFileList();
   renderAttachmentChips();
   renderConvList();
   updateChatHeader();
   try {
-    await window.api.project.switch(projectId);
+    const switchResult = await window.api.project.switch(projectId);
+    if (!isCurrentRequest()) return false;
+    if (!switchResult?.success) throw new Error(switchResult?.error || '切换项目失败');
+    await refreshProjectFiles();
+    if (!isCurrentRequest()) return false;
     const projectDocs = state.documents.filter((d) => d.project_id === projectId);
     if (projectDocs.length > 0) {
       state.currentDocumentId = projectDocs[0].id;
       renderDocTree();
       await selectDocument(projectDocs[0].id);
+      if (!isCurrentRequest()) return false;
     } else renderDocPreview();
-    await loadConversations();
+    const conversationsLoaded = await loadConversations(projectId, isCurrentRequest);
+    if (!isCurrentRequest()) return false;
+    if (!conversationsLoaded) throw new Error('加载项目对话失败');
     if (state.conversations.length > 0) {
-      await selectConversation(state.conversations[0].id);
+      const selected = await selectConversation(state.conversations[0].id);
+      if (!isCurrentRequest() || !selected) return false;
     } else {
-      await newConversation();
+      const created = await newConversation();
+      if (!isCurrentRequest()) return false;
+      if (!created) {
+        failChatContextLoad(captureChatContext(projectId, null), '创建项目对话失败，请重试');
+        return false;
+      }
     }
+    return true;
   } catch (e) {
-    reportError(e, '切换项目失败');
-    toast('切换项目失败', 'error');
+    if (isCurrentRequest()) {
+      failChatContextLoad(captureChatContext(projectId, state.currentConversationId));
+      reportError(e, '切换项目失败');
+      toast('切换项目失败', 'error');
+    }
+    return false;
+  } finally {
+    if (isCurrentRequest()) {
+      state.projectSelectionPending = false;
+      syncContextControls();
+      updateConfigWarning();
+      updateEmptyState();
+    }
   }
-  updateConfigWarning();
-  updateEmptyState();
 }
 
 function useQuickPrompt(prompt) {
@@ -545,8 +873,7 @@ async function doNewChat() {
     input.value = '';
     input.style.height = 'auto';
   }
-  await newConversation();
-  toast('已创建新对话', 'success');
+  if (await newConversation()) toast('已创建新对话', 'success');
 }
 
 async function doClearChat() {
@@ -556,15 +883,26 @@ async function doClearChat() {
     return;
   }
   if (!state.currentConversationId) return;
+  const requestContext = captureChatContext();
   input.value = '';
   input.style.height = 'auto';
   showConfirm('清空对话', '确定要清空当前对话的所有消息吗？此操作不可恢复。', async () => {
     try {
+      if (!isCurrentChatContext(requestContext) || state.isLoading) return;
       const result = await window.api.chat.clear(
-        state.currentProjectId,
-        state.currentConversationId,
+        requestContext.projectId,
+        requestContext.conversationId,
       );
+      if (!isCurrentChatContext(requestContext)) return;
+      if (result.success && (result.data?.conversationId ?? null) !== requestContext.conversationId)
+        return;
       if (result.success) {
+        state.attachedDocs = [];
+        state.attachedProjectFiles = [];
+        renderAttachmentChips();
+        renderDocTree();
+        renderProjectFileList();
+        if (state.currentProjectFilePath) renderProjectFilePreview();
         const messages = $('chatMessages');
         messages.innerHTML = '';
         updateEmptyState();
@@ -573,7 +911,7 @@ async function doClearChat() {
         toast('清空失败：' + result.error, 'error');
       }
     } catch (e) {
-      toast('清空失败：' + e.message, 'error');
+      if (isCurrentChatContext(requestContext)) toast('清空失败：' + e.message, 'error');
     }
   });
 }
@@ -593,8 +931,8 @@ function showHelpMessage() {
 | **/help** | 显示此帮助信息 |
 
 **模式说明**：
-- **Ask 模式**：提问和讨论游戏设计，不会修改文档
-- **Edit 模式**：AI 可以创建和修改文档，支持添加上下文文档
+- **Ask 模式**：可以阅读文档和项目文件，不会修改内容
+- **Edit 模式**：AI 可以创建和修改文档、JSON、表格和 Word 文件
 
 **快捷键**：
 - \`Enter\` 发送消息，\`Shift+Enter\` 换行
@@ -618,11 +956,12 @@ function handleSendClick() {
 }
 
 async function cancelGeneration() {
-  if (!state.isLoading) return;
+  const generationContext = activeGenerationContext;
+  if (!state.isLoading || !generationContext) return;
   try {
-    await window.api.chat.cancel(state.currentProjectId, state.currentConversationId);
+    await window.api.chat.cancel(generationContext.projectId, generationContext.conversationId);
   } catch (e) {
-    console.warn('取消生成失败:', e);
+    if (isActiveGenerationContext(generationContext)) console.warn('取消生成失败:', e);
   }
 }
 
@@ -636,6 +975,15 @@ async function sendMessage(presetText) {
   }
   if (!state.hasLLMConfig) {
     toast('请先配置 API Key', 'error');
+    return;
+  }
+  if (!isChatContextReady()) {
+    toast(
+      state.permissionModeError
+        ? '当前对话权限确认失败，请重新选择该对话后重试'
+        : '正在确认当前对话，请稍后再发送',
+      'info',
+    );
     return;
   }
 
@@ -668,7 +1016,16 @@ async function sendMessage(presetText) {
     return;
   }
 
+  const generationContext = {
+    ...captureChatContext(),
+    documentId: state.currentDocumentId,
+    requestToken: ++generationRequestToken,
+    requestId: `renderer-${Date.now()}-${generationRequestToken}`,
+  };
+  activeGenerationContext = generationContext;
+
   state.isLoading = true;
+  syncContextControls();
   const sendBtn = $('sendBtn');
   const sendBtnIcon = $('sendBtnIcon');
   sendBtn.classList.add('stop-btn');
@@ -733,6 +1090,7 @@ async function sendMessage(presetText) {
   // 错误收敛：保留 Agent 已完成的思考/工具步骤/部分回复，仅停止 spinner 并追加错误提示
   // 避免破坏式清理（streaming.remove()）丢失可观测性
   const finalizeWithError = (errMsg, retryText) => {
+    if (!isActiveGenerationContext(generationContext)) return;
     // 状态收敛：标记 hasError 防止后续异步事件重复触发
     hasError = true;
     isStreamingDone = true;
@@ -799,6 +1157,7 @@ async function sendMessage(presetText) {
   let reasoningDsmlHit = false;
   let reasoningDsmlPendingPrefix = '';
   const offToken = window.api.chat.onStreamToken((data) => {
+    if (!generationEventMatchesContext(data, generationContext)) return;
     if (data.content && !hasError && !frontendDsmlHit) {
       const testContent = fullResponse + dsmlPendingPrefix + data.content;
       dsmlPendingPrefix = '';
@@ -824,6 +1183,7 @@ async function sendMessage(presetText) {
     }
   });
   const offThinkingToken = window.api.chat.onThinkingToken((data) => {
+    if (!generationEventMatchesContext(data, generationContext)) return;
     if (hasError) return;
     if (reactRounds.length === 0) return;
     if (thoughtDsmlHit) return; // DSML 已检出，后续 token 丢弃
@@ -856,6 +1216,7 @@ async function sendMessage(presetText) {
   // 深度推理跟随各轮 thought/tool-steps 穿插显示；无 round（无工具单轮直答路径）时退回全局 reasoningContent。
   // 同步应用 DSML 防御层（与 stream-token/thinking-token 一致，纵深防御）
   const offReasoningToken = window.api.chat.onReasoningToken((data) => {
+    if (!generationEventMatchesContext(data, generationContext)) return;
     if (hasError) return;
     if (!data.token) return;
     if (reasoningDsmlHit) return; // DSML 已检出，后续 token 丢弃
@@ -887,6 +1248,7 @@ async function sendMessage(presetText) {
     scheduleRender();
   });
   const offThinking = window.api.chat.onThinkingUpdate((data) => {
+    if (!generationEventMatchesContext(data, generationContext)) return;
     if (hasError) return;
 
     // ReAct Round 边界事件
@@ -979,9 +1341,9 @@ async function sendMessage(presetText) {
         data.data?.success !== false &&
         data.data?.activatedSkillId
       ) {
-        if (typeof state !== 'undefined' && state.currentConversationId) {
+        if (generationContext.conversationId) {
           if (typeof refreshSkillBadgeForConversation === 'function') {
-            refreshSkillBadgeForConversation(state.currentConversationId);
+            refreshSkillBadgeForConversation(generationContext.conversationId);
           }
         }
       }
@@ -1036,6 +1398,7 @@ async function sendMessage(presetText) {
   // 多智能体协作事件（chat:team-update）：右侧实时会议的数据源。
   // expert_spawn 建占位卡，expert_stream 只读展示草稿，message 用正式发言收口。
   const offTeamUpdate = window.api.chat.onTeamUpdate((data) => {
+    if (!generationEventMatchesContext(data, generationContext)) return;
     if (hasError || !data || !data.sessionId) return;
     let panel = teamPanels.find((p) => p.sessionId === data.sessionId);
     if (data.event === 'session_start') {
@@ -1264,7 +1627,23 @@ async function sendMessage(presetText) {
     }
   });
 
+  const generationDocumentRefreshes = new Map();
+  const refreshGenerationDocument = (docId) => {
+    if (!generationDocumentRefreshes.has(docId)) {
+      generationDocumentRefreshes.set(docId, refreshDoc(docId, generationContext));
+    }
+    return generationDocumentRefreshes.get(docId);
+  };
+  let generationProjectRefresh = null;
+  const refreshGenerationProject = () => {
+    if (!generationProjectRefresh) {
+      generationProjectRefresh = loadProjects(() => isActiveGenerationContext(generationContext));
+    }
+    return generationProjectRefresh;
+  };
+
   const offDone = window.api.chat.onStreamDone(async (data) => {
+    if (!generationEventMatchesContext(data, generationContext)) return;
     state.aiPreviewDocId = null;
     state.aiPreviewContent = '';
     state.aiPreviewTitle = null;
@@ -1276,10 +1655,8 @@ async function sendMessage(presetText) {
     }
     if (data.type === 'doc_created' && data.createdDocIds) {
       for (const docId of data.createdDocIds) {
-        await refreshDoc(docId);
-        if (!state.attachedDocs.includes(docId)) {
-          state.attachedDocs.push(docId);
-        }
+        await refreshGenerationDocument(docId);
+        if (!isActiveGenerationContext(generationContext)) return;
         const doc = state.documents.find((d) => d.id === docId);
         if (doc && !gddDocumentId) toast(`✅ 已创建文档：${doc.title}`, 'success');
       }
@@ -1290,7 +1667,8 @@ async function sendMessage(presetText) {
       renderDocTree();
     } else if (data.type === 'doc_updated' && data.updatedDocIds) {
       for (const docId of data.updatedDocIds) {
-        await refreshDoc(docId);
+        await refreshGenerationDocument(docId);
+        if (!isActiveGenerationContext(generationContext)) return;
         const doc = state.documents.find((d) => d.id === docId);
         if (doc) toast(`✅ 已更新文档：${doc.title}`, 'success');
       }
@@ -1298,7 +1676,8 @@ async function sendMessage(presetText) {
       renderDocPreview();
     }
     if (data.projectUpdated) {
-      await loadProjects();
+      await refreshGenerationProject();
+      if (!isActiveGenerationContext(generationContext)) return;
     }
     if (data.content && !hasError) {
       let finalContent = data.content;
@@ -1315,6 +1694,7 @@ async function sendMessage(presetText) {
   });
 
   const offError = window.api.chat.onStreamError((data) => {
+    if (!generationEventMatchesContext(data, generationContext)) return;
     if (hasError) return;
     hasError = true;
     isStreamingDone = true;
@@ -1331,9 +1711,10 @@ async function sendMessage(presetText) {
   try {
     const result = await window.api.chat.stream(
       sendText,
-      state.currentProjectId,
-      state.currentConversationId,
-      state.currentDocumentId,
+      generationContext.projectId,
+      generationContext.conversationId,
+      generationContext.documentId,
+      generationContext.requestId,
     );
     offToken();
     offThinkingToken();
@@ -1342,42 +1723,58 @@ async function sendMessage(presetText) {
     offTeamUpdate();
     offDone();
     offError();
+    if (!generationEventMatchesContext(result?.data, generationContext)) return;
     if (hasError) return;
+    if (result?.success && result.data?.type === 'gdd_generated') {
+      gddDocumentId = result.data.documentId;
+    }
 
     if (result.success) {
-      await loadConversations();
-      if (state.currentConversationId) {
-        const conv = state.conversations.find((c) => c.id === state.currentConversationId);
+      for (const docId of [
+        ...(result.data?.createdDocIds || []),
+        ...(result.data?.updatedDocIds || []),
+      ]) {
+        await refreshGenerationDocument(docId);
+        if (!isActiveGenerationContext(generationContext)) return;
+      }
+      if (result.data?.projectUpdated) {
+        await refreshGenerationProject();
+        if (!isActiveGenerationContext(generationContext)) return;
+      }
+      await loadConversations(generationContext.projectId, () =>
+        isActiveGenerationContext(generationContext),
+      );
+      if (!isActiveGenerationContext(generationContext)) return;
+      if (generationContext.conversationId) {
+        const conv = state.conversations.find((c) => c.id === generationContext.conversationId);
         if (conv) state.currentConversationTitle = conv.title || '新对话';
         updateChatHeader();
       }
+      await loadPermissionModeForContext(
+        generationContext.projectId,
+        generationContext.conversationId,
+      );
+      if (!isActiveGenerationContext(generationContext)) return;
       if (gddDocumentId) {
         state.streamingDocId = null;
         state.streamingDocContent = '';
         state.currentDocumentId = gddDocumentId;
-        setPermissionMode('edit');
-        if (!state.attachedDocs.includes(gddDocumentId)) {
-          state.attachedDocs.push(gddDocumentId);
-          if (window.api.chat.attachDoc) {
-            try {
-              window.api.chat.attachDoc(
-                gddDocumentId,
-                state.currentProjectId,
-                state.currentConversationId,
-              );
-            } catch (_) {}
-          }
-        }
+        setPermissionMode('edit', true);
         try {
           const docResult = await window.api.document.get(gddDocumentId);
+          if (!isActiveGenerationContext(generationContext)) return;
           if (docResult.success && docResult.data) {
             const existingIdx = state.documents.findIndex((d) => d.id === gddDocumentId);
             if (existingIdx >= 0) state.documents[existingIdx] = docResult.data;
             else state.documents.unshift(docResult.data);
           }
         } catch (e) {
+          if (!isActiveGenerationContext(generationContext)) return;
           reportError(e, '加载新文档失败');
-          await loadAllDocuments();
+          await loadAllDocuments(state.projects, () =>
+            isActiveGenerationContext(generationContext),
+          );
+          if (!isActiveGenerationContext(generationContext)) return;
         }
         renderAttachmentChips();
         renderDocTree();
@@ -1461,17 +1858,20 @@ async function sendMessage(presetText) {
       }
     }
   } catch (e) {
-    if (!hasError) {
+    if (!hasError && isActiveGenerationContext(generationContext)) {
       const errMsg = humanizeError(e.message);
       finalizeWithError(errMsg, sendText);
     }
   } finally {
-    state.isLoading = false;
-    sendBtn.classList.remove('stop-btn');
-    sendBtnIcon.setAttribute('data-lucide', 'send');
-    sendBtn.disabled = !state.hasLLMConfig || !state.currentProjectId;
-    lucide.createIcons();
-    input.focus();
+    if (activeGenerationContext?.requestToken === generationContext.requestToken) {
+      activeGenerationContext = null;
+      state.isLoading = false;
+      sendBtn.classList.remove('stop-btn');
+      sendBtnIcon.setAttribute('data-lucide', 'send');
+      syncContextControls();
+      lucide.createIcons();
+      input.focus();
+    }
   }
 }
 
@@ -1516,9 +1916,12 @@ function handleInterjectSendClick() {
 
 // 主持人引导：注入新的讨论方向/议题（编排器追加一轮围绕该议题的讨论）
 async function sendGuidance(text) {
+  const generationContext = activeGenerationContext;
+  if (!isActiveGenerationContext(generationContext)) return;
   const input = $('chatInput');
   try {
-    const result = await window.api.chat.guide(state.currentConversationId, text);
+    const result = await window.api.chat.guide(generationContext.conversationId, text);
+    if (!generationEventMatchesContext(result?.data, generationContext)) return;
     if (result?.success) {
       if (input) {
         input.value = '';
@@ -1529,6 +1932,7 @@ async function sendGuidance(text) {
       toast(result?.error || '引导失败，请重试', 'error');
     }
   } catch (e) {
+    if (!isActiveGenerationContext(generationContext)) return;
     toast('引导失败：' + (e?.message || '请重试'), 'error');
   }
 }
@@ -1562,9 +1966,12 @@ function restoreRoundtableInput() {
 // 插话落在计划最后一轮时主进程编排器自动加时一轮。
 // 插话只入讨论板（随 agent_meta 持久化回放），不写入对话消息流。
 async function sendInterjection(text) {
+  const generationContext = activeGenerationContext;
+  if (!isActiveGenerationContext(generationContext)) return;
   const input = $('chatInput');
   try {
-    const result = await window.api.chat.interject(state.currentConversationId, text);
+    const result = await window.api.chat.interject(generationContext.conversationId, text);
+    if (!generationEventMatchesContext(result?.data, generationContext)) return;
     if (result?.success) {
       if (input) {
         input.value = '';
@@ -1575,6 +1982,7 @@ async function sendInterjection(text) {
       toast(result?.error || '插话失败，请重试', 'error');
     }
   } catch (e) {
+    if (!isActiveGenerationContext(generationContext)) return;
     toast('插话失败：' + (e?.message || '请重试'), 'error');
   }
 }
@@ -1584,7 +1992,38 @@ function autoResizeTextarea(el) {
   el.style.height = Math.min(el.scrollHeight, 120) + 'px';
 }
 
-function setPermissionMode(mode, skipNotify) {
+let permissionModeChangePending = false;
+let permissionModeChangeRequestToken = 0;
+let permissionModeReadRequestToken = 0;
+let pendingPermissionModeContext = null;
+
+function capturePermissionModeContext(projectId, conversationId) {
+  return captureChatContext(projectId, conversationId);
+}
+
+function permissionModeContextsMatch(left, right) {
+  return chatContextsMatch(left, right);
+}
+
+function isCurrentPermissionModeContext(context) {
+  return isCurrentChatContext(context);
+}
+
+function permissionModePayloadMatchesContext(payload, context) {
+  return responseMatchesChatContext(payload, context);
+}
+
+function syncPermissionModeLock() {
+  syncContextControls();
+  const lockBtn = $('modeLockBtn');
+  if (!lockBtn) return;
+  const changePendingForCurrentContext =
+    permissionModeChangePending &&
+    permissionModeContextsMatch(pendingPermissionModeContext, capturePermissionModeContext());
+  if (changePendingForCurrentContext) lockBtn.disabled = true;
+}
+
+function applyPermissionMode(mode) {
   if (mode !== 'ask' && mode !== 'edit') return;
   state.permissionMode = mode;
   const lockBtn = $('modeLockBtn');
@@ -1595,6 +2034,11 @@ function setPermissionMode(mode, skipNotify) {
 
   const isReadOnly = mode === 'ask';
   if (lockBtn) lockBtn.classList.toggle('locked', isReadOnly);
+  if (lockBtn) {
+    lockBtn.title = isReadOnly
+      ? '只读模式：AI 可以阅读文档和项目文件，但不会修改内容'
+      : '编辑模式：AI 可以创建和修改文档及项目文件';
+  }
   if (lockIcon) lockIcon.setAttribute('data-lucide', isReadOnly ? 'lock' : 'lock-open');
   if (workspace) {
     workspace.classList.toggle('edit-mode', !isReadOnly);
@@ -1604,37 +2048,167 @@ function setPermissionMode(mode, skipNotify) {
 
   if (isReadOnly) {
     state.attachedDocs = [];
-    if (window.api.chat.clearAttachments) {
-      try {
-        window.api.chat.clearAttachments(state.currentProjectId, state.currentConversationId);
-      } catch (_) {}
-    }
     if (input)
       input.placeholder =
-        '只读模式：我只能回答你的问题，不会修改文档... (点击锁图标切换回编辑模式)';
+        '只读模式：我可以阅读文档和项目文件，但不会修改内容... (点击锁图标切换回编辑模式)';
   } else {
     if (input)
       input.placeholder =
         '描述你的游戏想法，例如：做一个赛博朋克题材的Roguelike卡牌游戏... (Enter发送)';
   }
   renderAttachmentChips();
-
-  if (!skipNotify && window.api.chat.setMode) {
-    try {
-      window.api.chat.setMode(mode, state.currentProjectId, state.currentConversationId);
-    } catch (_) {}
-  }
+  renderDocTree();
+  syncPermissionModeLock();
   lucide.createIcons();
 }
 
-function toggleReadOnlyMode() {
-  const newMode = state.permissionMode === 'edit' ? 'ask' : 'edit';
-  if (newMode === 'ask') {
-    toast('已切换到只读模式 · AI 只会回答问题，不会修改你的文档', 'info');
-  } else {
-    toast('已切换到编辑模式 · AI 可以创建和修改文档', 'success');
+function applyPermissionModePayload(payload, fallbackMode, context) {
+  if (!permissionModePayloadMatchesContext(payload, context)) return false;
+  const mode = payload.mode || fallbackMode;
+  if (mode !== 'ask' && mode !== 'edit') return false;
+  if (Array.isArray(payload.attachedDocIds)) {
+    state.attachedDocs = payload.attachedDocIds;
   }
-  setPermissionMode(newMode);
+  if (Array.isArray(payload.attachedFilePaths)) {
+    state.attachedProjectFiles = payload.attachedFilePaths;
+  }
+  state.permissionModeReady = true;
+  state.permissionModeLoading = false;
+  state.permissionModeError = false;
+  applyPermissionMode(mode);
+  return true;
+}
+
+async function loadPermissionModeForContext(projectId, conversationId) {
+  const requestContext = capturePermissionModeContext(projectId, conversationId);
+  if (!requestContext.projectId || !requestContext.conversationId) {
+    failChatContextLoad(requestContext);
+    return false;
+  }
+  if (!window.api.chat.getMode) {
+    failChatContextLoad(requestContext, '无法确认当前对话权限');
+    return false;
+  }
+  const requestToken = ++permissionModeReadRequestToken;
+  beginChatContextLoad(requestContext, { resetHistory: false });
+  try {
+    const result = await window.api.chat.getMode(
+      requestContext.projectId,
+      requestContext.conversationId,
+    );
+    if (requestToken !== permissionModeReadRequestToken || !isCurrentChatContext(requestContext)) {
+      return false;
+    }
+    if (!result?.success) {
+      failChatContextLoad(requestContext, result?.error || '权限确认失败，请重新选择当前对话重试');
+      return false;
+    }
+    return applyPermissionModePayload(result.data, 'edit', requestContext);
+  } catch (error) {
+    if (requestToken === permissionModeReadRequestToken && isCurrentChatContext(requestContext)) {
+      reportError(error, '确认对话权限失败');
+      failChatContextLoad(requestContext, '权限确认失败，请重新选择当前对话重试');
+    }
+    return false;
+  } finally {
+    if (
+      requestToken === permissionModeReadRequestToken &&
+      isCurrentPermissionModeContext(requestContext)
+    ) {
+      syncPermissionModeLock();
+    }
+  }
+}
+
+function handlePermissionModeChanged(data) {
+  const eventContext = capturePermissionModeContext();
+  if (
+    !permissionModeChangePending ||
+    !permissionModeContextsMatch(pendingPermissionModeContext, eventContext)
+  ) {
+    return false;
+  }
+  if (!permissionModePayloadMatchesContext(data, eventContext)) return false;
+  permissionModeReadRequestToken += 1;
+  return applyPermissionModePayload(data, data.mode, eventContext);
+}
+
+async function setPermissionMode(mode, skipNotify) {
+  if (mode !== 'ask' && mode !== 'edit') return false;
+  if (skipNotify || !window.api.chat.setMode) {
+    applyPermissionMode(mode);
+    return true;
+  }
+  if (!state.chatHistoryReady || !state.permissionModeReady || state.permissionModeLoading) {
+    return false;
+  }
+  const requestContext = capturePermissionModeContext();
+  if (
+    permissionModeChangePending &&
+    permissionModeContextsMatch(pendingPermissionModeContext, requestContext)
+  ) {
+    return false;
+  }
+
+  const requestToken = ++permissionModeChangeRequestToken;
+  permissionModeChangePending = true;
+  state.permissionModeChangePending = true;
+  pendingPermissionModeContext = requestContext;
+  syncPermissionModeLock();
+  try {
+    const result = await window.api.chat.setMode(
+      mode,
+      requestContext.projectId,
+      requestContext.conversationId,
+    );
+    if (
+      requestToken !== permissionModeChangeRequestToken ||
+      !isCurrentPermissionModeContext(requestContext)
+    ) {
+      return false;
+    }
+    if (!result?.success) {
+      toast(result?.error || '切换模式失败，当前权限保持不变', 'error');
+      return false;
+    }
+    return applyPermissionModePayload(result.data, mode, requestContext);
+  } catch (error) {
+    if (
+      requestToken === permissionModeChangeRequestToken &&
+      isCurrentPermissionModeContext(requestContext)
+    ) {
+      toast('切换模式失败：' + (error?.message || '请重试'), 'error');
+    }
+    return false;
+  } finally {
+    if (requestToken === permissionModeChangeRequestToken) {
+      permissionModeChangePending = false;
+      state.permissionModeChangePending = false;
+      pendingPermissionModeContext = null;
+      syncPermissionModeLock();
+    }
+  }
+}
+
+async function toggleReadOnlyMode() {
+  if (!state.chatHistoryReady || !state.permissionModeReady || state.permissionModeLoading) {
+    if (
+      state.currentProjectId &&
+      state.currentConversationId &&
+      !state.conversationSelectionPending
+    ) {
+      await selectConversation(state.currentConversationId);
+    }
+    return;
+  }
+  const newMode = state.permissionMode === 'edit' ? 'ask' : 'edit';
+  const changed = await setPermissionMode(newMode);
+  if (!changed) return;
+  if (newMode === 'ask') {
+    toast('已切换到只读模式 · AI 可以阅读项目内容，但不会修改', 'info');
+  } else {
+    toast('已切换到编辑模式 · AI 可以创建和修改文档及项目文件', 'success');
+  }
 }
 
 async function undoDocEdit(versionId, docId, btnEl) {
@@ -1682,7 +2256,7 @@ function renderAttachmentChips() {
     state.currentDocumentId && state.attachedDocs.includes(state.currentDocumentId);
   const isEditMode = state.permissionMode === 'edit';
   const hasImplicit = !!(state.currentDocumentId && !isCurrentAttached);
-  const hasManual = state.attachedDocs.length > 0;
+  const hasManual = state.attachedDocs.length > 0 || state.attachedProjectFiles.length > 0;
   const hasAny = hasImplicit || hasManual;
 
   if (state.currentDocumentId && !isCurrentAttached) {
@@ -1714,6 +2288,35 @@ function renderAttachmentChips() {
   }
 
   chipsContainer.innerHTML = html;
+  for (const filePath of state.attachedProjectFiles) {
+    const chip = document.createElement('div');
+    chip.className = `attachment-chip attachment-chip--file${filePath === state.currentProjectFilePath ? ' attachment-chip--current' : ''}`;
+    chip.title = filePath;
+    const icon = document.createElement('i');
+    icon.setAttribute('aria-hidden', 'true');
+    const file = state.projectFiles.find((candidate) => candidate.path === filePath);
+    icon.dataset.lucide = PROJECT_FILE_ICONS[file?.kind] || 'file';
+    icon.className = 'icon-12';
+    const label = document.createElement('span');
+    label.textContent = projectFileName(filePath);
+    const remove = document.createElement('button');
+    remove.className = 'chip-remove';
+    remove.type = 'button';
+    remove.title = '移除';
+    remove.setAttribute('aria-label', `移除 ${projectFileName(filePath)}`);
+    const removeIcon = document.createElement('i');
+    removeIcon.setAttribute('aria-hidden', 'true');
+    removeIcon.dataset.lucide = 'x';
+    removeIcon.className = 'icon-10';
+    remove.appendChild(removeIcon);
+    remove.addEventListener('click', (event) => {
+      event.stopPropagation();
+      detachProjectFile(filePath);
+    });
+    chip.addEventListener('click', () => selectProjectFile(filePath));
+    chip.append(icon, label, remove);
+    chipsContainer.appendChild(chip);
+  }
   lucide.createIcons({ root: chipsContainer });
 
   if (attachmentsBar) {
@@ -1741,63 +2344,75 @@ async function attachCurrentDoc() {
     toast('文档已在上下文中', 'info');
     return;
   }
-  try {
-    if (window.api.chat.attachDoc) {
-      await window.api.chat.attachDoc(docId, state.currentProjectId, state.currentConversationId);
-    }
-    state.attachedDocs.push(docId);
-    renderAttachmentChips();
-    renderDocTree();
-    setPermissionMode('edit');
+  const attached = await updateDocumentAttachment(docId, true);
+  if (attached) {
     const input = $('chatInput');
     if (input) input.focus();
     toast('文档已添加到上下文', 'success');
-  } catch (e) {
-    toast('添加文档失败：' + e.message, 'error');
   }
 }
 
 async function detachDoc(docId) {
-  try {
-    if (window.api.chat.detachDoc) {
-      await window.api.chat.detachDoc(docId, state.currentProjectId, state.currentConversationId);
-    }
-    state.attachedDocs = state.attachedDocs.filter((id) => id !== docId);
-    renderAttachmentChips();
-    renderDocTree();
-  } catch (e) {
-    toast('移除文档失败：' + e.message, 'error');
-  }
+  await updateDocumentAttachment(docId, false);
 }
 
 async function attachDocToContext(docId) {
   if (state.attachedDocs.includes(docId)) return;
-  try {
-    if (window.api.chat.attachDoc) {
-      await window.api.chat.attachDoc(docId, state.currentProjectId, state.currentConversationId);
-    }
-    state.attachedDocs.push(docId);
-    renderAttachmentChips();
-    renderDocTree();
+  const attached = await updateDocumentAttachment(docId, true);
+  if (attached) {
     const doc = state.documents.find((d) => d.id === docId);
     if (doc) toast(`已添加「${doc.title}」到上下文`, 'success');
-  } catch (e) {
-    toast('添加文档失败：' + e.message, 'error');
   }
+  return attached;
 }
 
 async function detachDocFromContext(docId) {
-  try {
-    if (window.api.chat.detachDoc) {
-      await window.api.chat.detachDoc(docId, state.currentProjectId, state.currentConversationId);
-    }
-    state.attachedDocs = state.attachedDocs.filter((id) => id !== docId);
-    renderAttachmentChips();
-    renderDocTree();
+  const detached = await updateDocumentAttachment(docId, false);
+  if (detached) {
     const doc = state.documents.find((d) => d.id === docId);
     if (doc) toast(`已从上下文移除「${doc.title}」`, 'info');
+  }
+  return detached;
+}
+
+const pendingDocumentAttachmentRequests = new Set();
+
+async function updateDocumentAttachment(docId, shouldAttach) {
+  const requestContext = captureChatContext();
+  if (!requestContext.projectId || !requestContext.conversationId || !isChatContextReady()) {
+    toast('当前对话尚未准备好，请稍后重试', 'info');
+    return false;
+  }
+  const requestKey = `${requestContext.projectId}:${requestContext.conversationId}:${docId}`;
+  if (pendingDocumentAttachmentRequests.has(requestKey)) return false;
+  pendingDocumentAttachmentRequests.add(requestKey);
+  try {
+    const request = shouldAttach ? window.api.chat.attachDoc : window.api.chat.detachDoc;
+    if (!request) throw new Error('当前版本不支持文档附件');
+    const result = await request(docId, requestContext.projectId, requestContext.conversationId);
+    if (!isCurrentChatContext(requestContext)) return false;
+    if (!result?.success) {
+      toast(result?.error || (shouldAttach ? '添加文档失败' : '移除文档失败'), 'error');
+      return false;
+    }
+    if (!responseMatchesChatContext(result.data, requestContext)) return false;
+    if (!Array.isArray(result.data.attachedDocIds)) {
+      toast('附件状态无效，请重试', 'error');
+      return false;
+    }
+    state.attachedDocs = [...new Set(result.data.attachedDocIds)];
+    if (shouldAttach) applyPermissionMode('edit');
+    renderAttachmentChips();
+    renderDocTree();
+    renderProjectFileList();
+    return true;
   } catch (e) {
-    toast('移除文档失败：' + e.message, 'error');
+    if (isCurrentChatContext(requestContext)) {
+      toast(`${shouldAttach ? '添加' : '移除'}文档失败：${e?.message || '请重试'}`, 'error');
+    }
+    return false;
+  } finally {
+    pendingDocumentAttachmentRequests.delete(requestKey);
   }
 }
 
@@ -1810,25 +2425,21 @@ function quickStartGDD() {
   showCommandSuggestions('/gdd');
 }
 
-function startAiEditFromDoc() {
-  if (!state.currentDocumentId) {
+async function startAiEditFromDoc() {
+  const docId = state.currentDocumentId;
+  const requestContext = captureChatContext();
+  if (!docId) {
     toast('请先打开一个文档', 'error');
     return;
   }
   if (state.isLoading) return;
-  setPermissionMode('edit');
-  if (!state.attachedDocs.includes(state.currentDocumentId)) {
-    state.attachedDocs.push(state.currentDocumentId);
-    if (window.api.chat.attachDoc) {
-      try {
-        window.api.chat.attachDoc(
-          state.currentDocumentId,
-          state.currentProjectId,
-          state.currentConversationId,
-        );
-      } catch (_) {}
+  if (!(await setPermissionMode('edit'))) return;
+  if (!isCurrentChatContext(requestContext) || state.currentDocumentId !== docId) return;
+  if (!state.attachedDocs.includes(docId)) {
+    const attached = await attachDocToContext(docId);
+    if (!attached || !isCurrentChatContext(requestContext) || state.currentDocumentId !== docId) {
+      return;
     }
-    renderAttachmentChips();
   }
   const input = $('chatInput');
   if (input) input.focus();
