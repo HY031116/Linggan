@@ -46,6 +46,8 @@ export interface SpreadsheetReadResult {
   rowOffset: number;
   nextRowOffset: number | null;
   legacyReadOnly: boolean;
+  compatibilityReadOnly?: boolean;
+  warning?: string;
 }
 
 export interface SpreadsheetEditInput {
@@ -519,7 +521,7 @@ const readXlsx = async (
   try {
     await workbook.xlsx.load(toExcelJsBuffer(buffer));
   } catch {
-    throw new ProjectFileError('无法解析 XLSX，文件可能已损坏或受密码保护', 'CORRUPT_SPREADSHEET');
+    return readWithSheetJs(buffer, relativePath, sha256, options, 'xlsx');
   }
   const worksheets = workbook.worksheets;
   assertWorkbookSheetCount(worksheets.length);
@@ -588,12 +590,13 @@ const formatSheetJsCell = (cell: XLSX.CellObject | undefined): SpreadsheetDispla
   return normalizeScalar(cell.v);
 };
 
-const readLegacyXls = (
+const readWithSheetJs = (
   buffer: Buffer,
   relativePath: string,
   sha256: string,
   options: Required<Omit<SpreadsheetReadOptions, 'sheet' | 'range'>> &
     Pick<SpreadsheetReadOptions, 'sheet' | 'range'>,
+  format: 'xls' | 'xlsx',
 ): SpreadsheetReadResult => {
   let workbook: XLSX.WorkBook;
   try {
@@ -605,7 +608,10 @@ const readLegacyXls = (
       sheetStubs: true,
     });
   } catch {
-    throw new ProjectFileError('无法解析 XLS，文件可能已损坏或受密码保护', 'CORRUPT_SPREADSHEET');
+    throw new ProjectFileError(
+      '当前读取器无法解析该表格，尚不能判断文件是否损坏，请检查格式兼容性或加密情况。',
+      'SPREADSHEET_PARSE_FAILED',
+    );
   }
   if (workbook.SheetNames.length === 0) {
     throw new ProjectFileError('工作簿中没有工作表', 'EMPTY_WORKBOOK');
@@ -662,14 +668,20 @@ const readLegacyXls = (
   return {
     path: relativePath,
     sha256,
-    format: 'xls',
+    format,
     sheets,
     selectedSheet: sheetName,
     selectedRange: formatSelectedRange(selected.bounds, sourceBounds),
     rows: bounded.rows,
     rowOffset: options.rowOffset,
     nextRowOffset: bounded.nextRowOffset,
-    legacyReadOnly: true,
+    legacyReadOnly: format === 'xls',
+    ...(format === 'xlsx'
+      ? {
+          compatibilityReadOnly: true,
+          warning: '已使用兼容读取器读取；当前编辑器无法安全写回此文件，仅支持只读分析。',
+        }
+      : {}),
   };
 };
 
@@ -796,7 +808,9 @@ export const readSpreadsheetFile = async (
     columnLimit: Math.max(1, Math.min(options.columnLimit ?? 30, MAX_READ_COLUMNS)),
   };
   if (extension === '.xlsx') return readXlsx(buffer, relativePath, sha256, normalizedOptions);
-  if (extension === '.xls') return readLegacyXls(buffer, relativePath, sha256, normalizedOptions);
+  if (extension === '.xls') {
+    return readWithSheetJs(buffer, relativePath, sha256, normalizedOptions, 'xls');
+  }
   if (extension === '.csv' || extension === '.tsv') {
     return readDelimited(buffer, relativePath, sha256, extension, normalizedOptions);
   }
@@ -817,7 +831,8 @@ export const validateSpreadsheetBuffer = async (
     try {
       await workbook.xlsx.load(toExcelJsBuffer(buffer));
     } catch {
-      throw new ProjectFileError('无法解析 XLSX，文件可能已损坏', 'CORRUPT_SPREADSHEET');
+      readWithSheetJs(buffer, '', '', { rowOffset: 0, rowLimit: 1, columnLimit: 1 }, 'xlsx');
+      return;
     }
     assertWorkbookSheetCount(workbook.worksheets.length);
     if (workbook.worksheets.length === 0) {
@@ -830,7 +845,10 @@ export const validateSpreadsheetBuffer = async (
     try {
       workbook = XLSX.read(buffer, { type: 'buffer', bookSheets: true });
     } catch {
-      throw new ProjectFileError('无法解析 XLS，文件可能已损坏', 'CORRUPT_SPREADSHEET');
+      throw new ProjectFileError(
+        '当前读取器无法解析 XLS，尚不能判断文件是否损坏，请检查格式兼容性或加密情况。',
+        'SPREADSHEET_PARSE_FAILED',
+      );
     }
     assertWorkbookSheetCount(workbook.SheetNames.length);
     if (workbook.SheetNames.length === 0) {
@@ -1080,7 +1098,10 @@ const writeXlsx = async (source: Buffer | null, input: SpreadsheetEditInput): Pr
     try {
       await workbook.xlsx.load(toExcelJsBuffer(source));
     } catch {
-      throw new ProjectFileError('无法解析 XLSX，已拒绝修改', 'CORRUPT_SPREADSHEET');
+      throw new ProjectFileError(
+        '当前编辑器无法安全解析并写回此 XLSX，已拒绝修改；可尝试只读分析。这不代表文件损坏。',
+        'UNSUPPORTED_XLSX_FEATURE',
+      );
     }
   }
   let worksheet = input.sheet ? workbook.getWorksheet(input.sheet) : workbook.worksheets[0];

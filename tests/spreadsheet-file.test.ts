@@ -21,6 +21,7 @@ import {
   editSpreadsheetFile,
   parseSpreadsheetRange,
   readSpreadsheetFile,
+  validateSpreadsheetBuffer,
 } from '../src/services/structured-files/spreadsheet-file.js';
 
 const expectProjectFileError = async (
@@ -61,6 +62,54 @@ describe('结构化表格文件读写', () => {
 
   afterEach(() => {
     fs.rmSync(mocks.projectRoot, { recursive: true, force: true });
+  });
+
+  it('带命名空间前缀的 XLSX 可兼容读取和导入，但拒绝不安全写回', async () => {
+    const filePath = path.join(mocks.projectRoot, 'prefixed.xlsx');
+    await writeWorkbook(filePath);
+    const zip = await JSZip.loadAsync(fs.readFileSync(filePath));
+    zip.file(
+      'xl/workbook.xml',
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+        '<x:workbook xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+        '<x:sheets><x:sheet name="Balance" sheetId="1" r:id="rId4"/></x:sheets>' +
+        '</x:workbook>',
+    );
+    const original = await zip.generateAsync({ type: 'nodebuffer' });
+    fs.writeFileSync(filePath, original);
+    await expect(validateSpreadsheetBuffer(original, '.xlsx')).resolves.toBeUndefined();
+    const first = await readSpreadsheetFile('proj_test', 'prefixed.xlsx', {
+      sheet: 'Balance',
+      range: 'A1:C2',
+      rowLimit: 1,
+    });
+    expect(first.format).toBe('xlsx');
+    expect(first.compatibilityReadOnly).toBe(true);
+    expect(first.rows).toEqual([
+      ['名称', 10, { formula: 'SUM(B1:B1)', result: 10, numberFormat: '0.00' }],
+    ]);
+    expect(first.nextRowOffset).toBe(1);
+    const second = await readSpreadsheetFile('proj_test', 'prefixed.xlsx', {
+      range: 'A1:C2',
+      rowOffset: 1,
+      rowLimit: 1,
+    });
+    expect(second.rows).toEqual([['Boss', 100, null]]);
+    await expectProjectFileError(
+      () => readSpreadsheetFile('proj_test', 'prefixed.xlsx', { sheet: 'missing' }),
+      'SHEET_NOT_FOUND',
+    );
+    await expectProjectFileError(
+      () =>
+        editSpreadsheetFile('proj_test', 'prefixed.xlsx', {
+          range: 'A1',
+          values: [['changed']],
+          expectedSha256: first.sha256,
+        }),
+      'UNSUPPORTED_XLSX_FEATURE',
+    );
+    expect(fs.readFileSync(filePath).equals(original)).toBe(true);
   });
 
   it('解析 A1 范围并拒绝反向或越界范围', () => {
