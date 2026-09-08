@@ -353,6 +353,75 @@ export const buildConstraintsContext = (
   return result;
 };
 
+/** 文档导航目录单项目最大列出条数 */
+const MAX_NAV_DOCS = 30;
+/** 导航目录最大字符数 */
+const MAX_NAV_CHARS = 1500;
+/** 导航目录单行摘要最大长度 */
+const NAV_SUMMARY_CHARS = 60;
+
+/**
+ * 构建项目文档导航目录（拉取式上下文的"发现层"，docs/DESIGN-TASK.md M2 决策 5）。
+ *
+ * 与 buildConstraintsContext（软约束注入，防跑偏）的边界：
+ * - 约束清单只含已提取摘要的文档且截断 3000 字，不提供 doc_id——Agent 无法据此直接取用
+ * - 导航目录列出全部文档（含无摘要的），每行带 doc_id/标题/字数/更新日期/一行摘要，
+ *   Agent 发现目标后自主 get_document 细读（分页已有），上下文决策权从框架交回 Agent
+ *
+ * 注入位置：稳定 system（文档列表变化频率低，前缀缓存仅在建/删文档时失效一次）
+ *
+ * @param projectId 当前项目 ID
+ */
+export const buildDocNavigationContext = (projectId: string): string => {
+  const docs = getProjectDocuments(projectId);
+  if (docs.length === 0) return '';
+
+  const summaries = new Map(getProjectSummaries(projectId).map((s) => [s.doc_id, s.summary]));
+
+  // 更新时间倒序：最近迭代过的文档排前面（设计任务最常引用近期文档）
+  const sorted = [...docs].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
+  const shown = sorted.slice(0, MAX_NAV_DOCS);
+
+  const lines = shown.map((d) => {
+    // 一行摘要：取摘要正文首个非空行，剥离 markdown 标题符号，截断到上限
+    const summaryRaw = summaries.get(d.id) || '';
+    const firstLine =
+      summaryRaw
+        .split('\n')
+        .map((l) => l.replace(/^#+\s*/, '').trim())
+        .find((l) => l.length > 0) || '（无摘要）';
+    const brief =
+      firstLine.length > NAV_SUMMARY_CHARS
+        ? firstLine.substring(0, NAV_SUMMARY_CHARS) + '…'
+        : firstLine;
+    const date = (d.updated_at || '').substring(0, 10);
+    return `- ${d.id} | ${d.title} | ${d.word_count}字 | ${date} | ${brief}`;
+  });
+
+  const header =
+    '\n\n## 项目文档目录（发现层）\n\n以下是当前项目的全部文档。需要某篇的具体内容时直接调用 get_document（doc_id），长文档支持 section / offset / max_length 分段读取；不确定是否相关时先看摘要判断：\n';
+  /** 裁行后的统一计数提示（条数超限与字符超限共用，保证提示不被字符截断切掉） */
+  const overflowNote = (listed: number): string =>
+    `\n…（共 ${sorted.length} 篇，已列最近更新的 ${listed} 篇，其余用 list_documents 查看）`;
+
+  // 长度兜底：总长超限时从末尾逐行收缩，计数提示始终保留在末尾
+  let listedCount = lines.length;
+  let body = lines.join('\n');
+  while (
+    header.length + body.length + overflowNote(listedCount).length > MAX_NAV_CHARS &&
+    listedCount > 1
+  ) {
+    listedCount--;
+    body = lines.slice(0, listedCount).join('\n');
+  }
+
+  let result = header + body;
+  if (listedCount < sorted.length) {
+    result += overflowNote(listedCount);
+  }
+  return result;
+};
+
 /**
  * 一致性校验：检查新生成的文档内容与项目已有约束是否冲突
  *

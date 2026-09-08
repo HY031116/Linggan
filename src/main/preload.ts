@@ -293,4 +293,45 @@ contextBridge.exposeInMainWorld('api', {
     onExtracted: (callback: (data: unknown) => void) => safeOn('memory:extracted', callback),
     onChanged: (callback: (data: unknown) => void) => safeOn('memory:changed', callback),
   },
+  designTask: {
+    list: (input: { projectId: string; statuses?: string[] }) =>
+      safeInvoke('design-task:list', input),
+    get: (taskId: string) => safeInvoke('design-task:get', { taskId }),
+    create: (input: {
+      projectId: string;
+      goal: string;
+      genre?: string | null;
+      primaryDimensionIds?: string[];
+      relatedDimensionIds?: string[];
+      skeleton?: unknown[];
+      conversationId?: string | null;
+    }) => safeInvoke('design-task:create', input),
+    confirm: (input: { taskId: string; skeleton?: unknown[] }) =>
+      safeInvoke('design-task:confirm', input),
+    advance: (taskId: string) => safeInvoke('design-task:advance', { taskId }),
+    pause: (taskId: string) => safeInvoke('design-task:pause', { taskId }),
+    resume: (taskId: string, conversationId?: string) =>
+      safeInvoke('design-task:resume', { taskId, conversationId }),
+    abort: (taskId: string) => safeInvoke('design-task:abort', { taskId }),
+    delete: (taskId: string) => safeInvoke('design-task:delete', { taskId }),
+    questions: (input: { projectId: string; statuses?: string[] }) =>
+      safeInvoke('design-task:questions', input),
+    resolveQuestion: (input: {
+      questionId: string;
+      resolution: string;
+      target?: 'key_setting' | 'memory' | 'none';
+      keySetting?: {
+        key: string;
+        concept: string;
+        value: string;
+        valueType?: 'number' | 'formula' | 'enum' | 'string';
+        unit?: string;
+      };
+    }) => safeInvoke('design-task:resolve-question', input),
+    dismissQuestion: (questionId: string) =>
+      safeInvoke('design-task:dismiss-question', { questionId }),
+    onTaskChanged: (callback: (data: unknown) => void) => safeOn('design-task:changed', callback),
+    onQuestionChanged: (callback: (data: unknown) => void) =>
+      safeOn('design-question:changed', callback),
+  },
 });

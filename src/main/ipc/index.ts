@@ -8,6 +8,7 @@ import { registerTemplateIpc } from './template.js';
 import { registerSkillIpc } from './skill.js';
 import { registerKeySettingsIpc } from './key-settings.js';
 import { registerMemoryIpc } from './memory.js';
+import { registerDesignTaskIpc } from './design-task.js';
 import { registerBackupIpc } from './backup.js';
 import { registerProjectFileIpc } from './project-file.js';
 import { logger } from '../../utils/logger.js';
@@ -22,6 +23,7 @@ export const registerIpcHandlers = () => {
   registerSkillIpc(ipcMain);
   registerKeySettingsIpc(ipcMain);
   registerMemoryIpc(ipcMain);
+  registerDesignTaskIpc(ipcMain);
   registerBackupIpc(ipcMain);
   registerProjectFileIpc(ipcMain);
   logger.info('IPC 处理器已注册');

@@ -32,6 +32,12 @@ export const WRITE_TOOLS = [
   'edit_json_file',
   'edit_spreadsheet',
   'edit_docx_file',
+  // 设计任务系统（docs/DESIGN-TASK.md M3/M4）：任务创建/确认/推进/续作/未决问题记录均为写操作
+  'start_design_task',
+  'confirm_design_task',
+  'advance_design_stage',
+  'resume_task',
+  'record_design_question',
 ];
 /**
  * 专家子 Agent（spawn_agent / run_roundtable 派发的只读专家）可用工具白名单。
@@ -113,6 +119,11 @@ export interface ToolResult {
   fileChanged?: boolean;
   /** 文件修改后的 SHA-256，用于下一次并发保护 */
   sha256?: string;
+  /**
+   * 写后验证警告（docs/DESIGN-TASK.md M1）：写工具落盘成功后本地校验（KeySettings 硬冲突 +
+   * 覆盖度缺口）的紧凑回喂文本。由调用方追加进 tool result content（Agent 必读通道）。
+   */
+  warnings?: string;
 }
 
 export interface Tool {

@@ -15,6 +15,7 @@ import {
 } from '../../main/services/project.js';
 import { z } from 'zod';
 import { handleToolError } from './shared.js';
+import { runPostWriteValidation } from './write-validation.js';
 
 export const registerCreateDocumentTool = (): void => {
   registerTool({
@@ -63,9 +64,15 @@ export const registerCreateDocumentTool = (): void => {
           };
         }
 
+        // 写后验证（M1）：零成本本地校验回喂（KeySettings 硬冲突 + 覆盖度缺口），永不阻塞写结果
+        const validation = runPostWriteValidation(context.projectId, doc.id, content);
+
         return {
           success: true,
-          content: `文档已创建：${doc.title}\n文档ID：${doc.id}\n字数：${doc.word_count}`,
+          content:
+            `文档已创建：${doc.title}\n文档ID：${doc.id}\n字数：${doc.word_count}` +
+            (validation.warnings ? `\n\n${validation.warnings}` : ''),
+          warnings: validation.warnings || undefined,
           documentId: doc.id,
           documentTitle: doc.title,
         };
@@ -275,9 +282,15 @@ export const registerEditDocumentTool = (): void => {
         const newLen = newText.length;
         const charDelta = newLen - oldLen;
 
+        // 写后验证（M1）：对修改后的全文做零成本本地校验回喂
+        const validation = runPostWriteValidation(context.projectId, docId, newContent);
+
         return {
           success: true,
-          content: `文档已精准修改：${title}\n修改摘要：${editSummary}\n替换次数：${replaceAll ? positions.length : 1} 处\n字数：${oldWordCount} → ${newWordCount}（${wordDelta >= 0 ? '+' : ''}${wordDelta}）\n字符变化：${charDelta >= 0 ? '+' : ''}${charDelta}`,
+          content:
+            `文档已精准修改：${title}\n修改摘要：${editSummary}\n替换次数：${replaceAll ? positions.length : 1} 处\n字数：${oldWordCount} → ${newWordCount}（${wordDelta >= 0 ? '+' : ''}${wordDelta}）\n字符变化：${charDelta >= 0 ? '+' : ''}${charDelta}` +
+            (validation.warnings ? `\n\n${validation.warnings}` : ''),
+          warnings: validation.warnings || undefined,
           documentId: docId,
           documentTitle: title,
           versionId: versionId === 'no_change' ? null : versionId,
@@ -381,9 +394,18 @@ export const registerUpdateDocumentTool = (): void => {
         const isOnlyRename = content === undefined || content === null;
         const wordDelta = newWordCount - oldWordCount;
         const action = isOnlyRename ? '文档已重命名' : '文档已更新';
+
+        // 写后验证（M1）：仅内容变更时校验（纯重命名无内容变化，跳过避免噪音）
+        const validation = isOnlyRename
+          ? null
+          : runPostWriteValidation(context.projectId, docId, content as string);
+
         return {
           success: true,
-          content: `${action}：${title}\n修改摘要：${editSummary}\n字数：${oldWordCount} → ${newWordCount}（${wordDelta >= 0 ? '+' : ''}${wordDelta}）`,
+          content:
+            `${action}：${title}\n修改摘要：${editSummary}\n字数：${oldWordCount} → ${newWordCount}（${wordDelta >= 0 ? '+' : ''}${wordDelta}）` +
+            (validation?.warnings ? `\n\n${validation.warnings}` : ''),
+          warnings: validation?.warnings || undefined,
           documentId: docId,
           documentTitle: title,
           versionId: versionId === 'no_change' ? null : versionId,

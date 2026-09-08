@@ -28,6 +28,19 @@ vi.mock('../src/agents/skills/skill-registry.js', () => ({
   getDefaultAttachedSkillIds: vi.fn(() => []),
 }));
 
+// Mock design-task（chat-context 注入活跃任务骨架 / 暂停任务清单，docs/DESIGN-TASK.md §8 + M4）
+const mockGetActiveTask = vi.fn(() => null);
+const mockListDesignTasks = vi.fn(() => []);
+vi.mock('../src/services/design-task.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/services/design-task.js')>();
+  return {
+    ...actual,
+    getActiveTaskForConversation: (...args: unknown[]) => mockGetActiveTask(...args),
+    listDesignTasks: (...args: unknown[]) => mockListDesignTasks(...args),
+    buildTaskContext: actual.buildTaskContext,
+  };
+});
+
 import { buildContextMessages } from '../src/main/ipc/chat-context.js';
 import { getDocumentById, readDocumentContent } from '../src/main/services/document.js';
 
@@ -83,6 +96,9 @@ beforeEach(() => {
   });
   // 默认无 skill 注入：挂接组与可推荐组均为空
   mockResolveSkillContext.mockReturnValue({ active: [], recommendable: [] });
+  // 默认无设计任务：无锚定 running 任务 + 无 paused 任务清单
+  mockGetActiveTask.mockReturnValue(null);
+  mockListDesignTasks.mockReturnValue([]);
 });
 
 describe('buildContextMessages — 基础', () => {
@@ -686,6 +702,79 @@ describe('buildContextMessages — Skills 自适应注入', () => {
 
     const result = buildContextMessages(conv, 'proj_test', undefined);
     expect(result[0].content).toContain('source="third-party"');
+  });
+});
+
+// ============================================================================
+// 设计任务注入（docs/DESIGN-TASK.md §8 + M4）
+// - 锚定 running 任务 → buildTaskContext 骨架注入
+// - 无锚定任务 + 项目有 paused 任务 → 可续作清单注入（跨会话续作发现层）
+// ============================================================================
+
+describe('buildContextMessages — 设计任务注入', () => {
+  it('K1: 无锚定任务且无 paused 任务时不注入任务区块', () => {
+    const conv = makeConv();
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+    expect(result[0].content).not.toContain('暂停中的设计任务');
+  });
+
+  it('K2: 无锚定任务但项目有 paused 任务 → 注入可续作清单（M4）', () => {
+    mockListDesignTasks.mockReturnValue([
+      { id: 'task_a', goal: '设计战斗系统' },
+      { id: 'task_b', goal: '设计经济系统' },
+    ]);
+
+    const conv = makeConv();
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    expect(result[0].content).toContain('暂停中的设计任务');
+    expect(result[0].content).toContain('task_a');
+    expect(result[0].content).toContain('设计战斗系统');
+    expect(result[0].content).toContain('task_b');
+    expect(result[0].content).toContain('resume_task');
+  });
+
+  it('K3: 有锚定 running 任务时优先注入任务骨架，不注入 paused 清单', () => {
+    const task = {
+      id: 'task_run',
+      projectId: 'proj_test',
+      goal: '设计战斗系统',
+      genre: null,
+      status: 'running',
+      skeleton: [
+        {
+          stage: 2,
+          title: '搭系统',
+          dimensionIds: ['systems'],
+          questionIds: ['q1'],
+          status: 'in_progress',
+        },
+        { stage: 5, title: '交叉验证', dimensionIds: [], questionIds: [], status: 'pending' },
+      ],
+      currentStageIndex: 0,
+      targetDocIds: [],
+      lastConversationId: 'conv_test',
+      createdAt: '2026-09-08 10:00:00',
+      updatedAt: '2026-09-08 10:00:00',
+    };
+    mockGetActiveTask.mockReturnValue(task);
+    mockListDesignTasks.mockReturnValue([{ id: 'task_paused', goal: '设计经济系统' }]);
+
+    const conv = makeConv();
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+
+    // 骨架注入（buildTaskContext 真实函数）
+    expect(result[0].content).toContain('设计战斗系统');
+    expect(result[0].content).toContain('搭系统');
+    // 有锚定任务时不再注入 paused 清单
+    expect(result[0].content).not.toContain('暂停中的设计任务');
+  });
+
+  it('K4: conversationId 为空时跳过任务注入（不抛错）', () => {
+    const conv = makeConv({ conversationId: null });
+    const result = buildContextMessages(conv, 'proj_test', undefined);
+    expect(result.length).toBeGreaterThan(0);
+    expect(result[0].content).not.toContain('暂停中的设计任务');
   });
 });
 

@@ -295,6 +295,50 @@ const createTables = () => {
     )
   `);
 
+  // 设计任务主表（docs/DESIGN-TASK.md §5）
+  // 任务与对话解绑：last_conversation_id 弱引用（无 FK），续作从表重建骨架与进度，不依赖消息回放
+  // skeleton 引用框架条目 id 而非拷贝文本（决策 6），框架更新后任务不漂移
+  // abort 不删产出：设计任务是增量的，半成品有价值，状态标 paused（决策 3）
+  db.run(`
+    CREATE TABLE IF NOT EXISTS design_tasks (
+      id                    TEXT PRIMARY KEY,
+      project_id            TEXT NOT NULL,
+      goal                  TEXT NOT NULL,
+      genre                 TEXT,
+      status                TEXT NOT NULL DEFAULT 'draft'
+                            CHECK(status IN ('draft','running','paused','done','aborted')),
+      skeleton              TEXT NOT NULL DEFAULT '[]',
+      current_stage         INTEGER NOT NULL DEFAULT 0,
+      target_doc_ids        TEXT NOT NULL DEFAULT '[]',
+      last_conversation_id  TEXT,
+      created_at            TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at            TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    )
+  `);
+
+  // 未决设计问题表（openQuestions）——用户裁决的主要交互对象
+  // 独立表而非 JSON 挂任务：支持项目级未决问题聚合视图（project_id 冗余列）+ 独立 UI 清单逐项裁决
+  // 裁决沉淀去向 resolution_target：数值类 → key_setting，方向类 → memory（docs/DESIGN-TASK.md §7）
+  db.run(`
+    CREATE TABLE IF NOT EXISTS design_questions (
+      id                  TEXT PRIMARY KEY,
+      task_id             TEXT NOT NULL,
+      project_id          TEXT NOT NULL,
+      question            TEXT NOT NULL,
+      context             TEXT,
+      options             TEXT DEFAULT '[]',
+      status              TEXT NOT NULL DEFAULT 'open'
+                          CHECK(status IN ('open','resolved','dismissed','superseded')),
+      resolution          TEXT,
+      resolution_target   TEXT CHECK(resolution_target IN ('key_setting','memory','none') OR resolution_target IS NULL),
+      source_stage        INTEGER,
+      created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+      resolved_at         TEXT,
+      FOREIGN KEY (task_id) REFERENCES design_tasks(id) ON DELETE CASCADE
+    )
+  `);
+
   db.run(`CREATE INDEX IF NOT EXISTS idx_documents_project ON documents(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id)`);
@@ -318,6 +362,11 @@ const createTables = () => {
   db.run(
     `CREATE INDEX IF NOT EXISTS idx_agent_memories_verified ON agent_memories(verified_by_user)`,
   );
+  db.run(`CREATE INDEX IF NOT EXISTS idx_design_tasks_project ON design_tasks(project_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_design_tasks_status ON design_tasks(status)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_design_questions_task ON design_questions(task_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_design_questions_project ON design_questions(project_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_design_questions_status ON design_questions(status)`);
 
   migrateConversationsFK();
   migrateAgentMemoriesSourceConvFK();

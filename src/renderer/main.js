@@ -19,6 +19,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupSelectionEdit();
   setupKeySettings();
   setupMemory();
+  setupDesignTask();
   setupProjectSummary();
   setupModelSwitcher();
   setupRoundtablePanel();

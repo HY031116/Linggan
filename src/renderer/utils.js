@@ -285,7 +285,12 @@ function truncateText(text, maxLen) {
 function openDrawerPanel(drawerId, overlayId) {
   if (state.selectionEdit?.active && typeof closeSelectionEdit === 'function') closeSelectionEdit();
   if (typeof closeConfirmModal === 'function') closeConfirmModal();
-  for (const name of ['closeKeySettingsDrawer', 'closeMemoryDrawer', 'closeProjectSummaryDrawer']) {
+  for (const name of [
+    'closeKeySettingsDrawer',
+    'closeMemoryDrawer',
+    'closeProjectSummaryDrawer',
+    'closeDesignTaskDrawer',
+  ]) {
     const fn = window[name];
     if (typeof fn === 'function') fn();
   }

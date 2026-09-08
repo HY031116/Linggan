@@ -666,6 +666,52 @@ export const resolveProviderCredentials = (
   return { configured, api_key: apiKey, base_url: baseUrl, model };
 };
 
+/** createLLMProviderFor 的返回结构：provider 为 null 表示该供应商不可用（调用方回退主模型） */
+export interface ExpertLLMProviderResult {
+  /** 指定供应商的独立 LLMProvider 实例；未配置凭据/未知供应商时为 null */
+  provider: LLMProvider | null;
+  /** 实际生效的模型名（回退时为 undefined，由主模型承担） */
+  model?: string;
+  /** 该供应商是否被解析为可用（供日志与上板提示区分「指定成功」与「回退」） */
+  ok: boolean;
+}
+
+/**
+ * 为多智能体专家构建指定供应商的独立 LLMProvider 实例（专家级模型绑定）。
+ *
+ * 与全局 getLLMProvider() 单例不同，本工厂每次返回新实例，凭据解析复用
+ * resolveProviderCredentials（vault 槽位 > 顶层镜像 > 预设兜底的唯一权威规则）：
+ * - providerId 未知或凭据不完整（configured=false）→ 返回 ok=false，调用方回退主模型
+ * - model 显式传入时覆盖解析值；为空时用该供应商槽位记忆的模型（模型切换器写入）
+ * - temperature/max_tokens 沿用全局配置（构造函数读取），仅覆盖四项连接字段
+ */
+export const createLLMProviderFor = (
+  providerId: string,
+  model?: string,
+): ExpertLLMProviderResult => {
+  if (!providerId || !isValidProvider(providerId)) {
+    return { provider: null, ok: false };
+  }
+  const resolved = resolveProviderCredentials(getConfig(), providerId);
+  if (!resolved.configured) {
+    logger.debug({ providerId }, '专家模型绑定的供应商凭据不完整，回退主模型');
+    return { provider: null, ok: false };
+  }
+  const nextModel = (model || '').trim() || resolved.model;
+  if (!nextModel) {
+    logger.debug({ providerId }, '专家模型绑定缺少模型名，回退主模型');
+    return { provider: null, ok: false };
+  }
+  const provider = new LLMProvider();
+  provider.updateConfig({
+    provider: providerId,
+    api_key: resolved.api_key,
+    base_url: resolved.base_url,
+    model: nextModel,
+  });
+  return { provider, model: nextModel, ok: true };
+};
+
 export interface ModelSwitchResult {
   success: boolean;
   code?: string;

@@ -1,5 +1,6 @@
 import {
   getLLMProvider,
+  createLLMProviderFor,
   LLMMessage,
   FinishReason,
   estimateMessagesTokens,
@@ -49,6 +50,13 @@ const createSanitizedStream = (
 export interface AgentStreamOptions {
   maxIterations?: number;
   model?: string;
+  /**
+   * 指定本 Agent 运行使用的 LLM 供应商（多智能体专家级模型绑定）。
+   * 传入时用 createLLMProviderFor 构建独立实例（凭据取该供应商 vault 槽位），
+   * 凭据不完整/未知供应商时自动回退全局主模型（modelBinding.fallback=true 标记）。
+   * 与 model 字段配合：model 同时作为该供应商的模型指定（为空用槽位记忆模型）。
+   */
+  providerId?: string;
   temperature?: number;
   signal?: AbortSignal;
   allowedTools?: string[];
@@ -92,6 +100,15 @@ export interface AgentStreamResult {
     totalTokens: number;
     contextWindow: number;
     estimated: boolean;
+  };
+  /**
+   * 实际生效的模型绑定信息（仅 options.providerId 传入时填充）。
+   * fallback=true 表示指定供应商凭据不完整，已回退主模型运行（上层据此上板提示）。
+   */
+  modelBinding?: {
+    provider: string;
+    model: string;
+    fallback: boolean;
   };
 }
 
@@ -143,8 +160,11 @@ export const runAgentStream = async (
   onStatus?: AgentStatusCallback,
 ): Promise<AgentStreamResult> => {
   const {
-    maxIterations = 10,
+    // 20（docs/DESIGN-TASK.md M1）：配合任务级工作流需要"读全项目 → 写 → 自检 → 复检"的轮次深度；
+    // 原值 10 只够"读 2 篇 + 改 1 篇 + 自检一次"。写后验证钩子回喂的缺口需要额外轮次消化。
+    maxIterations = 20,
     model,
+    providerId,
     temperature,
     signal,
     allowedTools: optionsAllowedTools,
@@ -154,7 +174,29 @@ export const runAgentStream = async (
     onToolCallArgumentsDelta,
   } = options;
 
-  const llm = getLLMProvider();
+  // LLM 实例解析：providerId 指定时构建专家级独立实例（多智能体模型绑定），
+  // 凭据不完整/未知供应商回退全局主模型并标记 fallback，供上层上板提示
+  let llm = getLLMProvider();
+  let modelBinding: AgentStreamResult['modelBinding'];
+  if (providerId) {
+    const created = createLLMProviderFor(providerId, model);
+    if (created.provider && created.model) {
+      llm = created.provider;
+      modelBinding = { provider: providerId, model: created.model, fallback: false };
+      logger.info({ provider: providerId, model: created.model }, '专家模型绑定生效');
+    } else {
+      const fallbackConfig = getConfig().llm;
+      modelBinding = {
+        provider: fallbackConfig.provider,
+        model: fallbackConfig.model,
+        fallback: true,
+      };
+      logger.warn(
+        { provider: providerId, fallbackProvider: fallbackConfig.provider },
+        '专家模型绑定不可用，已回退主模型',
+      );
+    }
+  }
 
   // Token 运行时监控：累计每次 LLM 调用的 token 消耗，超阈值告警
   // 第一性原则：流式 API 通常不返回 usage（需 stream_options 支持且 provider 兼容），
@@ -312,6 +354,7 @@ export const runAgentStream = async (
       if (result.sha256) toolData.sha256 = result.sha256;
       toolData.success = result.success;
       if (result.error) toolData.error = result.error;
+      if (result.warnings) toolData.warnings = result.warnings;
       if (!result.documentId && WRITE_TOOL_NAMES.has(tcName)) {
         const extracted = extractDocRefFromResult(result.content);
         if (extracted.docId) toolData.documentId = extracted.docId;

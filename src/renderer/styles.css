@@ -6631,6 +6631,10 @@ button.team-evidence-source:focus-visible {
 .ks-empty p {
   font-size: var(--text-xs);
 }
+.ks-empty-hint {
+  color: var(--color-text-tertiary);
+  opacity: 0.8;
+}
 
 /* Memory 项卡片特定样式（复用 ks-item 基础样式） */
 .mem-item {
@@ -6690,6 +6694,74 @@ button.team-evidence-source:focus-visible {
   gap: var(--space-2);
   justify-content: flex-end;
   padding-top: var(--space-1);
+}
+
+/* Design Task 面板特定样式（docs/DESIGN-TASK.md M4，复用 ks-item 基础样式） */
+.dt-task-item {
+  border-left-color: var(--color-accent);
+}
+.dt-task-time {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+}
+.dt-stage-progress {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  letter-spacing: 0.5px;
+}
+.dt-question-item {
+  border-left-color: var(--color-warning);
+}
+.dt-question-context {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-bg-tertiary);
+  border-radius: var(--radius-sm);
+}
+.dt-question-closed {
+  border-left-color: var(--color-border-subtle);
+  opacity: 0.75;
+}
+.dt-question-resolution {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+.dt-closed-section {
+  margin-top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.dt-closed-title {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.dt-resolve-form {
+  border-left-color: var(--color-info);
+  background: var(--color-bg-tertiary);
+}
+.dt-resolve-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.dt-resolve-body textarea,
+.dt-resolve-body select,
+.dt-resolve-body input {
+  width: 100%;
+  padding: 6px 10px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  resize: vertical;
+}
+.dt-resolve-body button {
+  align-self: flex-end;
 }
 
 /* KeySetting 项卡片 */

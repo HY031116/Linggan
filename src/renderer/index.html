@@ -114,6 +114,14 @@
           </button>
           <button
             class="icon-btn"
+            onclick="openDesignTaskDrawer()"
+            title="设计任务"
+            aria-label="设计任务"
+          >
+            <i aria-hidden="true" data-lucide="list-todo" class="icon-18"></i>
+          </button>
+          <button
+            class="icon-btn"
             onclick="openMemoryDrawer()"
             title="长期记忆"
             aria-label="长期记忆"
@@ -1408,6 +1416,62 @@
       <div class="ks-drawer-body" id="projectSummaryBody"></div>
     </aside>
 
+    <div
+      class="ks-drawer-overlay"
+      id="designTaskDrawerOverlay"
+      onclick="closeDesignTaskDrawer()"
+    ></div>
+    <aside
+      class="ks-drawer"
+      id="designTaskDrawer"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="designTaskDrawerTitle"
+      aria-hidden="true"
+    >
+      <header class="ks-drawer-header">
+        <div class="ks-drawer-title" id="designTaskDrawerTitle">
+          <i data-lucide="list-todo" class="icon-18"></i>
+          <h2>设计任务</h2>
+        </div>
+        <button class="ks-drawer-close" onclick="closeDesignTaskDrawer()" aria-label="关闭抽屉">
+          <i data-lucide="x" class="icon-18"></i>
+        </button>
+      </header>
+      <div class="ks-tabs" role="tablist" aria-label="设计任务分类">
+        <button
+          class="ks-tab active"
+          role="tab"
+          id="dt-tab-tasks"
+          data-tab="tasks"
+          aria-selected="true"
+          aria-controls="designTaskDrawerBody"
+          onclick="switchDesignTaskTab('tasks')"
+        >
+          <i data-lucide="layers" class="icon-14"></i>
+          任务
+        </button>
+        <button
+          class="ks-tab"
+          role="tab"
+          id="dt-tab-questions"
+          data-tab="questions"
+          aria-selected="false"
+          aria-controls="designTaskDrawerBody"
+          onclick="switchDesignTaskTab('questions')"
+        >
+          <i data-lucide="help-circle" class="icon-14"></i>
+          未决问题 <span class="ks-tab-count" id="dtOpenQuestionCount">0</span>
+        </button>
+      </div>
+      <div
+        class="ks-drawer-body"
+        id="designTaskDrawerBody"
+        role="tabpanel"
+        aria-labelledby="dt-tab-tasks"
+      ></div>
+    </aside>
+
     <script src="state.js"></script>
     <script src="utils.js"></script>
     <script src="error-reporter.js"></script>
@@ -1419,6 +1483,7 @@
     <script src="skills.js"></script>
     <script src="key-settings.js"></script>
     <script src="memory.js"></script>
+    <script src="design-task.js"></script>
     <script src="coverage-panel.js"></script>
     <script src="project-summary-panel.js"></script>
     <script src="model-switcher.js"></script>

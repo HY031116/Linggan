@@ -9,9 +9,14 @@
 import { type LLMMessage, estimateMessagesTokens } from '../../services/llm.js';
 import type { ConversationState } from './conversation-state.js';
 import { getDocumentById, readDocumentContent } from '../services/document.js';
-import { buildConstraintsContext } from '../../services/doc-summary.js';
+import { buildConstraintsContext, buildDocNavigationContext } from '../../services/doc-summary.js';
 import { buildHardKeySettingsContext } from '../../services/key-settings.js';
 import { buildMemoryContext } from '../../services/memory.js';
+import {
+  buildTaskContext,
+  getActiveTaskForConversation,
+  listDesignTasks,
+} from '../../services/design-task.js';
 import { logger } from '../../utils/logger.js';
 import { resolveConversationSkillContext } from '../../agents/skills/skill-registry.js';
 import type { Skill } from '../../agents/skills/skill-types.js';
@@ -228,6 +233,18 @@ export const buildContextMessages = (
       logger.warn({ error, projectId }, '项目设计约束注入失败，降级为无约束');
     }
 
+    // 注入文档导航目录（拉取式上下文发现层，M2）：全部文档的 doc_id/标题/字数/一行摘要，
+    // Agent 据此发现目标后自主 get_document 细读。与软约束互补：约束防跑偏，目录供导航。
+    try {
+      const nav = buildDocNavigationContext(projectId);
+      if (nav) {
+        stableAdditions += nav;
+      }
+    } catch (error) {
+      // 导航注入失败不阻塞对话，降级为用 list_documents 发现
+      logger.warn({ error, projectId }, '文档导航目录注入失败，降级为工具发现');
+    }
+
     // 注入项目级硬约束清单（KeySettings，仅 verified_by_user=1 的设定）
     // 与上面的软约束并列但措辞更强：要求 LLM 必须原样使用这些数值/公式，不得修改或近似。
     // 排除当前正在编辑/查看/附件中的文档，避免自引用（同一文档的设定不应作为约束回灌给自身）。
@@ -252,6 +269,32 @@ export const buildContextMessages = (
     } catch (error) {
       // 记忆注入失败不阻塞对话，降级为无记忆
       logger.warn({ error, projectId }, '长期记忆注入失败，降级为无记忆');
+    }
+
+    // 注入活跃设计任务的工作记忆（docs/DESIGN-TASK.md §8，任务骨架 = 工作记忆）：
+    // 对话锚定的 running 任务注入骨架进度 + 当前阶段任务 + 执行指引，
+    // Agent 跨轮保有"我在执行一个多阶段任务"的自觉（配合 maxIterations 20）
+    if (conv.conversationId) {
+      try {
+        const activeTask = getActiveTaskForConversation(conv.conversationId);
+        if (activeTask) {
+          stableAdditions += `\n\n${buildTaskContext(activeTask)}`;
+        } else {
+          // 无锚定 running 任务时注入可续作清单（M4 跨会话续作的发现层）：
+          // Agent 据此在用户说"继续设计"时用 resume_task 续作，无需用户回忆任务 ID
+          const pausedTasks = listDesignTasks(projectId, ['paused']);
+          if (pausedTasks.length > 0) {
+            const lines = pausedTasks.map((t) => `- ${t.id}：${t.goal}`);
+            stableAdditions +=
+              '\n\n## 暂停中的设计任务（跨会话续作）\n' +
+              `${lines.join('\n')}\n` +
+              '用户要求继续设计/接着上次的任务时，用 resume_task(task_id) 续作。';
+          }
+        }
+      } catch (error) {
+        // 任务注入失败不阻塞对话，Agent 仍可用任务工具（服务层状态自洽）
+        logger.warn({ error, conversationId: conv.conversationId }, '设计任务上下文注入失败');
+      }
     }
   }
 
