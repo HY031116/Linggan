@@ -244,6 +244,50 @@ describe('applyModelSwitch', () => {
     expect(result.success).toBe(true);
     expect(result.model).toBe('glm-4.6');
   });
+
+  it('规格联动：切换到可识别模型时同步写入 context_window / max_tokens（glm-5.3-flash → 1M/131072）', () => {
+    const result = applyModelSwitch('zhipu', 'glm-5.3-flash');
+    expect(result.success).toBe(true);
+    expect(result.contextWindow).toBe(1_000_000);
+    expect(result.maxOutputTokens).toBe(131_072);
+
+    const cfg = getConfig();
+    expect(cfg.llm.context_window).toBe(1_000_000);
+    expect(cfg.llm.max_tokens).toBe(131_072);
+  });
+
+  it('规格联动：切换到 DeepSeek V4（1M 窗口 / 384K 输出）', () => {
+    const result = applyModelSwitch('deepseek', 'deepseek-v4-flash');
+    expect(result.success).toBe(true);
+    expect(result.contextWindow).toBe(1_000_000);
+    expect(result.maxOutputTokens).toBe(393_216);
+
+    const cfg = getConfig();
+    expect(cfg.llm.context_window).toBe(1_000_000);
+    expect(cfg.llm.max_tokens).toBe(393_216);
+  });
+
+  it('规格联动：切换回小窗口模型（glm-4.6 → 128K）时窗口同步收缩，防止旧大窗口配置撑爆 API', () => {
+    applyModelSwitch('zhipu', 'glm-5.3-flash');
+    expect(getConfig().llm.context_window).toBe(1_000_000);
+
+    const result = applyModelSwitch('zhipu', 'glm-4.6');
+    expect(result.contextWindow).toBe(131_072);
+    expect(getConfig().llm.context_window).toBe(131_072);
+  });
+
+  it('规格联动：无法识别的模型保持现有 context_window / max_tokens 不动（不盲改）', () => {
+    applyModelSwitch('zhipu', 'glm-5.3-flash');
+    const before = { window: getConfig().llm.context_window, tokens: getConfig().llm.max_tokens };
+
+    // 未配置规格的模型名（如火山方舟 ep- 接入点形式经 custom 供应商）
+    const result = applyModelSwitch('deepseek', 'ep-20260908-test-12345');
+    expect(result.success).toBe(true);
+    expect(result.contextWindow).toBeUndefined();
+    expect(result.maxOutputTokens).toBeUndefined();
+    expect(getConfig().llm.context_window).toBe(before.window);
+    expect(getConfig().llm.max_tokens).toBe(before.tokens);
+  });
 });
 
 describe('parseModelsResponse', () => {

@@ -1,6 +1,11 @@
 import { getConfig, saveConfig, type Config } from '../config/index.js';
 import { logger } from '../utils/logger.js';
-import { getProviderPreset, isAuthProvider, isValidProvider } from './providers.js';
+import {
+  getProviderPreset,
+  isAuthProvider,
+  isValidProvider,
+  resolveModelSpec,
+} from './providers.js';
 
 export type LLMMessageRole = 'system' | 'user' | 'assistant' | 'tool';
 
@@ -570,12 +575,16 @@ export class LLMProvider {
 
 /**
  * 独立的 token 估算（不依赖 LLMProvider 实例）。
- * 中文按 2 字符/token，其他按 4 字符/token。仅用于本地预算截断，非精确 tokenizer。
+ * 中文按 1 字符/token，其他按 4 字符/token。仅用于本地预算截断，非精确 tokenizer。
+ *
+ * 中文率校准（2026-09-08，智谱 glm-5.3-flash 实测 40000 中文字 = 40019 prompt token）：
+ * 原按 2 字符/token 估算会低估中文一倍——预算截断按低估值放行历史，实际请求 token
+ * 超出预算仍会撑爆模型窗口。宁可高估（少放历史）不可低估（爆窗口）。
  */
 export const estimateTokens = (text: string): number => {
   const chineseChars = (text.match(/[\u4e00-\u9fa5]/g) || []).length;
   const otherChars = text.length - chineseChars;
-  return Math.ceil(chineseChars / 2) + Math.ceil(otherChars / 4);
+  return chineseChars + Math.ceil(otherChars / 4);
 };
 
 /**
@@ -664,11 +673,19 @@ export interface ModelSwitchResult {
   provider?: string;
   model?: string;
   base_url?: string;
+  /** 切换联动生效的模型规格（未能识别规格时为 undefined，保持原配置） */
+  contextWindow?: number;
+  maxOutputTokens?: number;
 }
 
 /**
  * 应用模型切换：更新顶层镜像四字段（provider/api_key/base_url/model，下一条消息即刻生效），
  * 并同步写入该服务商 vault 槽位记住最后使用的模型。
+ *
+ * 规格联动（2026-09-08）：按模型名解析 context_window / max_tokens 并随切换写入——
+ * 历史教训：全局 context_window 与实际模型窗口不符时，预算截断按错误的窗口放行历史，
+ * 直接撑爆 API 上限报错（且用户易把 max_tokens 上限误当上下文窗口手填超大值）。
+ * 无法识别的模型保持现有配置不动（不盲改）。
  */
 export const applyModelSwitch = (providerId: string, model?: string): ModelSwitchResult => {
   if (!isValidProvider(providerId)) {
@@ -691,26 +708,43 @@ export const applyModelSwitch = (providerId: string, model?: string): ModelSwitc
     };
   }
 
-  saveConfig({
-    llm: {
-      ...config.llm,
-      provider: providerId,
-      api_key: resolved.api_key,
-      base_url: resolved.base_url,
-      model: nextModel,
-      providers: {
-        ...config.llm.providers,
-        [providerId]: {
-          api_key: resolved.api_key,
-          base_url: resolved.base_url,
-          model: nextModel,
-        },
+  // 规格联动：识别出模型规格时随切换写入，保证预算截断按真实窗口执行
+  const spec = resolveModelSpec(providerId, nextModel);
+  const nextLLM: Config['llm'] = {
+    ...config.llm,
+    provider: providerId,
+    api_key: resolved.api_key,
+    base_url: resolved.base_url,
+    model: nextModel,
+    ...(spec ? { context_window: spec.contextWindow, max_tokens: spec.maxOutputTokens } : {}),
+    providers: {
+      ...config.llm.providers,
+      [providerId]: {
+        api_key: resolved.api_key,
+        base_url: resolved.base_url,
+        model: nextModel,
       },
     },
-  });
+  };
+
+  saveConfig({ llm: nextLLM });
   resetLLMProvider();
-  logger.info({ provider: providerId, model: nextModel }, '已切换生效模型');
-  return { success: true, provider: providerId, model: nextModel, base_url: resolved.base_url };
+  logger.info(
+    {
+      provider: providerId,
+      model: nextModel,
+      contextWindow: spec?.contextWindow,
+      maxTokens: spec?.maxOutputTokens,
+    },
+    '已切换生效模型',
+  );
+  return {
+    success: true,
+    provider: providerId,
+    model: nextModel,
+    base_url: resolved.base_url,
+    ...(spec ? { contextWindow: spec.contextWindow, maxOutputTokens: spec.maxOutputTokens } : {}),
+  };
 };
 
 /**

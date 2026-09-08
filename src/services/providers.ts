@@ -36,6 +36,14 @@ export interface ProviderPreset {
   description: string;
 }
 
+/** 模型规格：上下文窗口与单次输出上限（token），用于切换模型时自动联动配置 */
+export interface ModelSpec {
+  /** 上下文窗口（输入 + 输出总容量） */
+  contextWindow: number;
+  /** 单次输出上限（API 的 max_tokens 参数合法最大值） */
+  maxOutputTokens: number;
+}
+
 export const PROVIDER_PRESETS: Record<ProviderType, ProviderPreset> = {
   deepseek: {
     requiresAuth: true,
@@ -153,4 +161,176 @@ export const getProviderPreset = (provider: string): ProviderPreset => {
  */
 export const isValidProvider = (provider: string): provider is ProviderType => {
   return provider in PROVIDER_PRESETS;
+};
+
+/**
+ * 内置常见模型规格表（context_window / max_output_tokens）。
+ *
+ * 数据来源（2026-09 核对各厂商官方文档）：
+ * - 智谱 GLM-5.x 系列：1M 窗口 / 131072 输出；GLM-4.6：128K / 131072；GLM-4.5：128K / 96K
+ * - DeepSeek V4 系列：1M / 393216（384K）；V3 系列（deepseek-chat/reasoner 旧名）：128K / 8K
+ * - Kimi k2：256K / 8K；qwen-plus：128K / 8K；doubao-pro-32k：32K / 32K
+ * - OpenAI gpt-4o / gpt-4o-mini：128K / 16384；gemini-2.5-flash：1M / 65536
+ *
+ * 表按「前缀 → 规格」组织（前缀匹配，长前缀优先），覆盖厂商主力模型；
+ * 未命中的模型走名称后缀规则（32k/128k/1m 等）兜底，仍无法识别返回 undefined（不盲改配置）。
+ */
+const MODEL_SPECS: Array<{ provider: ProviderType | '*'; prefix: string; spec: ModelSpec }> = [
+  // ---- 智谱 GLM ----
+  {
+    provider: 'zhipu',
+    prefix: 'glm-5',
+    spec: { contextWindow: 1_000_000, maxOutputTokens: 131_072 },
+  },
+  {
+    provider: 'zhipu',
+    prefix: 'glm-4.6',
+    spec: { contextWindow: 131_072, maxOutputTokens: 131_072 },
+  },
+  {
+    provider: 'zhipu',
+    prefix: 'glm-4.5',
+    spec: { contextWindow: 131_072, maxOutputTokens: 98_304 },
+  },
+  {
+    provider: 'zhipu',
+    prefix: 'glm-4',
+    spec: { contextWindow: 131_072, maxOutputTokens: 131_072 },
+  },
+  // ---- DeepSeek ----
+  {
+    provider: 'deepseek',
+    prefix: 'deepseek-v4',
+    spec: { contextWindow: 1_000_000, maxOutputTokens: 393_216 },
+  },
+  {
+    provider: 'deepseek',
+    prefix: 'deepseek-chat',
+    spec: { contextWindow: 131_072, maxOutputTokens: 8_192 },
+  },
+  {
+    provider: 'deepseek',
+    prefix: 'deepseek-reasoner',
+    spec: { contextWindow: 131_072, maxOutputTokens: 65_536 },
+  },
+  // ---- Kimi / 月之暗面 ----
+  {
+    provider: 'moonshot',
+    prefix: 'kimi',
+    spec: { contextWindow: 262_144, maxOutputTokens: 8_192 },
+  },
+  // ---- 通义千问（百炼） ----
+  {
+    provider: 'qwen',
+    prefix: 'qwen-long',
+    spec: { contextWindow: 10_000_000, maxOutputTokens: 8_192 },
+  },
+  {
+    provider: 'qwen',
+    prefix: 'qwen-plus',
+    spec: { contextWindow: 131_072, maxOutputTokens: 8_192 },
+  },
+  { provider: 'qwen', prefix: 'qwen', spec: { contextWindow: 131_072, maxOutputTokens: 8_192 } },
+  // ---- 豆包（火山方舟，模型名或为 ep- 接入点，无法前缀识别） ----
+  {
+    provider: 'doubao',
+    prefix: 'doubao-pro-32k',
+    spec: { contextWindow: 32_768, maxOutputTokens: 32_768 },
+  },
+  {
+    provider: 'doubao',
+    prefix: 'doubao-pro-256k',
+    spec: { contextWindow: 262_144, maxOutputTokens: 32_768 },
+  },
+  {
+    provider: 'doubao',
+    prefix: 'doubao',
+    spec: { contextWindow: 131_072, maxOutputTokens: 32_768 },
+  },
+  // ---- OpenAI ----
+  {
+    provider: 'openai',
+    prefix: 'gpt-4o',
+    spec: { contextWindow: 131_072, maxOutputTokens: 16_384 },
+  },
+  {
+    provider: 'openai',
+    prefix: 'gpt-4.1',
+    spec: { contextWindow: 1_047_576, maxOutputTokens: 32_768 },
+  },
+  {
+    provider: 'openai',
+    prefix: 'gpt-4',
+    spec: { contextWindow: 131_072, maxOutputTokens: 16_384 },
+  },
+  { provider: 'openai', prefix: 'o1', spec: { contextWindow: 200_000, maxOutputTokens: 100_000 } },
+  {
+    provider: 'openai',
+    prefix: 'gpt-3.5',
+    spec: { contextWindow: 16_385, maxOutputTokens: 4_096 },
+  },
+  // ---- Gemini（OpenAI 兼容端点） ----
+  {
+    provider: 'gemini',
+    prefix: 'gemini-2.5',
+    spec: { contextWindow: 1_048_576, maxOutputTokens: 65_536 },
+  },
+  {
+    provider: 'gemini',
+    prefix: 'gemini-2',
+    spec: { contextWindow: 1_048_576, maxOutputTokens: 8_192 },
+  },
+  // ---- xAI Grok ----
+  { provider: 'xai', prefix: 'grok-4', spec: { contextWindow: 262_144, maxOutputTokens: 131_072 } },
+  { provider: 'xai', prefix: 'grok', spec: { contextWindow: 131_072, maxOutputTokens: 32_768 } },
+  // ---- SiliconFlow 聚合（DeepSeek/Qwen 开源版） ----
+  {
+    provider: 'siliconflow',
+    prefix: 'deepseek-ai/deepseek-v4',
+    spec: { contextWindow: 1_000_000, maxOutputTokens: 393_216 },
+  },
+  {
+    provider: 'siliconflow',
+    prefix: 'deepseek-ai/',
+    spec: { contextWindow: 131_072, maxOutputTokens: 8_192 },
+  },
+  {
+    provider: 'siliconflow',
+    prefix: 'qwen/',
+    spec: { contextWindow: 131_072, maxOutputTokens: 8_192 },
+  },
+];
+
+/**
+ * 从模型名解析规格：内置表前缀匹配（长前缀优先）→ 名称后缀规则（32k/128k/1m 等）兜底。
+ *
+ * 后缀规则：模型名尾部形如 "-32k" / "-128k" / "-1m"（大小写不敏感）时，
+ * 窗口取后缀值、输出上限取窗口的 1/4（无官方数据时的保守值）。
+ *
+ * @returns 无法识别时返回 undefined，调用方保持现有配置不动（不盲改）
+ */
+export const resolveModelSpec = (provider: string, model: string): ModelSpec | undefined => {
+  const name = model.trim().toLowerCase();
+  if (!name) return undefined;
+
+  // 1) 内置表前缀匹配：同供应商长前缀优先（如 glm-4.6 先于 glm-4；prefix 统一小写比较）
+  const matches = MODEL_SPECS.filter((entry) => {
+    if (entry.provider !== provider && entry.provider !== '*') return false;
+    return name.startsWith(entry.prefix.toLowerCase());
+  });
+  if (matches.length > 0) {
+    const best = matches.reduce((a, b) => (a.prefix.length >= b.prefix.length ? a : b));
+    return best.spec;
+  }
+
+  // 2) 后缀规则兜底：-32k / -128k / -1m / -0.5m 等
+  const suffixMatch = name.match(/-(\d+(?:\.\d+)?)(k|m)$/);
+  if (suffixMatch) {
+    const unit = suffixMatch[2] === 'm' ? 1_000_000 : 1_000;
+    const window = Math.round(parseFloat(suffixMatch[1]) * unit);
+    if (window > 0) {
+      return { contextWindow: window, maxOutputTokens: Math.min(Math.floor(window / 4), 131_072) };
+    }
+  }
+  return undefined;
 };
