@@ -295,6 +295,22 @@ const createTables = () => {
     )
   `);
 
+  // Working notes are derived from the immutable conversation archive.
+  db.run(`CREATE TABLE IF NOT EXISTS context_notes (
+    id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, content TEXT NOT NULL,
+    source_ids TEXT NOT NULL, supersedes TEXT NOT NULL DEFAULT '[]', active INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+  )`);
+  db.run(`CREATE TABLE IF NOT EXISTS context_note_coverage (
+    conversation_id TEXT NOT NULL, message_id TEXT NOT NULL,
+    PRIMARY KEY(conversation_id, message_id),
+    FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
+    FOREIGN KEY(message_id) REFERENCES messages(id) ON DELETE CASCADE
+  )`);
+  db.run(
+    'CREATE INDEX IF NOT EXISTS idx_context_notes_conversation ON context_notes(conversation_id)',
+  );
+
   // 设计任务主表（docs/DESIGN-TASK.md §5）
   // 任务与对话解绑：last_conversation_id 弱引用（无 FK），续作从表重建骨架与进度，不依赖消息回放
   // skeleton 引用框架条目 id 而非拷贝文本（决策 6），框架更新后任务不漂移

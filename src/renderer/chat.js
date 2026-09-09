@@ -1290,13 +1290,23 @@ async function sendMessage(presetText) {
       return;
     }
     if (data.phase === 'token_warning') {
-      // Token 消耗接近上下文窗口阈值（80%），agent.ts 仅触发一次，UI 同步提示一次
+      // 单次请求容量占用（含输出预留），与累计消耗分开。
       const ratio = data.data?.ratio;
       const pct = ratio ? Math.round(ratio * 100) : 80;
-      toast(`⚠️ Token 消耗已达 ${pct}%，建议尽快结束本轮或新建对话`, 'warning', 5000);
+      toast(`当前请求预计占用模型容量 ${pct}%（含输出预留），历史会按需整理并保留原文`, 'warning', 5000);
       return;
     }
 
+    if (data.phase === 'context_update') {
+      state.contextUsage = data.data;
+      const input = $('chatInput');
+      if (input && data.data) {
+        const { inputTokens, outputTokens, safetyTokens, contextWindow } = data.data;
+        input.title = `本次上下文估算：输入 ${inputTokens} + 输出预留 ${outputTokens} + 安全余量 ${safetyTokens} / ${contextWindow}`;
+      }
+      if (data.data?.noteError) toast('本次工作笔记未能生成，原始历史仍可搜索，任务继续执行', 'warning', 5000);
+      return;
+    }
     const stepId = data.toolId || data.tool;
     if (data.phase === 'tool_start' && data.tool) {
       const existingIdx = toolSteps.findIndex((s) => s.id === stepId);

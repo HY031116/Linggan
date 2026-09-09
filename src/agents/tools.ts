@@ -1,7 +1,15 @@
+import type { ContextNotebook } from '../services/context-notebook.js';
 import type { ToolDefinition } from '../services/llm.js';
 import { type ZodSchema } from 'zod';
 
+// Internal context notes never modify user documents or long-term memory.
+export const CONTEXT_TOOLS = [
+  'search_context_history',
+  'read_context_history',
+  'record_context_note',
+];
 export const READ_ONLY_TOOLS = [
+  ...CONTEXT_TOOLS,
   'search_docs',
   'get_document',
   'list_documents',
@@ -52,6 +60,7 @@ export const WRITE_TOOLS = [
  * post_message 不在 READ_ONLY_TOOLS / WRITE_TOOLS 中，因此主 Agent 的工具 schema 永远看不到它。
  */
 export const SUB_AGENT_TOOLS = [
+  ...CONTEXT_TOOLS,
   'search_docs',
   'get_document',
   'list_documents',
@@ -143,6 +152,7 @@ export interface Tool {
 }
 
 export interface AgentContext {
+  contextNotebook?: ContextNotebook;
   projectId: string | null;
   documentId?: string;
   conversationId?: string;

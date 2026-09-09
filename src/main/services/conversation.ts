@@ -111,11 +111,12 @@ export const getOrCreateConversationById = (
 
 export const getMessagesByConversationId = (conversationId: string): LLMMessage[] => {
   const rows = query<Message>(
-    'SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC',
+    'SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC',
     [conversationId],
   );
   return rows.map((r) => {
     const msg: LLMMessage = {
+      sourceId: r.id,
       role: r.role as LLMMessage['role'],
       content: r.content,
     };
@@ -141,7 +142,7 @@ export const addMessage = (
   toolCalls?: LLMMessage['tool_calls'],
   toolCallId?: string,
   agentMeta?: string,
-): void => {
+): string => {
   const id = generateId('msg');
   try {
     const toolCallsJson = toolCalls ? JSON.stringify(toolCalls) : null;
@@ -181,6 +182,7 @@ export const addMessage = (
       }
     }
     run('UPDATE conversations SET updated_at = datetime("now") WHERE id = ?', [conversationId]);
+    return id;
   } catch (error) {
     logger.error({ error, conversationId }, '添加消息失败');
     throw error;
@@ -209,6 +211,8 @@ export const deleteLastMessage = (conversationId: string, role?: string): boolea
 
 export const clearConversation = (conversationId: string): boolean => {
   try {
+    run('DELETE FROM context_notes WHERE conversation_id = ?', [conversationId]);
+    run('DELETE FROM context_note_coverage WHERE conversation_id = ?', [conversationId]);
     run('DELETE FROM messages WHERE conversation_id = ?', [conversationId]);
     run('UPDATE conversations SET updated_at = datetime("now") WHERE id = ?', [conversationId]);
     logger.info({ conversationId }, '对话消息已清空');

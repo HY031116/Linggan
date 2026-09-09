@@ -13,6 +13,7 @@ import {
 import { PROVIDER_PRESETS, isAuthProvider, isValidProvider } from '../../services/providers.js';
 import { validateIpcInput } from './validate.js';
 import { pickDirectory } from './dialog-helper.js';
+import { normalizeContextSwitch } from '../../services/model-context.js';
 
 export const registerConfigIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('config:get', async () => {
@@ -30,6 +31,18 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
     if (!result.success) return result;
     const updates = result.data;
     try {
+      if (updates.llm && typeof updates.llm === 'object' && !Array.isArray(updates.llm)) {
+        const current = getConfig().llm;
+        const next = { ...current, ...updates.llm };
+        // Validate numeric/identity fields before model-specific normalization.
+        z.object({
+          provider: z.string(),
+          model: z.string(),
+          context_window: z.number().int().positive(),
+          max_tokens: z.number().int().positive(),
+        }).parse(next);
+        updates.llm = normalizeContextSwitch(current, next);
+      }
       const config = saveConfig(updates);
       resetLLMProvider();
       logger.info('配置已更新，LLM Provider 已重置');

@@ -100,6 +100,7 @@ import {
 import { listExperts, formatExpertRoster, resolveExpert } from '../src/agents/team/experts.js';
 import {
   createTeamSession,
+  addTeamMessage,
   finalizeTeamSessions,
   cancelTeamSessions,
   renderTranscriptSnapshot,
@@ -674,6 +675,38 @@ describe('专家级模型绑定 — spawn/roundtable 覆盖与回退', () => {
 // ============================================================================
 
 describe('post_message — 专家讨论板发言', () => {
+  it('系统提示和主持人输入不占专家额度，专家达到安全上限后停止写入', async () => {
+    const ctx = makeMainContext();
+    const session = createTeamSession({
+      conversationId: ctx.conversationId!,
+      kind: 'roundtable',
+      topic: '预算',
+      experts: [{ id: 'e1', name: '专家' }],
+      rounds: 6,
+    });
+    for (let i = 0; i < MAX_TEAM_MESSAGES; i++) {
+      addTeamMessage(session, {
+        agentId: 'system',
+        agentName: '系统',
+        role: 'system',
+        round: 1,
+        content: '提示',
+      });
+    }
+    addModeratorInterjection(session, '继续');
+    const context = {
+      ...ctx,
+      isSubAgent: true,
+      teamSessionId: session.id,
+      teamAgent: { id: 'e1', name: '专家' },
+    };
+    const call = { id: 'budget-post', name: 'post_message', arguments: { content: '有效发言' } };
+    expect((await executeToolCall(call, context)).success).toBe(true);
+    for (let i = 1; i < MAX_TEAM_MESSAGES; i++) addExpertMessage(session, 1, `发言${i}`);
+    expect((await executeToolCall(call, context)).success).toBe(false);
+    expect(session.messages.filter((m) => m.role === 'expert')).toHaveLength(MAX_TEAM_MESSAGES);
+    finalizeTeamSessions(ctx.conversationId!);
+  });
   it('专家发言入板并署名', async () => {
     const ctx = makeMainContext();
     const session = createTeamSession({
@@ -943,7 +976,7 @@ describe('run_roundtable — 圆桌推演', () => {
     expect(snapshots[0].transcript.some((m) => m.role === 'system')).toBe(true);
   });
 
-  it('live 模式首轮全员并行，后续批次最多选择两位相关专家', async () => {
+  it('live 模式首轮全员并行，回应总数受人数乘轮次预算约束', async () => {
     writeSkill('expert-gamma', '伽马专家', { role: 'agent', persona: '系统数值与平衡专家' });
     writeSkill('expert-delta', '德尔塔专家', { role: 'agent', persona: '叙事与内容专家' });
     mocks.mockChatStream.mockImplementation(async (messages: Array<{ content: string }>) => ({
@@ -971,14 +1004,14 @@ describe('run_roundtable — 圆桌推演', () => {
     await flushAsync();
 
     expect(result.success).toBe(true);
-    expect(teamEventsOf('expert_spawn')).toHaveLength(6);
-    expect(teamEventsOf('expert_brief')).toHaveLength(6);
+    expect(teamEventsOf('expert_spawn')).toHaveLength(8);
+    expect(teamEventsOf('expert_brief')).toHaveLength(8);
     const secondRoundSpawns = teamEventsOf('expert_spawn').filter(
       (event) => event.payload.currentRound === 2,
     );
-    expect(secondRoundSpawns).toHaveLength(2);
+    expect(secondRoundSpawns).toHaveLength(4);
     const snapshots = finalizeTeamSessions(ctx.conversationId!);
-    expect(snapshots[0].transcript.filter((message) => message.role === 'expert')).toHaveLength(6);
+    expect(snapshots[0].transcript.filter((message) => message.role === 'expert')).toHaveLength(8);
   });
 
   it('live 模式在慢专家首轮结束前启动已空闲专家的事件回应', async () => {
@@ -1036,7 +1069,7 @@ describe('run_roundtable — 圆桌推演', () => {
     ).toBe(true);
     const snapshots = finalizeTeamSessions(ctx.conversationId!);
     const replies = snapshots[0].transcript.filter((message) => message.replyToMessageId);
-    expect(replies).toHaveLength(2);
+    expect(replies).toHaveLength(4);
     expect(replies.every((message) => message.responseDepth === 1)).toBe(true);
     expect(snapshots[0].auditTrail?.some((entry) => entry.event === 'host_action')).toBe(true);
   });
@@ -1275,7 +1308,10 @@ describe('run_roundtable — 圆桌推演', () => {
     expect(
       snapshots[0].transcript.filter((message) => message.role !== 'system').length,
     ).toBeLessThanOrEqual(MAX_TEAM_MESSAGES);
-    expect(snapshots[0].rounds).toBeLessThanOrEqual(5);
+    expect(snapshots[0].rounds).toBe(6);
+    expect(snapshots[0].transcript.filter((m) => m.role === 'expert').length).toBeLessThanOrEqual(
+      24,
+    );
   });
 
   it('rounds 超界收敛到 3', async () => {
@@ -2497,9 +2533,7 @@ PERSONA_MARKER[${id}]`,
     );
     await flushAsync();
     expect(result.success).toBe(true);
-    // 核心不变式（轮数取决于插话与 mock 调用错位的时序，不锁定具体轮数）：
-    // (a) 讨论板内容消息（非系统）总数 ≤ MAX_TEAM_MESSAGES —— post_message 上限拒绝 +
-    //     收尾兜底硬闸双重生效 (b) 主持人插话保证可见（挤一出一进）(c) 超限发言有系统占位
+    // 超过旧的 12 条限制仍可继续；插话与旧发言均保留。
     const snapshots = finalizeTeamSessions(ctx.conversationId!);
     expect(snapshots).toHaveLength(1);
     const contentMsgs = snapshots[0].transcript.filter((m) => m.role !== 'system');
@@ -2507,10 +2541,10 @@ PERSONA_MARKER[${id}]`,
     expect(
       snapshots[0].transcript.some((m) => m.role === 'moderator' && m.content.includes('插话')),
     ).toBe(true);
-    expect(snapshots[0].transcript.some((m) => m.role === 'system')).toBe(true);
+    expect(contentMsgs.length).toBeGreaterThan(12);
   });
 
-  it('插话在满员时挤掉最早一条专家发言（插话保证可见）', async () => {
+  it('插话在专家安全上限时仍保留完整历史', async () => {
     const convId = `conv_cap_${Math.random().toString(36).slice(2, 8)}`;
     const session = createTeamSession({
       conversationId: convId,
@@ -2526,16 +2560,16 @@ PERSONA_MARKER[${id}]`,
     const firstExpertMsg = session.messages.find((m) => m.role === 'expert');
 
     addModeratorInterjection(session, '重要插话必须可见');
-    expect(session.messages.length).toBe(before); // 总数不变（挤一出一进）
+    expect(session.messages.length).toBe(before + 1); // 主持人输入不删除原始证据
     expect(
       session.messages.some((m) => m.role === 'moderator' && m.content.includes('重要插话')),
     ).toBe(true);
-    expect(session.messages.includes(firstExpertMsg!)).toBe(false);
+    expect(session.messages.includes(firstExpertMsg!)).toBe(true);
     finalizeTeamSessions(convId);
   });
 
   it('rounds=6 + zod 边界：圆桌接受 6，试玩仍拒绝（max 3）', async () => {
-    // 圆桌 6 轮：4 专家 × 6 轮 > 12 条上限 → 被压轮数而不是报错（既有逻辑）
+    // 圆桌接受 6 轮，试玩的输入边界仍为 3 轮。
     scriptRoundtable({ alpha: { r1: 'a1', r2: 'a2' }, beta: { r1: 'b1', r2: 'b2' } });
     const ctx = makeMainContext();
     const rt = await executeToolCall(
@@ -2547,7 +2581,7 @@ PERSONA_MARKER[${id}]`,
       ctx,
     );
     await flushAsync();
-    expect(rt.success).toBe(true); // 2×6>12 自动压到可运行轮数
+    expect(rt.success).toBe(true);
     finalizeTeamSessions(ctx.conversationId!);
 
     // 试玩 4 轮：zod 拦截

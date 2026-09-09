@@ -188,8 +188,8 @@ export interface TeamUpdateEvent {
   delta?: string;
 }
 
-/** 单 session 发言总数上限（含系统提示），防 token 失控 */
-export const MAX_TEAM_MESSAGES = 12;
+/** 专家执行异常保护上限；正常会议由计划轮次和调度预算结束。 */
+export const MAX_TEAM_MESSAGES = 96;
 /** 讨论板快照注入专家简报时的最大字符数（超出从最早开始截断） */
 export const TRANSCRIPT_SNAPSHOT_MAX_CHARS = 6000;
 
@@ -389,14 +389,7 @@ export const addTeamMessage = (
 /** 主持人（用户）会中插话：写入讨论板 + 计数，由当前编排模式安排专家回应 */
 export const addModeratorInterjection = (session: TeamSession, content: string): TeamMessage => {
   session.interjectionCount++;
-  // 发言总数硬上限（系统占位不计入）：超限时截断最早专家发言，保证插话可见
-  const contentCount = session.messages.filter((m) => m.role !== 'system').length;
-  if (contentCount >= MAX_TEAM_MESSAGES) {
-    const firstContent = session.messages.find((m) => m.role === 'expert');
-    if (firstContent) {
-      session.messages.splice(session.messages.indexOf(firstContent), 1);
-    }
-  }
+  // 主持人输入不消耗专家额度，也不删除已保存的历史。
   return addTeamMessage(session, {
     agentId: 'user',
     agentName: '主持人（你）',
@@ -416,7 +409,7 @@ export const addModeratorInterjection = (session: TeamSession, content: string):
  */
 export const addModeratorGuidance = (session: TeamSession, content: string): boolean => {
   if (session.status !== 'active') return false;
-  if (session.messages.length >= MAX_TEAM_MESSAGES) return false;
+  if (session.messages.filter((m) => m.role === 'expert').length >= MAX_TEAM_MESSAGES) return false;
   if (session.responseMode !== 'live') {
     session.pendingGuidance.push(content.slice(0, 500));
   }

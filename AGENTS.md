@@ -200,6 +200,7 @@
 - **并发保护**: 新消息到达先 `abort()` 上一个 AbortController
 
 ### LLM 上下文构建规则
+- **任务笔记与逐请求容量（2026-09-09）**：主 Agent 不再预先丢弃旧历史；`ContextNotebook` 持久化带来源的工作笔记，并提供当前对话原始历史搜索/分页读取。每次模型请求（含专家、工具续轮、笔记提取与最终兜底）在服务层校验输入、工具 schema、输出预留及安全余量；完整工具交换按组裁减，原文保留。模型容量独立配置于 `llm.model_contexts`，未知模型不继承旧模型窗口。本地 token 数为估算，结合供应商 usage 收紧校准，不能视为精确 tokenizer；详见 [docs/CONTEXT-MANAGEMENT.md](docs/CONTEXT-MANAGEMENT.md)。下面的比例截断规则仅保留于兼容构建路径。`record_context_note` 是内部工作状态，Ask/专家可用，但不会写入业务文档、长期记忆或硬约束；专家档案仅限本次执行。
 - **前缀缓存友好三层结构（2026-09-02 改造，`chat-context.ts`）**：OpenAI 兼容服务商普遍内置自动前缀缓存（命中条件 = 请求消息序列前缀逐字节相同，命中部分约 1/10~1/31 价），消息链按稳定性分层——(1) **稳定 system** = 基础提示词 + 低频注入（约束/硬约束/记忆/Skills/专家花名册），多轮间逐字节一致；(2) **历史消息**只追加不回写；(3) **易变尾块** = 每轮都变的内容（当前日期、权限模式提示、附件文档、当前打开文档），追加在消息序列末尾，不回写 `conv.messages`（不持久化、不进 UI 历史）。工具结果不再单独注入（已由 tool 消息承载于历史，重复注入会击穿前缀缓存）
 - **缓存命中率观测**：`llm.ts` 在 chat/chatStream 成功后读取 usage 的 `prompt_cache_hit_tokens`（DeepSeek 系）或 `prompt_tokens_details.cached_tokens`（OpenAI 系），info 日志输出命中率；供应商中立，无相关字段则静默跳过
 - Token 预算截断：历史消息预算 = `context_window × (1 - context_reserve_ratio)`，system 与易变尾块始终保留，历史消息从最近向最远累加直至预算耗尽；截断后迭代清理孤立 tool 消息（移除无配对 assistant 的 tool 结果、移除有未配对 tool_call_id 的 assistant）

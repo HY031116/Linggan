@@ -27,11 +27,20 @@ const ConfigSchema = z
         base_url: z.string().default('https://api.deepseek.com'),
         model: z.string().default('deepseek-chat'),
         temperature: z.number().default(0.7),
-        max_tokens: z.number().default(8000),
+        max_tokens: z.number().int().positive().default(8000),
         // 上下文窗口大小（token），用于历史消息预算截断。默认 256k，适配主流大窗口模型。
         context_window: z.number().int().positive().default(256000),
         // 预留给输出与动态注入（附件文档/当前文档/工具结果缓存）的比例，输入历史消息预算 = context_window * (1 - ratio)
         context_reserve_ratio: z.number().min(0.1).max(0.8).default(0.25),
+        // Per-model capacity/preferences, restored when switching models.
+        model_contexts: z
+          .record(
+            z.object({
+              context_window: z.number().int().positive(),
+              max_tokens: z.number().int().positive(),
+            }),
+          )
+          .default({}),
         // 每服务商独立凭据 vault：键为 provider id。顶层 api_key/base_url/model 始终镜像"当前生效服务商"的值，
         // llm.ts / testConnection / 环境变量覆盖链路只读顶层字段，不做 vault 解析。
         providers: z

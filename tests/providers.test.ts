@@ -194,58 +194,22 @@ describe('PROVIDER_PRESETS 注册表不变式', () => {
 // ============================================================================
 
 describe('resolveModelSpec', () => {
-  it('智谱 GLM-5 系列：1M 窗口 / 131072 输出（含 glm-5.3-flash）', () => {
-    const spec = resolveModelSpec('zhipu', 'glm-5.3-flash');
-    expect(spec).toEqual({ contextWindow: 1_000_000, maxOutputTokens: 131_072 });
-    expect(resolveModelSpec('zhipu', 'glm-5.3')?.contextWindow).toBe(1_000_000);
-    expect(resolveModelSpec('zhipu', 'glm-5.2')?.contextWindow).toBe(1_000_000);
+  it('精确型号使用预设，不从家族前缀推断容量', () => {
+    expect(resolveModelSpec('zhipu', 'glm-4.6')?.contextWindow).toBe(131_072);
+    expect(resolveModelSpec('zhipu', 'glm-5.3-flash')).toBeUndefined();
+    expect(resolveModelSpec('deepseek', 'deepseek-v4-flash')).toBeUndefined();
+    expect(resolveModelSpec('openai', 'gpt-4-unlisted')).toBeUndefined();
   });
-
-  it('长前缀优先：glm-4.6 命中专属条目而非 glm-4 泛化条目', () => {
-    // 两者窗口相同但 maxOutputTokens 不同（131072），用 glm-4.5（96K 输出）验证优先级
-    expect(resolveModelSpec('zhipu', 'glm-4.5')?.maxOutputTokens).toBe(98_304);
-    expect(resolveModelSpec('zhipu', 'glm-4-flash')?.contextWindow).toBe(131_072);
-  });
-
-  it('DeepSeek V4 系列：1M 窗口 / 393216 输出', () => {
-    expect(resolveModelSpec('deepseek', 'deepseek-v4-flash')).toEqual({
-      contextWindow: 1_000_000,
-      maxOutputTokens: 393_216,
-    });
-    expect(resolveModelSpec('deepseek', 'deepseek-v4-pro')?.contextWindow).toBe(1_000_000);
-  });
-
-  it('DeepSeek 旧模型名：deepseek-chat 为 128K 窗口', () => {
-    expect(resolveModelSpec('deepseek', 'deepseek-chat')).toEqual({
-      contextWindow: 131_072,
-      maxOutputTokens: 8_192,
-    });
-  });
-
-  it('后缀规则兜底：-32k / -128k / -1m 解析为对应窗口', () => {
+  it('名称后缀不作为窗口和输出上限的依据', () => {
     expect(resolveModelSpec('doubao', 'doubao-pro-32k')?.contextWindow).toBe(32_768);
-    expect(resolveModelSpec('custom', 'my-model-128k')?.contextWindow).toBe(128_000);
-    expect(resolveModelSpec('custom', 'my-model-1m')?.contextWindow).toBe(1_000_000);
-  });
-
-  it('后缀规则的输出上限取窗口 1/4（无官方数据时的保守值）', () => {
-    const spec = resolveModelSpec('custom', 'my-model-128k');
-    expect(spec?.maxOutputTokens).toBe(32_000);
-  });
-
-  it('未识别的模型名返回 undefined（调用方保持配置不动）', () => {
-    expect(resolveModelSpec('custom', 'ep-20240903144450-abcde')).toBeUndefined();
+    expect(resolveModelSpec('custom', 'my-model-128k')).toBeUndefined();
+    expect(resolveModelSpec('custom', 'my-model-1m')).toBeUndefined();
     expect(resolveModelSpec('ollama', 'qwen2.5:7b')).toBeUndefined();
   });
-
-  it('空模型名返回 undefined', () => {
+  it('精确型号匹配忽略大小写，未知和空值无预设', () => {
+    expect(resolveModelSpec('zhipu', 'GLM-4.6')?.contextWindow).toBe(131_072);
     expect(resolveModelSpec('zhipu', '')).toBeUndefined();
-    expect(resolveModelSpec('zhipu', '  ')).toBeUndefined();
-  });
-
-  it('模型名大小写不敏感（后缀规则与前缀匹配均统一小写）', () => {
-    expect(resolveModelSpec('zhipu', 'GLM-5.3-Flash')?.contextWindow).toBe(1_000_000);
-    expect(resolveModelSpec('custom', 'Model-32K')?.contextWindow).toBe(32_000);
+    expect(resolveModelSpec('custom', 'ep-test')).toBeUndefined();
   });
 
   it('规格表所有条目的窗口与输出上限为正整数', () => {

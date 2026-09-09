@@ -1,6 +1,7 @@
 import type { IpcMain, WebContents } from 'electron';
 import { z } from 'zod';
 import { getLLMProvider, isAbortError } from '../../services/llm.js';
+import { openContextNotebook } from '../services/context-notebook.js';
 import { runAgentStream } from '../../agents/agent.js';
 import { READ_ONLY_TOOLS, WRITE_TOOLS } from '../../agents/tools.js';
 import { getCurrentProjectId } from './project.js';
@@ -98,7 +99,9 @@ const handleAgentStream: CommandHandler = async (ctx) => {
   const { message, projectId, documentId, conv, sender, signal, requestId } = ctx;
   addMessage(conv, 'user', message);
 
-  const contextMessages = buildContextMessages(conv, projectId, documentId);
+  const contextMessages = buildContextMessages(conv, projectId, documentId, {
+    manageHistory: true,
+  });
   const allowedTools = conv.permissionMode === 'edit' ? WRITE_TOOLS : READ_ONLY_TOOLS;
   const currentConvTitle = getConversationById(conv.conversationId)?.title || '新对话';
   let fullContent = '';
@@ -112,6 +115,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
     const result = await runAgentStream(
       contextMessages,
       {
+        contextNotebook: openContextNotebook(conv.conversationId, projectId),
         projectId,
         documentId: documentId || undefined,
         conversationId: conv.conversationId,
@@ -133,7 +137,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
         onPersistMessage: (msg) => {
           // 持久化 Agent 产生的工具中间消息（assistant tool_calls / tool 结果），
           // 使跨轮与跨重启能保留完整工具调用上下文。
-          addMessage(conv, msg.role, msg.content ?? '', {
+          msg.sourceId = addMessage(conv, msg.role, msg.content ?? '', {
             toolCalls: msg.tool_calls,
             toolCallId: msg.tool_call_id,
           });

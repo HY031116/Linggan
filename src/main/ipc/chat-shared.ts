@@ -122,7 +122,7 @@ export const addMessage = (
   conv.messages.push(msg);
   // token_count 纳入 tool_calls / tool_call_id 的开销，与截断逻辑的估算保持一致
   const tokenCount = estimateMessagesTokens([msg]);
-  persistMessage(
+  msg.sourceId = persistMessage(
     conv.conversationId,
     role,
     content,
@@ -131,6 +131,7 @@ export const addMessage = (
     options?.toolCallId,
     options?.agentMeta,
   );
+  return msg.sourceId;
 };
 
 export const removeLastUserMessage = (conv: ConversationState) => {

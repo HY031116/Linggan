@@ -1,11 +1,4 @@
-import {
-  getLLMProvider,
-  createLLMProviderFor,
-  LLMMessage,
-  FinishReason,
-  estimateMessagesTokens,
-  estimateTokens,
-} from '../services/llm.js';
+import { getLLMProvider, createLLMProviderFor, LLMMessage, FinishReason } from '../services/llm.js';
 import {
   toolsToFunctionSchema,
   executeToolCall,
@@ -14,7 +7,16 @@ import {
   READ_ONLY_TOOLS,
   WRITE_TOOLS,
   SUB_AGENT_TOOLS,
+  CONTEXT_TOOLS,
 } from './tools.js';
+import {
+  countRequestTokens,
+  countContextTokens,
+  selectContext,
+} from '../services/context-budget.js';
+import { ContextNotebook } from '../services/context-notebook.js';
+import { resolveContextLimits } from '../services/model-context.js';
+import type { LLMOptions } from '../services/llm.js';
 import { logger } from '../utils/logger.js';
 import { getConfig } from '../config/index.js';
 
@@ -27,7 +29,7 @@ const stripDSML = (text: string): string => {
 };
 
 const createSanitizedStream = (
-  llm: ReturnType<typeof getLLMProvider>,
+  llm: Pick<ReturnType<typeof getLLMProvider>, 'chatStream'>,
   messages: LLMMessage[],
   onToken: (token: string) => void,
   options: {
@@ -122,7 +124,8 @@ export type AgentStatusCallback = (status: {
     | 'responding'
     | 'done'
     | 'error'
-    | 'token_warning';
+    | 'token_warning'
+    | 'context_update';
   toolName?: string;
   toolId?: string;
   toolResult?: string;
@@ -201,11 +204,18 @@ export const runAgentStream = async (
     }
   }
 
-  // Token 运行时监控：累计每次 LLM 调用的 token 消耗，超阈值告警
+  // 单次请求容量告警与累计调用消耗分别统计。
   // 第一性原则：流式 API 通常不返回 usage（需 stream_options 支持且 provider 兼容），
   // 这里用本地估算（estimateMessagesTokens/estimateTokens）做近似统计，足以支撑阈值告警
   const llmConfig = getConfig().llm;
-  const contextWindow = llmConfig.context_window;
+  let limits =
+    llm.getContextLimits?.(effectiveModel) ??
+    resolveContextLimits(
+      getConfig(),
+      modelBinding?.provider ?? llmConfig.provider,
+      effectiveModel ?? llmConfig.model,
+    );
+  const contextWindow = limits.contextWindow;
   const warningThreshold = Math.floor(contextWindow * 0.8); // 80% 告警
   let totalPromptTokens = 0;
   let totalCompletionTokens = 0;
@@ -214,27 +224,6 @@ export const runAgentStream = async (
   const accumulateTokens = (promptTokens: number, completionTokens: number) => {
     totalPromptTokens += promptTokens;
     totalCompletionTokens += completionTokens;
-    const totalTokens = totalPromptTokens + totalCompletionTokens;
-    if (!tokenWarningEmitted && totalTokens > warningThreshold) {
-      tokenWarningEmitted = true;
-      const ratio = Number((totalTokens / contextWindow).toFixed(2));
-      onStatus?.({
-        phase: 'token_warning',
-        toolData: {
-          promptTokens: totalPromptTokens,
-          completionTokens: totalCompletionTokens,
-          totalTokens,
-          contextWindow,
-          ratio,
-          threshold: warningThreshold,
-          estimated: true,
-        },
-      });
-      logger.warn(
-        { totalTokens, contextWindow, ratio, threshold: warningThreshold },
-        'Token 消耗接近上下文窗口阈值（80%）',
-      );
-    }
   };
 
   const agentMessages: LLMMessage[] = [...messages];
@@ -280,11 +269,109 @@ export const runAgentStream = async (
       // 不与 READ_ONLY/WRITE 模式交集，也不受 projectId 快速路径影响（子 Agent 工具由派发方保证）
       return optionsAllowedTools ?? SUB_AGENT_TOOLS;
     }
-    if (!context.projectId) return [];
+    if (!context.projectId)
+      return optionsAllowedTools
+        ? optionsAllowedTools.filter((t) => CONTEXT_TOOLS.includes(t))
+        : CONTEXT_TOOLS;
     const modeTools = context.permissionMode === 'edit' ? WRITE_TOOLS : READ_ONLY_TOOLS;
     if (!optionsAllowedTools) return modeTools;
     return modeTools.filter((t) => optionsAllowedTools.includes(t));
   })();
+
+  const notebook = context.contextNotebook ?? new ContextNotebook();
+  context = { ...context, contextNotebook: notebook };
+  let lastInputTokens = 0;
+  let notifiedArchive = false;
+  const contextLlm = {
+    chatStream: async (
+      input: LLMMessage[],
+      onToken: (token: string) => void,
+      request: LLMOptions = {},
+    ) => {
+      throwIfAborted();
+      limits = llm.getContextLimits?.(effectiveModel) ?? limits;
+      let prepared = await notebook.prepare(
+        input,
+        request.tools || [],
+        limits,
+        async (messages, options) => {
+          const result = await llm.chat(messages, { ...options, model: effectiveModel });
+          accumulateTokens(
+            result.usage?.prompt_tokens ?? countRequestTokens(messages),
+            result.usage?.completion_tokens ?? countContextTokens(result.content || ''),
+          );
+          return result;
+        },
+        signal,
+      );
+      throwIfAborted();
+      // Extraction usage may calibrate the estimator before the main request is sent.
+      const calibrated = llm.getContextLimits?.(effectiveModel) ?? limits;
+      if ((calibrated.estimateScale ?? 1) > (limits.estimateScale ?? 1)) {
+        const selected = selectContext(
+          prepared.messages.filter((m) => m.contextType !== 'notes'),
+          request.tools || [],
+          calibrated,
+        );
+        prepared = {
+          ...prepared,
+          ...selected,
+          archived: [...prepared.archived, ...selected.archived],
+        };
+      }
+      limits = calibrated;
+      lastInputTokens = prepared.inputTokens;
+      const occupied = lastInputTokens + limits.outputTokens + limits.safetyTokens;
+      if (!tokenWarningEmitted && occupied > warningThreshold) {
+        tokenWarningEmitted = true;
+        onStatus?.({
+          phase: 'token_warning',
+          toolData: {
+            inputTokens: lastInputTokens,
+            outputTokens: limits.outputTokens,
+            safetyTokens: limits.safetyTokens,
+            contextWindow,
+            ratio: occupied / contextWindow,
+            estimated: true,
+          },
+        });
+      }
+      onStatus?.({
+        phase: 'context_update',
+        toolData: {
+          inputTokens: lastInputTokens,
+          outputTokens: limits.outputTokens,
+          safetyTokens: limits.safetyTokens,
+          contextWindow,
+          estimated: true,
+          archivedCount: prepared.archived.length,
+          notesSaved: prepared.notesSaved,
+          noteError: prepared.noteError,
+        },
+      });
+      if (prepared.archived.length && !notifiedArchive) {
+        notifiedArchive = true;
+        logger.info(
+          { archivedCount: prepared.archived.length, contextWindow },
+          '历史已移出活动上下文，原文仍可搜索',
+        );
+      }
+      if (prepared.noteError)
+        logger.warn({ error: prepared.noteError }, '工作笔记提取失败，原始历史仍可检索');
+      const result = await llm.chatStream(prepared.messages, onToken, {
+        ...request,
+        max_tokens: Math.min(request.max_tokens ?? limits.outputTokens, limits.outputTokens),
+      });
+      accumulateTokens(
+        result.usage?.prompt_tokens ?? lastInputTokens,
+        result.usage?.completion_tokens ??
+          countContextTokens(
+            (result.content || '') + (result.tool_calls ? JSON.stringify(result.tool_calls) : ''),
+          ),
+      );
+      return result;
+    },
+  };
 
   onStatus?.({ phase: 'thinking' });
 
@@ -298,13 +385,13 @@ export const runAgentStream = async (
 
     if (!hasTools && iterations === 1) {
       onStatus?.({ phase: 'responding' });
-      const res = await createSanitizedStream(llm, agentMessages, onToken, {
+      const res = await createSanitizedStream(contextLlm, agentMessages, onToken, {
         model: effectiveModel,
         temperature,
         signal,
         onReasoningToken,
       });
-      accumulateTokens(estimateMessagesTokens(agentMessages), estimateTokens(res.content || ''));
+
       finalContent = res.content;
       finalFinishReason = res.finishReason;
       onStatus?.({ phase: 'done' });
@@ -401,41 +488,42 @@ export const runAgentStream = async (
         }
       : undefined;
 
-    const streamResult = await llm.chatStream(agentMessages, thoughtTokenHandler || (() => {}), {
-      model: effectiveModel,
-      temperature,
-      tools,
-      signal,
-      onReasoningToken,
-      onToolCallArgumentsDelta,
-      onToolCallStart: ({ index, id, name }) => {
-        // 工具调用开始 = 思考结束（仅触发一次）
-        ensureThinkingEnd();
-        toolDefs.set(index, { id, name });
-        const startData: Record<string, unknown> = { name, arguments: {} };
-        onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
-        totalToolCalls++;
-        usedTools.push(name);
+    const streamResult = await contextLlm.chatStream(
+      agentMessages,
+      thoughtTokenHandler || (() => {}),
+      {
+        model: effectiveModel,
+        temperature,
+        tools,
+        signal,
+        onReasoningToken,
+        onToolCallArgumentsDelta,
+        onToolCallStart: ({ index, id, name }) => {
+          // 工具调用开始 = 思考结束（仅触发一次）
+          ensureThinkingEnd();
+          toolDefs.set(index, { id, name });
+          const startData: Record<string, unknown> = { name, arguments: {} };
+          onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
+          totalToolCalls++;
+          usedTools.push(name);
+        },
+        onToolCallReady: ({ index, id, name, arguments: tcArgs }) => {
+          // 安全保护：不在此处立即启动工具执行。
+          // 原因：max_tokens 截断时 tool_call arguments 可能不完整，立即执行会用截断参数触发危险操作（如 edit_document 匹配错位置）。
+          // 改为只收集 toolDefs，等流式完全结束后根据 finishReason 统一决定执行还是失败。
+          const def = toolDefs.get(index);
+          if (def) def.arguments = tcArgs;
+          const startData: Record<string, unknown> = { name, arguments: tcArgs };
+          onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
+        },
       },
-      onToolCallReady: ({ index, id, name, arguments: tcArgs }) => {
-        // 安全保护：不在此处立即启动工具执行。
-        // 原因：max_tokens 截断时 tool_call arguments 可能不完整，立即执行会用截断参数触发危险操作（如 edit_document 匹配错位置）。
-        // 改为只收集 toolDefs，等流式完全结束后根据 finishReason 统一决定执行还是失败。
-        const def = toolDefs.get(index);
-        if (def) def.arguments = tcArgs;
-        const startData: Record<string, unknown> = { name, arguments: tcArgs };
-        onStatus?.({ phase: 'tool_start', toolName: name, toolId: id, toolData: startData });
-      },
-    });
+    );
 
     // 流式完全结束：若未触发过 thinking_end（无工具调用情况），补发
     ensureThinkingEnd();
 
     const streamContent = streamResult.content || '';
     const streamFinishReason = streamResult.finishReason;
-
-    // 累计本次 LLM 调用的 token（流式场景用估算）
-    accumulateTokens(estimateMessagesTokens(agentMessages), estimateTokens(streamContent));
 
     const orderedIndices = Array.from(toolDefs.keys()).sort((a, b) => a - b);
     const hasAnyTool = orderedIndices.length > 0;
@@ -480,13 +568,13 @@ export const runAgentStream = async (
         finalFinishReason = streamFinishReason;
       } else {
         agentMessages.pop();
-        const res = await createSanitizedStream(llm, agentMessages, onToken, {
+        const res = await createSanitizedStream(contextLlm, agentMessages, onToken, {
           model: effectiveModel,
           temperature,
           signal,
           onReasoningToken,
         });
-        accumulateTokens(estimateMessagesTokens(agentMessages), estimateTokens(res.content || ''));
+
         finalContent = res.content;
         finalFinishReason = res.finishReason;
       }
@@ -595,13 +683,13 @@ export const runAgentStream = async (
     throwIfAborted();
     logger.debug('达到最大迭代次数或无最终内容，流式生成回答');
     onStatus?.({ phase: 'responding' });
-    const res = await createSanitizedStream(llm, agentMessages, onToken, {
+    const res = await createSanitizedStream(contextLlm, agentMessages, onToken, {
       model: effectiveModel,
       temperature,
       signal,
       onReasoningToken,
     });
-    accumulateTokens(estimateMessagesTokens(agentMessages), estimateTokens(res.content || ''));
+
     finalContent = res.content;
     finalFinishReason = res.finishReason;
   }

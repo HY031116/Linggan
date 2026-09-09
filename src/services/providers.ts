@@ -172,8 +172,9 @@ export const isValidProvider = (provider: string): provider is ProviderType => {
  * - Kimi k2：256K / 8K；qwen-plus：128K / 8K；doubao-pro-32k：32K / 32K
  * - OpenAI gpt-4o / gpt-4o-mini：128K / 16384；gemini-2.5-flash：1M / 65536
  *
- * 表按「前缀 → 规格」组织（前缀匹配，长前缀优先），覆盖厂商主力模型；
- * 未命中的模型走名称后缀规则（32k/128k/1m 等）兜底，仍无法识别返回 undefined（不盲改配置）。
+ * 历史字段名 prefix 保留，但查询只允许精确名称；家族项停用。
+ * 不按前缀或 32k/128k/1m 后缀推断容量，未命中返回 undefined。
+ * 这些是内置参考值，不代表自定义部署或中转服务的实际限制。
  */
 const MODEL_SPECS: Array<{ provider: ProviderType | '*'; prefix: string; spec: ModelSpec }> = [
   // ---- 智谱 GLM ----
@@ -301,36 +302,28 @@ const MODEL_SPECS: Array<{ provider: ProviderType | '*'; prefix: string; spec: M
   },
 ];
 
-/**
- * 从模型名解析规格：内置表前缀匹配（长前缀优先）→ 名称后缀规则（32k/128k/1m 等）兜底。
- *
- * 后缀规则：模型名尾部形如 "-32k" / "-128k" / "-1m"（大小写不敏感）时，
- * 窗口取后缀值、输出上限取窗口的 1/4（无官方数据时的保守值）。
- *
- * @returns 无法识别时返回 undefined，调用方保持现有配置不动（不盲改）
- */
+/** Exact preset lookup only. Family prefixes and suffixes are not capacity evidence. */
 export const resolveModelSpec = (provider: string, model: string): ModelSpec | undefined => {
   const name = model.trim().toLowerCase();
-  if (!name) return undefined;
-
-  // 1) 内置表前缀匹配：同供应商长前缀优先（如 glm-4.6 先于 glm-4；prefix 统一小写比较）
-  const matches = MODEL_SPECS.filter((entry) => {
-    if (entry.provider !== provider && entry.provider !== '*') return false;
-    return name.startsWith(entry.prefix.toLowerCase());
-  });
-  if (matches.length > 0) {
-    const best = matches.reduce((a, b) => (a.prefix.length >= b.prefix.length ? a : b));
-    return best.spec;
-  }
-
-  // 2) 后缀规则兜底：-32k / -128k / -1m / -0.5m 等
-  const suffixMatch = name.match(/-(\d+(?:\.\d+)?)(k|m)$/);
-  if (suffixMatch) {
-    const unit = suffixMatch[2] === 'm' ? 1_000_000 : 1_000;
-    const window = Math.round(parseFloat(suffixMatch[1]) * unit);
-    if (window > 0) {
-      return { contextWindow: window, maxOutputTokens: Math.min(Math.floor(window / 4), 131_072) };
-    }
-  }
-  return undefined;
+  // These legacy rows described whole families rather than a concrete model.
+  const families = new Set([
+    'glm-5',
+    'glm-4',
+    'kimi',
+    'qwen',
+    'gpt-4',
+    'doubao',
+    'gemini-2.5',
+    'gemini-2',
+    'grok',
+    'deepseek-ai/',
+    'qwen/',
+  ]);
+  const entry = MODEL_SPECS.find(
+    (entry) =>
+      entry.provider === provider &&
+      !families.has(entry.prefix) &&
+      name === entry.prefix.toLowerCase(),
+  );
+  return entry?.spec;
 };

@@ -204,6 +204,7 @@ export const buildContextMessages = (
   conv: ConversationState,
   projectId: string | null,
   documentId: string | null | undefined,
+  options: { manageHistory?: boolean } = {},
 ): LLMMessage[] => {
   const msgs = [...conv.messages];
 
@@ -362,7 +363,7 @@ export const buildContextMessages = (
   // 重复注入既浪费 token，又会因内容每轮变化而击穿前缀缓存。
 
   const volatileMsg: LLMMessage | null = volatileContext
-    ? { role: 'user', content: volatileContext }
+    ? { role: 'user', content: volatileContext, contextType: 'reference' }
     : null;
 
   // ---- 第 1 层续：Skills 注入（B1 自适应策略，低频变化，归入稳定 system）----
@@ -434,6 +435,14 @@ export const buildContextMessages = (
   } else if (stableAdditions) {
     // 无 system 的退化场景：仅在有低频注入时用默认模板兜底（与旧行为一致）
     systemMsg = { role: 'system', content: (SYSTEM_PROMPT.content ?? '') + stableAdditions };
+  }
+
+  if (options.manageHistory) {
+    return [
+      ...(systemMsg ? [systemMsg] : []),
+      ...(sysIdx >= 0 ? msgs.filter((_, i) => i !== sysIdx) : msgs),
+      ...(volatileMsg ? [volatileMsg] : []),
+    ];
   }
 
   const config = getConfig();

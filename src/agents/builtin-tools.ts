@@ -23,6 +23,7 @@ import { registerGenerateImageTool } from './builtin-tools/image-tools.js';
 import { registerAgentTeamTools } from './builtin-tools/agent-team.js';
 import { registerProjectFileTools } from './builtin-tools/project-files.js';
 import { registerDesignTaskTools } from './builtin-tools/design-task-tools.js';
+import { registerContextTools } from './builtin-tools/context-tools.js';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -30,6 +31,7 @@ import { logger } from '../utils/logger.js';
  * 各工具的实现见 ./builtin-tools/ 目录；READ_ONLY_TOOLS / WRITE_TOOLS 分组在 tools.ts。
  */
 export const registerBuiltinTools = (): void => {
+  registerContextTools();
   registerSearchDocsTool();
   registerGetDocumentTool();
   registerListDocumentsTool();

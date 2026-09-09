@@ -1,4 +1,12 @@
 import { getConfig, saveConfig, type Config } from '../config/index.js';
+import {
+  assertContextFits,
+  countRequestTokens,
+  makeContextLimits,
+  wireMessages,
+  type ContextLimits,
+} from './context-budget.js';
+import { resolveContextLimits, modelContextKey } from './model-context.js';
 import { logger } from '../utils/logger.js';
 import {
   getProviderPreset,
@@ -26,6 +34,9 @@ export interface ToolCall {
 }
 
 export interface LLMMessage {
+  /** Local archive identity; never sent to a provider. */
+  sourceId?: string;
+  contextType?: 'reference' | 'notes';
   role: LLMMessageRole;
   content: string | null;
   tool_calls?: ToolCall[];
@@ -119,6 +130,7 @@ const logPromptCacheHit = (model: string, usage: LLMResponse['usage'] | null): v
 };
 
 export interface StreamResult {
+  usage?: LLMResponse['usage'];
   content: string;
   finishReason: FinishReason;
   tool_calls?: ToolCall[];
@@ -135,9 +147,12 @@ interface LLMProviderConfig {
 
 export class LLMProvider {
   private config: LLMProviderConfig;
+  private limits: ContextLimits;
+  private estimateScales = new Map<string, number>();
 
   constructor() {
     const appConfig = getConfig();
+    this.limits = resolveContextLimits(appConfig, appConfig.llm.provider, appConfig.llm.model);
     this.config = {
       provider: appConfig.llm.provider,
       api_key: appConfig.llm.api_key,
@@ -150,6 +165,37 @@ export class LLMProvider {
 
   updateConfig(config: Partial<LLMProviderConfig>) {
     this.config = { ...this.config, ...config };
+    this.limits = resolveContextLimits(getConfig(), this.config.provider, this.config.model);
+    if (config.max_tokens !== undefined)
+      this.limits = makeContextLimits(
+        this.limits.contextWindow,
+        Math.min(config.max_tokens, this.limits.outputTokens),
+      );
+  }
+
+  getContextLimits(model = this.config.model): ContextLimits {
+    const limits =
+      model === this.config.model
+        ? this.limits
+        : resolveContextLimits(getConfig(), this.config.provider, model);
+    return {
+      ...limits,
+      estimateScale:
+        this.estimateScales.get(`${this.config.provider}:${this.config.base_url}:${model}`) ?? 1,
+    };
+  }
+
+  private observeUsage(
+    model: string,
+    messages: LLMMessage[],
+    tools: ToolDefinition[] | undefined,
+    usage: LLMResponse['usage'] | null,
+  ): void {
+    const actual = usage?.prompt_tokens;
+    if (typeof actual !== 'number' || !Number.isFinite(actual) || actual <= 0) return;
+    const key = `${this.config.provider}:${this.config.base_url}:${model}`;
+    const ratio = actual / Math.max(1, countRequestTokens(messages, tools));
+    this.estimateScales.set(key, Math.max(this.estimateScales.get(key) ?? 1, ratio * 1.1));
   }
 
   /**
@@ -179,13 +225,18 @@ export class LLMProvider {
       signal,
     } = options;
 
+    const limits = this.getContextLimits(model);
+    assertContextFits(messages, tools || [], {
+      ...limits,
+      outputTokens: Math.min(max_tokens, limits.outputTokens),
+    });
     const url = `${this.config.base_url}/chat/completions`;
 
     const payload: Record<string, unknown> = {
       model,
-      messages,
+      messages: wireMessages(messages),
       temperature,
-      max_tokens,
+      max_tokens: Math.min(max_tokens, this.getContextLimits(model).outputTokens),
     };
 
     if (tools && tools.length > 0) {
@@ -239,6 +290,7 @@ export class LLMProvider {
           '大模型 API 调用成功',
         );
 
+        this.observeUsage(model, messages, tools, data.usage as LLMResponse['usage']);
         logPromptCacheHit(model, data.usage as LLMResponse['usage']);
 
         return {
@@ -282,13 +334,18 @@ export class LLMProvider {
       onReasoningToken,
     } = options;
 
+    const limits = this.getContextLimits(model);
+    assertContextFits(messages, tools || [], {
+      ...limits,
+      outputTokens: Math.min(max_tokens, limits.outputTokens),
+    });
     const url = `${this.config.base_url}/chat/completions`;
 
     const payload: Record<string, unknown> = {
       model,
-      messages,
+      messages: wireMessages(messages),
       temperature,
-      max_tokens,
+      max_tokens: Math.min(max_tokens, this.getContextLimits(model).outputTokens),
       stream: true,
     };
 
@@ -541,6 +598,8 @@ export class LLMProvider {
 
         const result: StreamResult = { content: finalContent, finishReason };
         if (tool_calls.length > 0) result.tool_calls = tool_calls;
+        if (streamUsage) result.usage = streamUsage;
+        this.observeUsage(model, messages, tools, streamUsage);
         logPromptCacheHit(model, streamUsage);
         return result;
       } catch (error) {
@@ -731,7 +790,7 @@ export interface ModelSwitchResult {
  * 规格联动（2026-09-08）：按模型名解析 context_window / max_tokens 并随切换写入——
  * 历史教训：全局 context_window 与实际模型窗口不符时，预算截断按错误的窗口放行历史，
  * 直接撑爆 API 上限报错（且用户易把 max_tokens 上限误当上下文窗口手填超大值）。
- * 无法识别的模型保持现有配置不动（不盲改）。
+ * 无法识别的模型使用独立已保存配置或保守工作预算，不继承旧模型容量。
  */
 export const applyModelSwitch = (providerId: string, model?: string): ModelSwitchResult => {
   if (!isValidProvider(providerId)) {
@@ -754,15 +813,34 @@ export const applyModelSwitch = (providerId: string, model?: string): ModelSwitc
     };
   }
 
-  // 规格联动：识别出模型规格时随切换写入，保证预算截断按真实窗口执行
+  // 精确预设或用户档案决定工作预算；不按模型家族猜测窗口。
   const spec = resolveModelSpec(providerId, nextModel);
+  const modelContexts = {
+    ...config.llm.model_contexts,
+    [modelContextKey(config.llm.provider, config.llm.model)]: {
+      context_window: config.llm.context_window,
+      max_tokens: config.llm.max_tokens,
+    },
+  };
+  const savedContext = modelContexts[modelContextKey(providerId, nextModel)];
+  const nextWindow = Math.min(
+    savedContext?.context_window ?? spec?.contextWindow ?? 16384,
+    spec?.contextWindow ?? savedContext?.context_window ?? 16384,
+  );
+  const nextOutput = Math.min(
+    savedContext?.max_tokens ?? config.llm.max_tokens,
+    spec?.maxOutputTokens ?? savedContext?.max_tokens ?? 4096,
+    Math.floor(nextWindow / 4),
+  );
   const nextLLM: Config['llm'] = {
     ...config.llm,
     provider: providerId,
     api_key: resolved.api_key,
     base_url: resolved.base_url,
     model: nextModel,
-    ...(spec ? { context_window: spec.contextWindow, max_tokens: spec.maxOutputTokens } : {}),
+    context_window: nextWindow,
+    max_tokens: nextOutput,
+    model_contexts: modelContexts,
     providers: {
       ...config.llm.providers,
       [providerId]: {
@@ -779,8 +857,8 @@ export const applyModelSwitch = (providerId: string, model?: string): ModelSwitc
     {
       provider: providerId,
       model: nextModel,
-      contextWindow: spec?.contextWindow,
-      maxTokens: spec?.maxOutputTokens,
+      contextWindow: nextWindow,
+      maxTokens: nextOutput,
     },
     '已切换生效模型',
   );
@@ -789,7 +867,8 @@ export const applyModelSwitch = (providerId: string, model?: string): ModelSwitc
     provider: providerId,
     model: nextModel,
     base_url: resolved.base_url,
-    ...(spec ? { contextWindow: spec.contextWindow, maxOutputTokens: spec.maxOutputTokens } : {}),
+    contextWindow: nextWindow,
+    maxOutputTokens: nextOutput,
   };
 };
 

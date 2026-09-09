@@ -105,7 +105,7 @@ const EXPERT_MAX_ITERATIONS = 6;
 const FOLLOWUP_MAX_ITERATIONS = 2;
 /** 圆桌专家数上限 */
 const MAX_ROUNDTABLE_EXPERTS = 4;
-/** 单场协作发言总数上限（含系统提示，与 session.ts 的 MAX_TEAM_MESSAGES 一致语义） */
+/** 单条专家发言长度限制（独立于会议运行预算）。 */
 const EXPERT_MESSAGE_MAX_CHARS = 2000;
 
 /** 截断单条发言（LLM 超长输出防失控） */
@@ -227,8 +227,8 @@ const selectLiveResponseCandidates = (
   participants: MeetingParticipant[],
   triggerMessage: TeamMessage,
   responseCounts: ReadonlyMap<string, number>,
+  maxResponsesPerExpert: number,
 ): MeetingParticipant[] => {
-  const maxResponsesPerExpert = 2;
   return participants
     .filter(
       (participant) =>
@@ -425,7 +425,7 @@ const runExpertAgent = async (params: {
     const report = (result.content || '').trim();
     const alreadyPosted = hasExpertPosted(session, expert.id, round, turnId);
     // 发言总数硬上限：兜底路径与 post_message 同等受控（系统占位不计入）
-    const contentCount = session.messages.filter((m) => m.role !== 'system').length;
+    const contentCount = session.messages.filter((m) => m.role === 'expert').length;
     if (!alreadyPosted && report && contentCount < MAX_TEAM_MESSAGES) {
       addTeamMessage(session, {
         agentId: expert.id,
@@ -557,7 +557,7 @@ const runLiveMeeting = async (params: {
 }): Promise<void> => {
   const { session, participants } = params;
   const maxResponseDepth = Math.max(0, params.plannedRounds - 1);
-  const plannedRunBudget = Math.min(MAX_TEAM_MESSAGES, participants.length + maxResponseDepth * 2);
+  const plannedRunBudget = Math.min(MAX_TEAM_MESSAGES, participants.length * params.plannedRounds);
   const runningAgents = new Set<string>();
   const queuedByAgent = new Map<string, LiveRunRequest>();
   const scheduledPairs = new Set<string>();
@@ -615,13 +615,10 @@ const runLiveMeeting = async (params: {
       return false;
     }
 
-    const moderatorCount = session.messages.filter(
-      (message) => message.role === 'moderator',
-    ).length;
     const budget =
       request.trigger === 'moderator_interjection' || request.trigger === 'moderator_guidance'
-        ? MAX_TEAM_MESSAGES - moderatorCount
-        : plannedRunBudget - moderatorCount;
+        ? Math.min(MAX_TEAM_MESSAGES, plannedRunBudget + participants.length * 3)
+        : plannedRunBudget;
     if (reservedRuns >= Math.max(participants.length, budget)) {
       emitHostAction('stop_budget', request, '已达到本场会议的回应预算');
       return false;
@@ -665,7 +662,12 @@ const runLiveMeeting = async (params: {
         : 'moderator_interjection'
       : 'expert_message';
     const targetCount = isModerator ? 2 : 1;
-    const candidates = selectLiveResponseCandidates(participants, message, responseCounts);
+    const candidates = selectLiveResponseCandidates(
+      participants,
+      message,
+      responseCounts,
+      params.plannedRounds + (message.role === 'moderator' ? 3 : 0),
+    );
     const hasChallengeAlternative = candidates.some(
       (participant) =>
         participant.id !== lastChallengeResponderId &&
@@ -1226,16 +1228,9 @@ export const registerRunRoundtableTool = (): void => {
         typeof args.rounds === 'number' && Number.isFinite(args.rounds)
           ? Math.floor(args.rounds)
           : 2;
-      let rounds = Math.min(6, Math.max(1, requestedRounds));
-      // rounds 模式每轮全员发言；live 模式每级最多新增两次事件回应。
-      const expectedRuns = () =>
-        responseMode === 'live'
-          ? capped.length + Math.max(0, rounds - 1) * 2
-          : capped.length * rounds;
-      while (expectedRuns() > MAX_TEAM_MESSAGES && rounds > 1) {
-        rounds--;
-      }
-      if (expectedRuns() > MAX_TEAM_MESSAGES) {
+      const rounds = Math.min(6, Math.max(1, requestedRounds));
+      // 两种模式均以人数 × 计划轮次约束正常调用预算。
+      if (capped.length * rounds > MAX_TEAM_MESSAGES) {
         return {
           success: false,
           content: '',
@@ -1390,10 +1385,7 @@ export const registerSimulatePlayersTool = (): void => {
         typeof args.rounds === 'number' && Number.isFinite(args.rounds)
           ? Math.floor(args.rounds)
           : 2;
-      let rounds = Math.min(3, Math.max(1, requestedRounds));
-      while (capped.length * rounds > MAX_TEAM_MESSAGES && rounds > 1) {
-        rounds--;
-      }
+      const rounds = Math.min(3, Math.max(1, requestedRounds));
       if (capped.length * rounds > MAX_TEAM_MESSAGES) {
         return {
           success: false,
@@ -1502,8 +1494,12 @@ export const registerPostMessageTool = (): void => {
       if (!session) {
         return { success: false, content: '', error: '没有活跃的讨论板，无法发言' };
       }
-      if (session.messages.length >= MAX_TEAM_MESSAGES) {
-        return { success: false, content: '', error: '讨论板发言已达上限' };
+      if (session.messages.filter((m) => m.role === 'expert').length >= MAX_TEAM_MESSAGES) {
+        return {
+          success: false,
+          content: '',
+          error: '本场会议已达到专家发言安全上限，请结束本场后继续讨论',
+        };
       }
       const agent = context.teamAgent ?? { id: 'unknown', name: '未知专家' };
       const round = context.teamRound ?? session.currentRound;
