@@ -675,6 +675,54 @@ describe('专家级模型绑定 — spawn/roundtable 覆盖与回退', () => {
 // ============================================================================
 
 describe('post_message — 专家讨论板发言', () => {
+  it('专家未调用发布工具时，长回答兜底也不截断', async () => {
+    const content = '完整报告'.repeat(2000) + '结论保留';
+    mocks.mockChatStream.mockResolvedValue({ content, finishReason: 'stop' });
+    mocks.mockChat.mockResolvedValue({
+      content: '{"consensus":[],"disagreements":[],"actionItems":[]}',
+      finishReason: 'stop',
+    });
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'long-fallback',
+        name: 'run_roundtable',
+        arguments: { experts: ['expert-alpha'], topic: '长报告', rounds: 1 },
+      },
+      ctx,
+    );
+    expect(result.success).toBe(true);
+    const snapshot = finalizeTeamSessions(ctx.conversationId!)[0];
+    expect(snapshot.transcript.find((m) => m.role === 'expert')?.content).toBe(content);
+  });
+  it('超过 2000 字符的发言完整保存，简报使用可回查摘录', async () => {
+    const ctx = makeMainContext();
+    const session = createTeamSession({
+      conversationId: ctx.conversationId!,
+      kind: 'roundtable',
+      topic: '长报告',
+      experts: [{ id: 'e1', name: '专家' }],
+      rounds: 2,
+    });
+    const content = '开头依据' + '详细分析'.repeat(3000) + '最终结论不能丢失';
+    const result = await executeToolCall(
+      { id: 'long-post', name: 'post_message', arguments: { content } },
+      {
+        ...ctx,
+        isSubAgent: true,
+        teamSessionId: session.id,
+        teamAgent: { id: 'e1', name: '专家' },
+      },
+    );
+    expect(result.success).toBe(true);
+    expect(session.messages[0].content).toBe(content);
+    const excerpt = renderTranscriptSnapshot(session);
+    expect(excerpt).toContain('开头依据');
+    expect(excerpt).toContain('最终结论不能丢失');
+    expect(excerpt).toContain(session.messages[0].id);
+    expect(excerpt.length).toBeLessThan(6000);
+    expect(finalizeTeamSessions(ctx.conversationId!)[0].transcript[0].content).toBe(content);
+  });
   it('系统提示和主持人输入不占专家额度，专家达到安全上限后停止写入', async () => {
     const ctx = makeMainContext();
     const session = createTeamSession({

@@ -20,6 +20,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { z } from 'zod';
+import { ContextNotebook } from '../../services/context-notebook.js';
 import { registerTool, SUB_AGENT_TOOLS, type AgentContext } from '../tools.js';
 import type { ToolParameter } from '../tools.js';
 import { runAgentStream } from '../agent.js';
@@ -34,6 +35,7 @@ import {
 } from '../team/experts.js';
 import {
   addTeamMessage,
+  transcriptExcerpt,
   allocateTeamTurnId,
   createTeamSession,
   emitTeamUpdate,
@@ -105,16 +107,6 @@ const EXPERT_MAX_ITERATIONS = 6;
 const FOLLOWUP_MAX_ITERATIONS = 2;
 /** 圆桌专家数上限 */
 const MAX_ROUNDTABLE_EXPERTS = 4;
-/** 单条专家发言长度限制（独立于会议运行预算）。 */
-const EXPERT_MESSAGE_MAX_CHARS = 2000;
-
-/** 截断单条发言（LLM 超长输出防失控） */
-const clampMessage = (content: string): string => {
-  const clean = content.trim();
-  if (clean.length <= EXPERT_MESSAGE_MAX_CHARS) return clean;
-  return clean.slice(0, EXPERT_MESSAGE_MAX_CHARS) + '\n…（发言过长已截断）';
-};
-
 /** 从尚未闭合的 JSON 工具参数中安全提取 content 字符串预览。 */
 const extractPartialContentArgument = (argumentsText: string): string => {
   const match = /"content"\s*:\s*"/.exec(argumentsText);
@@ -301,6 +293,7 @@ const runExpertAgent = async (params: {
   systemPrompt?: string;
   session: TeamSession;
   brief: string;
+  historySnapshot?: TeamMessage[];
   projectId: string;
   parentSignal?: AbortSignal;
   round: number;
@@ -316,7 +309,18 @@ const runExpertAgent = async (params: {
   const toolEventsSeen = new Set<string>();
   let streamedPreview = '';
 
+  const contextNotebook = new ContextNotebook();
+  contextNotebook.capture(
+    (params.historySnapshot ?? session.messages)
+      .filter((m) => m.role !== 'system')
+      .map((m) => ({
+        role: 'user' as const,
+        sourceId: m.id,
+        content: m.content,
+      })),
+  );
   const childContext: AgentContext = {
+    contextNotebook,
     projectId,
     conversationId: session.conversationId,
     permissionMode: 'ask',
@@ -433,7 +437,7 @@ const runExpertAgent = async (params: {
         icon: expert.icon,
         role: 'expert',
         round,
-        content: clampMessage(report),
+        content: report.trim(),
         turnId,
         replyToMessageId: params.replyToMessageId,
         responseDepth: params.responseDepth ?? Math.max(0, round - 1),
@@ -485,7 +489,7 @@ const runExpertAgent = async (params: {
       }
     }
     updateExpertState(session, expert.id, {
-      position: posted?.content || clampMessage(report),
+      position: posted?.content || report.trim(),
       unresolved: continuity.unresolved,
       toolsUsed: [...toolsUsed],
       messageCursor: continuity.messageCursor,
@@ -758,8 +762,8 @@ const runLiveMeeting = async (params: {
 
       const targetInstruction = triggerMessage
         ? request.intent === 'challenge'
-          ? `\n\n主持调度要求：作为反方直接验证消息 ${triggerMessage.id}（${triggerMessage.agentName}）：\n${triggerMessage.content}\n优先寻找反例、失败条件或被忽略的代价；若最终认同，也必须补充可证伪的成立条件。`
-          : `\n\n主持调度要求：直接回应消息 ${triggerMessage.id}（${triggerMessage.agentName}）：\n${triggerMessage.content}\n明确说明你同意、反对或补充的部分，并提出至少一个新依据或可验证条件。`
+          ? `\n\n主持调度要求：作为反方直接验证消息 ${triggerMessage.id}（${triggerMessage.agentName}）：\n${transcriptExcerpt(triggerMessage)}\n优先寻找反例、失败条件或被忽略的代价；若最终认同，也必须补充可证伪的成立条件。`
+          : `\n\n主持调度要求：直接回应消息 ${triggerMessage.id}（${triggerMessage.agentName}）：\n${transcriptExcerpt(triggerMessage)}\n明确说明你同意、反对或补充的部分，并提出至少一个新依据或可验证条件。`
         : '';
       const evidenceInstruction =
         '\n\n调用 post_message 时，把本次实际依据的文档、关键设定或外部来源名称填入 evidence；没有可靠来源就留空，禁止编造。';
@@ -780,6 +784,7 @@ const runLiveMeeting = async (params: {
       });
       const outcome = await runExpertAgent({
         expert: participant,
+        historySnapshot: frozenMessages,
         systemPrompt: participant.systemPrompt,
         session,
         brief,
@@ -947,6 +952,7 @@ const runMeetingRounds = async (params: {
         });
         const outcome = await runExpertAgent({
           expert: participant,
+          historySnapshot: roundStartMessages,
           systemPrompt: participant.systemPrompt,
           session,
           brief,
@@ -1476,7 +1482,7 @@ export const registerPostMessageTool = (): void => {
       ],
     },
     paramSchema: z.object({
-      content: z.string().min(1, '发言内容不能为空').max(2000),
+      content: z.string().trim().min(1, '发言内容不能为空'),
       evidence: z.array(z.string().min(1).max(200)).max(5).optional(),
     }),
     handler: async (args, context) => {
@@ -1512,7 +1518,7 @@ export const registerPostMessageTool = (): void => {
         icon: agent.icon,
         role: 'expert',
         round,
-        content: clampMessage(args.content as string),
+        content: (args.content as string).trim(),
         turnId: context.teamTurnId,
         replyToMessageId: context.teamReplyToMessageId,
         responseDepth: context.teamResponseDepth ?? Math.max(0, round - 1),

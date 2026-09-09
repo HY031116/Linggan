@@ -429,6 +429,18 @@ export const addModeratorGuidance = (session: TeamSession, content: string): boo
  * 渲染讨论板快照（注入专家任务简报用）。
  * 超出 maxChars 时保留最近的发言（后轮回应依赖前轮内容），更早的截断并标注。
  */
+export const transcriptExcerpt = (message: TeamMessage): string => {
+  const content = message.content;
+  if (content.length <= 1600) return content;
+  return (
+    content.slice(0, 1000) +
+    '\n（发言中段省略；原始记录 ' +
+    message.id +
+    '，可用 read_context_history 分页读取全文）\n' +
+    content.slice(-600)
+  );
+};
+
 export const renderTranscriptSnapshot = (
   session: TeamSession,
   maxChars: number = TRANSCRIPT_SNAPSHOT_MAX_CHARS,
@@ -436,7 +448,7 @@ export const renderTranscriptSnapshot = (
   // 专家发言 + 主持人插话都进入快照（专家必须在下一轮看到主持人的问题/指示）
   const relevant = session.messages.filter((m) => m.role === 'expert' || m.role === 'moderator');
   if (relevant.length === 0) return '';
-  const lines = relevant.map((m) => `[第${m.round}轮·${m.agentName}]\n${m.content}\n`);
+  const lines = relevant.map((m) => `[第${m.round}轮·${m.agentName}]\n${transcriptExcerpt(m)}\n`);
   let text = lines.join('\n');
   if (text.length > maxChars) {
     // 从最近往前累加，保留能装下的最后 N 条
@@ -477,7 +489,7 @@ export const renderTranscriptDeltaFromMessages = (
   if (fresh.length === 0) return { text: '', cursor: nextCursor };
   const lines = fresh.map(
     (message) =>
-      `[第${message.round}轮·${message.agentName}] [消息 ${message.id}${message.replyToMessageId ? ` · 回应 ${message.replyToMessageId}` : ''}]\n${message.content}\n`,
+      `[第${message.round}轮·${message.agentName}] [消息 ${message.id}${message.replyToMessageId ? ` · 回应 ${message.replyToMessageId}` : ''}]\n${transcriptExcerpt(message)}\n`,
   );
   let text = lines.join('\n');
   if (text.length > maxChars) {

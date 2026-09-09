@@ -1498,6 +1498,9 @@ function buildTeamMessageHtml(m, transcript = []) {
   } else {
     bodyHtml = renderMarkdown(m.content);
   }
+  if (!m.pending && m.role === 'expert' && (m.content || '').length > 2000) {
+    bodyHtml = '<p>' + escapeHtml(m.content.slice(0, 320)) + '…</p><details class="team-msg-full"><summary>展开完整发言（' + m.content.length + ' 字符）</summary>' + bodyHtml + '</details>';
+  }
   const depth = Math.min(3, Math.max(0, Number(m.responseDepth) || 0));
   return `<article class="team-msg${m.pending ? ' team-msg--pending' : ''}${m.role === 'system' ? ' team-msg--system' : ''}${isModerator ? ' team-msg--moderator' : ''}${m.replyToMessageId ? ' team-msg--reply' : ''}" data-msg-id="${escapeHtml(m.id)}" tabindex="-1" style="--thread-depth:${depth}">
     <div class="team-msg-header">
