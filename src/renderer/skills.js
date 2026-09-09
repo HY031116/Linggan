@@ -182,6 +182,8 @@ function openSkillEditor(skillId) {
     if (expertCheck) expertCheck.checked = false;
     if (expertIconInput) expertIconInput.value = '';
     if (expertFields) expertFields.style.display = 'none';
+    if (expertProviderSelect) expertProviderSelect.value = '';
+    if (expertModelInput) expertModelInput.value = '';
   }
   openModal('skillEditorModal', skillId ? null : 'skillName');
   if (!skillId) {
@@ -237,7 +239,9 @@ async function saveSkillFromEditor() {
         name,
         description,
         content,
-        ...(isExpert ? { role: 'agent', icon: expertIcon } : {}),
+        ...(isExpert
+          ? { role: 'agent', icon: expertIcon, llmProvider: expertProvider, llmModel: expertModel }
+          : {}),
       });
       if (result && result.success) {
         toast(isExpert ? '技能已创建（可派发专家）' : '技能已创建', 'success');

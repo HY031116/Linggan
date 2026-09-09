@@ -15,6 +15,7 @@ const roundtableState = {
   userTemplates: [], // 用户保存的会议模板（localStorage）
   appliedTemplateId: '', // 当前已应用的模板（供高亮/删除）
   savingTemplate: false, // 「存为模板」行展开中
+  overrides: {}, // expertId -> {provider, model} 会议级模型覆盖（仅 expert 模式；打开面板时重置）
 };
 
 // ============================================================================
@@ -202,6 +203,7 @@ async function openRoundtablePanel(topicArg) {
       return;
     }
     roundtableState.experts = result.data || [];
+    roundtableState.overrides = {}; // 每次打开都是新会议，模型覆盖不跨开合残留
     // 默认全选当前模式的参会者（专家或玩家画像，编排层上限 4 位）
     roundtableState.selected = {};
     roundtableActiveList()
@@ -256,6 +258,53 @@ function setRoundtableMode(mode) {
   renderRoundtablePanel();
 }
 
+/**
+ * 专家模型覆盖：供应商下拉选项。
+ * 空选项 = 跟随技能绑定（文案动态反映当前实际生效的参会模型），其余选项复用 ui.js 的
+ * PROVIDER_PRESETS（12 供应商，与设置页同源）。expert 模式专用（玩家画像无模型概念）。
+ */
+function roundtableProviderOptions(expert, selectedProvider) {
+  const presets = typeof PROVIDER_PRESETS === 'object' && PROVIDER_PRESETS ? PROVIDER_PRESETS : {};
+  const bound = expert.llmProvider
+    ? `${expert.llmProvider}${expert.llmModel ? ' · ' + expert.llmModel : ''}`
+    : '';
+  const emptyLabel = bound ? `跟随技能绑定（${bound}）` : '主模型（技能未绑定）';
+  const options = [
+    `<option value=""${selectedProvider ? '' : ' selected'}>${escapeHtml(emptyLabel)}</option>`,
+  ];
+  for (const [id, preset] of Object.entries(presets)) {
+    const label = (preset && preset.label) || id;
+    options.push(
+      `<option value="${escapeHtmlAttr(id)}"${id === selectedProvider ? ' selected' : ''}>${escapeHtml(label)}</option>`,
+    );
+  }
+  return options.join('');
+}
+
+/**
+ * 专家模型覆盖行：供应商下拉 + 模型名输入。
+ * 放在勾选 button 外（item 包裹结构），点击/聚焦控件不会误触发行勾选；
+ * 未做覆盖时模型输入禁用，placeholder 提示当前实际生效的模型。
+ */
+function roundtableExpertBindingHtml(expert) {
+  const ov = roundtableState.overrides[expert.id];
+  const provider = (ov && ov.provider) || '';
+  const model = (ov && ov.model) || '';
+  const boundModel = expert.llmProvider ? expert.llmModel || '供应商默认' : '供应商默认';
+  const modelPlaceholder = ov ? '模型名（留空用供应商默认）' : `当前生效：${boundModel}`;
+  return `
+    <div class="roundtable-expert-binding">
+      <select class="roundtable-binding-select" data-binding-id="${escapeHtmlAttr(expert.id)}"
+        title="为该专家临时指定本次会议的模型供应商（需已在设置中配置该供应商 API Key，缺失时自动回退主模型）">
+        ${roundtableProviderOptions(expert, provider)}
+      </select>
+      <input type="text" class="roundtable-binding-model" data-binding-id="${escapeHtmlAttr(expert.id)}"
+        placeholder="${escapeHtmlAttr(modelPlaceholder)}" value="${escapeHtmlAttr(model)}"
+        maxlength="120" ${ov ? '' : 'disabled'}
+        title="该专家本次会议使用的模型名（留空用供应商默认模型）" />
+    </div>`;
+}
+
 function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = {}) {
   const panel = $('roundtablePanel');
   if (!panel) return;
@@ -282,19 +331,25 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
 
   const expertRows = experts
     .slice(0, 4)
-    .map(
-      (e) => `
-    <button type="button" class="roundtable-expert-row${roundtableState.selected[e.id] ? ' selected' : ''}"
-      role="menuitemcheckbox" aria-checked="${!!roundtableState.selected[e.id]}"
-      data-expert="${escapeHtmlAttr(e.id)}">
-      <span class="roundtable-expert-check">${roundtableState.selected[e.id] ? '<i aria-hidden="true" data-lucide="check" class="icon-12"></i>' : ''}</span>
-      <i aria-hidden="true" data-lucide="${escapeHtmlAttr(e.icon || 'user-round')}" class="icon-14"></i>
-      <span class="roundtable-expert-info">
-        <span class="roundtable-expert-name">${escapeHtml(e.name)}</span>
-        <span class="roundtable-expert-desc">${escapeHtml(e.description)}</span>
-      </span>
-    </button>`,
-    )
+    .map((e) => {
+      // 模型覆盖行仅 expert 模式且勾选时显示（玩家画像无模型概念）
+      const binding =
+        !isPlaytest && roundtableState.selected[e.id] ? roundtableExpertBindingHtml(e) : '';
+      return `
+    <div class="roundtable-expert-item">
+      <button type="button" class="roundtable-expert-row${roundtableState.selected[e.id] ? ' selected' : ''}"
+        role="menuitemcheckbox" aria-checked="${!!roundtableState.selected[e.id]}"
+        data-expert="${escapeHtmlAttr(e.id)}">
+        <span class="roundtable-expert-check">${roundtableState.selected[e.id] ? '<i aria-hidden="true" data-lucide="check" class="icon-12"></i>' : ''}</span>
+        <i aria-hidden="true" data-lucide="${escapeHtmlAttr(e.icon || 'user-round')}" class="icon-14"></i>
+        <span class="roundtable-expert-info">
+          <span class="roundtable-expert-name">${escapeHtml(e.name)}</span>
+          <span class="roundtable-expert-desc">${escapeHtml(e.description)}</span>
+        </span>
+      </button>
+      ${binding}
+    </div>`;
+    })
     .join('');
 
   const selectedCount = experts.filter((e) => roundtableState.selected[e.id]).length;
@@ -427,6 +482,15 @@ function startRoundtable() {
   const names = selected.map((e) => e.name).join('、');
   const rounds = roundtableState.rounds;
   const responseMode = roundtableState.responseMode;
+  // 会议级模型覆盖：被覆盖的专家用对象形式 {id, provider, model} 传入，其余保持字符串 ID
+  const expertArgs = selected.map((e) => {
+    const ov = roundtableState.overrides[e.id];
+    if (!ov || !ov.provider) return `'${e.id}'`;
+    const model = (ov.model || '').trim();
+    return model
+      ? `{ id: '${e.id}', provider: '${ov.provider}', model: '${model}' }`
+      : `{ id: '${e.id}', provider: '${ov.provider}' }`;
+  });
   const preset =
     roundtableState.mode === 'playtest'
       ? [
@@ -452,9 +516,7 @@ function startRoundtable() {
           `轮数：${rounds} 轮`,
           '',
           '执行要求：',
-          `1. 调用 run_roundtable 工具：experts=[${ids
-            .map((i) => `'${i}'`)
-            .join(', ')}]、topic="${topic}"、rounds=${rounds}、mode="${responseMode}"；把与议题相关的项目文档要点和已确认的关键设定作为 material 传入，避免专家盲猜。`,
+          `1. 调用 run_roundtable 工具：experts=[${expertArgs.join(', ')}]、topic="${topic}"、rounds=${rounds}、mode="${responseMode}"；experts 中对象形式 {id, provider, model} 表示为该专家临时指定参会模型（凭据缺失时自动回退主模型）；把与议题相关的项目文档要点和已确认的关键设定作为 material 传入，避免专家盲猜。`,
           '2. 讨论结束后向用户汇总：共识点、分歧点（如实呈现，不替我裁决）、建议的行动项。',
         ].join('\n');
 
@@ -552,7 +614,30 @@ function setupRoundtablePanel() {
       const v = Math.min(max, Math.max(1, Math.floor(Number(e.target.value) || 2)));
       e.target.value = v;
       setRoundtableRounds(v);
+      return;
     }
+    // 专家模型覆盖：选择/取消供应商（重渲染以启用/禁用模型输入并更新提示文案）
+    const bindingSelect = e.target.closest('.roundtable-binding-select');
+    if (bindingSelect) {
+      const id = bindingSelect.dataset.bindingId;
+      if (!id) return;
+      if (bindingSelect.value) {
+        roundtableState.overrides[id] = {
+          provider: bindingSelect.value,
+          model: roundtableState.overrides[id]?.model || '',
+        };
+      } else {
+        delete roundtableState.overrides[id];
+      }
+      renderRoundtablePanel();
+    }
+  });
+  // 专家模型覆盖的模型名输入：实时写入覆盖状态（不重渲染，避免打断输入）
+  panel.addEventListener('input', (e) => {
+    const modelInput = e.target.closest('.roundtable-binding-model');
+    if (!modelInput) return;
+    const ov = roundtableState.overrides[modelInput.dataset.bindingId];
+    if (ov) ov.model = modelInput.value.trim();
   });
   panel.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;

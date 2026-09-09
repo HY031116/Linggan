@@ -72,16 +72,41 @@ export const registerSkillIpc = (ipcMain: IpcMain): void => {
         version: z.string().optional(),
         author: z.string().optional(),
         tags: z.array(z.string()).optional(),
-        // 多智能体扩展：role: agent = 创建即可派发专家；icon 为 lucide 图标名
+        // 多智能体扩展：role: agent = 创建即可派发专家；icon 为 lucide 图标名；
+        // llmProvider/llmModel 为专家级模型绑定（供应商 id + 模型名，可留空回退主模型）
         role: z.string().max(30).optional(),
         icon: z.string().max(40).optional(),
+        llmProvider: z.string().max(40).optional(),
+        llmModel: z.string().max(120).optional(),
       }),
       raw,
     );
     if (!result.success) return result;
     try {
-      const { name, description, content, version, author, tags, role, icon } = result.data;
-      const created = createSkill(name, description, content, version, author, tags, role, icon);
+      const {
+        name,
+        description,
+        content,
+        version,
+        author,
+        tags,
+        role,
+        icon,
+        llmProvider,
+        llmModel,
+      } = result.data;
+      const created = createSkill(
+        name,
+        description,
+        content,
+        version,
+        author,
+        tags,
+        role,
+        icon,
+        llmProvider,
+        llmModel,
+      );
       return { success: true, data: created.meta };
     } catch (error) {
       logger.error({ error }, 'skill:create 失败');
@@ -99,6 +124,8 @@ export const registerSkillIpc = (ipcMain: IpcMain): void => {
         content: z.string().optional(),
         role: z.string().max(30).optional(),
         icon: z.string().max(40).optional(),
+        llmProvider: z.string().max(40).optional(),
+        llmModel: z.string().max(120).optional(),
       }),
       raw,
     );
@@ -110,6 +137,8 @@ export const registerSkillIpc = (ipcMain: IpcMain): void => {
         content: result.data.content,
         role: result.data.role,
         icon: result.data.icon,
+        llmProvider: result.data.llmProvider,
+        llmModel: result.data.llmModel,
       });
       if (!meta) {
         return { success: false, error: '技能不存在', code: 'NOT_FOUND' };

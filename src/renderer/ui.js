@@ -1560,9 +1560,14 @@ function buildTeamParticipantsHtml(panel) {
         detail: panel.done ? '会议已结束' : '等待开始',
       };
       const status = statusLabels[state.status] ? state.status : 'waiting';
+      // 专家模型徽标：session.experts 带 provider/model 时显示（技能绑定或会议级覆盖，
+      // 主模型参会不带字段则不显示；历史回放复用同一路径）
+      const modelBadge = expert.provider
+        ? `<span class="team-participant-model" title="该专家的参会模型（供应商/模型名）">${escapeHtml(expert.model ? `${expert.provider}/${expert.model}` : expert.provider)}</span>`
+        : '';
       return `<li class="team-participant team-participant--${status}" title="${escapeHtmlAttr(state.detail || statusLabels[status])}">
         <span class="team-participant-icon"><i aria-hidden="true" data-lucide="${escapeHtmlAttr(expert.icon || 'user-round')}" class="icon-13"></i></span>
-        <span class="team-participant-copy"><strong>${escapeHtml(expert.name)}</strong><small>${statusLabels[status]}</small></span>
+        <span class="team-participant-copy"><strong>${escapeHtml(expert.name)}${modelBadge}</strong><small>${statusLabels[status]}</small></span>
       </li>`;
     })
     .join('');

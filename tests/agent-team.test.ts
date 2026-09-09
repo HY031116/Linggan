@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   teamEvents: [] as Array<{ channel: string; payload: Record<string, unknown> }>,
   mockChatStream: vi.fn(),
   mockChat: vi.fn(),
+  mockCreateLLMProviderFor: vi.fn(),
 }));
 
 vi.mock('../src/utils/logger.js', () => ({
@@ -39,10 +40,12 @@ vi.mock('../src/utils/logger.js', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-// config：getDataPath（skill-loader 用）+ getConfig（agent.ts token 预算用）
+// config：getDataPath（skill-loader 用）+ getConfig（agent.ts token 预算与专家回退主模型绑定用）
 vi.mock('../src/config/index.js', () => ({
   getDataPath: () => mocks.tempDir,
-  getConfig: () => ({ llm: { context_window: 256000 } }),
+  getConfig: () => ({
+    llm: { context_window: 256000, provider: 'deepseek', model: 'deepseek-chat' },
+  }),
 }));
 
 // db：skill-loader 的 skills 表读写 mock 为空操作
@@ -62,12 +65,14 @@ vi.mock('../src/main/main.js', () => ({
 }));
 
 // llm：脚本化 chatStream / chat（圆桌专家走 chatStream，纪要提取走非流式 chat）+ 估算函数
+// createLLMProviderFor：专家模型绑定工厂（默认返回回退形态，模型绑定测试用例中按需改写）
 vi.mock('../src/services/llm.js', () => ({
   getLLMProvider: () => ({ chatStream: mocks.mockChatStream, chat: mocks.mockChat }),
   estimateMessagesTokens: () => 10,
   estimateTokens: () => 5,
   isAbortError: (error: unknown) =>
     typeof error === 'object' && error !== null && (error as Error).name === 'AbortError',
+  createLLMProviderFor: mocks.mockCreateLLMProviderFor,
 }));
 
 import {
@@ -123,16 +128,24 @@ const makeTempDir = (): string => {
   return dir;
 };
 
-/** 创建 SKILL.md（真实 fs，覆盖 role/icon 组合） */
+/** 创建 SKILL.md（真实 fs，覆盖 role/icon/专家模型绑定组合） */
 const writeSkill = (
   id: string,
   name: string,
-  opts: { role?: string; icon?: string; persona?: string } = {},
+  opts: {
+    role?: string;
+    icon?: string;
+    persona?: string;
+    llmProvider?: string;
+    llmModel?: string;
+  } = {},
 ): void => {
   const dir = path.join(mocks.tempDir, 'skills', id);
   fs.mkdirSync(dir, { recursive: true });
   const fm = ['---', `name: ${name}`, `description: ${name}的职责描述`];
   if (opts.role) fm.push(`role: ${opts.role}`);
+  if (opts.llmProvider) fm.push(`llm_provider: ${opts.llmProvider}`);
+  if (opts.llmModel) fm.push(`llm_model: ${opts.llmModel}`);
   if (opts.icon) fm.push(`icon: ${opts.icon}`);
   fm.push('---', '');
   const persona = opts.persona ?? `你是${name}。PERSONA_MARKER[${id}]`;
@@ -298,6 +311,10 @@ beforeEach(() => {
   mocks.teamEvents.length = 0;
   mocks.mockChatStream.mockReset();
   mocks.mockChat.mockReset();
+  // 专家模型绑定工厂：默认回退形态（ok:false → runAgentStream 回退主模型），
+  // 绑定成功用例内按需 mockReturnValue 覆盖；mockReset 防止跨用例泄漏
+  mocks.mockCreateLLMProviderFor.mockReset();
+  mocks.mockCreateLLMProviderFor.mockReturnValue({ provider: null, ok: false });
   resetTools();
   registerAgentTeamTools();
 });
@@ -478,6 +495,171 @@ describe('spawn_agent — 单点派发', () => {
     const snapshots = finalizeTeamSessions(ctx.conversationId!);
     expect(snapshots[0].transcript).toHaveLength(1);
     expect(snapshots[0].transcript[0].content).toBe('这是正式发言：攻击点 1……');
+  });
+});
+
+// ============================================================================
+// 专家级模型绑定（provider/model 覆盖与回退）
+// ============================================================================
+
+describe('专家级模型绑定 — spawn/roundtable 覆盖与回退', () => {
+  it('spawn_agent 对象参数绑定供应商：工厂按 (provider, model) 构建，ref 回写实际绑定', async () => {
+    // 工厂成功形态：返回独立 provider 实例（chatStream 指向同一 mock，脚本化发言仍生效）
+    mocks.mockCreateLLMProviderFor.mockReturnValue({
+      provider: { chatStream: mocks.mockChatStream, chat: mocks.mockChat },
+      model: 'test-model',
+      ok: true,
+    });
+    mocks.mockChatStream.mockImplementation(scriptFinalReport('OpenRouter 专家报告'));
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'mb1',
+        name: 'spawn_agent',
+        arguments: {
+          expert: { id: 'expert-alpha', provider: 'openrouter', model: 'test-model' },
+          task: '审查数值曲线',
+        },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    // 工厂以（供应商, 显式模型）调用；专家 LLM 调用走工厂实例（chatStream 被消费）
+    expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('openrouter', 'test-model');
+    expect(mocks.mockChatStream).toHaveBeenCalled();
+
+    // 快照 ref 回写 modelBinding 实际值（agent_meta 持久化形态与时间线徽标一致）
+    const snapshot = finalizeTeamSessions(ctx.conversationId!)[0];
+    expect(snapshot.experts.find((e) => e.id === 'expert-alpha')).toMatchObject({
+      provider: 'openrouter',
+      model: 'test-model',
+    });
+  });
+
+  it('spawn_agent 字符串参数沿用技能 frontmatter 绑定', async () => {
+    // listExperts 实时读盘：新写的 SKILL.md 立即可解析为专家
+    writeSkill('expert-gamma', '伽马专家', {
+      role: 'agent',
+      llmProvider: 'doubao',
+      llmModel: 'doubao-pro-32k',
+    });
+    mocks.mockCreateLLMProviderFor.mockReturnValue({
+      provider: { chatStream: mocks.mockChatStream, chat: mocks.mockChat },
+      model: 'doubao-pro-32k',
+      ok: true,
+    });
+    mocks.mockChatStream.mockImplementation(scriptFinalReport('豆包专家报告'));
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      { id: 'mb2', name: 'spawn_agent', arguments: { expert: 'expert-gamma', task: 'x' } },
+      ctx,
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    // 字符串参数不做会议级覆盖，但技能级 frontmatter 绑定仍传递给工厂
+    expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('doubao', 'doubao-pro-32k');
+    const snapshot = finalizeTeamSessions(ctx.conversationId!)[0];
+    expect(snapshot.experts[0]).toMatchObject({
+      id: 'expert-gamma',
+      provider: 'doubao',
+      model: 'doubao-pro-32k',
+    });
+  });
+
+  it('spawn_agent 凭据缺失回退主模型：上板系统提示 + ref 回写主模型 + 派发不失败', async () => {
+    // beforeEach 默认工厂返回 { provider: null, ok: false } → runAgentStream 回退主模型
+    mocks.mockChatStream.mockImplementation(scriptFinalReport('回退后仍正常发言'));
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'mb3',
+        name: 'spawn_agent',
+        arguments: { expert: { id: 'expert-alpha', provider: 'openrouter' }, task: 'x' },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    // 会议不中断
+    expect(result.success).toBe(true);
+    // 工厂被尝试构建（model 未显式传 → undefined，由供应商槽位决定）
+    expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('openrouter', undefined);
+
+    // 系统回退提示上板（role=system，含专家名与回退说明）
+    const systemMsg = teamEventsOf('message').find(
+      (e) => (e.payload.message as { role?: string })?.role === 'system',
+    );
+    expect(systemMsg).toBeDefined();
+    const systemContent = (systemMsg!.payload.message as { content: string }).content;
+    expect(systemContent).toContain('阿尔法专家');
+    expect(systemContent).toContain('已回退主模型参会');
+
+    // 快照 ref 回写主模型（config mock：deepseek / deepseek-chat），专家发言正常入板
+    const snapshot = finalizeTeamSessions(ctx.conversationId!)[0];
+    expect(snapshot.experts.find((e) => e.id === 'expert-alpha')).toMatchObject({
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+    });
+    expect(
+      teamEventsOf('message').some(
+        (e) => (e.payload.message as { agentId?: string }).agentId === 'expert-alpha',
+      ),
+    ).toBe(true);
+  });
+
+  it('run_roundtable 混合参数（字符串 + 覆盖对象）：仅覆盖对象触发工厂，回退不中断会议', async () => {
+    scriptRoundtable({
+      alpha: { r1: 'Alpha 第一轮观点', r2: 'Alpha 第二轮观点' },
+      beta: { r1: 'Beta 第一轮观点', r2: 'Beta 第二轮观点' },
+    });
+    const ctx = makeMainContext();
+    const result = await executeToolCall(
+      {
+        id: 'mb4',
+        name: 'run_roundtable',
+        arguments: {
+          experts: ['expert-alpha', { id: 'expert-beta', provider: 'openrouter' }],
+          topic: '战斗节奏推演',
+          rounds: 2,
+        },
+      },
+      ctx,
+    );
+    await flushAsync();
+
+    expect(result.success).toBe(true);
+    // alpha 无绑定不走工厂；beta 覆盖对象每轮运行各触发一次（2 轮 = 2 次），model 未传 → undefined
+    expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledTimes(2);
+    expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('openrouter', undefined);
+
+    // beta 回退系统提示上板（R1/R2 各一条）
+    const systemMsgs = teamEventsOf('message').filter(
+      (e) => (e.payload.message as { role?: string })?.role === 'system',
+    );
+    expect(systemMsgs.length).toBeGreaterThanOrEqual(1);
+    expect(
+      systemMsgs.some((e) =>
+        (e.payload.message as { content: string }).content.includes('贝塔专家'),
+      ),
+    ).toBe(true);
+
+    // 两位专家两轮发言都正常入板（回退专家照常参会）
+    const agentIds = teamEventsOf('message').map(
+      (e) => (e.payload.message as { agentId?: string }).agentId,
+    );
+    expect(agentIds).toContain('expert-alpha');
+    expect(agentIds).toContain('expert-beta');
+
+    // 快照：alpha 无绑定（无 provider 字段），beta 回写主模型
+    const snapshot = finalizeTeamSessions(ctx.conversationId!)[0];
+    expect(snapshot.experts.find((e) => e.id === 'expert-alpha')).not.toHaveProperty('provider');
+    expect(snapshot.experts.find((e) => e.id === 'expert-beta')).toMatchObject({
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+    });
   });
 });
 

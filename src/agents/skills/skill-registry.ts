@@ -172,7 +172,7 @@ export const resolveConversationSkillContext = (
   return { active, recommendable };
 };
 
-/** 创建新 skill（role/icon 为多智能体扩展：role: agent = 可派发专家） */
+/** 创建新 skill（role/icon 为多智能体扩展：role: agent = 可派发专家；llmProvider/llmModel 为专家级模型绑定） */
 export const createSkill = (
   name: string,
   description: string,
@@ -182,6 +182,8 @@ export const createSkill = (
   tags?: string[],
   role?: string,
   icon?: string,
+  llmProvider?: string,
+  llmModel?: string,
 ): { id: string; meta: SkillMeta } => {
   let skillId = slugify(name);
   // ID 冲突时追加后缀
@@ -190,7 +192,19 @@ export const createSkill = (
     skillId = `${skillId}-${Date.now().toString(36)}`;
   }
 
-  writeSkillFile(skillId, name, description, content, version, author, tags, role, icon);
+  writeSkillFile(
+    skillId,
+    name,
+    description,
+    content,
+    version,
+    author,
+    tags,
+    role,
+    icon,
+    llmProvider,
+    llmModel,
+  );
 
   // 重新加载获取完整 meta
   const meta = queryOne<SkillDbRow>(
@@ -215,7 +229,7 @@ export const createSkill = (
   };
 };
 
-/** 更新 skill（role 传空串表示取消专家身份；不传保持原值） */
+/** 更新 skill（role/icon/llmProvider/llmModel 传空串表示清除该字段；不传保持原值） */
 export const updateSkill = (
   skillId: string,
   updates: {
@@ -224,6 +238,8 @@ export const updateSkill = (
     content?: string;
     role?: string;
     icon?: string;
+    llmProvider?: string;
+    llmModel?: string;
   },
 ): SkillMeta | null => {
   const existing = getSkillContent(skillId);
@@ -239,6 +255,8 @@ export const updateSkill = (
     existing.tags,
     updates.role !== undefined ? updates.role || undefined : existing.role,
     updates.icon !== undefined ? updates.icon || undefined : existing.icon,
+    updates.llmProvider !== undefined ? updates.llmProvider || undefined : existing.llmProvider,
+    updates.llmModel !== undefined ? updates.llmModel || undefined : existing.llmModel,
   );
 
   const meta = queryOne<SkillDbRow>(

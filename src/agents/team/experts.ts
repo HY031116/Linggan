@@ -21,6 +21,10 @@ export interface ExpertAgent {
   icon: string;
   /** SKILL.md 正文（角色剧本，作为专家 system prompt 的 persona） */
   persona: string;
+  /** 专家级模型绑定：运行供应商 id（frontmatter llm_provider，空 = 主模型） */
+  llmProvider?: string;
+  /** 专家级模型绑定：模型名（frontmatter llm_model，空 = 该供应商槽位记忆模型） */
+  llmModel?: string;
 }
 
 /** 未声明 icon 时的兜底头像 */
@@ -47,6 +51,8 @@ export const listExperts = (): ExpertAgent[] => {
           description: skill.description,
           icon: skill.icon?.trim() || DEFAULT_EXPERT_ICON,
           persona: skill.content,
+          llmProvider: skill.llmProvider?.trim() || undefined,
+          llmModel: skill.llmModel?.trim() || undefined,
         });
       }
     } catch (error) {
@@ -63,12 +69,43 @@ export const resolveExpert = (expertId: string): ExpertAgent | null => {
 };
 
 export const toExpertRef = (expert: ExpertAgent): TeamExpertRef => {
-  return { id: expert.id, name: expert.name, icon: expert.icon };
+  return {
+    id: expert.id,
+    name: expert.name,
+    icon: expert.icon,
+    ...(expert.llmProvider ? { provider: expert.llmProvider } : {}),
+    ...(expert.llmModel ? { model: expert.llmModel } : {}),
+  };
 };
 
-/** 渲染可用专家清单（主 Agent system prompt 注入 + 错误提示兜底） */
+/**
+ * 会议级模型覆盖合并：spawn/roundtable 参数元素 → ExpertAgent。
+ * 字符串按 ID 解析（沿用技能 frontmatter 绑定）；对象 {id, provider?, model?} 解析后接管本次绑定——
+ * provider 传入时以对象为准并清掉技能级 model（旧模型名不属于新供应商，为空走供应商槽位记忆模型）；
+ * provider 缺省时 model 单独传不生效（保持技能绑定原样，避免模型名与供应商错配）。
+ */
+export const resolveExpertWithOverride = (
+  ref: string | { id: string; provider?: string; model?: string },
+): ExpertAgent | null => {
+  const expert = resolveExpert(typeof ref === 'string' ? ref : (ref?.id ?? ''));
+  if (!expert || typeof ref === 'string' || !ref.provider) return expert;
+  return {
+    ...expert,
+    llmProvider: ref.provider.trim(),
+    llmModel: ref.model?.trim() || undefined,
+  };
+};
+
+/** 渲染可用专家清单（主 Agent system prompt 注入 + 错误提示兜底）；含模型绑定信息供主 Agent 感知 */
 export const formatExpertRoster = (): string => {
   const experts = listExperts();
   if (experts.length === 0) return '';
-  return experts.map((e) => `- ${e.id} | ${e.name} | ${e.description}`).join('\n');
+  return experts
+    .map((e) => {
+      const binding = e.llmProvider
+        ? ` | 模型: ${e.llmProvider}${e.llmModel ? '/' + e.llmModel : ''}`
+        : '';
+      return `- ${e.id} | ${e.name} | ${e.description}${binding}`;
+    })
+    .join('\n');
 };

@@ -18,6 +18,8 @@ vi.mock('../src/services/llm.js', () => ({
   getLLMProvider: () => ({ chatStream: mockChatStream }),
   estimateMessagesTokens: () => 100,
   estimateTokens: () => 50,
+  // agent.ts 命名导入兜底：现有用例不传 providerId，工厂永不触发
+  createLLMProviderFor: () => ({ provider: null, ok: false }),
 }));
 
 vi.mock('../src/config/index.js', () => ({

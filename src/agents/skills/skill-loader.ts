@@ -162,6 +162,8 @@ const scanSkillDir = (skillId: string, skillDir: string): Skill | null => {
     tags: fmResult.data.tags,
     role: fmResult.data.role,
     icon: fmResult.data.icon,
+    llmProvider: fmResult.data.llm_provider,
+    llmModel: fmResult.data.llm_model,
     containsScripts,
     source,
     content: parsed.content,
@@ -299,6 +301,8 @@ export const loadSkillContent = (skillId: string): Skill | null => {
     tags: fmResult.data.tags,
     role: fmResult.data.role,
     icon: fmResult.data.icon,
+    llmProvider: fmResult.data.llm_provider,
+    llmModel: fmResult.data.llm_model,
     containsScripts: detectContainsScripts(skillDir),
     source: detectSource(fmResult.data),
     content: parsed.content,
@@ -308,7 +312,7 @@ export const loadSkillContent = (skillId: string): Skill | null => {
   };
 };
 
-/** 创建 SKILL.md 文件（role/icon 为多智能体扩展：role: agent = 可派发专家） */
+/** 创建 SKILL.md 文件（role/icon 为多智能体扩展：role: agent = 可派发专家；llm_provider/llm_model 为专家级模型绑定） */
 export const writeSkillFile = (
   skillId: string,
   name: string,
@@ -319,6 +323,8 @@ export const writeSkillFile = (
   tags?: string[],
   role?: string,
   icon?: string,
+  llmProvider?: string,
+  llmModel?: string,
 ): void => {
   validateSkillId(skillId);
   const skillDir = path.join(getSkillsDir(), skillId);
@@ -332,6 +338,8 @@ export const writeSkillFile = (
   if (tags && tags.length > 0) fmLines.push(`tags: [${tags.join(', ')}]`);
   if (role) fmLines.push(`role: ${role}`);
   if (icon) fmLines.push(`icon: ${icon}`);
+  if (llmProvider) fmLines.push(`llm_provider: ${llmProvider}`);
+  if (llmModel) fmLines.push(`llm_model: ${llmModel}`);
   fmLines.push('---');
   fmLines.push('');
 

@@ -323,6 +323,29 @@ describe('SkillFrontmatterSchema', () => {
       expect(r.data.tags).toBeUndefined();
     }
   });
+
+  it('llm_provider / llm_model 可选（专家级模型绑定）', () => {
+    const r = SkillFrontmatterSchema.safeParse({ name: 'x', description: 'y' });
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.llm_provider).toBeUndefined();
+      expect(r.data.llm_model).toBeUndefined();
+    }
+  });
+
+  it('llm_provider / llm_model 带值解析', () => {
+    const r = SkillFrontmatterSchema.safeParse({
+      name: 'x',
+      description: 'y',
+      llm_provider: 'openrouter',
+      llm_model: 'openai/gpt-4o-mini',
+    });
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.llm_provider).toBe('openrouter');
+      expect(r.data.llm_model).toBe('openai/gpt-4o-mini');
+    }
+  });
 });
 
 // ============================================================================
@@ -530,6 +553,35 @@ describe('writeSkillFile + loadSkillContent', () => {
     expect(loaded!.role).toBe('agent');
     expect(loaded!.icon).toBe('swords');
     expect(loaded!.content).toContain('专家正文');
+  });
+
+  it('llmProvider/llmModel 写入 frontmatter 并读回（专家级模型绑定）', () => {
+    writeSkillFile(
+      'bound-expert-skill',
+      'Bound Expert',
+      '绑定描述',
+      '绑定正文',
+      undefined,
+      undefined,
+      undefined,
+      'agent',
+      undefined,
+      'doubao',
+      'doubao-pro-32k',
+    );
+
+    const loaded = loadSkillContent('bound-expert-skill');
+    expect(loaded!.role).toBe('agent');
+    expect(loaded!.llmProvider).toBe('doubao');
+    expect(loaded!.llmModel).toBe('doubao-pro-32k');
+  });
+
+  it('llmProvider/llmModel 未指定 → 读回 undefined（回退主模型）', () => {
+    writeSkillFile('plain-skill', 'Plain', '描述', '内容');
+
+    const loaded = loadSkillContent('plain-skill');
+    expect(loaded!.llmProvider).toBeUndefined();
+    expect(loaded!.llmModel).toBeUndefined();
   });
 
   it('updateSkill 传空串 role → 取消专家身份', async () => {

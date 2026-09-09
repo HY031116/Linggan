@@ -1138,9 +1138,27 @@
                   maxlength="40"
                 />
               </div>
+              <div class="form-group" style="margin-bottom: 8px">
+                <label style="font-size: 12px">专家模型绑定（可选，留空用主模型参会）</label>
+                <div style="display: flex; gap: 6px">
+                  <select
+                    id="skillExpertProvider"
+                    style="flex: 1; min-width: 0"
+                    aria-label="模型供应商"
+                  ></select>
+                  <input
+                    type="text"
+                    id="skillExpertModel"
+                    placeholder="模型名（留空用供应商默认）"
+                    maxlength="120"
+                    style="flex: 1.4; min-width: 0"
+                  />
+                </div>
+              </div>
               <div class="form-hint">
                 勾选后此技能会出现在输入区「圆桌」的专家列表中，可被主 Agent
-                派发或组队讨论（只读角色）。正文将作为专家的角色剧本。
+                派发或组队讨论（只读角色）。正文将作为专家的角色剧本。绑定模型后该专家默认用它参会——需在设置中配置该供应商的 API
+                Key，凭据缺失时自动回退主模型并在讨论板提示。
               </div>
             </div>
           </div>

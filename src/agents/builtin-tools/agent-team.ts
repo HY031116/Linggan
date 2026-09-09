@@ -25,7 +25,12 @@ import { runAgentStream } from '../agent.js';
 import { isAbortError } from '../../services/llm.js';
 import { toErrorMessage } from '../../utils/error.js';
 import { logger } from '../../utils/logger.js';
-import { listExperts, resolveExpert, toExpertRef, type ExpertAgent } from '../team/experts.js';
+import {
+  listExperts,
+  resolveExpertWithOverride,
+  toExpertRef,
+  type ExpertAgent,
+} from '../team/experts.js';
 import {
   addTeamMessage,
   allocateTeamTurnId,
@@ -247,6 +252,13 @@ const selectLiveResponseCandidates = (
     .map(({ participant }) => participant);
 };
 
+/** 专家引用（spawn/roundtable 参数元素）：ID 字符串或 {id, provider?, model?} 会议级模型覆盖对象 */
+const expertRefSchema = z.object({
+  id: z.string().min(1),
+  provider: z.string().min(1).optional(),
+  model: z.string().optional(),
+});
+
 /** 会议参会者：专家或玩家画像（ExpertAgent 形状 + 可选的 system prompt 覆盖） */
 type MeetingParticipant = ExpertAgent & { systemPrompt?: string };
 
@@ -317,6 +329,10 @@ const runExpertAgent = async (params: {
         signal,
         allowedTools: SUB_AGENT_TOOLS,
         temperature: 0.7,
+        // 专家级模型绑定：技能 frontmatter 或会议级覆盖写入 expert.llmProvider/llmModel，
+        // 缺省不传 → 主模型；凭据缺失/未知供应商时 runAgentStream 内部回退并以 modelBinding.fallback 标记
+        ...(expert.llmProvider ? { providerId: expert.llmProvider } : {}),
+        ...(expert.llmModel ? { model: expert.llmModel } : {}),
         onToolCallArgumentsDelta: ({ name, argumentsText }) => {
           if (name !== 'post_message') return;
           const content = extractPartialContentArgument(argumentsText);
@@ -365,6 +381,26 @@ const runExpertAgent = async (params: {
       },
     );
     session.totalTokens += result.tokenUsage.totalTokens;
+
+    // 专家级模型绑定结果处理：回退主模型时上板系统提示（用户可感知、不中断会议），
+    // 并把实际生效的绑定回写参会名单 ref（agent_meta 快照与时间线徽标与实际一致）；
+    // 绑定成功时同步 createLLMProviderFor 解析出的实际模型名（显式指定或供应商槽位记忆模型）
+    if (result.modelBinding) {
+      const ref = session.experts.find((e) => e.id === expert.id);
+      if (ref) {
+        ref.provider = result.modelBinding.provider;
+        ref.model = result.modelBinding.model;
+      }
+      if (result.modelBinding.fallback) {
+        addTeamMessage(session, {
+          agentId: 'system',
+          agentName: '系统',
+          role: 'system',
+          round,
+          content: `「${expert.name}」指定的模型供应商「${expert.llmProvider}」未配置凭据或不可用，已回退主模型参会。`,
+        });
+      }
+    }
 
     const report = (result.content || '').trim();
     const alreadyPosted = hasExpertPosted(session, expert.id, round, turnId);
@@ -994,7 +1030,8 @@ export const registerSpawnAgentTool = (): void => {
         {
           name: 'expert',
           type: 'string',
-          description: '专家 ID（见系统提示「多智能体协作」的专家列表）',
+          description:
+            '专家 ID（见系统提示「多智能体协作」的专家列表）；也可传对象 {id, provider, model} 为本次派发临时指定模型——provider=供应商 ID（如 openrouter/doubao），model=模型名，需已在该供应商配置凭据，否则回退主模型。缺省沿用专家技能的模型绑定，再缺省用主模型',
           required: true,
         },
         {
@@ -1012,7 +1049,7 @@ export const registerSpawnAgentTool = (): void => {
       ],
     },
     paramSchema: z.object({
-      expert: z.string().min(1, '专家 ID 不能为空'),
+      expert: z.union([z.string().min(1, '专家 ID 不能为空'), expertRefSchema]),
       task: z.string().min(1, '任务简报不能为空').max(2000),
       background: z.string().max(4000).optional(),
     }),
@@ -1020,12 +1057,17 @@ export const registerSpawnAgentTool = (): void => {
       const guard = guardCoordinatorContext(context);
       if (guard) return guard;
 
-      const expert = resolveExpert(args.expert as string);
+      // 兼容字符串与对象两种专家引用；错误消息只展示专家 ID（对象形式取 id 字段）
+      const expertId =
+        typeof args.expert === 'string'
+          ? args.expert
+          : ((args.expert as { id?: string })?.id ?? '');
+      const expert = resolveExpertWithOverride(args.expert as string | { id: string });
       if (!expert) {
         return {
           success: false,
           content: '',
-          error: `找不到专家 "${args.expert}"。${buildAvailableExpertsHint()}`,
+          error: `找不到专家 "${expertId}"。${buildAvailableExpertsHint()}`,
         };
       }
 
@@ -1099,9 +1141,13 @@ export const registerRunRoundtableTool = (): void => {
         {
           name: 'experts',
           type: 'array',
-          description: `参会专家 ID 列表（最多 ${MAX_ROUNDTABLE_EXPERTS} 位，超出截断）`,
+          description: `参会专家 ID 列表（最多 ${MAX_ROUNDTABLE_EXPERTS} 位，超出截断）；每项也可传对象 {id, provider, model} 为该专家本次会议临时指定模型（需已在该供应商配置凭据，否则该专家回退主模型并在讨论板提示）。缺省沿用专家技能的模型绑定`,
           required: true,
-          items: { name: 'expert', type: 'string', description: '专家 ID' },
+          items: {
+            name: 'expert',
+            type: 'string',
+            description: '专家 ID 或 {id, provider?, model?} 对象',
+          },
         },
         {
           name: 'topic',
@@ -1131,7 +1177,10 @@ export const registerRunRoundtableTool = (): void => {
       ],
     },
     paramSchema: z.object({
-      experts: z.array(z.string().min(1)).min(1, '至少需要一位专家').max(6),
+      experts: z
+        .array(z.union([z.string().min(1), expertRefSchema]))
+        .min(1, '至少需要一位专家')
+        .max(6),
       topic: z.string().min(1, '会议主题不能为空').max(500),
       rounds: z.number().int().min(1).max(6).optional(),
       mode: z.enum(['rounds', 'live']).optional(),
@@ -1143,10 +1192,10 @@ export const registerRunRoundtableTool = (): void => {
 
       const experts: ExpertAgent[] = [];
       const missing: string[] = [];
-      for (const id of args.experts as string[]) {
-        const expert = resolveExpert(id);
+      for (const ref of args.experts as Array<string | { id: string }>) {
+        const expert = resolveExpertWithOverride(ref);
         if (expert) experts.push(expert);
-        else missing.push(id);
+        else missing.push(typeof ref === 'string' ? ref : ref.id);
       }
       if (experts.length === 0) {
         return {

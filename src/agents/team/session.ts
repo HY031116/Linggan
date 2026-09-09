@@ -25,6 +25,10 @@ export interface TeamExpertRef {
   id: string;
   name: string;
   icon?: string;
+  /** 专家级模型绑定：指定供应商 id（空 = 主模型；会议级覆盖时同步更新） */
+  provider?: string;
+  /** 专家级模型绑定：模型名（供应商槽位记忆模型或显式指定） */
+  model?: string;
 }
 
 /** 讨论板上一条发言 */

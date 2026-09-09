@@ -22,6 +22,14 @@ export const SkillFrontmatterSchema = z.object({
   role: z.string().optional(),
   /** 专家头像 lucide 图标名（仅 role: agent 时有意义） */
   icon: z.string().optional(),
+  /**
+   * 专家级模型绑定（仅 role: agent 时有意义）：指定该专家运行使用的 LLM 供应商 id
+   * （须为 providers 注册表中的合法 id，如 openrouter / doubao / deepseek）。
+   * 凭据不完整时回退主模型，会议不中断。
+   */
+  llm_provider: z.string().optional(),
+  /** 专家级模型绑定的模型名（为空时用该供应商槽位记忆的模型） */
+  llm_model: z.string().optional(),
 });
 
 export type SkillFrontmatter = z.infer<typeof SkillFrontmatterSchema>;
@@ -38,6 +46,10 @@ export interface SkillMeta {
   role?: string;
   /** 专家头像 lucide 图标名 */
   icon?: string;
+  /** 专家级模型绑定：运行供应商 id（frontmatter llm_provider） */
+  llmProvider?: string;
+  /** 专家级模型绑定：模型名（frontmatter llm_model） */
+  llmModel?: string;
   /** 运行时检测：目录是否含 scripts/ 或可执行文件 */
   containsScripts: boolean;
   /** 用户本地偏好：是否在新对话中默认挂接 */

@@ -1088,6 +1088,45 @@ textarea {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 专家模型覆盖：item 包裹（勾选行 + 覆盖控件行），控件在 button 外防止点击误触勾选 */
+.roundtable-expert-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.roundtable-expert-binding {
+  display: flex;
+  gap: 6px;
+  padding: 0 var(--space-2) var(--space-2) calc(var(--space-2) + 22px);
+}
+.roundtable-binding-select,
+.roundtable-binding-model {
+  min-width: 0;
+  height: 26px;
+  padding: 2px 6px;
+  font-size: var(--text-xs);
+  font-family: var(--font-body);
+  color: var(--color-text-primary);
+  background: var(--color-code-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  outline: none;
+  transition: border 0.15s ease-out;
+}
+.roundtable-binding-select {
+  flex: 1.1;
+}
+.roundtable-binding-model {
+  flex: 1;
+}
+.roundtable-binding-select:focus,
+.roundtable-binding-model:focus {
+  border-color: var(--color-accent);
+}
+.roundtable-binding-model:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
 .roundtable-rounds {
   display: flex;
   align-items: center;
@@ -2351,6 +2390,23 @@ textarea {
 .team-participant-copy small {
   color: var(--color-text-tertiary);
   font-size: var(--text-xs);
+}
+/* 参会专家模型徽标：provider[/model] 小标签（技能绑定或会议级覆盖时出现） */
+.team-participant-model {
+  display: inline-block;
+  max-width: 140px;
+  margin-left: 6px;
+  padding: 0 4px;
+  font-size: var(--text-xs);
+  font-family: var(--font-body);
+  color: var(--color-text-tertiary);
+  background: var(--color-code-bg);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .team-participant--queued {
   border-color: var(--color-border-subtle);

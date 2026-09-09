@@ -311,6 +311,7 @@ export const runAgentStream = async (
         iterations: 0,
         usedTools: [],
         finishReason: finalFinishReason,
+        ...(modelBinding ? { modelBinding } : {}),
         tokenUsage: {
           promptTokens: totalPromptTokens,
           completionTokens: totalCompletionTokens,
@@ -627,6 +628,7 @@ export const runAgentStream = async (
     iterations,
     usedTools,
     finishReason: finalFinishReason,
+    ...(modelBinding ? { modelBinding } : {}),
     tokenUsage: {
       promptTokens: totalPromptTokens,
       completionTokens: totalCompletionTokens,
