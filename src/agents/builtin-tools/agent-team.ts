@@ -21,6 +21,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { z } from 'zod';
 import { registerTool, SUB_AGENT_TOOLS, type AgentContext } from '../tools.js';
+import type { ToolParameter } from '../tools.js';
 import { runAgentStream } from '../agent.js';
 import { isAbortError } from '../../services/llm.js';
 import { toErrorMessage } from '../../utils/error.js';
@@ -258,6 +259,25 @@ const expertRefSchema = z.object({
   provider: z.string().min(1).optional(),
   model: z.string().optional(),
 });
+
+const expertParameter: ToolParameter = {
+  name: 'expert',
+  type: 'string',
+  description: '专家 ID 或本次模型绑定',
+  anyOf: [
+    { name: 'id', type: 'string', description: '专家 ID' },
+    {
+      name: 'binding',
+      type: 'object',
+      description: '专家模型绑定',
+      properties: {
+        id: { name: 'id', type: 'string', description: '专家 ID', required: true },
+        provider: { name: 'provider', type: 'string', description: '供应商 ID' },
+        model: { name: 'model', type: 'string', description: '模型名' },
+      },
+    },
+  ],
+};
 
 /** 会议参会者：专家或玩家画像（ExpertAgent 形状 + 可选的 system prompt 覆盖） */
 type MeetingParticipant = ExpertAgent & { systemPrompt?: string };
@@ -1028,8 +1048,7 @@ export const registerSpawnAgentTool = (): void => {
         '派发一位专家子 Agent（只读）独立完成调研/分析任务，完成后返回其报告。专家可检索项目文档、联网搜索，但不能修改文档；报告中的修改建议由你汇总执行。需要多位专家互相讨论时改用 run_roundtable。注意：每次派发约消耗数千至上万 token。',
       parameters: [
         {
-          name: 'expert',
-          type: 'string',
+          ...expertParameter,
           description:
             '专家 ID（见系统提示「多智能体协作」的专家列表）；也可传对象 {id, provider, model} 为本次派发临时指定模型——provider=供应商 ID（如 openrouter/doubao），model=模型名，需已在该供应商配置凭据，否则回退主模型。缺省沿用专家技能的模型绑定，再缺省用主模型',
           required: true,
@@ -1143,11 +1162,7 @@ export const registerRunRoundtableTool = (): void => {
           type: 'array',
           description: `参会专家 ID 列表（最多 ${MAX_ROUNDTABLE_EXPERTS} 位，超出截断）；每项也可传对象 {id, provider, model} 为该专家本次会议临时指定模型（需已在该供应商配置凭据，否则该专家回退主模型并在讨论板提示）。缺省沿用专家技能的模型绑定`,
           required: true,
-          items: {
-            name: 'expert',
-            type: 'string',
-            description: '专家 ID 或 {id, provider?, model?} 对象',
-          },
+          items: expertParameter,
         },
         {
           name: 'topic',

@@ -75,6 +75,7 @@ export interface ToolParameter {
   enum?: Array<string | number | boolean>;
   items?: ToolParameter;
   properties?: Record<string, ToolParameter>;
+  anyOf?: ToolParameter[];
 }
 
 export interface AgentToolDefinition {
@@ -225,6 +226,9 @@ const parametersToJsonSchema = (params: ToolParameter[]): Record<string, unknown
 };
 
 const parameterToJsonSchema = (param: ToolParameter): Record<string, unknown> => {
+  if (param.anyOf) {
+    return { description: param.description, anyOf: param.anyOf.map(parameterToJsonSchema) };
+  }
   const schema: Record<string, unknown> = {
     type: param.type,
     description: param.description,

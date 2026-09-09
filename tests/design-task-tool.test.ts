@@ -21,6 +21,7 @@ import {
   getTool,
   WRITE_TOOLS,
   READ_ONLY_TOOLS,
+  toolsToFunctionSchema,
 } from '../src/agents/tools.js';
 import type { AgentToolCall, AgentContext } from '../src/agents/tools.js';
 
@@ -175,6 +176,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetTools();
   registerDesignTaskTools();
+
+  mockGetDesignTask.mockReturnValue(makeTask());
 
   // 默认文档读取桩
   mockGetDocumentById.mockReturnValue({
@@ -602,5 +605,37 @@ describe('record_design_question', () => {
     );
     expect(result.success).toBe(false);
     expect(result.error).toContain('不存在');
+  });
+});
+
+describe('设计任务项目隔离与请求 Schema', () => {
+  it.each(['confirm_design_task', 'advance_design_stage', 'resume_task', 'record_design_question'])(
+    '%s 拒绝外项目任务且不写入',
+    async (name) => {
+      mockGetDesignTask.mockReturnValue(makeTask({ projectId: 'other_project' }));
+      const result = await executeToolCall(
+        makeToolCall(name, { task_id: 'task_1', question: '问题', doc_ids: ['doc_2'] }),
+        makeContext(),
+      );
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('其他项目');
+      for (const write of [
+        mockConfirmDesignTask,
+        mockAdvanceDesignTaskStage,
+        mockResumeDesignTask,
+        mockUpdateTaskTargetDocs,
+        mockAddDesignQuestion,
+      ])
+        expect(write).not.toHaveBeenCalled();
+    },
+  );
+  it('发送给模型的所有数组都声明元素类型，包括骨架内部数组', () => {
+    const visit = (value: unknown): void => {
+      if (!value || typeof value !== 'object') return;
+      const node = value as Record<string, unknown>;
+      if (node.type === 'array') expect(node.items).toBeDefined();
+      Object.values(node).forEach(visit);
+    };
+    toolsToFunctionSchema(WRITE_TOOLS).forEach(visit);
   });
 });

@@ -569,46 +569,52 @@ describe('专家级模型绑定 — spawn/roundtable 覆盖与回退', () => {
     });
   });
 
-  it('spawn_agent 凭据缺失回退主模型：上板系统提示 + ref 回写主模型 + 派发不失败', async () => {
-    // beforeEach 默认工厂返回 { provider: null, ok: false } → runAgentStream 回退主模型
-    mocks.mockChatStream.mockImplementation(scriptFinalReport('回退后仍正常发言'));
-    const ctx = makeMainContext();
-    const result = await executeToolCall(
-      {
-        id: 'mb3',
-        name: 'spawn_agent',
-        arguments: { expert: { id: 'expert-alpha', provider: 'openrouter' }, task: 'x' },
-      },
-      ctx,
-    );
-    await flushAsync();
+  it.each([undefined, 'foreign/model'])(
+    'spawn_agent 凭据缺失回退主模型（指定模型 %s）',
+    async (model) => {
+      // beforeEach 默认工厂返回 { provider: null, ok: false } → runAgentStream 回退主模型
+      mocks.mockChatStream.mockImplementation(scriptFinalReport('回退后仍正常发言'));
+      const ctx = makeMainContext();
+      const result = await executeToolCall(
+        {
+          id: 'mb3',
+          name: 'spawn_agent',
+          arguments: { expert: { id: 'expert-alpha', provider: 'openrouter', model }, task: 'x' },
+        },
+        ctx,
+      );
+      await flushAsync();
 
-    // 会议不中断
-    expect(result.success).toBe(true);
-    // 工厂被尝试构建（model 未显式传 → undefined，由供应商槽位决定）
-    expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('openrouter', undefined);
+      // 会议不中断
+      expect(result.success).toBe(true);
+      // 工厂被尝试构建（model 未显式传 → undefined，由供应商槽位决定）
+      expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('openrouter', model);
+      for (const call of mocks.mockChatStream.mock.calls) {
+        expect(call[2].model).toBe('deepseek-chat');
+      }
 
-    // 系统回退提示上板（role=system，含专家名与回退说明）
-    const systemMsg = teamEventsOf('message').find(
-      (e) => (e.payload.message as { role?: string })?.role === 'system',
-    );
-    expect(systemMsg).toBeDefined();
-    const systemContent = (systemMsg!.payload.message as { content: string }).content;
-    expect(systemContent).toContain('阿尔法专家');
-    expect(systemContent).toContain('已回退主模型参会');
+      // 系统回退提示上板（role=system，含专家名与回退说明）
+      const systemMsg = teamEventsOf('message').find(
+        (e) => (e.payload.message as { role?: string })?.role === 'system',
+      );
+      expect(systemMsg).toBeDefined();
+      const systemContent = (systemMsg!.payload.message as { content: string }).content;
+      expect(systemContent).toContain('阿尔法专家');
+      expect(systemContent).toContain('已回退主模型参会');
 
-    // 快照 ref 回写主模型（config mock：deepseek / deepseek-chat），专家发言正常入板
-    const snapshot = finalizeTeamSessions(ctx.conversationId!)[0];
-    expect(snapshot.experts.find((e) => e.id === 'expert-alpha')).toMatchObject({
-      provider: 'deepseek',
-      model: 'deepseek-chat',
-    });
-    expect(
-      teamEventsOf('message').some(
-        (e) => (e.payload.message as { agentId?: string }).agentId === 'expert-alpha',
-      ),
-    ).toBe(true);
-  });
+      // 快照 ref 回写主模型（config mock：deepseek / deepseek-chat），专家发言正常入板
+      const snapshot = finalizeTeamSessions(ctx.conversationId!)[0];
+      expect(snapshot.experts.find((e) => e.id === 'expert-alpha')).toMatchObject({
+        provider: 'deepseek',
+        model: 'deepseek-chat',
+      });
+      expect(
+        teamEventsOf('message').some(
+          (e) => (e.payload.message as { agentId?: string }).agentId === 'expert-alpha',
+        ),
+      ).toBe(true);
+    },
+  );
 
   it('run_roundtable 混合参数（字符串 + 覆盖对象）：仅覆盖对象触发工厂，回退不中断会议', async () => {
     scriptRoundtable({
@@ -2570,3 +2576,19 @@ const addExpertMessage = (session: TeamSession, round: number, content: string):
     createdAt: Date.now(),
   });
 };
+
+it('派发与圆桌的请求 Schema 均允许字符串 ID 和模型绑定对象', () => {
+  const schemas = toolsToFunctionSchema(['spawn_agent', 'run_roundtable']);
+  for (const schema of schemas) {
+    const props = schema.function.parameters.properties as Record<
+      string,
+      { items?: unknown; anyOf?: unknown }
+    >;
+    const ref = (schema.function.name === 'spawn_agent' ? props.expert : props.experts.items) as {
+      anyOf: Array<{ type: string; required?: string[]; properties?: Record<string, unknown> }>;
+    };
+    expect(ref.anyOf.map((branch) => branch.type)).toEqual(['string', 'object']);
+    expect(ref.anyOf[1].required).toContain('id');
+    expect(Object.keys(ref.anyOf[1].properties!)).toEqual(['id', 'provider', 'model']);
+  }
+});

@@ -177,15 +177,18 @@ export const runAgentStream = async (
   // LLM 实例解析：providerId 指定时构建专家级独立实例（多智能体模型绑定），
   // 凭据不完整/未知供应商回退全局主模型并标记 fallback，供上层上板提示
   let llm = getLLMProvider();
+  let effectiveModel = model;
   let modelBinding: AgentStreamResult['modelBinding'];
   if (providerId) {
     const created = createLLMProviderFor(providerId, model);
     if (created.provider && created.model) {
       llm = created.provider;
+      effectiveModel = created.model;
       modelBinding = { provider: providerId, model: created.model, fallback: false };
       logger.info({ provider: providerId, model: created.model }, '专家模型绑定生效');
     } else {
       const fallbackConfig = getConfig().llm;
+      effectiveModel = fallbackConfig.model;
       modelBinding = {
         provider: fallbackConfig.provider,
         model: fallbackConfig.model,
@@ -296,7 +299,7 @@ export const runAgentStream = async (
     if (!hasTools && iterations === 1) {
       onStatus?.({ phase: 'responding' });
       const res = await createSanitizedStream(llm, agentMessages, onToken, {
-        model,
+        model: effectiveModel,
         temperature,
         signal,
         onReasoningToken,
@@ -399,7 +402,7 @@ export const runAgentStream = async (
       : undefined;
 
     const streamResult = await llm.chatStream(agentMessages, thoughtTokenHandler || (() => {}), {
-      model,
+      model: effectiveModel,
       temperature,
       tools,
       signal,
@@ -478,7 +481,7 @@ export const runAgentStream = async (
       } else {
         agentMessages.pop();
         const res = await createSanitizedStream(llm, agentMessages, onToken, {
-          model,
+          model: effectiveModel,
           temperature,
           signal,
           onReasoningToken,
@@ -593,7 +596,7 @@ export const runAgentStream = async (
     logger.debug('达到最大迭代次数或无最终内容，流式生成回答');
     onStatus?.({ phase: 'responding' });
     const res = await createSanitizedStream(llm, agentMessages, onToken, {
-      model,
+      model: effectiveModel,
       temperature,
       signal,
       onReasoningToken,

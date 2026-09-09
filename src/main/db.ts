@@ -639,6 +639,22 @@ export const run = (sql: string, params: unknown[] = []): void => {
   scheduleSave();
 };
 
+/** Synchronous writes commit together; savepoints also support an enclosing transaction. */
+export const withTransaction = <T>(operation: () => T): T => {
+  if (!db) throw new Error('数据库未初始化');
+  db.run('SAVEPOINT atomic_write');
+  try {
+    const result = operation();
+    db.run('RELEASE SAVEPOINT atomic_write');
+    scheduleSave();
+    return result;
+  } catch (error) {
+    db.run('ROLLBACK TO SAVEPOINT atomic_write');
+    db.run('RELEASE SAVEPOINT atomic_write');
+    throw error;
+  }
+};
+
 export default {
   initDatabase,
   closeDatabase,

@@ -36,6 +36,8 @@ import {
 import { createMemory } from '../../services/memory.js';
 import { upsertKeySetting } from '../../services/key-settings.js';
 import { getMainWebContents } from '../main.js';
+import { withTransaction } from '../db.js';
+import { getDocumentById } from '../services/document.js';
 import { logger } from '../../utils/logger.js';
 
 const TASK_STATUS_SCHEMA = z.enum(['draft', 'running', 'paused', 'done', 'aborted']);
@@ -295,7 +297,8 @@ export const registerDesignTaskIpc = (ipcMain: IpcMain): void => {
         }
         const question = getDesignQuestion(questionId);
         const task = question ? getDesignTask(question.taskId) : null;
-        if (!question || !task || task.targetDocIds.length === 0) {
+        const sourceDoc = task?.targetDocIds[0] ? getDocumentById(task.targetDocIds[0]) : null;
+        if (!question || !task || !sourceDoc || sourceDoc.project_id !== question.projectId) {
           return {
             success: false,
             error:
@@ -305,38 +308,44 @@ export const registerDesignTaskIpc = (ipcMain: IpcMain): void => {
         }
       }
 
-      const question = resolveDesignQuestion(questionId, resolution, target);
+      let memoryId: string | undefined;
+      const question = withTransaction(() => {
+        const question = resolveDesignQuestion(questionId, resolution, target);
 
-      // 方向类裁决沉淀 → agent_memories（软背景，下个任务自动受益）
-      if (target === 'memory') {
-        const mem = createMemory({
-          projectId: question.projectId,
-          type: 'design_decision',
-          content: `${question.question} → 决议：${resolution}`,
-          verifiedByUser: true,
-          importance: 4,
-          tags: ['设计任务裁决'],
-        });
-        if (mem) emit('memory:changed', { action: 'create', id: mem.id });
-      }
-
-      // 数值类裁决沉淀 → KeySettings 候选（用户在 KeySettings 面板最终确认）
-      if (target === 'key_setting' && keySetting) {
-        const task = getDesignTask(question.taskId);
-        const sourceDocId = task?.targetDocIds[0];
-        if (sourceDocId) {
-          upsertKeySetting(question.projectId, sourceDocId, {
-            key: keySetting.key,
-            concept: keySetting.concept,
-            value: keySetting.value,
-            value_type: keySetting.valueType ?? 'number',
-            unit: keySetting.unit ?? '',
-            source_section: '设计任务裁决',
-            source_quote: `${question.question} → 决议：${resolution}`,
+        // 方向类裁决沉淀 → agent_memories（软背景，下个任务自动受益）
+        if (target === 'memory') {
+          const mem = createMemory({
+            projectId: question.projectId,
+            type: 'design_decision',
+            content: `${question.question} → 决议：${resolution}`,
+            verifiedByUser: true,
+            importance: 4,
+            tags: ['设计任务裁决'],
           });
+          if (!mem) throw new Error('记忆保存失败，请重试裁决');
+          memoryId = mem.id;
         }
-      }
 
+        // 数值类裁决沉淀 → KeySettings 候选（用户在 KeySettings 面板最终确认）
+        if (target === 'key_setting' && keySetting) {
+          const task = getDesignTask(question.taskId);
+          const sourceDocId = task?.targetDocIds[0];
+          if (sourceDocId) {
+            upsertKeySetting(question.projectId, sourceDocId, {
+              key: keySetting.key,
+              concept: keySetting.concept,
+              value: keySetting.value,
+              value_type: keySetting.valueType ?? 'number',
+              unit: keySetting.unit ?? '',
+              source_section: '设计任务裁决',
+              source_quote: `${question.question} → 决议：${resolution}`,
+            });
+          }
+        }
+
+        return question;
+      });
+      if (memoryId) emit('memory:changed', { action: 'create', id: memoryId });
       emit('design-question:changed', { action: 'resolve', questionId });
       emitTaskChanged('resolve-question', question.taskId);
       return { success: true, data: question };

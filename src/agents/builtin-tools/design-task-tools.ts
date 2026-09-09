@@ -189,6 +189,7 @@ export const registerDesignTaskTools = (): void => {
         {
           name: 'primary_dimension_ids',
           type: 'array',
+          items: { name: 'item', type: 'string', description: '条目' },
           description:
             '增量任务的主维度 id 列表（任务直接要设计的维度）。留空 = 整本 GDD 全维度任务。' +
             `可选值：${dimensionIds.join(' / ')}`,
@@ -196,6 +197,7 @@ export const registerDesignTaskTools = (): void => {
         {
           name: 'related_dimension_ids',
           type: 'array',
+          items: { name: 'item', type: 'string', description: '条目' },
           description:
             '牵连维度 id 列表（主维度改动会波及的维度，你根据任务目标判断，如战斗系统通常牵连数值系统）。整本任务留空。',
         },
@@ -268,6 +270,36 @@ export const registerDesignTaskTools = (): void => {
         {
           name: 'skeleton',
           type: 'array',
+          items: {
+            name: 'stage',
+            type: 'object',
+            description: '骨架阶段',
+            properties: {
+              stage: { name: 'stage', type: 'number', description: '阶段编号', required: true },
+              title: { name: 'title', type: 'string', description: '阶段名称', required: true },
+              dimensionIds: {
+                name: 'dimensionIds',
+                type: 'array',
+                description: '维度 ID',
+                required: true,
+                items: { name: 'id', type: 'string', description: '维度 ID' },
+              },
+              questionIds: {
+                name: 'questionIds',
+                type: 'array',
+                description: '问题 ID',
+                required: true,
+                items: { name: 'id', type: 'string', description: '问题 ID' },
+              },
+              status: {
+                name: 'status',
+                type: 'string',
+                description: '阶段状态',
+                required: true,
+                enum: ['pending', 'in_progress', 'done'],
+              },
+            },
+          },
           description:
             '用户编辑后的骨架（可选）。仅当用户明确要求增删维度时传入调整后的完整骨架数组（从 start 结果的骨架基础上修改），否则留空。',
         },
@@ -288,8 +320,13 @@ export const registerDesignTaskTools = (): void => {
         .optional(),
     }),
     executionMode: 'sequential',
-    handler: async (args) => {
+    handler: async (args, context: AgentContext) => {
       try {
+        const ownedTask = getDesignTask(args.task_id as string);
+        if (!ownedTask) return { success: false, content: '', error: '设计任务不存在' };
+        if (!context.projectId || ownedTask.projectId !== context.projectId) {
+          return { success: false, content: '', error: '不能操作其他项目的设计任务' };
+        }
         const task = confirmDesignTask(
           args.task_id as string,
           args.skeleton as SkeletonStage[] | undefined,
@@ -331,6 +368,7 @@ export const registerDesignTaskTools = (): void => {
         {
           name: 'doc_ids',
           type: 'array',
+          items: { name: 'item', type: 'string', description: '条目' },
           description:
             '产出/更新的文档ID数组（可选）。任务产出清单以此为准（合并去重），阶段验收与交叉验证都核对这些文档。',
         },
@@ -341,9 +379,14 @@ export const registerDesignTaskTools = (): void => {
       doc_ids: z.array(z.string()).optional(),
     }),
     executionMode: 'sequential',
-    handler: async (args) => {
+    handler: async (args, context: AgentContext) => {
       try {
-        let task = getDesignTask(args.task_id as string);
+        const ownedTask = getDesignTask(args.task_id as string);
+        if (!ownedTask) return { success: false, content: '', error: '设计任务不存在' };
+        if (!context.projectId || ownedTask.projectId !== context.projectId) {
+          return { success: false, content: '', error: '不能操作其他项目的设计任务' };
+        }
+        let task = ownedTask;
         if (!task) {
           return { success: false, content: '', error: '设计任务不存在' };
         }
@@ -500,6 +543,11 @@ export const registerDesignTaskTools = (): void => {
     executionMode: 'sequential',
     handler: async (args, context: AgentContext) => {
       try {
+        const ownedTask = getDesignTask(args.task_id as string);
+        if (!ownedTask) return { success: false, content: '', error: '设计任务不存在' };
+        if (!context.projectId || ownedTask.projectId !== context.projectId) {
+          return { success: false, content: '', error: '不能操作其他项目的设计任务' };
+        }
         const task = resumeDesignTask(args.task_id as string, context.conversationId ?? undefined);
         emitTaskChanged('resume', task.id);
 
@@ -549,6 +597,7 @@ export const registerDesignTaskTools = (): void => {
         {
           name: 'options',
           type: 'array',
+          items: { name: 'item', type: 'string', description: '条目' },
           description: '可选项列表（如有明确选项）',
         },
       ],
@@ -560,10 +609,15 @@ export const registerDesignTaskTools = (): void => {
       options: z.array(z.string()).optional(),
     }),
     executionMode: 'sequential',
-    handler: async (args) => {
+    handler: async (args, context: AgentContext) => {
       try {
+        const ownedTask = getDesignTask(args.task_id as string);
+        if (!ownedTask) return { success: false, content: '', error: '设计任务不存在' };
+        if (!context.projectId || ownedTask.projectId !== context.projectId) {
+          return { success: false, content: '', error: '不能操作其他项目的设计任务' };
+        }
         const taskId = args.task_id as string;
-        const task = getDesignTask(taskId);
+        const task = ownedTask;
         if (!task) {
           return { success: false, content: '', error: '设计任务不存在' };
         }
