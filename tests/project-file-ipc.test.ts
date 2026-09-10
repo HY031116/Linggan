@@ -104,6 +104,22 @@ const ipcMain = {
     handlers.set(channel, handler);
   }),
 } as unknown as IpcMain;
+
+it.each(['ndjson', 'jsonl'])('预览 %s 走逐行 JSON 读取且保留分页位置', async (extension) => {
+  mocks.readProjectFileBuffer.mockReturnValue({
+    buffer: Buffer.from('{"a":1}\n{"b":2}\n'),
+    sha256: 'test-sha',
+  });
+  const response = await invoke('project-file:preview', {
+    projectId: 'proj_ipc_test',
+    path: `records.${extension}`,
+    cursor: 8,
+  });
+  expect(response).toMatchObject({
+    success: true,
+    data: { kind: 'json', content: '{"b":2}\n', offset: 8, nextOffset: null },
+  });
+});
 const tempDirectories: string[] = [];
 
 const createOversizedBatch = (): string[] => {

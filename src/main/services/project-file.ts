@@ -71,7 +71,7 @@ const normalizeArchiveEntry = (entryPath: string): string => entryPath.replace(/
 
 export const getProjectFileKind = (extension: string): ProjectFileKind => {
   const normalized = extension.toLowerCase();
-  if (normalized === '.json') return 'json';
+  if (['.json', '.ndjson', '.jsonl'].includes(normalized)) return 'json';
   if (normalized === '.docx') return 'document';
   return 'spreadsheet';
 };
@@ -116,7 +116,7 @@ const assertSupportedExtension = (relativePath: string): ProjectFileExtension =>
   const extension = path.extname(relativePath).toLowerCase();
   if (!isSupportedProjectFileExtension(extension)) {
     throw new ProjectFileError(
-      `不支持的文件类型：${extension || '无扩展名'}。支持 JSON、XLSX、XLS、CSV、TSV 和 DOCX。`,
+      `不支持的文件类型：${extension || '无扩展名'}。支持 JSON、NDJSON、JSONL、XLSX、XLS、CSV、TSV 和 DOCX。`,
       'UNSUPPORTED_EXTENSION',
     );
   }

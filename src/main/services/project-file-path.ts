@@ -2,6 +2,8 @@ import path from 'node:path';
 
 export const SUPPORTED_PROJECT_FILE_EXTENSIONS = [
   '.json',
+  '.ndjson',
+  '.jsonl',
   '.xlsx',
   '.xls',
   '.csv',

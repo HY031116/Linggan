@@ -80,6 +80,35 @@ describe('项目结构化文件 Agent 工具', () => {
     expect(getTool('edit_docx_file')?.executionMode).toBe('sequential');
   });
 
+  it('Ask 可发现和读取 NDJSON/JSONL，JSON 编辑工具不会误写这些文件', async () => {
+    const text = '{"id":900719925474099312345}\n{"ok":true}\n';
+    fs.writeFileSync(path.join(mocks.projectRoot, 'records.ndjson'), text);
+    const listed = await executeToolCall(
+      call('list_project_files', { extension: 'ndjson' }),
+      context({ permissionMode: 'ask' }),
+    );
+    expect(listed.success).toBe(true);
+    expect(listed.content).toContain('records.ndjson');
+    const read = await executeToolCall(
+      call('read_project_file', { file_path: 'records.ndjson' }),
+      context({ permissionMode: 'ask' }),
+    );
+    expect(read.success).toBe(true);
+    expect(read.content).toContain('900719925474099312345');
+    const edit = await executeToolCall(
+      call('edit_json_file', {
+        file_path: 'records.ndjson',
+        action: 'set',
+        pointer: '',
+        value_json: '{}',
+        expected_sha256: read.sha256,
+      }),
+      context(),
+    );
+    expect(edit.success).toBe(false);
+    expect(fs.readFileSync(path.join(mocks.projectRoot, 'records.ndjson'), 'utf8')).toBe(text);
+  });
+
   it('Ask 模式可以列出和读取项目文件，但不能创建或修改文件', async () => {
     fs.writeFileSync(path.join(mocks.projectRoot, 'config.json'), '{"enabled":true}\n');
     const ask = context({ permissionMode: 'ask' });

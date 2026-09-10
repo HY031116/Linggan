@@ -40,7 +40,7 @@ export const SYSTEM_PROMPT: LLMMessage = {
 
 1. 回答关于游戏设计的问题，引用文档来源（Ask/Edit模式均可）
 2. 搜索、列出、阅读当前项目的所有文档（Ask/Edit模式均可）
-3. 列出、读取项目内的 JSON、Excel/CSV/TSV 和 Word 文件（list_project_files / read_project_file，Ask/Edit模式均可）
+3. 列出、读取项目内的 JSON、NDJSON/JSONL、Excel/CSV/TSV 和 Word 文件（list_project_files / read_project_file，Ask/Edit模式均可）
 4. 创建新的游戏设计文档（仅Edit模式）
 5. 精准修改现有文档的内容、重命名文档（仅Edit模式）
 6. 使用 edit_json_file、edit_spreadsheet、edit_docx_file 结构化改写项目文件（仅Edit模式）

@@ -1,3 +1,4 @@
+import { readNdjsonFile } from '../../services/structured-files/ndjson-file.js';
 /*
  * Structured project file tools: discovery/read (Ask + Edit) and targeted writes (Edit only).
  */
@@ -102,18 +103,20 @@ export const registerListProjectFilesTool = (): void => {
     definition: {
       name: 'list_project_files',
       description:
-        '列出当前项目目录中的 JSON、Excel/CSV/TSV 和 DOCX 文件。只返回项目内相对路径和元数据；不确定文件位置时先调用本工具。',
+        '列出当前项目目录中的 JSON、NDJSON/JSONL、Excel/CSV/TSV 和 DOCX 文件。只返回项目内相对路径和元数据；不确定文件位置时先调用本工具。',
       parameters: [
         {
           name: 'extension',
           type: 'string',
-          description: '可选扩展名过滤：json、xlsx、xls、csv、tsv 或 docx',
-          enum: ['json', 'xlsx', 'xls', 'csv', 'tsv', 'docx'],
+          description: '可选扩展名过滤：json、ndjson、jsonl、xlsx、xls、csv、tsv 或 docx',
+          enum: ['json', 'ndjson', 'jsonl', 'xlsx', 'xls', 'csv', 'tsv', 'docx'],
         },
       ],
     },
     paramSchema: z.object({
-      extension: z.enum(['json', 'xlsx', 'xls', 'csv', 'tsv', 'docx']).optional(),
+      extension: z
+        .enum(['json', 'ndjson', 'jsonl', 'xlsx', 'xls', 'csv', 'tsv', 'docx'])
+        .optional(),
     }),
     handler: async (args, context) => {
       try {
@@ -158,7 +161,7 @@ export const registerReadProjectFileTool = (): void => {
     definition: {
       name: 'read_project_file',
       description:
-        '按格式安全读取当前项目内的结构化文件。JSON 可用 json_pointer；Excel/CSV 可用 sheet、range 和行分页；DOCX 用 offset/limit 按段落或表格行分页。返回的 SHA-256 是后续修改文件的必需并发凭据。',
+        '按格式安全读取当前项目内的结构化文件。JSON 可用 json_pointer；NDJSON/JSONL 逐行校验、按字符分页读取原文（不支持 json_pointer）；Excel/CSV 可用 sheet、range 和行分页；DOCX 用 offset/limit 按段落或表格行分页。返回的 SHA-256 是后续修改文件的必需并发凭据。',
       parameters: [
         {
           name: 'file_path',
@@ -176,7 +179,7 @@ export const registerReadProjectFileTool = (): void => {
         {
           name: 'offset',
           type: 'number',
-          description: 'JSON 字符偏移、表格行偏移或 DOCX 内容块偏移，默认 0',
+          description: 'JSON/NDJSON/JSONL 字符偏移、表格行偏移或 DOCX 内容块偏移，默认 0',
         },
         {
           name: 'limit',
@@ -186,7 +189,7 @@ export const registerReadProjectFileTool = (): void => {
         {
           name: 'max_length',
           type: 'number',
-          description: 'JSON 最多返回字符数，默认 8000，最大 20000',
+          description: 'JSON/NDJSON/JSONL 最多返回字符数，默认 8000，最大 20000',
         },
       ],
     },
@@ -211,6 +214,23 @@ export const registerReadProjectFileTool = (): void => {
         const offset = args.offset as number;
         const limit = args.limit as number;
 
+        if (resolved.extension === '.ndjson' || resolved.extension === '.jsonl') {
+          if (args.json_pointer)
+            throw new Error('NDJSON/JSONL 不支持 JSON Pointer，请用 offset 和 max_length 分页读取');
+          const result = readNdjsonFile(
+            projectId,
+            resolved.relativePath,
+            offset,
+            args.max_length as number,
+          );
+          return {
+            success: true,
+            content: 'NDJSON 文件原文（分页可能从行中间开始）：\n' + JSON.stringify(result),
+            filePath: result.path,
+            fileType: 'json' as const,
+            sha256: result.sha256,
+          };
+        }
         if (resolved.extension === '.json') {
           const result = readJsonFile(
             projectId,

@@ -545,7 +545,8 @@ export const importProject = async (
   if (markdownFiles.length === 0 && projectFileCount === 0) {
     return {
       ok: false,
-      error: '所选目录中没有 Markdown、JSON、Excel、CSV、TSV 或 DOCX 文件，无法添加空项目。',
+      error:
+        '所选目录中没有 Markdown、JSON、NDJSON、JSONL、Excel、CSV、TSV 或 DOCX 文件，无法添加空项目。',
       code: 'NO_DOCUMENTS',
     };
   }

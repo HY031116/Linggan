@@ -1,3 +1,7 @@
+import {
+  readNdjsonFile,
+  validateNdjsonBuffer,
+} from '../../services/structured-files/ndjson-file.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BrowserWindow, dialog, type IpcMain } from 'electron';
@@ -160,8 +164,8 @@ export const registerProjectFileIpc = (ipcMain: IpcMain): void => {
         properties: ['openFile', 'multiSelections'],
         filters: [
           {
-            name: 'JSON、Excel、CSV、Word',
-            extensions: ['json', 'xlsx', 'xls', 'csv', 'tsv', 'docx'],
+            name: 'JSON、NDJSON、JSONL、Excel、CSV、Word',
+            extensions: ['json', 'ndjson', 'jsonl', 'xlsx', 'xls', 'csv', 'tsv', 'docx'],
           },
         ],
       };
@@ -192,6 +196,7 @@ export const registerProjectFileIpc = (ipcMain: IpcMain): void => {
             );
           }
           if (extension === '.json') validateJsonBuffer(buffer);
+          else if (extension === '.ndjson' || extension === '.jsonl') validateNdjsonBuffer(buffer);
           else if (extension === '.docx') await validateDocxBuffer(buffer);
           else await validateSpreadsheetBuffer(buffer, extension as ProjectFileExtension);
           const targetPath = findAvailableImportPath(
@@ -243,6 +248,12 @@ export const registerProjectFileIpc = (ipcMain: IpcMain): void => {
     try {
       const { projectId, path: relativePath, cursor, sheet } = result.data;
       const extension = path.extname(relativePath).toLowerCase();
+      if (extension === '.ndjson' || extension === '.jsonl') {
+        return {
+          success: true,
+          data: { kind: 'json', ...readNdjsonFile(projectId, relativePath, cursor, 8000) },
+        };
+      }
       if (extension === '.json') {
         return {
           success: true,
