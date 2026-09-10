@@ -360,7 +360,21 @@ function isChatContextReady() {
   );
 }
 
+async function openCurrentProjectDirectory() {
+  const id = state.currentProjectId;
+  if (!id || state.projectSelectionPending) return;
+  $('projectDropdown')?.classList.remove('show');
+  try {
+    const result = await window.api.project.openDirectory(id);
+    if (!result.success) toast(result.error || '打开项目目录失败', 'error');
+  } catch (error) {
+    toast('打开项目目录失败：' + (error.message || String(error)), 'error');
+  }
+}
+
 function syncContextControls() {
+  const openDirectoryBtn = $('openProjectDirectoryBtn');
+  if (openDirectoryBtn) openDirectoryBtn.disabled = !state.currentProjectId || state.projectSelectionPending;
   const contextReady = isChatContextReady();
   const projectSwitchBlocked =
     state.isLoading || state.projectSelectionPending || state.conversationSelectionPending;

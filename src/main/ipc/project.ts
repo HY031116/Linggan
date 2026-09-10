@@ -1,8 +1,10 @@
-import { IpcMain } from 'electron';
+import { IpcMain, shell } from 'electron';
+import fs from 'node:fs';
 import { z } from 'zod';
 import {
   getAllProjects,
   getProjectById,
+  getEffectiveProjectRoot,
   getProjectByName,
   createProject as createProjectService,
   importProject as importProjectService,
@@ -31,6 +33,26 @@ const emit = (channel: string, payload: unknown): void => {
 };
 
 export const registerProjectIpc = (ipcMain: IpcMain) => {
+  ipcMain.handle('project:open-directory', async (_event, raw) => {
+    const result = validateIpcInput(z.object({ id: z.string().min(1) }), raw);
+    if (!result.success) return result;
+    try {
+      const project = getProjectById(result.data.id);
+      if (!project) return { success: false, error: '项目不存在', code: 'NOT_FOUND' };
+      const directory = getEffectiveProjectRoot(project);
+      if (!fs.existsSync(directory) && !project.docs_dir?.trim())
+        fs.mkdirSync(directory, { recursive: true });
+      if (!fs.existsSync(directory) || !fs.statSync(directory).isDirectory()) {
+        return { success: false, error: '项目目录不存在，请检查项目的存放位置', code: 'NOT_FOUND' };
+      }
+      const error = await shell.openPath(directory);
+      if (error) return { success: false, error: '无法打开项目目录：' + error };
+      return { success: true };
+    } catch (error) {
+      logger.error({ error }, '打开项目资源目录失败');
+      return { success: false, error: toErrorMessage(error) };
+    }
+  });
   ipcMain.handle('project:list', async () => {
     try {
       const projects = getAllProjects();

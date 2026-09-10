@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('api', {
       }),
   },
   project: {
+    openDirectory: (id: string) => safeInvoke('project:open-directory', { id }),
     list: () => safeInvoke('project:list'),
     get: (id: string) => safeInvoke('project:get', { id }),
     create: (name: string, description?: string, docsDir?: string) =>
