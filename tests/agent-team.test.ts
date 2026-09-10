@@ -33,6 +33,13 @@ const mocks = vi.hoisted(() => ({
   mockChatStream: vi.fn(),
   mockChat: vi.fn(),
   mockCreateLLMProviderFor: vi.fn(),
+  // 可变 config：默认形态与原 mock 一致；formatModelInventory 等测试用例按需改写后恢复
+  mockConfig: {
+    llm: { context_window: 256000, provider: 'deepseek', model: 'deepseek-chat' } as Record<
+      string,
+      unknown
+    >,
+  },
 }));
 
 vi.mock('../src/utils/logger.js', () => ({
@@ -43,9 +50,7 @@ vi.mock('../src/utils/logger.js', () => ({
 // config：getDataPath（skill-loader 用）+ getConfig（agent.ts token 预算与专家回退主模型绑定用）
 vi.mock('../src/config/index.js', () => ({
   getDataPath: () => mocks.tempDir,
-  getConfig: () => ({
-    llm: { context_window: 256000, provider: 'deepseek', model: 'deepseek-chat' },
-  }),
+  getConfig: () => mocks.mockConfig,
 }));
 
 // db：skill-loader 的 skills 表读写 mock 为空操作
@@ -97,7 +102,7 @@ import {
   renderMinutesAsText,
   renderMinutesAsMarkdown,
 } from '../src/agents/team/minutes.js';
-import { listExperts, formatExpertRoster, resolveExpert } from '../src/agents/team/experts.js';
+import { listExperts, formatExpertRoster, resolveExpert, formatModelInventory } from '../src/agents/team/experts.js';
 import {
   createTeamSession,
   addTeamMessage,
@@ -355,6 +360,60 @@ describe('listExperts — 专家注册表', () => {
   it('formatExpertRoster 输出 id | 名称 | 描述 行', () => {
     const roster = formatExpertRoster();
     expect(roster).toContain('- expert-alpha | 阿尔法专家 |');
+  });
+});
+
+describe('formatModelInventory — 专家派发可用模型清单', () => {
+  const DEFAULT_LLM = {
+    context_window: 256000,
+    provider: 'deepseek',
+    model: 'deepseek-chat',
+  };
+
+  afterEach(() => {
+    mocks.mockConfig.llm = { ...DEFAULT_LLM };
+  });
+
+  it('未配置任何凭据（顶层供应商无 api_key）→ 返回空串', () => {
+    expect(formatModelInventory()).toBe('');
+  });
+
+  it('顶层供应商有凭据 → 渲染默认模型', () => {
+    mocks.mockConfig.llm = { ...DEFAULT_LLM, api_key: 'sk-test' };
+    const inventory = formatModelInventory();
+    expect(inventory).toContain('deepseek（DeepSeek）：deepseek-chat（默认）');
+  });
+
+  it('vault 供应商 + model_contexts 已用模型合并去重，默认模型标记首个', () => {
+    mocks.mockConfig.llm = {
+      ...DEFAULT_LLM,
+      api_key: 'sk-test',
+      providers: {
+        doubao: { api_key: 'k-doubao', base_url: '', model: 'doubao-pro-32k' },
+        ollama: { api_key: '', base_url: '', model: 'qwen2.5:7b' }, // 免鉴权：无 key 也算可用
+        openai: { api_key: '', base_url: '', model: 'gpt-4o' }, // 有 key 缺失且需鉴权 → 不可用
+      },
+      model_contexts: {
+        'doubao:doubao-pro-256k': { context_window: 262144, max_tokens: 32768 },
+        'deepseek:deepseek-reasoner': { context_window: 131072, max_tokens: 65536 },
+        'openai:gpt-4o': { context_window: 131072, max_tokens: 16384 }, // 凭据缺失 → 不渲染
+      },
+    };
+    const inventory = formatModelInventory();
+    expect(inventory).toContain(
+      'deepseek（DeepSeek）：deepseek-chat（默认）、deepseek-reasoner',
+    );
+    expect(inventory).toContain('doubao（豆包（火山方舟））：doubao-pro-32k（默认）、doubao-pro-256k');
+    expect(inventory).toContain('ollama（Ollama（本地））：qwen2.5:7b（默认）');
+    expect(inventory).not.toContain('openai');
+  });
+
+  it('有凭据但未记录模型 → 提示调用时用供应商默认', () => {
+    mocks.mockConfig.llm = {
+      ...DEFAULT_LLM,
+      providers: { custom: { api_key: 'k', base_url: 'https://x', model: '' } },
+    };
+    expect(formatModelInventory()).toContain('custom（自定义）：未记录具体模型');
   });
 });
 
@@ -1875,11 +1934,22 @@ describe('run_roundtable — 主持人插话加时轮', () => {
 // ============================================================================
 
 describe('player-personas — 玩家画像注册表', () => {
-  it('内置 4 类画像：id 唯一、profile 第一人称、icon 齐全', () => {
-    expect(PLAYER_PERSONAS).toHaveLength(4);
+  it('内置 8 类画像：id 唯一、profile 第一人称、icon 齐全', () => {
+    expect(PLAYER_PERSONAS).toHaveLength(8);
     const ids = PLAYER_PERSONAS.map((p) => p.id);
-    expect(new Set(ids).size).toBe(4);
-    expect(ids).toEqual(expect.arrayContaining(['hardcore', 'casual', 'f2p', 'social']));
+    expect(new Set(ids).size).toBe(8);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        'hardcore',
+        'casual',
+        'f2p',
+        'social',
+        'competitor',
+        'analyst',
+        'story',
+        'collector',
+      ]),
+    );
     for (const p of PLAYER_PERSONAS) {
       expect(p.profile).toContain('你叫');
       expect(p.icon).toBeTruthy();

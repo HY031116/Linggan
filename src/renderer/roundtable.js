@@ -9,7 +9,7 @@ const roundtableState = {
   open: false,
   mode: 'expert', // 'expert' = 设计专家圆桌 | 'playtest' = 玩家群像试玩
   experts: null, // [{id, name, description, icon}]
-  selected: {}, // expertId -> bool（默认全选，上限 4 位）
+  selected: {}, // expertId -> bool（默认全选，上限按模式：专家 4 位 / 玩家 8 位）
   rounds: 2, // 2 = 首轮发言 + 一轮互相回应（run_roundtable 默认语义）
   responseMode: 'live', // live = 有界实时回应 | rounds = 每轮全员回应
   userTemplates: [], // 用户保存的会议模板（localStorage）
@@ -52,7 +52,7 @@ const BUILTIN_TEMPLATES = [
     id: 'builtin-player-sim',
     name: '玩家试玩 · 上线首月推演',
     mode: 'playtest',
-    participants: ['hardcore', 'casual', 'f2p', 'social'],
+    participants: ['hardcore', 'casual', 'f2p', 'social', 'competitor', 'story'],
     rounds: 2,
     topic: '（在此替换为设计要点：核心循环/卖点/付费模型）模拟上线首月玩家的真实反应',
   },
@@ -91,9 +91,10 @@ function applyRoundtableTemplate(id) {
   roundtableState.appliedTemplateId = id;
   roundtableState.mode = t.mode === 'playtest' ? 'playtest' : 'expert';
   const list = roundtableActiveList();
-  const matched = list.filter((e) => (t.participants || []).includes(e.id)).slice(0, 4);
+  const cap = roundtableMaxParticipants();
+  const matched = list.filter((e) => (t.participants || []).includes(e.id)).slice(0, cap);
   roundtableState.selected = {};
-  (matched.length ? matched : list.slice(0, 4)).forEach((e) => {
+  (matched.length ? matched : list.slice(0, cap)).forEach((e) => {
     roundtableState.selected[e.id] = true;
   });
   roundtableState.rounds = t.rounds === 3 ? 3 : 2;
@@ -128,7 +129,7 @@ function confirmSaveRoundtableTemplate() {
   }
   const participants = roundtableActiveList()
     .filter((e) => roundtableState.selected[e.id])
-    .slice(0, 4)
+    .slice(0, roundtableMaxParticipants())
     .map((e) => e.id);
   if (participants.length === 0) {
     toast('当前没有勾选任何参会者，无法保存模板', 'error');
@@ -170,7 +171,17 @@ const PLAYER_PROFILES = [
   { id: 'casual', name: '休闲玩家小蔓', description: '通勤睡前玩 15 分钟，上手超过 5 分钟就退', icon: 'coffee' },
   { id: 'f2p', name: '白嫖精算师老K', description: '零氪党，一眼看穿 pay-to-win，为情怀付费', icon: 'coins' },
   { id: 'social', name: '社交玩家糖糖', description: '为朋友而玩，公会组队晒图驱动，独狼内容留不住', icon: 'users' },
+  { id: 'competitor', name: '竞技玩家阿泽', description: '排位分即人生，PVP 平衡性和匹配公平是底线', icon: 'trophy' },
+  { id: 'analyst', name: '数据党诸葛', description: '用表格玩游戏，一切系统在效率面前无所遁形', icon: 'calculator' },
+  { id: 'story', name: '剧情党阿沅', description: '为一句台词买断，剧情注水/OOC 立刻弃坑', icon: 'book-open' },
+  { id: 'collector', name: '收集党图图', description: '全图鉴强迫症，99% 完成度等于没完成', icon: 'gem' },
 ];
+
+/** 各模式参会人数上限：专家发言带工具循环成本高（4 位）；玩家发言短，可承载更多（8 位）。
+ *  与 agent-team.ts 的 MAX_ROUNDTABLE_EXPERTS / MAX_PLAYTEST_PLAYERS 保持同步。 */
+function roundtableMaxParticipants() {
+  return roundtableState.mode === 'playtest' ? 8 : 4;
+}
 
 function roundtableActiveList() {
   return roundtableState.mode === 'playtest' ? PLAYER_PROFILES : roundtableState.experts || [];
@@ -204,10 +215,10 @@ async function openRoundtablePanel(topicArg) {
     }
     roundtableState.experts = result.data || [];
     roundtableState.overrides = {}; // 每次打开都是新会议，模型覆盖不跨开合残留
-    // 默认全选当前模式的参会者（专家或玩家画像，编排层上限 4 位）
+    // 默认全选当前模式的参会者（专家或玩家画像，上限按模式区分：专家 4 / 玩家 8）
     roundtableState.selected = {};
     roundtableActiveList()
-      .slice(0, 4)
+      .slice(0, roundtableMaxParticipants())
       .forEach((e) => {
         roundtableState.selected[e.id] = true;
       });
@@ -251,7 +262,7 @@ function setRoundtableMode(mode) {
   roundtableState.appliedTemplateId = '';
   roundtableState.selected = {};
   roundtableActiveList()
-    .slice(0, 4)
+    .slice(0, roundtableMaxParticipants())
     .forEach((e) => {
       roundtableState.selected[e.id] = true;
     });
@@ -330,7 +341,7 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
   }
 
   const expertRows = experts
-    .slice(0, 4)
+    .slice(0, roundtableMaxParticipants())
     .map((e) => {
       // 模型覆盖行仅 expert 模式且勾选时显示（玩家画像无模型概念）
       const binding =
@@ -460,7 +471,7 @@ function startRoundtable() {
     return;
   }
   const experts = roundtableActiveList();
-  const selected = experts.filter((e) => roundtableState.selected[e.id]).slice(0, 4);
+  const selected = experts.filter((e) => roundtableState.selected[e.id]).slice(0, roundtableMaxParticipants());
   if (selected.length === 0) {
     toast(roundtableState.mode === 'playtest' ? '请至少选择一位参玩玩家' : '请至少选择一位参会专家', 'error');
     return;

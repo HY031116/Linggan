@@ -107,6 +107,8 @@ const EXPERT_MAX_ITERATIONS = 6;
 const FOLLOWUP_MAX_ITERATIONS = 2;
 /** 圆桌专家数上限 */
 const MAX_ROUNDTABLE_EXPERTS = 4;
+/** 玩家试玩参玩人数上限：玩家发言短、无工具循环，可承载比设计专家更多的人数 */
+const MAX_PLAYTEST_PLAYERS = 8;
 /** 从尚未闭合的 JSON 工具参数中安全提取 content 字符串预览。 */
 const extractPartialContentArgument = (argumentsText: string): string => {
   const match = /"content"\s*:\s*"/.exec(argumentsText);
@@ -1058,7 +1060,7 @@ export const registerSpawnAgentTool = (): void => {
         {
           ...expertParameter,
           description:
-            '专家 ID（见系统提示「多智能体协作」的专家列表）；也可传对象 {id, provider, model} 为本次派发临时指定模型——provider=供应商 ID（如 openrouter/doubao），model=模型名，需已在该供应商配置凭据，否则回退主模型。缺省沿用专家技能的模型绑定，再缺省用主模型',
+            '专家 ID（见系统提示「多智能体协作」的专家列表）；也可传对象 {id, provider, model} 为本次派发临时指定模型——provider=供应商 ID、model=模型名（需已在该供应商配置凭据，否则回退主模型），可用供应商与模型见系统提示「专家派发的可用模型」章节，按任务特征选择（深度分析用强模型、轻量归纳用省模型）。缺省沿用专家技能的模型绑定，再缺省用主模型',
           required: true,
         },
         {
@@ -1168,7 +1170,7 @@ export const registerRunRoundtableTool = (): void => {
         {
           name: 'experts',
           type: 'array',
-          description: `参会专家 ID 列表（最多 ${MAX_ROUNDTABLE_EXPERTS} 位，超出截断）；每项也可传对象 {id, provider, model} 为该专家本次会议临时指定模型（需已在该供应商配置凭据，否则该专家回退主模型并在讨论板提示）。缺省沿用专家技能的模型绑定`,
+          description: `参会专家 ID 列表（最多 ${MAX_ROUNDTABLE_EXPERTS} 位，超出截断）；每项也可传对象 {id, provider, model} 为该专家本次会议临时指定模型（需已在该供应商配置凭据，否则该专家回退主模型并在讨论板提示；可用供应商与模型见系统提示「专家派发的可用模型」章节）。缺省沿用专家技能的模型绑定`,
           required: true,
           items: expertParameter,
         },
@@ -1323,7 +1325,7 @@ export const registerSimulatePlayersTool = (): void => {
     definition: {
       name: 'simulate_players',
       description:
-        '玩家群像云试玩：多个内置玩家画像（硬核/休闲/白嫖精算师/社交型）第一人称脑内试玩设计方案，互相影响后给出留存/付费/流失判断，模拟"上线后玩家会怎么反应"。适用：验证核心循环是否成立、预判流失点、用户明确要求"玩家视角/云试玩/模拟玩家反应"。成本高：一次约消耗数万 token，不要自行频繁召开，会后由你向用户总结。',
+        '玩家群像云试玩：多个内置玩家画像（硬核/休闲/白嫖精算师/社交/竞技/数据党/剧情党/收集党）第一人称脑内试玩设计方案，互相影响后给出留存/付费/流失判断，模拟"上线后玩家会怎么反应"。适用：验证核心循环是否成立、预判流失点、用户明确要求"玩家视角/云试玩/模拟玩家反应"。根据设计要点挑选最相关的 4-8 位画像（如验证付费模型必带 f2p、PVP 平衡必带 competitor）；拿不准就全选。成本高：人数×轮数线性增长，不要自行频繁召开，会后由你向用户总结。',
       parameters: [
         {
           name: 'design_brief',
@@ -1335,7 +1337,7 @@ export const registerSimulatePlayersTool = (): void => {
         {
           name: 'player_types',
           type: 'array',
-          description: `参玩玩家画像 ID 列表（hardcore/casual/f2p/social，默认全部，最多 ${MAX_ROUNDTABLE_EXPERTS}）`,
+          description: `参玩玩家画像 ID 列表（hardcore/casual/f2p/social/competitor/analyst/story/collector，默认全部，最多 ${MAX_PLAYTEST_PLAYERS}）`,
           required: false,
           items: { name: 'type', type: 'string', description: '玩家画像 ID' },
         },
@@ -1349,7 +1351,7 @@ export const registerSimulatePlayersTool = (): void => {
     },
     paramSchema: z.object({
       design_brief: z.string().min(1, '设计要点不能为空').max(4000),
-      player_types: z.array(z.string().min(1)).max(4).optional(),
+      player_types: z.array(z.string().min(1)).max(MAX_PLAYTEST_PLAYERS).optional(),
       rounds: z.number().int().min(1).max(3).optional(),
     }),
     handler: async (args, context) => {
@@ -1385,7 +1387,7 @@ export const registerSimulatePlayersTool = (): void => {
           ).join('、')}`,
         };
       }
-      const capped = players.slice(0, MAX_ROUNDTABLE_EXPERTS);
+      const capped = players.slice(0, MAX_PLAYTEST_PLAYERS);
 
       const requestedRounds =
         typeof args.rounds === 'number' && Number.isFinite(args.rounds)

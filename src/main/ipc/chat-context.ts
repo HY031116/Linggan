@@ -20,7 +20,7 @@ import {
 import { logger } from '../../utils/logger.js';
 import { resolveConversationSkillContext } from '../../agents/skills/skill-registry.js';
 import type { Skill } from '../../agents/skills/skill-types.js';
-import { formatExpertRoster } from '../../agents/team/experts.js';
+import { formatExpertRoster, formatModelInventory } from '../../agents/team/experts.js';
 import { getConfig } from '../../config/index.js';
 
 /**
@@ -88,6 +88,7 @@ export const SYSTEM_PROMPT: LLMMessage = {
 3. **专家是只读角色**：不能创建/修改文档、保存记忆。他们报告中的修改建议由你汇总后执行（遵守权限模式）。
 4. **引用规范**：使用专家观点时注明"来自XX专家"；专家之间观点冲突时如实呈现分歧，不替用户裁决。
 5. 可派发的专家清单见下方动态注入的「可派发专家」章节；用户未配置专家时不要调用协作工具。
+6. **智能选择专家模型**：spawn_agent / run_roundtable 支持为专家指定本次运行模型（{id, provider, model}），可用供应商与模型见下方动态注入的「专家派发的可用模型」章节。按任务特征匹配：深度分析、对抗性评审、联网调研选强推理/大窗口模型；轻量归纳选快而省的模型；未注入该章节（用户只配了一个供应商）时不要指定。
 
 ## 工具调用策略
 
@@ -423,6 +424,15 @@ export const buildContextMessages = (
       stableAdditions +=
         '\n\n# 可派发专家\n\n以下专家可被 spawn_agent / run_roundtable 派发（格式：id | 名称 | 职责）：\n' +
         roster;
+      // 专家派发的可用模型清单：主 Agent 据此为 spawn/roundtable 智能指定 {id, provider, model}。
+      // 只在存在可派发专家时注入（无专家则清单无消费者，纯占预算）。
+      const inventory = formatModelInventory();
+      if (inventory) {
+        stableAdditions +=
+          '\n\n# 专家派发的可用模型\n\n以下供应商已配置凭据，spawn_agent / run_roundtable 的专家参数可传 {id, provider, model} 为该专家本次指定运行模型（只传 provider 时用该供应商的默认/槽位模型；不传 = 专家技能绑定，再缺省用主模型）：\n' +
+          inventory +
+          '\n\n选择原则：按任务特征匹配——深度调研、对抗性评审、长文档分析选推理强/窗口大的模型；归纳、格式整理等轻量任务选快而省的模型控制成本。只配置了一个供应商时无需指定。';
+      }
     }
   } catch (error) {
     logger.warn({ error }, '专家花名册注入失败，跳过');

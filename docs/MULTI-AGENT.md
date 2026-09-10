@@ -145,8 +145,8 @@ live: 专家A正式发言落板 ──主持调度──→ 相关/反方专家B
 
 把"模拟事件发展"从专家互评推进到玩家模拟——多个内置玩家画像对设计做第一人称"脑内试玩"，模拟上线后玩家的真实反应：
 
-- **玩家画像注册表**（`src/agents/team/player-personas.ts`，代码内置）：hardcore 硬核玩家阿凯 / casual 休闲玩家小蔓 / f2p 白嫖精算师老K / social 社交玩家糖糖。persona 为第一人称 profile（背景习惯 / 为什么玩 / 什么让你流失）。与设计专家分属两个体系——不进专家花名册、不可被 spawn_agent 派发；前端 roundtable.js 维护 id/name/icon 镜像清单
-- **`simulate_players` 工具**（READ_ONLY_TOOLS，Ask/Edit 均可用）：参数 design_brief（设计要点，玩家只看这份材料试玩）+ player_types（默认全部）+ rounds（默认 2）。复用圆桌全套编排（`runMeetingRounds` 共享：轮次循环 / 插话加时 / 纪要提取 / 快照持久化），kind='playtest'
+- **玩家画像注册表**（`src/agents/team/player-personas.ts`，代码内置，8 位）：hardcore 硬核玩家阿凯 / casual 休闲玩家小蔓 / f2p 白嫖精算师老K / social 社交玩家糖糖 / competitor 竞技玩家阿泽 / analyst 数据党诸葛 / story 剧情党阿沅 / collector 收集党图图。persona 为第一人称 profile（背景习惯 / 为什么玩 / 什么让你流失）。与设计专家分属两个体系——不进专家花名册、不可被 spawn_agent 派发；前端 roundtable.js 维护 id/name/icon 镜像清单
+- **`simulate_players` 工具**（READ_ONLY_TOOLS，Ask/Edit 均可用）：参数 design_brief（设计要点，玩家只看这份材料试玩）+ player_types（默认全部，最多 `MAX_PLAYTEST_PLAYERS`=8，玩家发言短、无工具循环，人数上限高于专家圆桌）+ rounds（默认 2）。复用圆桌全套编排（`runMeetingRounds` 共享：轮次循环 / 插话加时 / 纪要提取 / 快照持久化），kind='playtest'
 - **模拟纪律**（`src/prompts/player-sim-prompt.md`）：玩家不是设计师——第一人称口语化反应、不给设计建议、按画像脑补并说明猜测、被其他玩家的反应真实影响（被安利/被劝退）；R2 给出具体最终判断（第几天留/流失、付不付费、一句话理由）
 - **与圆桌的差异**：system prompt 走 player-sim 模板（runner 的 systemPrompt 参数泛化）；轮次指令为试玩语义（R1 模拟首周体验 → R2 互相影响 + 最终判断）；纪要复用同一提取（prompt 已泛化为"与会者"，玩家试玩的共识 = 共性流失点，分歧 = 硬核与休闲的偏好差）
 - **UI 入口**：圆桌弹层顶部「专家圆桌 / 玩家试玩」模式切换（`roundtable.js`），试玩模式展示内置玩家画像勾选 + design_brief 输入；会中插话对试玩同样生效（用户=策划可中途追问玩家"如果付费墙后移你还会走吗"）
@@ -156,7 +156,7 @@ live: 专家A正式发言落板 ──主持调度──→ 相关/反方专家B
 把常用圆桌配置（参会者 + 轮数 + 议题骨架）保存为可复用模板，圆桌弹层选择即预填、可一键召开：
 
 - **模板结构**：`{ id, name, mode('expert'|'playtest'), participants[], rounds(2|3), topic(议题骨架) }`
-- **内置预设**（`roundtable.js` 的 BUILTIN_TEMPLATES）：立项会·灵感可行性评估（发散+恶魔代言人）/ 系统评审会·核心循环体检（五问+恶魔代言人）/ 试玩复盘会·流失归因（分析官+恶魔代言人）/ 玩家试玩·上线首月推演（4 类玩家画像）。内置模板的参会者在应用时按当前可用列表取交集——技能被删不报错，交集为空回退全选
+- **内置预设**（`roundtable.js` 的 BUILTIN_TEMPLATES）：立项会·灵感可行性评估（发散+恶魔代言人）/ 系统评审会·核心循环体检（五问+恶魔代言人）/ 试玩复盘会·流失归因（分析官+恶魔代言人）/ 玩家试玩·上线首月推演（6 类玩家画像）。内置模板的参会者在应用时按当前可用列表取交集——技能被删不报错，交集为空回退全选
 - **用户模板**：面板配置好后「存为模板」→ 命名（弹层内自定义输入行，禁用原生 prompt）→ 存入 localStorage（`linggan.teamTemplates`）；「我的模板」可删除。存储选型：模板属 UI 级偏好数据（非业务数据），localStorage 免 DB 迁移、即时生效，v1 不入 SQLite
 - **交互**：模板下拉选中即预填面板（模式/参会者/轮数/议题骨架）；「▶」按钮按模板一键召开（发送前仍可改议题）；「存为模板」展开命名行，Enter/保存确认
 - **一键召开语义**：模板只是预填面板配置，实际仍走「结构化请求 → 主 Agent 调用 run_roundtable / simulate_players」的既有链路，不新增编排入口
@@ -234,8 +234,8 @@ live: 专家A正式发言落板 ──主持调度──→ 相关/反方专家B
 | 文件                                                                                     | 职责                                                                                                          |
 | :--------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
 | `src/agents/team/session.ts`                                                             | TeamSession 内存管理、讨论板、快照渲染、事件广播、finalize/cancel                                             |
-| `src/agents/team/experts.ts`                                                             | 专家枚举（role: agent 技能）、persona/花名册                                                                  |
-| `src/agents/team/player-personas.ts`                                                     | 模拟玩家画像注册表（hardcore/casual/f2p/social，第一人称 profile）                                            |
+| `src/agents/team/experts.ts`                                                             | 专家枚举（role: agent 技能）、persona/花名册、formatModelInventory 可用模型清单                               |
+| `src/agents/team/player-personas.ts`                                                     | 模拟玩家画像注册表（hardcore/casual/f2p/social/competitor/analyst/story/collector，第一人称 profile）         |
 | `src/agents/team/minutes.ts`                                                             | 圆桌会议纪要提取（LLM + Zod）与文本/Markdown 渲染                                                             |
 | `src/agents/team/convergence.ts`                                                         | 收敛检测纯函数（bigram 相似度，全员复读提前结束）                                                             |
 | `src/agents/builtin-tools/agent-team.ts`                                                 | spawn_agent / run_roundtable / simulate_players / post_message 工具 + 共享多轮编排 + 专家/玩家子 Agent runner |
@@ -245,7 +245,7 @@ live: 专家A正式发言落板 ──主持调度──→ 相关/反方专家B
 | `src/main/db.ts`                                                                         | messages.agent_meta 列 + 旧库迁移                                                                             |
 | `src/main/services/conversation.ts` / `src/main/ipc/chat-shared.ts`                      | addMessage agentMeta 透传                                                                                     |
 | `src/main/ipc/chat.ts`                                                                   | 上下文注入 signal、finalize/cancel 收口、chat:history 回放 zip                                                |
-| `src/main/ipc/chat-context.ts`                                                           | SYSTEM_PROMPT 多智能体协作章节 + 可派发专家花名册动态注入                                                     |
+| `src/main/ipc/chat-context.ts`                                                           | SYSTEM_PROMPT 多智能体协作章节 + 可派发专家花名册 + 专家派发可用模型清单动态注入                              |
 | `src/main/ipc/skill.ts`                                                                  | `skill:listExperts` 通道；`skill:create`/`skill:update` 支持 role/icon（专家库 UI 写入路径）                  |
 | `src/main/preload.ts`                                                                    | `onTeamUpdate` + `skill.listExperts`                                                                          |
 | `src/renderer/chat.js`                                                                   | teamPanels 状态 + onTeamUpdate 订阅 + `/roundtable` 命令分支                                                  |
