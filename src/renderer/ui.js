@@ -1007,6 +1007,10 @@ async function copyMessage(btn) {
 
 function addTypingIndicator() {
   const messages = $('chatMessages');
+  // 防御：上一轮流式消息若因异常路径（如空回复未走收口逻辑）仍占用 #streamingMessage id，
+  // 先摘除 id，避免出现重复 id 导致 $('streamingMessage') 命中旧消息、流式渲染写错容器
+  const stale = $('streamingMessage');
+  if (stale) stale.removeAttribute('id');
   const div = document.createElement('div');
   div.className = 'chat-message assistant';
   div.id = 'streamingMessage';
@@ -1279,9 +1283,25 @@ function syncToolStepItems(stepsEl, roundTools) {
       if (cursor) cursor.after(el);
       else stepsEl.prepend(el);
     } else {
-      // 已存在：只更新 done 状态相关的 class 和 icon，不重建 DOM（避免动画重置）
+      // 已存在：只更新 done 状态相关内容，不重建 DOM（避免动画重置）
       const doneClass = step.done ? ' tool-step--done' : '';
       el.className = `tool-step${doneClass}`;
+      // 同步 label / target：工具完成后文案要从"正在修改文档"切换为"修改了文档《xxx》"，
+      // target 依赖 tool_call 阶段带回的完整 args / skillName，这里一并刷新
+      const { label, target } = getToolLabel(step.tool, step.args, step.done, step.skillName);
+      const labelEl = el.querySelector('.tool-step-label');
+      if (labelEl) labelEl.textContent = label;
+      let targetEl = el.querySelector('.tool-step-target');
+      if (target) {
+        if (!targetEl) {
+          targetEl = document.createElement('span');
+          targetEl.className = 'tool-step-target';
+          if (labelEl) labelEl.after(targetEl);
+        }
+        targetEl.textContent = target;
+      } else if (targetEl) {
+        targetEl.remove();
+      }
       const iconEl = el.querySelector('.tool-step-icon');
       if (iconEl) {
         if (step.done) {
@@ -1460,6 +1480,17 @@ async function openTeamEvidenceSource(button, event) {
 window.focusTeamMessage = focusTeamMessage;
 window.openTeamEvidenceSource = openTeamEvidenceSource;
 
+/** 占位卡 pending 态正文：草稿流式优先，否则展示工具活动状态（toolStatus 变化需原地刷新） */
+function buildTeamMsgPendingBodyHtml(m) {
+  if (m.draftContent) {
+    return `<p class="team-msg-draft">${escapeHtml(m.draftContent)}<span class="team-msg-caret" aria-hidden="true"></span></p>`;
+  }
+  const activity = m.toolStatus ? getToolLabel(m.toolStatus, {}, false) : null;
+  return activity
+    ? `<span class="team-msg-activity"><span class="team-msg-activity__dots"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></span>${escapeHtml(activity.label)}…</span>`
+    : `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>`;
+}
+
 /** 单条专家发言卡（pending = 发言中占位；moderator = 主持人/用户插话） */
 function buildTeamMessageHtml(m, transcript = []) {
   const isModerator = m.role === 'moderator';
@@ -1492,15 +1523,7 @@ function buildTeamMessageHtml(m, transcript = []) {
       : '';
   let bodyHtml;
   if (m.pending) {
-    if (m.draftContent) {
-      bodyHtml = `<p class="team-msg-draft">${escapeHtml(m.draftContent)}<span class="team-msg-caret" aria-hidden="true"></span></p>`;
-    } else {
-      // 阶段⑤：占位卡显示工具活动状态（"正在读取文档…"），无状态时退回三点动画
-      const activity = m.toolStatus ? getToolLabel(m.toolStatus, {}, false) : null;
-      bodyHtml = activity
-        ? `<span class="team-msg-activity"><span class="team-msg-activity__dots"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></span>${escapeHtml(activity.label)}…</span>`
-        : `<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>`;
-    }
+    bodyHtml = buildTeamMsgPendingBodyHtml(m);
   } else if (m.role === 'system') {
     bodyHtml = `<p class="team-msg-sys-text">${escapeHtml(m.content)}</p>`;
   } else if (isModerator) {
@@ -1815,10 +1838,14 @@ function syncTeamPanels(thinking) {
       if (!m.pending && cardEl.classList.contains('team-msg--pending')) {
         // 占位卡 → 完成卡：整体替换，确保回应关系和证据来源一并出现。
         cardEl.outerHTML = buildTeamMessageHtml(m, panel.messages);
-      } else if (m.pending && m.draftContent) {
+      } else if (m.pending) {
+        // 占位卡原地刷新：草稿流式增长 + 工具活动状态（toolStatus）变化都要反馈，
+        // 否则专家换工具后文案会冻结在创建时的第一条（如永远"正在读取文档"）
         const cardBody = cardEl.querySelector('.team-msg-body');
-        const draftHtml = `<p class="team-msg-draft">${escapeHtml(m.draftContent)}<span class="team-msg-caret" aria-hidden="true"></span></p>`;
-        if (cardBody && cardBody.innerHTML !== draftHtml) cardBody.innerHTML = draftHtml;
+        if (cardBody) {
+          const bodyHtml = buildTeamMsgPendingBodyHtml(m);
+          if (cardBody.innerHTML !== bodyHtml) cardBody.innerHTML = bodyHtml;
+        }
       }
     });
 

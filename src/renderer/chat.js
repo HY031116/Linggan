@@ -1094,6 +1094,14 @@ async function sendMessage(presetText) {
     // 状态收敛：标记 hasError 防止后续异步事件重复触发
     hasError = true;
     isStreamingDone = true;
+    // 清理文档面板的 AI 状态（与 onStreamError 一致）：catch 路径直接进入这里，
+    // 若 tool_start 已发出 document:ai-updating 但工具未执行完，徽标会永久卡在"AI 更新中"
+    state.aiPreviewDocId = null;
+    state.aiPreviewContent = '';
+    state.aiPreviewTitle = null;
+    state.aiUpdatingDocId = null;
+    state.aiUpdatingTitle = null;
+    state.aiUpdatingMeta = null;
     toolSteps = toolSteps.map((s) => ({ ...s, done: true }));
     const streaming = $('streamingMessage');
     if (!streaming) {
@@ -1795,6 +1803,12 @@ async function sendMessage(presetText) {
       if (reply) {
         const streaming = $('streamingMessage');
         if (streaming) {
+          // 先同步收敛工具步骤状态再移除 id：id 一旦移除，rAF 中的 flushRender 会因
+          // $('streamingMessage') 为 null 直接 return，工具步骤将永远停留在
+          // "正在修改文档"的 pending 态（与 finalizeWithError 中的处理同理）
+          isStreamingDone = true;
+          toolSteps = toolSteps.map((s) => ({ ...s, done: true }));
+          flushRender();
           streaming.removeAttribute('id');
           const bubble = streaming.querySelector('.message-bubble');
           if (bubble) {
