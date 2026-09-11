@@ -71,7 +71,9 @@ vi.mock('../src/main/main.js', () => ({
 
 // llm：脚本化 chatStream / chat（圆桌专家走 chatStream，纪要提取走非流式 chat）+ 估算函数
 // createLLMProviderFor：专家模型绑定工厂（默认返回回退形态，模型绑定测试用例中按需改写）
-vi.mock('../src/services/llm.js', () => ({
+vi.mock('../src/services/llm.js', async (importOriginal) => ({
+  resolveProviderCredentials: (await importOriginal<typeof import('../src/services/llm.js')>())
+    .resolveProviderCredentials,
   getLLMProvider: () => ({ chatStream: mocks.mockChatStream, chat: mocks.mockChat }),
   estimateMessagesTokens: () => 10,
   estimateTokens: () => 5,
@@ -413,12 +415,47 @@ describe('formatModelInventory — 专家派发可用模型清单', () => {
     expect(inventory).not.toContain('openai');
   });
 
-  it('有凭据但未记录模型 → 提示调用时用供应商默认', () => {
+  it.each([
+    { custom: { api_key: 'k', base_url: '', model: 'custom-model' } },
+    { custom: { api_key: 'k', base_url: 'https://x', model: '' } },
+    { ollama: { api_key: '', base_url: '', model: '' } },
+    { openai: { api_key: '   ', base_url: '', model: 'gpt-4o' } },
+    { unknown: { api_key: 'k', base_url: 'https://x', model: 'model' } },
+  ])('不列出无法派发的配置：%j', (providers) => {
+    mocks.mockConfig.llm = {
+      ...DEFAULT_LLM,
+      providers,
+    };
+    expect(formatModelInventory()).toBe('');
+  });
+
+  it('默认模型遵循 vault 优先和预设兜底', () => {
+    mocks.mockConfig.llm = {
+      ...DEFAULT_LLM,
+      api_key: 'k',
+      providers: {
+        deepseek: { api_key: '', base_url: '', model: 'deepseek-reasoner' },
+        openai: { api_key: 'k', base_url: '', model: '' },
+      },
+    };
+    const inventory = formatModelInventory();
+    expect(inventory).toContain('deepseek-reasoner（默认）');
+    expect(inventory).not.toContain('deepseek-chat');
+    expect(inventory).toContain('gpt-4o-mini（默认）');
+  });
+
+  it('自定义供应商只有历史模型时要求显式指定，不虚构默认模型', () => {
     mocks.mockConfig.llm = {
       ...DEFAULT_LLM,
       providers: { custom: { api_key: 'k', base_url: 'https://x', model: '' } },
+      model_contexts: {
+        'custom:known-model': { context_window: 16384, max_tokens: 4096 },
+      },
     };
-    expect(formatModelInventory()).toContain('custom（自定义）：未记录具体模型');
+    const inventory = formatModelInventory();
+    expect(inventory).toContain('known-model');
+    expect(inventory).toContain('必须显式指定 model');
+    expect(inventory).not.toContain('（默认）');
   });
 });
 

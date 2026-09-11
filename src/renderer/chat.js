@@ -1102,6 +1102,8 @@ async function sendMessage(presetText) {
     state.aiUpdatingDocId = null;
     state.aiUpdatingTitle = null;
     state.aiUpdatingMeta = null;
+    renderDocPreview();
+    renderDocTree();
     toolSteps = toolSteps.map((s) => ({ ...s, done: true }));
     const streaming = $('streamingMessage');
     if (!streaming) {

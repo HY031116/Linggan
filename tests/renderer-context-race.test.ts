@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 type PermissionMode = 'ask' | 'edit' | null;
 
@@ -71,6 +71,7 @@ const makeState = (): RendererState => ({
 });
 
 interface ChatHarnessApi {
+  sendMessage: (text: string) => Promise<void>;
   loadPermissionModeForContext: (projectId: string, conversationId: string) => Promise<boolean>;
   updateDocumentAttachment: (docId: string, shouldAttach: boolean) => Promise<boolean>;
   sendInterjection: (text: string) => Promise<void>;
@@ -126,6 +127,7 @@ const createChatHarness = (overrides: Record<string, unknown> = {}) => {
   const source = readFileSync(new URL('../src/renderer/chat.js', import.meta.url), 'utf8');
   runInNewContext(
     `${source}\n;globalThis.__chatHarness = {
+      sendMessage,
       loadPermissionModeForContext,
       updateDocumentAttachment,
       sendInterjection,
@@ -139,6 +141,81 @@ const createChatHarness = (overrides: Record<string, unknown> = {}) => {
 };
 
 describe('renderer 上下文竞态', () => {
+  it.each(['rejection', 'error-event'])(
+    '请求以 %s 失败时立即清除文档预览和树中的 AI 状态',
+    async (failure) => {
+      const input = { value: '', style: {}, focus: vi.fn() };
+      const sendButton = { classList: { add: vi.fn(), remove: vi.fn() }, disabled: false };
+      const icon = { setAttribute: vi.fn() };
+      const subscribe = () => () => undefined;
+      let onError: (data: Record<string, unknown>) => void = () => undefined;
+      const previewStates: Array<Record<string, unknown>> = [];
+      const treeStates: Array<Record<string, unknown>> = [];
+      const { state, api } = createChatHarness({
+        $: (id: string) =>
+          ({ chatInput: input, sendBtn: sendButton, sendBtnIcon: icon })[
+            id as 'chatInput' | 'sendBtn' | 'sendBtnIcon'
+          ] ?? null,
+        addChatMessage: vi.fn(),
+        addTypingIndicator: vi.fn(),
+        scheduleRender: vi.fn(),
+        humanizeError: (error: string) => error,
+        renderDocPreview: () => previewStates.push({ ...state }),
+        renderDocTree: () => treeStates.push({ ...state }),
+        window: {
+          api: {
+            chat: {
+              onStreamToken: subscribe,
+              onThinkingToken: subscribe,
+              onReasoningToken: subscribe,
+              onThinkingUpdate: subscribe,
+              onTeamUpdate: subscribe,
+              onStreamDone: subscribe,
+              onStreamError: (callback: typeof onError) => {
+                onError = callback;
+                return subscribe();
+              },
+              stream: async (
+                _text: string,
+                projectId: string,
+                conversationId: string,
+                _documentId: string,
+                requestId: string,
+              ) => {
+                if (failure === 'rejection') throw new Error('连接中断');
+                const data = { projectId, conversationId, requestId, error: '连接中断' };
+                onError(data);
+                return { success: false, data };
+              },
+            },
+          },
+        },
+      });
+      Object.assign(state, {
+        aiUpdatingDocId: 'doc-a',
+        aiUpdatingTitle: '正在修改',
+        aiUpdatingMeta: { editSummary: '修改中' },
+        aiPreviewDocId: 'doc-a',
+        aiPreviewContent: '未保存的草稿',
+        aiPreviewTitle: '草稿标题',
+      });
+
+      await api.sendMessage('修改文档');
+
+      for (const snapshots of [previewStates, treeStates]) {
+        expect(snapshots).toHaveLength(1);
+        expect(snapshots[0]).toMatchObject({
+          aiUpdatingDocId: null,
+          aiUpdatingTitle: null,
+          aiUpdatingMeta: null,
+          aiPreviewDocId: null,
+          aiPreviewContent: '',
+          aiPreviewTitle: null,
+        });
+      }
+    },
+  );
+
   it('A -> B -> A 时只有最后一次权限读取能恢复可发送状态', async () => {
     const requests: Array<Deferred<IpcResult>> = [];
     const { state, api, sandbox } = createChatHarness();

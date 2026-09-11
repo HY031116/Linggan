@@ -13,7 +13,8 @@ import fs from 'fs';
 import { getSkillsDir, loadSkillContent } from '../skills/skill-loader.js';
 import { logger } from '../../utils/logger.js';
 import { getConfig } from '../../config/index.js';
-import { getProviderPreset } from '../../services/providers.js';
+import { getProviderPreset, isValidProvider } from '../../services/providers.js';
+import { resolveProviderCredentials } from '../../services/llm.js';
 import type { TeamExpertRef } from './session.js';
 
 export interface ExpertAgent {
@@ -114,19 +115,15 @@ export const formatExpertRoster = (): string => {
 
 /**
  * 渲染已配置凭据的供应商与可用模型清单（主 Agent system prompt 注入）。
- * 数据源：顶层当前生效供应商 + providers vault（api_key 非空）+ model_contexts 里实际用过的模型。
+ * 凭据与默认模型复用实际派发的解析规则；补充 model_contexts 中记录的模型。
  * 供主 Agent 为 spawn_agent / run_roundtable 智能选择 {id, provider, model}；无可用项返回空串。
  */
 export const formatModelInventory = (): string => {
-  const llm = getConfig().llm;
+  const config = getConfig();
+  const llm = config.llm;
   // providerId -> 模型集合（首元素为默认/槽位模型）
   const entries = new Map<string, { models: string[]; defaultModel: string }>();
 
-  const addProvider = (providerId: string): void => {
-    const id = providerId.trim();
-    if (!id) return;
-    if (!entries.has(id)) entries.set(id, { models: [], defaultModel: '' });
-  };
   const addModel = (providerId: string, model: string, asDefault = false): void => {
     const id = providerId.trim();
     const m = model.trim();
@@ -136,17 +133,12 @@ export const formatModelInventory = (): string => {
     if (asDefault && !entry.defaultModel) entry.defaultModel = m;
   };
 
-  // 顶层当前生效供应商（api_key 为空的免鉴权供应商如 ollama 也算可用）
-  const topProvider = llm.provider?.trim() ?? '';
-  if (topProvider && (llm.api_key || !getProviderPreset(topProvider).requiresAuth)) {
-    addProvider(topProvider);
-    addModel(topProvider, llm.model, true);
-  }
-  // providers vault：有凭据的供应商
-  for (const [id, entry] of Object.entries(llm.providers ?? {})) {
-    if (!entry?.api_key && getProviderPreset(id).requiresAuth) continue;
-    addProvider(id);
-    addModel(id, entry.model, true);
+  for (const id of new Set([llm.provider, ...Object.keys(llm.providers ?? {})])) {
+    if (!isValidProvider(id)) continue;
+    const resolved = resolveProviderCredentials(config, id);
+    if (!resolved.configured) continue;
+    entries.set(id, { models: [], defaultModel: '' });
+    addModel(id, resolved.model, true);
   }
   // model_contexts（键为 provider:model）：用户实际切换使用过的模型
   for (const key of Object.keys(llm.model_contexts ?? {})) {
@@ -157,11 +149,11 @@ export const formatModelInventory = (): string => {
 
   if (entries.size === 0) return '';
   return Array.from(entries.entries())
+    .filter(([, { models }]) => models.length > 0)
     .map(([id, { models, defaultModel }]) => {
       const label = getProviderPreset(id).label;
-      if (models.length === 0) return `- ${id}（${label}）：未记录具体模型，调用时用供应商默认`;
       const rendered = models.map((m) => (m === defaultModel ? `${m}（默认）` : m)).join('、');
-      return `- ${id}（${label}）：${rendered}`;
+      return `- ${id}（${label}）：${rendered}${defaultModel ? '' : '（无默认模型，必须显式指定 model）'}`;
     })
     .join('\n');
 };

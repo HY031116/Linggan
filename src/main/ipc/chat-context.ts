@@ -429,7 +429,7 @@ export const buildContextMessages = (
       const inventory = formatModelInventory();
       if (inventory) {
         stableAdditions +=
-          '\n\n# 专家派发的可用模型\n\n以下供应商已配置凭据，spawn_agent / run_roundtable 的专家参数可传 {id, provider, model} 为该专家本次指定运行模型（只传 provider 时用该供应商的默认/槽位模型；不传 = 专家技能绑定，再缺省用主模型）：\n' +
+          '\n\n# 专家派发的可用模型\n\n以下供应商已配置凭据，spawn_agent / run_roundtable 的专家参数可传 {id, provider, model} 为该专家本次指定运行模型（只传 provider 时用该供应商的默认/槽位模型，无默认模型时必须指定 model；不传 = 专家技能绑定，再缺省用主模型）：\n' +
           inventory +
           '\n\n选择原则：按任务特征匹配——深度调研、对抗性评审、长文档分析选推理强/窗口大的模型；归纳、格式整理等轻量任务选快而省的模型控制成本。清单中只有一个可用模型时无需指定。';
       }
