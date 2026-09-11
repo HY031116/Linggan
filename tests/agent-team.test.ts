@@ -102,7 +102,12 @@ import {
   renderMinutesAsText,
   renderMinutesAsMarkdown,
 } from '../src/agents/team/minutes.js';
-import { listExperts, formatExpertRoster, resolveExpert, formatModelInventory } from '../src/agents/team/experts.js';
+import {
+  listExperts,
+  formatExpertRoster,
+  resolveExpert,
+  formatModelInventory,
+} from '../src/agents/team/experts.js';
 import {
   createTeamSession,
   addTeamMessage,
@@ -400,10 +405,10 @@ describe('formatModelInventory — 专家派发可用模型清单', () => {
       },
     };
     const inventory = formatModelInventory();
+    expect(inventory).toContain('deepseek（DeepSeek）：deepseek-chat（默认）、deepseek-reasoner');
     expect(inventory).toContain(
-      'deepseek（DeepSeek）：deepseek-chat（默认）、deepseek-reasoner',
+      'doubao（豆包（火山方舟））：doubao-pro-32k（默认）、doubao-pro-256k',
     );
-    expect(inventory).toContain('doubao（豆包（火山方舟））：doubao-pro-32k（默认）、doubao-pro-256k');
     expect(inventory).toContain('ollama（Ollama（本地））：qwen2.5:7b（默认）');
     expect(inventory).not.toContain('openai');
   });

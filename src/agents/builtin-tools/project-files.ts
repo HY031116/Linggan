@@ -1,7 +1,7 @@
-import { readNdjsonFile } from '../../services/structured-files/ndjson-file.js';
 /*
  * Structured project file tools: discovery/read (Ask + Edit) and targeted writes (Edit only).
  */
+import { readNdjsonFile } from '../../services/structured-files/ndjson-file.js';
 import { z } from 'zod';
 import { registerTool } from '../tools.js';
 import {

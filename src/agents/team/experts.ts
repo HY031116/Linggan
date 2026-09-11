@@ -160,9 +160,7 @@ export const formatModelInventory = (): string => {
     .map(([id, { models, defaultModel }]) => {
       const label = getProviderPreset(id).label;
       if (models.length === 0) return `- ${id}（${label}）：未记录具体模型，调用时用供应商默认`;
-      const rendered = models
-        .map((m) => (m === defaultModel ? `${m}（默认）` : m))
-        .join('、');
+      const rendered = models.map((m) => (m === defaultModel ? `${m}（默认）` : m)).join('、');
       return `- ${id}（${label}）：${rendered}`;
     })
     .join('\n');

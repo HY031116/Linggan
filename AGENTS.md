@@ -262,7 +262,7 @@
 - **专家间交流 = 共享讨论板（blackboard）**：每轮 spawn 专家时把讨论板快照注入任务简报，专家用 post_message 发言入板；快照 >6000 字符保留最近发言；专家忘发言时最终回答自动兜底上板（按专家+轮次去重）
 - **确定性编排**：圆桌轮次循环在工具 handler 内实现（轮内专家并行、轮间同步），保证"多轮互相回应"不被 LLM 缩水成单轮；主 Agent 只做会前简报与会后汇总
 - **安全边界**：专家只读（SUB_AGENT_TOOLS，无写工具）；三重递归防护（schema 不暴露 + isSubAgent 权限闸 + handler 校验）；`AbortSignal.any` 级联取消；Ask 模式可派发
-- **成本控制**：专家 maxIterations=6、发言 ≤500 字纪律 + 2000 字硬截断、快照 6000 字符、单 session 发言上限 12 条、圆桌 rounds ≤3 且专家数 ≤4；session.totalTokens 累计并在工具结果中提示
+- **成本控制**：专家 maxIterations=6、发言 ≤500 字纪律 + 2000 字硬截断、快照 6000 字符、专家发言异常保护上限 96 条（MAX_TEAM_MESSAGES，2026-09-10 起轮数不再按 12 条压缩）、圆桌 rounds ≤6 且专家数 ≤4 / 玩家试玩 ≤8（MAX_PLAYTEST_PLAYERS）；session.totalTokens 累计并在工具结果中提示
 - **前端**：内嵌讨论时间线（chat.js `teamPanels` + ui.js `syncTeamPanels` 增量同步，`.team-panel`/`.team-msg` 暖棕系样式守单强调色铁律）；发言按"完成即整条上屏"，不做并行交错逐 token 流
 - **结构化会议纪要（Phase ①）**：圆桌结束后 `run_roundtable` 同步 await `extractTeamMinutes`（`minutes.ts`，llm.chat + Zod 校验，失败降级无纪要），纪要随快照持久化到 agent_meta 并经 minutes 事件上屏；前端纪要卡三段式（共识/分歧/行动项）+ 一键「保存为文档」（document:create）/「存入记忆」（memory:create，design_decision）；纪要生成后主 Agent 总结保持简短不复述全文
 - **玩家群像云试玩（Phase ③）**：`simulate_players` 工具 + `player-personas.ts` 内置画像（hardcore/casual/f2p/social，第一人称 profile）；runMeetingRounds 共享编排（圆桌/试玩同构：轮次循环+插话加时+纪要）；玩家 sim 模板纪律=玩家不是设计师、口语化真实反应、R2 互相影响后给留存/付费最终判断；圆桌弹层「专家圆桌/玩家试玩」模式切换
