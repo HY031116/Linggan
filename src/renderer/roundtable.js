@@ -241,6 +241,16 @@ function closeRoundtablePanel() {
 }
 
 function toggleRoundtableExpert(expertId) {
+  const participants = roundtableActiveList();
+  if (!participants.some((expert) => expert.id === expertId)) return;
+  const cap = roundtableMaxParticipants();
+  if (
+    !roundtableState.selected[expertId] &&
+    participants.filter((expert) => roundtableState.selected[expert.id]).length >= cap
+  ) {
+    toast(`本场最多选择 ${cap} 位，请先取消一位再选择`, 'info');
+    return;
+  }
   roundtableState.selected[expertId] = !roundtableState.selected[expertId];
   renderRoundtablePanel();
 }
@@ -341,7 +351,6 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
   }
 
   const expertRows = experts
-    .slice(0, roundtableMaxParticipants())
     .map((e) => {
       // 模型覆盖行仅 expert 模式且勾选时显示（玩家画像无模型概念）
       const binding =
@@ -434,7 +443,7 @@ function renderRoundtablePanel({ loading = false, error = '', topicArg = '' } = 
       <span class="roundtable-rounds-custom" id="roundtableRoundsCustomToggle" role="button" tabindex="0" title="自定义轮数（1-6）">自定义</span>
       <input type="number" id="roundtableRoundsInput" class="roundtable-rounds-input" min="1" max="${isPlaytest ? 3 : 6}" step="1"
         value="${roundtableState.rounds}" style="display:none;" title="轮数（1-${isPlaytest ? 3 : 6}）" />
-      <span class="roundtable-rounds-hint">${selectedCount} 位${isPlaytest ? '玩家' : '专家'}参会</span>
+      <span class="roundtable-rounds-hint">已选 ${selectedCount} 位${isPlaytest ? '玩家' : '专家'} · 最多 ${roundtableMaxParticipants()} 位</span>
     </div>
     <div class="roundtable-topic">
       <input type="text" id="roundtableTopic" class="roundtable-topic-input"

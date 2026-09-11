@@ -256,8 +256,8 @@
 
 ### 多智能体协作系统（Multi-Agent，专家派发 + 圆桌推演）
 - **定位**：主 Agent 可派发只读专家子 Agent（`spawn_agent`，Claude Code 式单点派发），或召开多专家圆桌（`run_roundtable`，确定性编排多轮会议，专家读共享讨论板互相回应，模拟方案推演）。详见 [docs/MULTI-AGENT.md](docs/MULTI-AGENT.md)
-- **专家 = `role: agent` 的技能**：persona 即 SKILL.md 正文；4 个内置 skill（恶魔代言人/创意发散/试玩分析官/系统五问）已声明 `role: agent` + `icon`；专家 system prompt = `src/prompts/expert-spawn-prompt.md` 模板（含协作纪律：只读沙盒、回应他人、不替用户决策）+ persona
-- **内置专家随应用分发**：SKILL.md 收录在仓库 `src/builtin-skills/`（build 经 `copy-builtin-skills` 复制到 dist），`initSkillRegistry` 启动时按 mtime 增量播种到 `data/skills/`（用户删除会恢复，自建技能不受影响）；frontmatter 带 `author: 灵感 GDD`
+- **专家 = `role: agent` 的技能**：persona 即 SKILL.md 正文；9 个内置 skill 中 7 个已声明 `role: agent` + `icon`（恶魔代言人/创意发散/试玩分析官/系统五问/玩法与规则策划/经济与数值策划/关卡与遭遇策划）；策划案撰写与设计改动交接由主 Agent 使用；专家 system prompt = `src/prompts/expert-spawn-prompt.md` 模板（含协作纪律：只读沙盒、回应他人、不替用户决策）+ persona
+- **内置技能随应用分发**：SKILL.md 收录在仓库 `src/builtin-skills/`（build 经 `copy-builtin-skills` 复制到 dist），`initSkillRegistry` 启动时按 mtime 增量播种到 `data/skills/`（用户删除会恢复，自建技能不受影响）；frontmatter 带作者及适用时的上游来源
 - **专家级模型绑定（两级，不同模型协作开会）**：技能 frontmatter `llm_provider`/`llm_model`（技能级默认，技能编辑器 UI 供应商下拉+模型输入）+ spawn/roundtable 参数对象 `{id, provider?, model?}`（会议级覆盖，圆桌面板逐专家配置；`expertRefSchema` = `z.union([字符串, 对象])`）。覆盖语义：对象带 provider 才接管（并清技能级 model 防跨供应商错配），provider 缺省时 model 单独传不生效。执行链路：`resolveExpertWithOverride`（experts.ts）写入 expert.llmProvider/llmModel → runExpertAgent 传 `providerId`/`model` → agent.ts runAgentStream 调 `createLLMProviderFor`（llm.ts，按供应商凭据构建**独立** LLMProvider 实例，凭据解析复用 `resolveProviderCredentials` 槽位 > 顶层镜像 > 预设兜底，temperature/max_tokens 沿用全局）→ 供应商未知/凭据缺失/缺模型名返回 ok:false → 回退主模型（`modelBinding.fallback=true`），agent-team.ts 上板系统消息「已回退主模型参会」+ 快照 `experts[].provider/model` 回写**实际生效**绑定（回退时=主模型），会议不中断；前端时间线专家名旁显示模型徽标。测试：`tests/create-llm-provider.test.ts`（工厂三分支+槽位优先级）、`tests/agent-team.test.ts` 模型绑定 describe（绑定成功/frontmatter/回退上板/roundtable 混合参数）、`tests/skill-loader.test.ts`（frontmatter 解析+写入往返）
 - **专家间交流 = 共享讨论板（blackboard）**：每轮 spawn 专家时把讨论板快照注入任务简报，专家用 post_message 发言入板；快照 >6000 字符保留最近发言；专家忘发言时最终回答自动兜底上板（按专家+轮次去重）
 - **确定性编排**：圆桌轮次循环在工具 handler 内实现（轮内专家并行、轮间同步），保证"多轮互相回应"不被 LLM 缩水成单轮；主 Agent 只做会前简报与会后汇总
@@ -277,6 +277,8 @@
 - **UI 快捷入口**：输入区工具栏「圆桌」按钮（`roundtable.js`，模型切换器旁）弹层配置参会专家（勾选，`skill:listExperts` 实时读盘）/ 轮数（2/3）/ 议题（留空取输入框内容）→ 发送结构化请求由主 Agent 调用 run_roundtable（不走独立编排 IPC，保持单一编排入口 + 复用流式/持久化/汇总链路）；`/roundtable [议题]` 斜杠命令与 /help 文案同步
 
 ### Skills 系统
+
+- **垂直策划技能（2026-09-11）**：`src/builtin-skills/` 共 9 个内置技能；新增 `gdd-author` / `gameplay-rules` / `economy-balance` / `level-encounter` / `design-change-handoff`，其中中间 3 个可派发（共 7 位专家）。默认沿用按需读取与用户挂接，不全量强制注入。策划主案、详细数值/配置、逐项改动交接分开维护，主案保留理解规则必需的数字；不强制固定章节、观点数量或额外文件。普通聊天与 `/gdd` 均适用。来源、适配与验收见 [docs/BUILTIN-GAME-DESIGN-SKILLS.md](docs/BUILTIN-GAME-DESIGN-SKILLS.md)。圆桌显示全部专家，单场仍限 4 位；玩家试玩仍限 8 位。
 - 用户可创建可复用 Prompt 模板（frontmatter + markdown 正文），支持 `defaultAttached`（新对话默认挂接）和 `conversation_skills`（按对话启用）
 - frontmatter Zod schema：`name` / `description`（必填）+ `version` / `author` / `tags` / `role` / `icon`（可选；`role: agent` 表示可作为只读专家被 spawn_agent / run_roundtable 派发，`icon` 为讨论时间线 lucide 图标，见 docs/MULTI-AGENT.md）
 - 无 `trigger` / `enabled` 字段（v1 决策：自动挂接是用户偏好非 skill 属性）

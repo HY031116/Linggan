@@ -1,5 +1,7 @@
 # Linggan Skill 系统 设计文档
 
+> 2026-09-11 当前内置内容：9 个技能（其中 7 个可派发专家），新增策划案撰写、玩法规则、经济数值、关卡遭遇和改动交接。来源、文档分层与行为验收见 [内置游戏策划 Skills](BUILTIN-GAME-DESIGN-SKILLS.md)。下文 v1 流程含历史决策；当前 `use_skill` 已支持主 Agent 自主读取并挂接到当前对话。
+
 > 状态：v1 设计评审稿（2026-07-12 修订）
 > 关联文档：ARCHITECTURE.md（总体架构）、AGENTS.md（项目上下文）
 > 修订摘要：基于第一性原则评审，v1 砍掉 `/create-skill` 命令与 `create_skill` Agent 工具；skill 内容用 XML 标签隔离并降权注入；状态模型简化为单层（对话级挂接）；auto 识别改为 LLM 推荐 + 用户确认（非自主激活）
