@@ -16,7 +16,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getLLMProvider, isAbortError } from '../../services/llm.js';
 import { logger } from '../../utils/logger.js';
-import { renderTranscriptSnapshot, type TeamSession } from './session.js';
+import type { TeamSession } from './session.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -82,8 +82,31 @@ const extractJsonText = (raw: string): string | null => {
  * AbortError 原样向上抛出（由调用方统一走取消语义）。
  */
 export const extractTeamMinutes = async (session: TeamSession): Promise<TeamMinutes | null> => {
-  const transcript = renderTranscriptSnapshot(session);
-  if (!transcript) return null;
+  if (!session.messages.some((message) => message.role !== 'system')) return null;
+  // 会中快照会省略早期发言和长发言中段，不能用它判断最终共识。
+  // 将已保存记录完整交给容量检查；超出模型窗口时返回无纪要，不静默删证据。
+  const record = {
+    topic: session.topic,
+    kind: session.kind,
+    participants: session.experts.map(({ id, name }) => ({ id, name })),
+    messages: session.messages.map((message) => ({
+      id: message.id,
+      agentId: message.agentId,
+      agentName: message.agentName,
+      role: message.role,
+      round: message.round,
+      content: message.content,
+      evidence: message.evidence ?? [],
+      replyToMessageId: message.replyToMessageId,
+    })),
+    incompleteRuns: session.auditTrail
+      .filter(
+        (entry) =>
+          entry.event === 'expert_done' &&
+          (entry.outcome === 'failed' || entry.outcome === 'skipped'),
+      )
+      .map(({ agentId, agentName, round, outcome }) => ({ agentId, agentName, round, outcome })),
+  };
   try {
     const llm = getLLMProvider();
     const response = await llm.chat(
@@ -91,11 +114,15 @@ export const extractTeamMinutes = async (session: TeamSession): Promise<TeamMinu
         { role: 'system', content: loadPrompt('team-minutes-prompt.md') },
         {
           role: 'user',
-          content: `## 会议主题\n${session.topic}\n\n## 讨论板记录\n${transcript}`,
+          content: JSON.stringify(record),
         },
       ],
       { temperature: 0.2, max_tokens: 1500 },
     );
+    if (response.finishReason === 'length') {
+      logger.warn({ sessionId: session.id }, '圆桌纪要提取失败：模型输出未完成');
+      return null;
+    }
     const jsonText = extractJsonText(response.content || '');
     if (!jsonText) {
       logger.warn({ sessionId: session.id }, '圆桌纪要提取失败：输出中未找到 JSON');

@@ -740,6 +740,7 @@ describe('专家级模型绑定 — spawn/roundtable 覆盖与回退', () => {
 
     expect(result.success).toBe(true);
     // alpha 无绑定不走工厂；beta 覆盖对象每轮运行各触发一次（2 轮 = 2 次），model 未传 → undefined
+    expect(result.content).not.toContain('次发言失败');
     expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledTimes(2);
     expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('openrouter', undefined);
 
@@ -1120,7 +1121,8 @@ describe('run_roundtable — 圆桌推演', () => {
     expect(result.success).toBe(true);
     expect(result.content).toContain('贝塔的完整发言');
     expect(result.content).toContain('发言失败');
-    expect(result.content).toContain('1 条系统提示');
+    expect(result.content).toContain('1 次发言失败');
+    expect(result.content).toContain('未记录到正式发言：阿尔法专家');
     const snapshots = finalizeTeamSessions(ctx.conversationId!);
     expect(snapshots[0].transcript.some((m) => m.role === 'system')).toBe(true);
   });
@@ -1666,6 +1668,73 @@ describe('extractTeamMinutes — 圆桌纪要提取', () => {
     finalizeTeamSessions(session.conversationId);
   });
 
+  it('纪要输入保留早期反对意见、长发言中段、来源及运行状态', async () => {
+    const session = makeSessionWithTranscript();
+    session.experts.push({ id: 'absent', name: '未完成专家' });
+    const objection = '原始反对意见：恢复无限时，龟流仍可通关。';
+    const longContent = '规则铺垫。'.repeat(230) + objection + '条件讨论。'.repeat(230);
+    addTeamMessage(session, {
+      agentId: 'e1',
+      agentName: 'E1',
+      role: 'expert',
+      round: 1,
+      content: longContent,
+      evidence: ['战斗规则 v2'],
+    });
+    for (let round = 2; round <= 6; round++) {
+      addTeamMessage(session, {
+        agentId: 'e1',
+        agentName: 'E1',
+        role: 'expert',
+        round,
+        content: '后续发言。'.repeat(250),
+      });
+    }
+    addTeamMessage(session, {
+      agentId: 'system',
+      agentName: '系统',
+      role: 'system',
+      round: 2,
+      content: '未完成专家的运行失败',
+    });
+    session.auditTrail.push({
+      event: 'expert_done',
+      agentId: 'absent',
+      agentName: '未完成专家',
+      round: 2,
+      outcome: 'failed',
+      eventAt: Date.now(),
+      elapsedMs: 100,
+    });
+    mocks.mockChat.mockResolvedValue({ content: '{}', finishReason: 'stop' });
+    await extractTeamMinutes(session);
+    const messages = mocks.mockChat.mock.calls[0][0] as Array<{ role: string; content: string }>;
+    const input = JSON.parse(messages[1].content);
+    expect(input.messages).toHaveLength(session.messages.length);
+    expect(input.messages[2]).toMatchObject({ content: longContent, evidence: ['战斗规则 v2'] });
+    expect(messages[1].content).toContain(objection);
+    expect(messages[1].content).not.toContain('更早的发言已省略');
+    expect(input.participants).toContainEqual({ id: 'absent', name: '未完成专家' });
+    expect(input.incompleteRuns).toContainEqual({
+      agentId: 'absent',
+      agentName: '未完成专家',
+      round: 2,
+      outcome: 'failed',
+    });
+    expect(input.messages.at(-1).role).toBe('system');
+    finalizeTeamSessions(session.conversationId);
+  });
+
+  it('模型报告输出截断时不发布纪要，即使残留文本可解析成 JSON', async () => {
+    const session = makeSessionWithTranscript();
+    mocks.mockChat.mockResolvedValue({
+      content: '{"consensus":["尚未完整输出"]}',
+      finishReason: 'length',
+    });
+    expect(await extractTeamMinutes(session)).toBeNull();
+    finalizeTeamSessions(session.conversationId);
+  });
+
   it('输出无 JSON → 返回 null 不抛错', async () => {
     const session = makeSessionWithTranscript();
     mocks.mockChat.mockResolvedValue({
@@ -1750,6 +1819,13 @@ describe('run_roundtable — 纪要集成', () => {
     expect(result.success).toBe(true);
     expect(result.content).toContain('会议纪要已生成');
     expect(result.content).toContain('共识 1 条');
+    // 不能只给条数；主 Agent 需要看到归纳正文，且正文先于会中节选。
+    expect(result.content).toContain('共识：钩子需要重做');
+    expect(result.content).toContain('分歧：数值曲线存在分歧');
+    expect(result.content).toContain('行动项：补充翻盘机制');
+    expect(result.content.indexOf('共识：')).toBeLessThan(
+      result.content.indexOf('<roundtable_board'),
+    );
     expect(teamEventsOf('minutes_start')).toHaveLength(1);
     const minutesEvents = teamEventsOf('minutes');
     expect(minutesEvents).toHaveLength(1);
@@ -2124,6 +2200,7 @@ describe('simulate_players — 玩家群像云试玩', () => {
     expect(result.content).toContain('硬核：前 30 分钟没搞懂');
     expect(result.content).toContain('白嫖最终：流失');
     expect(result.content).toContain('试玩结论纪要已生成');
+    expect(result.content).toContain('行动项：把付费墙后移到第 14 天并复测');
 
     // 事件：2 轮 ×（round_start + 2 spawn + 2 message + round_end）+ minutes
     expect(teamEventsOf('round_start')).toHaveLength(2);
@@ -2134,7 +2211,7 @@ describe('simulate_players — 玩家群像云试玩', () => {
     // R2 简报携带 R1 快照（玩家互相影响的核心机制），且走试玩指令
     const r2Briefs = mocks.mockChatStream.mock.calls
       .map((call) => String((call[0] as Array<{ content: string }>)[1]?.content ?? ''))
-      .filter((brief) => brief.includes('其他类型玩家的反应'));
+      .filter((brief) => brief.includes('其他类型玩家的模拟反应'));
     expect(r2Briefs.length).toBeGreaterThanOrEqual(2);
     for (const brief of r2Briefs) {
       expect(brief).toContain('[第1轮·硬核玩家阿凯]');
@@ -2184,7 +2261,7 @@ describe('simulate_players — 玩家群像云试玩', () => {
       ctx,
     );
     expect(result.success).toBe(true);
-    expect(result.content).toContain('请向用户总结');
+    expect(result.content).toContain('未生成可用纪要');
     expect(teamEventsOf('minutes')).toHaveLength(0);
     const snapshots = finalizeTeamSessions(ctx.conversationId!);
     expect(snapshots[0].minutes ?? null).toBeNull();

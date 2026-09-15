@@ -278,6 +278,8 @@
 
 ### Skills 系统
 
+- **判断与表达（2026-09-15）**：主 Agent 可给明确推荐，但不代用户批准；文案改写直接交付正文，工具进度不逐次套话。纪要读取完整已保存发言与未完成状态、正文回传主 Agent；共识须明确支持，系统通知不算发言失败。设计原则、成本边界与真实模型评测方式见 [docs/AGENT-QUALITY.md](docs/AGENT-QUALITY.md)。
+
 - **垂直策划技能（2026-09-11）**：`src/builtin-skills/` 共 9 个内置技能；新增 `gdd-author` / `gameplay-rules` / `economy-balance` / `level-encounter` / `design-change-handoff`，其中中间 3 个可派发（共 7 位专家）。默认沿用按需读取与用户挂接，不全量强制注入。策划主案、详细数值/配置、逐项改动交接分开维护，主案保留理解规则必需的数字；不强制固定章节、观点数量或额外文件。普通聊天与 `/gdd` 均适用。来源、适配与验收见 [docs/BUILTIN-GAME-DESIGN-SKILLS.md](docs/BUILTIN-GAME-DESIGN-SKILLS.md)。圆桌显示全部专家，单场仍限 4 位；玩家试玩仍限 8 位。
 - 用户可创建可复用 Prompt 模板（frontmatter + markdown 正文），支持 `defaultAttached`（新对话默认挂接）和 `conversation_skills`（按对话启用）
 - frontmatter Zod schema：`name` / `description`（必填）+ `version` / `author` / `tags` / `role` / `icon`（可选；`role: agent` 表示可作为只读专家被 spawn_agent / run_roundtable 派发，`icon` 为讨论时间线 lucide 图标，见 docs/MULTI-AGENT.md）
