@@ -162,6 +162,17 @@ contextBridge.exposeInMainWorld('api', {
     onReasoningToken: (callback: (data: unknown) => void) =>
       safeOn('chat:reasoning-token', callback),
     onTeamUpdate: (callback: (data: unknown) => void) => safeOn('chat:team-update', callback),
+    // ask_user 交互问答：主 Agent 提问事件 + 用户回答回传
+    onAskUser: (callback: (data: unknown) => void) => safeOn('chat:ask-user', callback),
+    answerAskUser: (payload: {
+      projectId?: string | null;
+      conversationId?: string;
+      requestId?: string;
+      questionId: string;
+      answer: string;
+      selectedOption?: string | null;
+      skipped?: boolean;
+    }) => safeInvoke('chat:answer-ask-user', payload),
     interject: (conversationId: string, content: string) =>
       safeInvoke('chat:interject', { conversationId, content }),
     guide: (conversationId: string, content: string) =>

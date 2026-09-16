@@ -27,6 +27,8 @@ export const READ_ONLY_TOOLS = [
   'spawn_agent',
   'run_roundtable',
   'simulate_players',
+  // 主 Agent 向用户提问的交互工具（不进 SUB_AGENT_TOOLS：专家只读，问题统一由主 Agent 汇聚）
+  'ask_user',
 ];
 export const WRITE_TOOLS = [
   ...READ_ONLY_TOOLS,

@@ -11,6 +11,7 @@ import { registerMemoryIpc } from './memory.js';
 import { registerDesignTaskIpc } from './design-task.js';
 import { registerBackupIpc } from './backup.js';
 import { registerProjectFileIpc } from './project-file.js';
+import { registerAskUserIpc } from './ask-user.js';
 import { logger } from '../../utils/logger.js';
 
 export const registerIpcHandlers = () => {
@@ -26,6 +27,7 @@ export const registerIpcHandlers = () => {
   registerDesignTaskIpc(ipcMain);
   registerBackupIpc(ipcMain);
   registerProjectFileIpc(ipcMain);
+  registerAskUserIpc(ipcMain);
   logger.info('IPC 处理器已注册');
 };
 

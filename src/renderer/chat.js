@@ -965,6 +965,132 @@ async function cancelGeneration() {
   }
 }
 
+// ============================================================================
+// ask_user 交互问答卡片（主 Agent 向用户提问，对标 Claude Code AskUserQuestion）
+// ============================================================================
+
+/** 渲染问题卡片：插入当前流式消息的 message-content 内（thinking 之后、气泡之前，flushRender 不会重建该区域） */
+function renderAskUserCard(data) {
+  const streaming = $('streamingMessage');
+  if (!streaming || streaming.querySelector(`[data-question-id="${data.questionId}"]`)) return;
+  const content = streaming.querySelector('.message-content');
+  const bubble = streaming.querySelector('.message-bubble');
+  if (!content || !bubble) return;
+
+  const options = Array.isArray(data.options) ? data.options : [];
+  const card = document.createElement('div');
+  card.className = 'ask-user-card';
+  card.dataset.askState = 'pending';
+  card.dataset.questionId = data.questionId;
+  card.dataset.requestId = data.requestId || '';
+  card.dataset.projectId = data.projectId ?? '';
+  card.dataset.conversationId = data.conversationId ?? '';
+  card.innerHTML = `
+    <div class="ask-user-card__header">
+      <i aria-hidden="true" data-lucide="message-circle-question" class="icon-14"></i>
+      <span class="ask-user-card__label">灵感 GDD 想先和你确认</span>
+    </div>
+    <div class="ask-user-card__question">${escapeHtml(data.question || '')}</div>
+    ${options.length > 0 ? `<div class="ask-user-card__options">${options
+      .map(
+        (opt) =>
+          `<button type="button" class="ask-user-card__option" data-option="${escapeHtmlAttr(opt)}">${escapeHtml(opt)}</button>`,
+      )
+      .join('')}</div>` : ''}
+    <div class="ask-user-card__free">
+      <input type="text" class="ask-user-card__input" maxlength="2000"
+        placeholder="${options.length > 0 ? '或输入自定义回答…' : '输入你的回答…'}" />
+      <button type="button" class="ask-user-card__send">回答</button>
+      <button type="button" class="ask-user-card__skip" title="跳过此问题，Agent 将按默认方案继续">跳过</button>
+    </div>`;
+  bubble.before(card);
+  lucide.createIcons({ root: card });
+
+  card.querySelectorAll('.ask-user-card__option').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const option = btn.dataset.option || '';
+      submitAskUserAnswer(card, { answer: option, selectedOption: option });
+    });
+  });
+  const send = () => {
+    const input = card.querySelector('.ask-user-card__input');
+    const text = (input?.value || '').trim();
+    if (!text) {
+      toast('请先选择一个选项，或输入你的回答', 'info');
+      return;
+    }
+    submitAskUserAnswer(card, { answer: text });
+  };
+  card.querySelector('.ask-user-card__send')?.addEventListener('click', send);
+  card.querySelector('.ask-user-card__input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      send();
+    }
+  });
+  card.querySelector('.ask-user-card__skip')?.addEventListener('click', () => {
+    submitAskUserAnswer(card, { answer: '', skipped: true });
+  });
+
+  const messages = $('chatMessages');
+  if (messages) messages.scrollTop = messages.scrollHeight;
+}
+
+/** 提交回答：锁定卡片为已回答态并回传主进程；失败（问题已失效）时降级为失效态 */
+function submitAskUserAnswer(card, { answer, selectedOption = null, skipped = false }) {
+  if (!card || card.dataset.askState !== 'pending') return;
+  card.dataset.askState = 'answered';
+  const answerText = skipped ? '（已跳过，Agent 将按默认方案继续）' : answer;
+  card.innerHTML = `
+    <div class="ask-user-card__header">
+      <i aria-hidden="true" data-lucide="check-circle-2" class="icon-14"></i>
+      <span class="ask-user-card__label">已回答</span>
+    </div>
+    <div class="ask-user-card__answered">${escapeHtml(answerText)}</div>`;
+  lucide.createIcons({ root: card });
+
+  window.api.chat
+    .answerAskUser({
+      projectId: card.dataset.projectId || null,
+      conversationId: card.dataset.conversationId || undefined,
+      requestId: card.dataset.requestId || undefined,
+      questionId: card.dataset.questionId,
+      answer,
+      selectedOption,
+      skipped,
+    })
+    .then((result) => {
+      if (!result?.success) {
+        card.dataset.askState = 'invalid';
+        card.innerHTML = `
+          <div class="ask-user-card__header">
+            <i aria-hidden="true" data-lucide="circle-off" class="icon-14"></i>
+            <span class="ask-user-card__label">该问题已失效</span>
+          </div>`;
+        lucide.createIcons({ root: card });
+        if (result?.error) toast(result.error, 'warning');
+      }
+    })
+    .catch(() => {
+      card.dataset.askState = 'invalid';
+    });
+}
+
+/** 生成收口（完成/错误/取消）时失效所有仍未回答的问题卡片，避免幽灵等待 */
+function invalidateAskUserCards() {
+  document
+    .querySelectorAll('#chatMessages .ask-user-card[data-ask-state="pending"]')
+    .forEach((card) => {
+      card.dataset.askState = 'invalid';
+      card.innerHTML = `
+        <div class="ask-user-card__header">
+          <i aria-hidden="true" data-lucide="circle-off" class="icon-14"></i>
+          <span class="ask-user-card__label">本次生成已结束，该问题已失效</span>
+        </div>`;
+      lucide.createIcons({ root: card });
+    });
+}
+
 async function sendMessage(presetText) {
   const input = $('chatInput');
   const text = (presetText || input.value).trim();
@@ -1102,6 +1228,7 @@ async function sendMessage(presetText) {
     state.aiUpdatingDocId = null;
     state.aiUpdatingTitle = null;
     state.aiUpdatingMeta = null;
+    invalidateAskUserCards();
     renderDocPreview();
     renderDocTree();
     toolSteps = toolSteps.map((s) => ({ ...s, done: true }));
@@ -1662,6 +1789,14 @@ async function sendMessage(presetText) {
     return generationProjectRefresh;
   };
 
+  // ask_user 交互问答：主 Agent 提问事件 → 在流式消息里渲染问题卡片，
+  // 用户点选/输入后经 chat:answer-ask-user 回传，工具结果回喂 Agent 继续执行
+  const offAskUser = window.api.chat.onAskUser((data) => {
+    if (!generationEventMatchesContext(data, generationContext)) return;
+    if (hasError || !data || !data.questionId) return;
+    renderAskUserCard(data);
+  });
+
   const offDone = window.api.chat.onStreamDone(async (data) => {
     if (!generationEventMatchesContext(data, generationContext)) return;
     state.aiPreviewDocId = null;
@@ -1710,6 +1845,7 @@ async function sendMessage(presetText) {
     }
     isStreamingDone = true;
     toolSteps = toolSteps.map((s) => ({ ...s, done: true }));
+    invalidateAskUserCards();
     scheduleRender();
   });
 
@@ -1741,6 +1877,7 @@ async function sendMessage(presetText) {
     offReasoningToken();
     offThinking();
     offTeamUpdate();
+    offAskUser();
     offDone();
     offError();
     if (!generationEventMatchesContext(result?.data, generationContext)) return;
@@ -1810,6 +1947,7 @@ async function sendMessage(presetText) {
           // "正在修改文档"的 pending 态（与 finalizeWithError 中的处理同理）
           isStreamingDone = true;
           toolSteps = toolSteps.map((s) => ({ ...s, done: true }));
+          invalidateAskUserCards();
           flushRender();
           streaming.removeAttribute('id');
           const bubble = streaming.querySelector('.message-bubble');

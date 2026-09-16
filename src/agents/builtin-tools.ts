@@ -21,6 +21,7 @@ import { registerRecallMemoryTool, registerSaveMemoryTool } from './builtin-tool
 import { registerWebSearchTool, registerFetchUrlTool } from './builtin-tools/web-tools.js';
 import { registerGenerateImageTool } from './builtin-tools/image-tools.js';
 import { registerAgentTeamTools } from './builtin-tools/agent-team.js';
+import { registerAskUserTool } from './builtin-tools/ask-user.js';
 import { registerProjectFileTools } from './builtin-tools/project-files.js';
 import { registerDesignTaskTools } from './builtin-tools/design-task-tools.js';
 import { registerContextTools } from './builtin-tools/context-tools.js';
@@ -51,6 +52,7 @@ export const registerBuiltinTools = (): void => {
   registerFetchUrlTool();
   registerGenerateImageTool();
   registerAgentTeamTools();
+  registerAskUserTool();
   registerProjectFileTools();
   registerDesignTaskTools();
 

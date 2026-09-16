@@ -170,6 +170,7 @@ describe('renderer 上下文竞态', () => {
               onReasoningToken: subscribe,
               onThinkingUpdate: subscribe,
               onTeamUpdate: subscribe,
+              onAskUser: subscribe,
               onStreamDone: subscribe,
               onStreamError: (callback: typeof onError) => {
                 onError = callback;
