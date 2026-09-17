@@ -373,6 +373,7 @@ async function openCurrentProjectDirectory() {
 }
 
 function syncContextControls() {
+  if (typeof syncDesignTaskControls === 'function') syncDesignTaskControls();
   const openDirectoryBtn = $('openProjectDirectoryBtn');
   if (openDirectoryBtn) openDirectoryBtn.disabled = !state.currentProjectId || state.projectSelectionPending;
   const contextReady = isChatContextReady();

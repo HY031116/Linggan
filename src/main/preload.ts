@@ -316,13 +316,13 @@ contextBridge.exposeInMainWorld('api', {
       primaryDimensionIds?: string[];
       relatedDimensionIds?: string[];
       skeleton?: unknown[];
-      conversationId?: string | null;
+      conversationId: string;
     }) => safeInvoke('design-task:create', input),
-    confirm: (input: { taskId: string; skeleton?: unknown[] }) =>
+    confirm: (input: { taskId: string; conversationId: string; skeleton?: unknown[] }) =>
       safeInvoke('design-task:confirm', input),
     advance: (taskId: string) => safeInvoke('design-task:advance', { taskId }),
     pause: (taskId: string) => safeInvoke('design-task:pause', { taskId }),
-    resume: (taskId: string, conversationId?: string) =>
+    resume: (taskId: string, conversationId: string) =>
       safeInvoke('design-task:resume', { taskId, conversationId }),
     abort: (taskId: string) => safeInvoke('design-task:abort', { taskId }),
     delete: (taskId: string) => safeInvoke('design-task:delete', { taskId }),

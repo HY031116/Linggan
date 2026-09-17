@@ -15,11 +15,14 @@
  * 权限：全部 WRITE_TOOLS（创建/推进任务是写操作；Ask 模式无任务能力，与文档写一致）。
  */
 import { z } from 'zod';
+import { withTransaction } from '../../main/db.js';
 import { registerTool, type AgentContext } from '../tools.js';
 import {
   createDesignTask,
   getDesignTask,
   confirmDesignTask,
+  attachTaskConversation,
+  getActiveTaskForConversation,
   advanceDesignTaskStage,
   resumeDesignTask,
   updateTaskTargetDocs,
@@ -327,10 +330,24 @@ export const registerDesignTaskTools = (): void => {
         if (!context.projectId || ownedTask.projectId !== context.projectId) {
           return { success: false, content: '', error: '不能操作其他项目的设计任务' };
         }
-        const task = confirmDesignTask(
-          args.task_id as string,
-          args.skeleton as SkeletonStage[] | undefined,
-        );
+        const conversationId = context.conversationId;
+        if (!conversationId) return { success: false, content: '', error: '请先选择一个对话' };
+        const active = getActiveTaskForConversation(conversationId);
+        if (active && active.id !== ownedTask.id) {
+          return {
+            success: false,
+            content: '',
+            error: '当前对话已有进行中的设计任务，请先暂停它或新建对话',
+          };
+        }
+        const task = withTransaction(() => {
+          const confirmed = confirmDesignTask(
+            args.task_id as string,
+            args.skeleton as SkeletonStage[] | undefined,
+          );
+          attachTaskConversation(confirmed.id, conversationId);
+          return { ...confirmed, lastConversationId: conversationId };
+        });
         emitTaskChanged('confirm', task.id);
 
         const content = [

@@ -26,6 +26,7 @@ import {
 import type { AgentToolCall, AgentContext } from '../src/agents/tools.js';
 
 // ============ Mock ============
+vi.mock('../src/main/db.js', () => ({ withTransaction: (fn: () => unknown) => fn() }));
 
 /** 迷你框架（注册期枚举派生 + 渲染层维度名/问题文本解析） */
 const miniFramework = {
@@ -62,6 +63,8 @@ const {
   mockCreateDesignTask,
   mockGetDesignTask,
   mockConfirmDesignTask,
+  mockAttachTaskConversation,
+  mockGetActiveTask,
   mockAdvanceDesignTaskStage,
   mockResumeDesignTask,
   mockUpdateTaskTargetDocs,
@@ -72,6 +75,8 @@ const {
   mockCreateDesignTask: vi.fn(),
   mockGetDesignTask: vi.fn(),
   mockConfirmDesignTask: vi.fn(),
+  mockAttachTaskConversation: vi.fn(),
+  mockGetActiveTask: vi.fn(),
   mockAdvanceDesignTaskStage: vi.fn(),
   mockResumeDesignTask: vi.fn(),
   mockUpdateTaskTargetDocs: vi.fn(),
@@ -83,6 +88,8 @@ vi.mock('../src/services/design-task.js', () => ({
   createDesignTask: mockCreateDesignTask,
   getDesignTask: mockGetDesignTask,
   confirmDesignTask: mockConfirmDesignTask,
+  attachTaskConversation: mockAttachTaskConversation,
+  getActiveTaskForConversation: mockGetActiveTask,
   advanceDesignTaskStage: mockAdvanceDesignTaskStage,
   resumeDesignTask: mockResumeDesignTask,
   updateTaskTargetDocs: mockUpdateTaskTargetDocs,
@@ -177,6 +184,7 @@ beforeEach(() => {
   resetTools();
   registerDesignTaskTools();
 
+  mockGetActiveTask.mockReturnValue(null);
   mockGetDesignTask.mockReturnValue(makeTask());
 
   // 默认文档读取桩
@@ -286,6 +294,7 @@ describe('confirm_design_task', () => {
 
     expect(result.success).toBe(true);
     expect(mockConfirmDesignTask).toHaveBeenCalledWith('task_1', undefined);
+    expect(mockAttachTaskConversation).toHaveBeenCalledWith('task_1', 'conv_1');
     expect(result.content).toContain('当前阶段：S2 搭系统');
     expect(result.content).toContain('游戏包含哪些核心系统？');
     expect(result.content).toContain('advance_design_stage');
@@ -638,4 +647,29 @@ describe('设计任务项目隔离与请求 Schema', () => {
     };
     toolsToFunctionSchema(WRITE_TOOLS).forEach(visit);
   });
+});
+
+it('Agent 确认未绑定草稿时锚定当前对话，已有其他运行任务时拒绝覆盖', async () => {
+  mockGetDesignTask.mockReturnValue(makeTask({ lastConversationId: null, status: 'draft' }));
+  mockConfirmDesignTask.mockReturnValue(makeTask());
+  expect(
+    (
+      await executeToolCall(
+        makeToolCall('confirm_design_task', { task_id: 'task_1' }),
+        makeContext(),
+      )
+    ).success,
+  ).toBe(true);
+  expect(mockAttachTaskConversation).toHaveBeenCalledWith('task_1', 'conv_1');
+  mockConfirmDesignTask.mockClear();
+  mockGetActiveTask.mockReturnValue(makeTask({ id: 'other-task' }));
+  expect(
+    (
+      await executeToolCall(
+        makeToolCall('confirm_design_task', { task_id: 'task_1' }),
+        makeContext(),
+      )
+    ).success,
+  ).toBe(false);
+  expect(mockConfirmDesignTask).not.toHaveBeenCalled();
 });

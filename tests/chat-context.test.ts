@@ -874,3 +874,41 @@ describe('buildContextMessages — 易变尾块与前缀稳定性', () => {
     expect(askResult[askResult.length - 1].content).toContain('只读模式');
   });
 });
+
+describe('设计任务草稿恢复', () => {
+  it('恢复当前对话及未绑定草稿的骨架，不串入其他对话草稿', () => {
+    mockListDesignTasks.mockReturnValue([
+      {
+        id: 'draft-current',
+        status: 'draft',
+        goal: '战斗设计',
+        lastConversationId: 'conv_test',
+        skeleton: [{ title: '搭系统' }],
+      },
+      {
+        id: 'draft-unbound',
+        status: 'draft',
+        goal: '未绑定草稿',
+        lastConversationId: null,
+        skeleton: [],
+      },
+      {
+        id: 'draft-other',
+        status: 'draft',
+        goal: '其他会话秘密',
+        lastConversationId: 'other',
+        skeleton: [],
+      },
+    ]);
+    const result = buildContextMessages(makeConv(), 'proj_test', undefined);
+    const content = String(result[0].content);
+    const draftSection = content
+      .split('## 待确认的设计任务草稿')[1]
+      ?.split('## 暂停中的设计任务')[0];
+    expect(draftSection).toContain('draft-current');
+    expect(draftSection).toContain('搭系统');
+    expect(draftSection).toContain('draft-unbound');
+    expect(draftSection).not.toContain('draft-other');
+    expect(draftSection).toContain('Ask 模式不可确认');
+  });
+});

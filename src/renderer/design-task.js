@@ -41,6 +41,141 @@ let dtCurrentTab = 'tasks';
 let dtDrawerOpen = false;
 let dtTasks = [];
 let dtQuestions = [];
+let dtLoadError = '';
+let dtFetchToken = 0;
+let dtMutationPending = false;
+let dtFormContext = null;
+
+function designTaskWriteReady() {
+  return !!(
+    state.currentProjectId &&
+    state.currentConversationId &&
+    state.chatHistoryReady &&
+    state.permissionModeReady &&
+    !state.permissionModeLoading &&
+    !state.permissionModeChangePending &&
+    !state.projectSelectionPending &&
+    !state.conversationSelectionPending &&
+    state.permissionMode === 'edit' &&
+    !state.isLoading
+  );
+}
+
+function syncDesignTaskControls() {
+  const ready = designTaskWriteReady() && !dtMutationPending;
+  for (const id of ['dtNewTaskBtn', 'dtCreateSubmit']) {
+    const button = $(id);
+    if (button) button.disabled = !ready;
+  }
+  const hint = $('dtModeHint');
+  if (hint)
+    hint.textContent =
+      state.permissionMode === 'ask'
+        ? 'Ask 模式只能查看。切换到 Edit（Ctrl+E）后可创建和启动任务。'
+        : state.isLoading
+          ? '对话生成完成后可创建或启动任务。'
+          : !designTaskWriteReady()
+            ? '请先选择项目和对话，等待权限加载完成。'
+            : '先创建草稿，查看阶段安排后再确认开始。';
+  $('designTaskDrawerBody')
+    ?.querySelectorAll('[data-action="confirm"], [data-action="execute"], [data-action="resume"]')
+    .forEach((button) => {
+      button.disabled = !ready || !state.hasLLMConfig;
+      button.title = state.hasLLMConfig ? '' : '请先在设置中配置模型';
+    });
+}
+
+function designTaskContextMatches(context) {
+  return (
+    context.projectId === state.currentProjectId &&
+    context.conversationId === state.currentConversationId
+  );
+}
+
+async function createDesignTaskFromPanel(event) {
+  event.preventDefault();
+  if (!designTaskWriteReady() || dtMutationPending) return;
+  if (dtFormContext && !designTaskContextMatches(dtFormContext)) {
+    toast('项目或对话已切换，请重新打开新建表单再提交。', 'info');
+    return;
+  }
+  const goal = $('dtGoalInput').value.trim();
+  if (!goal) {
+    toast('请填写设计目标，再创建草稿', 'info');
+    return;
+  }
+  const context = {
+    projectId: state.currentProjectId,
+    conversationId: state.currentConversationId,
+  };
+  const scope = $('dtScopeInput').value;
+  dtMutationPending = true;
+  syncDesignTaskControls();
+  try {
+    const result = await window.api.designTask.create({
+      ...context,
+      goal,
+      primaryDimensionIds: scope === 'full' ? undefined : [scope],
+      relatedDimensionIds: scope === 'systems' ? ['economy_numbers'] : [],
+    });
+    if (!result.success) throw new Error(result.error || '未能保存任务');
+    if (!designTaskContextMatches(context)) return;
+    $('dtCreateForm').hidden = true;
+    $('dtGoalInput').value = '';
+    switchDesignTaskTab('tasks');
+    await refreshDesignTaskDrawer();
+    toast('草稿已创建，请查看阶段安排后确认开始', 'success');
+  } catch (error) {
+    toast('创建草稿失败：' + (error.message || String(error)) + '。请检查后重试。', 'error');
+  } finally {
+    dtMutationPending = false;
+    syncDesignTaskControls();
+  }
+}
+
+async function confirmDesignTaskFromPanel(id) {
+  if (!designTaskWriteReady() || dtMutationPending || !isChatContextReady()) return;
+  const context = {
+    projectId: state.currentProjectId,
+    conversationId: state.currentConversationId,
+  };
+  dtMutationPending = true;
+  syncDesignTaskControls();
+  try {
+    const result = await window.api.designTask.confirm({
+      taskId: id,
+      conversationId: context.conversationId,
+    });
+    if (!result.success) throw new Error(result.error || '未能确认任务');
+    if (!designTaskContextMatches(context)) return;
+    if (designTaskWriteReady() && isChatContextReady()) {
+      closeDesignTaskDrawer();
+      // presetText 发送不会覆盖输入框中尚未发送的草稿。
+      void sendMessage(
+        '我已在任务面板确认设计任务 ' + id + ' 的骨架，请按已确认范围开始执行，不要重复创建任务。',
+      );
+    } else {
+      toast('任务已确认；对话就绪后可在任务卡点击“继续执行”。', 'info');
+    }
+    await refreshDesignTaskDrawer();
+  } catch (error) {
+    toast('确认任务失败：' + (error.message || String(error)) + '。请检查后重试。', 'error');
+  } finally {
+    dtMutationPending = false;
+    syncDesignTaskControls();
+  }
+}
+
+function executeDesignTaskFromPanel(id) {
+  if (!designTaskWriteReady() || dtMutationPending || !isChatContextReady()) return;
+  const task = dtTasks.find((item) => item.id === id);
+  if (!task || task.lastConversationId !== state.currentConversationId) {
+    toast('请切换到该任务的原对话，或暂停后在当前对话续作。', 'info');
+    return;
+  }
+  closeDesignTaskDrawer();
+  void sendMessage('请继续执行设计任务 ' + id + '，沿用已有进度，不要重复创建任务。');
+}
 let dtUnsubTaskChanged = null;
 let dtUnsubQuestionChanged = null;
 
@@ -55,6 +190,8 @@ async function openDesignTaskDrawer() {
   openDrawerPanel('designTaskDrawer', 'designTaskDrawerOverlay');
   dtDrawerOpen = true;
   dtCurrentTab = 'tasks';
+  $('dtCreateForm').hidden = true;
+  syncDesignTaskControls();
 
   const body = $('designTaskDrawerBody');
   if (body) {
@@ -72,6 +209,7 @@ async function openDesignTaskDrawer() {
 function closeDesignTaskDrawer() {
   closeDrawerPanel('designTaskDrawer', 'designTaskDrawerOverlay');
   dtDrawerOpen = false;
+  dtFetchToken += 1;
 }
 
 /**
@@ -93,6 +231,8 @@ function switchDesignTaskTab(tab) {
  */
 async function fetchDesignTaskData() {
   const projectId = state.currentProjectId;
+  const token = ++dtFetchToken;
+  dtLoadError = '';
   if (!projectId) {
     dtTasks = [];
     dtQuestions = [];
@@ -103,12 +243,16 @@ async function fetchDesignTaskData() {
       window.api.designTask.list({ projectId }),
       window.api.designTask.questions({ projectId }),
     ]);
-    dtTasks = taskRes.success ? taskRes.data || [] : [];
-    dtQuestions = questionRes.success ? questionRes.data || [] : [];
-  } catch (e) {
+    if (token !== dtFetchToken || projectId !== state.currentProjectId) return;
+    if (!taskRes.success) throw new Error(taskRes.error || '任务列表读取失败');
+    if (!questionRes.success) throw new Error(questionRes.error || '未决问题读取失败');
+    dtTasks = taskRes.data || [];
+    dtQuestions = questionRes.data || [];
+  } catch (error) {
+    if (token !== dtFetchToken || projectId !== state.currentProjectId) return;
     dtTasks = [];
     dtQuestions = [];
-    toast('加载设计任务失败：' + (e.message || String(e)), 'error');
+    dtLoadError = error.message || String(error);
   }
 }
 
@@ -118,7 +262,7 @@ async function fetchDesignTaskData() {
 function renderDesignTaskDrawer() {
   const openCount = dtQuestions.filter((q) => q.status === 'open').length;
   const countEl = $('dtOpenQuestionCount');
-  if (countEl) countEl.textContent = String(openCount);
+  if (countEl) countEl.textContent = dtLoadError ? '—' : String(openCount);
 
   const tabs = document.querySelectorAll('#designTaskDrawer .ks-tab');
   tabs.forEach((t) => {
@@ -135,12 +279,19 @@ function renderDesignTaskDrawer() {
 function renderDesignTaskDrawerBody() {
   const body = $('designTaskDrawerBody');
   if (!body) return;
-  if (dtCurrentTab === 'tasks') {
+  if (dtLoadError) {
+    body.innerHTML =
+      '<div class="ks-empty" role="alert"><p>设计任务未能加载</p><p>' +
+      escapeHtml(dtLoadError) +
+      '</p><button class="btn-secondary btn-sm" id="dtRetryBtn">重新加载</button></div>';
+    $('dtRetryBtn')?.addEventListener('click', refreshDesignTaskDrawer);
+  } else if (dtCurrentTab === 'tasks') {
     renderTaskList(body);
   } else {
     renderQuestionList(body);
   }
   if (window.lucide) lucide.createIcons({ root: body });
+  syncDesignTaskControls();
 }
 
 /**
@@ -148,13 +299,11 @@ function renderDesignTaskDrawerBody() {
  */
 function renderTaskList(body) {
   if (dtTasks.length === 0) {
-    body.innerHTML = `<div class="ks-empty"><i data-lucide="layers" class="icon-32"></i><p>还没有设计任务</p><p class="ks-empty-hint">在对话中让 Agent "设计 XX 系统"即可启动结构化设计任务</p></div>`;
+    body.innerHTML = `<div class="ks-empty"><i data-lucide="layers" class="icon-32"></i><p>还没有设计任务</p><p class="ks-empty-hint">点击上方“新建设计任务”创建草稿；也可以在 Edit 对话中提出完整的系统设计需求</p></div>`;
     return;
   }
 
-  const sorted = [...dtTasks].sort((a, b) =>
-    (b.updated_at || '').localeCompare(a.updated_at || ''),
-  );
+  const sorted = [...dtTasks].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   body.innerHTML = sorted.map((t) => renderTaskItem(t)).join('');
   bindTaskItemEvents();
 }
@@ -184,7 +333,19 @@ function renderTaskItem(t) {
 
   // 按状态渲染操作按钮
   const actions = [];
+  if (t.status === 'draft') {
+    actions.push(
+      '<button class="btn-primary btn-sm" data-action="confirm" data-id="' +
+        escapeHtmlAttr(t.id) +
+        '">确认骨架并开始</button>',
+    );
+  }
   if (t.status === 'running') {
+    actions.push(
+      '<button class="btn-primary btn-sm" data-action="execute" data-id="' +
+        escapeHtmlAttr(t.id) +
+        '">继续执行</button>',
+    );
     actions.push(
       `<button class="btn-secondary btn-sm" data-action="pause" data-id="${escapeHtmlAttr(t.id)}">暂停</button>`,
     );
@@ -211,7 +372,7 @@ function renderTaskItem(t) {
           <span>${escapeHtml(statusLabel)}</span>
           ${openQuestionCount > 0 ? `<span class="mem-badge mem-badge-pending">${openQuestionCount} 个待裁决</span>` : ''}
         </div>
-        <span class="dt-task-time">${escapeHtml(t.updated_at || '')}</span>
+        <span class="dt-task-time">${escapeHtml(t.updatedAt || '')}</span>
       </div>
       <div class="ks-item-content">${escapeHtml(t.goal)}</div>
       <div class="ks-item-meta">
@@ -219,6 +380,7 @@ function renderTaskItem(t) {
         ${stageLabel ? `<span>${escapeHtml(stageLabel)}</span>` : ''}
         <span>产出 ${t.targetDocIds?.length || 0} 篇文档</span>
       </div>
+      ${t.status === 'draft' ? '<details class="dt-skeleton-preview" open><summary>待确认的阶段安排</summary><ol>' + (t.skeleton || []).map((stage) => '<li>' + escapeHtml(stage.title) + '（' + stage.questionIds.length + ' 个设计问题）</li>').join('') + '</ol><p>范围不合适时，可在对话中要求调整此草稿，再确认开始。</p></details>' : ''}
       <div class="ks-item-actions-bottom">${actions.join('')}</div>
     </div>
   `;
@@ -235,7 +397,9 @@ function bindTaskItemEvents() {
       e.stopPropagation();
       const action = btn.getAttribute('data-action');
       const id = btn.getAttribute('data-id');
-      if (action === 'pause') await pauseDesignTask(id);
+      if (action === 'confirm') await confirmDesignTaskFromPanel(id);
+      else if (action === 'execute') executeDesignTaskFromPanel(id);
+      else if (action === 'pause') await pauseDesignTask(id);
       else if (action === 'resume') await resumeDesignTask(id);
       else if (action === 'abort') await abortDesignTask(id);
       else if (action === 'delete') await deleteDesignTask(id);
@@ -260,7 +424,8 @@ async function pauseDesignTask(id) {
  * 续作任务（paused → running，锚定到当前对话恢复上下文注入）
  */
 async function resumeDesignTask(id) {
-  const result = await window.api.designTask.resume(id, state.currentConversationId || undefined);
+  if (!designTaskWriteReady() || dtMutationPending) return;
+  const result = await window.api.designTask.resume(id, state.currentConversationId);
   if (result.success) {
     toast('任务已续作，可在对话中继续推进', 'success');
     await refreshDesignTaskDrawer();
@@ -548,6 +713,19 @@ async function refreshDesignTaskDrawer() {
  * 初始化：订阅主进程事件（任务/问题变化 → 抽屉打开时刷新）
  */
 function setupDesignTask() {
+  $('dtNewTaskBtn')?.addEventListener('click', () => {
+    if (!designTaskWriteReady() || dtMutationPending) return;
+    dtFormContext = {
+      projectId: state.currentProjectId,
+      conversationId: state.currentConversationId,
+    };
+    $('dtCreateForm').hidden = false;
+    $('dtGoalInput').focus();
+  });
+  $('dtCreateCancel')?.addEventListener('click', () => {
+    $('dtCreateForm').hidden = true;
+  });
+  $('dtCreateForm')?.addEventListener('submit', createDesignTaskFromPanel);
   if (window.api?.designTask?.onTaskChanged) {
     dtUnsubTaskChanged = window.api.designTask.onTaskChanged(() => {
       refreshDesignTaskDrawer();

@@ -1460,6 +1460,25 @@
           <i data-lucide="x" class="icon-18"></i>
         </button>
       </header>
+      <div class="dt-create-toolbar">
+        <button class="btn-primary btn-sm" id="dtNewTaskBtn" type="button">新建设计任务</button>
+        <p id="dtModeHint" class="ks-empty-hint" role="status"></p>
+        <form id="dtCreateForm" class="dt-resolve-body" hidden>
+          <label for="dtGoalInput">这次要设计什么？</label>
+          <textarea id="dtGoalInput" rows="3" maxlength="2000" required placeholder="例如：设计战斗系统，重点是回合流程和技能组合"></textarea>
+          <label for="dtScopeInput">设计范围</label>
+          <select id="dtScopeInput">
+            <option value="systems">系统与相关数值</option>
+            <option value="core_gameplay">核心玩法</option>
+            <option value="economy_numbers">经济与数值</option>
+            <option value="full">完整游戏设计</option>
+          </select>
+          <div class="ks-item-actions-bottom">
+            <button class="btn-primary btn-sm" id="dtCreateSubmit" type="submit">创建草稿</button>
+            <button class="btn-secondary btn-sm" id="dtCreateCancel" type="button">取消</button>
+          </div>
+        </form>
+      </div>
       <div class="ks-tabs" role="tablist" aria-label="设计任务分类">
         <button
           class="ks-tab active"

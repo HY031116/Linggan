@@ -19,6 +19,8 @@ import {
   getDesignTask,
   createDesignTask,
   confirmDesignTask,
+  attachTaskConversation,
+  getActiveTaskForConversation,
   advanceDesignTaskStage,
   pauseDesignTask,
   resumeDesignTask,
@@ -39,6 +41,22 @@ import { getMainWebContents } from '../main.js';
 import { withTransaction } from '../db.js';
 import { getDocumentById } from '../services/document.js';
 import { logger } from '../../utils/logger.js';
+import { getConversationById } from '../services/conversation.js';
+import { getOrCreateConvState } from './conversation-state.js';
+import { SYSTEM_PROMPT } from './chat-context.js';
+
+/** UI 创建/确认必须使用当前真实对话权限，不能信任渲染端传来的模式。 */
+const requireEditableConversation = (conversationId: string, projectId: string): void => {
+  const conversation = getConversationById(conversationId);
+  if (!conversation || conversation.project_id !== projectId) {
+    throw new Error('对话不属于当前项目，请重新选择对话');
+  }
+  const state = getOrCreateConvState(conversationId, projectId, SYSTEM_PROMPT);
+  if (state.permissionMode !== 'edit') throw new Error('当前为 Ask 模式，请切换到 Edit 后重试');
+  if (state.abortController && !state.abortController.signal.aborted) {
+    throw new Error('当前对话正在生成，请等待完成或停止后重试');
+  }
+};
 
 const TASK_STATUS_SCHEMA = z.enum(['draft', 'running', 'paused', 'done', 'aborted']);
 const QUESTION_STATUS_SCHEMA = z.enum(['open', 'resolved', 'dismissed', 'superseded']);
@@ -120,17 +138,18 @@ export const registerDesignTaskIpc = (ipcMain: IpcMain): void => {
     const result = validateIpcInput(
       z.object({
         projectId: z.string().min(1),
-        goal: z.string().min(1).max(2000),
+        goal: z.string().trim().min(1).max(2000),
         genre: z.string().max(50).nullable().optional(),
         primaryDimensionIds: z.array(z.string()).optional(),
         relatedDimensionIds: z.array(z.string()).optional(),
         skeleton: z.array(SkeletonStageSchema).optional(),
-        conversationId: z.string().nullable().optional(),
+        conversationId: z.string().min(1),
       }),
       raw,
     );
     if (!result.success) return result;
     try {
+      requireEditableConversation(result.data.conversationId, result.data.projectId);
       const task = createDesignTask({
         projectId: result.data.projectId,
         goal: result.data.goal,
@@ -138,7 +157,7 @@ export const registerDesignTaskIpc = (ipcMain: IpcMain): void => {
         primaryDimensionIds: result.data.primaryDimensionIds ?? null,
         relatedDimensionIds: result.data.relatedDimensionIds ?? [],
         skeleton: result.data.skeleton as SkeletonStage[] | undefined,
-        conversationId: result.data.conversationId ?? null,
+        conversationId: result.data.conversationId,
       });
       emitTaskChanged('create', task.id);
       return { success: true, data: task };
@@ -153,16 +172,24 @@ export const registerDesignTaskIpc = (ipcMain: IpcMain): void => {
     const result = validateIpcInput(
       z.object({
         taskId: z.string().min(1),
+        conversationId: z.string().min(1),
         skeleton: z.array(SkeletonStageSchema).optional(),
       }),
       raw,
     );
     if (!result.success) return result;
     try {
-      const task = confirmDesignTask(
-        result.data.taskId,
-        result.data.skeleton as SkeletonStage[] | undefined,
-      );
+      const existing = getDesignTask(result.data.taskId);
+      if (!existing) throw new Error('设计任务不存在，请刷新列表');
+      requireEditableConversation(result.data.conversationId, existing.projectId);
+      const active = getActiveTaskForConversation(result.data.conversationId);
+      if (active && active.id !== existing.id)
+        throw new Error('当前对话已有进行中的设计任务，请先暂停它或新建对话');
+      const task = withTransaction(() => {
+        confirmDesignTask(result.data.taskId, result.data.skeleton as SkeletonStage[] | undefined);
+        attachTaskConversation(result.data.taskId, result.data.conversationId);
+        return getDesignTask(result.data.taskId)!;
+      });
       emitTaskChanged('confirm', task.id);
       return { success: true, data: task };
     } catch (error) {
@@ -200,14 +227,20 @@ export const registerDesignTaskIpc = (ipcMain: IpcMain): void => {
   });
 
   // design-task:resume — 续作（paused → running，M4 resume 主路径的服务层入口）。
-  // 可选 conversationId：跨会话续作时把任务锚定到当前对话，恢复上下文注入。
+  // conversationId：验证当前对话权限并绑定续作上下文。
   ipcMain.handle('design-task:resume', async (_event, raw) => {
     const result = validateIpcInput(
-      z.object({ taskId: z.string().min(1), conversationId: z.string().min(1).optional() }),
+      z.object({ taskId: z.string().min(1), conversationId: z.string().min(1) }),
       raw,
     );
     if (!result.success) return result;
     try {
+      const existing = getDesignTask(result.data.taskId);
+      if (!existing) throw new Error('设计任务不存在，请刷新列表');
+      requireEditableConversation(result.data.conversationId, existing.projectId);
+      const active = getActiveTaskForConversation(result.data.conversationId);
+      if (active && active.id !== existing.id)
+        throw new Error('当前对话已有进行中的设计任务，请先暂停它或新建对话');
       const task = resumeDesignTask(result.data.taskId, result.data.conversationId);
       emitTaskChanged('resume', task.id);
       return { success: true, data: task };

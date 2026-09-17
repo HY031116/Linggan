@@ -7969,3 +7969,14 @@ button.team-evidence-source:focus-visible {
 .ask-user-card[data-ask-state="invalid"] .ask-user-card__header {
   color: var(--color-text-tertiary);
 }
+
+/* 设计任务入口：表单独立于列表刷新，保留未提交内容。 */
+.dt-create-toolbar {
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+.dt-create-toolbar .ks-empty-hint { margin: var(--space-2) 0; }
+.dt-create-toolbar [hidden] { display: none; }
+.dt-skeleton-preview { margin: var(--space-3) 0; }
+.dt-skeleton-preview ol { padding-left: var(--space-5); }
+.dt-skeleton-preview li { margin-bottom: var(--space-2); }
