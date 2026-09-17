@@ -42,7 +42,10 @@ export const registerAskUserIpc = (ipcMain: IpcMain): void => {
       requestId: result.data.requestId,
     });
     if (!matched) {
-      logger.warn({ questionId: result.data.questionId }, 'chat:answer-ask-user：未找到等待中的提问');
+      logger.warn(
+        { questionId: result.data.questionId },
+        'chat:answer-ask-user：未找到等待中的提问',
+      );
       return { success: false, error: '该问题已失效或不存在' };
     }
     return { success: true, data: { delivered: true } };

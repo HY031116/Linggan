@@ -124,7 +124,8 @@ export const formatUserAnswer = (question: string, answer: AskUserAnswer): strin
   }
   const parts: string[] = [];
   if (answer.selectedOption) parts.push(`选择了选项「${answer.selectedOption}」`);
-  if (answer.answer && answer.answer !== answer.selectedOption) parts.push(`补充：${answer.answer}`);
+  if (answer.answer && answer.answer !== answer.selectedOption)
+    parts.push(`补充：${answer.answer}`);
   const body = parts.join('；') || '（空回答）';
   return `<user_answer status="answered" question="${question.replace(/"/g, "'")}">用户回答：${body}</user_answer>`;
 };
@@ -162,8 +163,7 @@ export const registerAskUserTool = (): void => {
         return {
           success: false,
           content: '',
-          error:
-            '专家（只读）不能向用户提问，请把你的问题写进报告，由主 Agent 决定是否追问用户',
+          error: '专家（只读）不能向用户提问，请把你的问题写进报告，由主 Agent 决定是否追问用户',
         };
       }
 

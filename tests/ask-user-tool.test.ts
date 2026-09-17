@@ -219,9 +219,9 @@ describe('ask_user — 提问与回答流程', () => {
   });
 
   it('未知 questionId 的回答返回 false', () => {
-    expect(
-      resolveAskUser({ questionId: 'ask_ghost', answer: 'x', projectId: 'proj_test' }),
-    ).toBe(false);
+    expect(resolveAskUser({ questionId: 'ask_ghost', answer: 'x', projectId: 'proj_test' })).toBe(
+      false,
+    );
   });
 });
 
