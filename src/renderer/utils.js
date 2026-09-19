@@ -111,7 +111,7 @@ if (window.DOMPurify) {
 // generate_image 工具把图片保存到 projects/<projectId>/assets/，文档中以相对路径
 // assets/<file> 引用。渲染 Markdown 时把相对引用升级为 file:// 绝对 URL；
 // 文件名白名单校验防路径穿越，数据目录或当前项目未知时保持原样。
-const ASSET_SRC_RE = /^assets\/[A-Za-z0-9_-]+\.(png|jpe?g|webp)$/i;
+const ASSET_SRC_RE = /^assets\/[A-Za-z0-9._-]+\.(png|jpe?g|webp)$/i;
 
 const resolveAssetSrc = (src) => {
   if (!ASSET_SRC_RE.test(src)) return src;

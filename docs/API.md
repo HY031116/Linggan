@@ -59,9 +59,10 @@ window.api
 ├── app          # 应用信息
 ├── window       # 窗口控制
 ├── project      # 项目管理
-│   └── listFiles/importFiles/previewFile/onFileChanged # 结构化项目文件
-├── document     # 文档管理 + 版本历史
-├── chat         # AI 对话 + 权限模式 + 附件管理
+│   ├── listFiles/importFiles/previewFile/onFileChanged # 结构化项目文件
+│   └── listImages                                    # 项目 assets/ 图片清单（识图与图片附件选择）
+├── document     # 文档管理 + 版本历史 + onDeleted
+├── chat         # AI 对话 + 权限模式 + 附件管理 + uploadImage（本条消息图片附件）
 ├── conversation # 多对话管理
 ├── config       # 配置管理
 └── template     # GDD 模板
@@ -703,6 +704,7 @@ type GenerationIdentity = {
 | `window.api.document.onAiUpdating(cb)`      | `document:ai-updating`      | AI即将修改文档   | `{ documentId, isCreating, isOnlyRename, editSummary }` |
 | `window.api.document.onAiPreview(cb)`       | `document:ai-preview`       | AI修改实时预览   | `{ content, documentId, title? }`                       |
 | `window.api.document.onAiDone(cb)`          | `document:ai-done`          | AI文档操作完成   | `{ documentId }`                                        |
+| `window.api.document.onDeleted(cb)`         | `document:deleted`          | Agent 的 `delete_document` 工具删除成功（确认卡片已在工具内把关） | `{ documentId, title }`                                 |
 
 ---
 
@@ -716,11 +718,12 @@ type GenerationIdentity = {
 
 ```typescript
 {
-  message: string;                     // 用户消息内容（必填）
+  message: string;                     // 用户消息内容（与 imagePaths 至少有一项非空）
   projectId?: string;                  // 项目 ID（可选，使用当前项目）
   conversationId?: string;             // 对话 ID（可选，使用当前对话）
   documentId?: string;                 // 当前打开的文档 ID（可选，自动注入上下文）
   requestId: string;                   // 本次生成唯一 ID；所有实时事件原样回传
+  imagePaths?: string[];               // 本条消息的图片附件（assets/ 相对路径，≤4 张，见 6.6 节）
 }
 ```
 
@@ -768,15 +771,25 @@ abort当前对话的AbortController，停止LLM生成和工具执行。
 {
   success: true,
   data: {
+    // 内存会话消息（含重启前从 DB 恢复的历史），system 消息不外泄
     messages: Array<{
-      id: string;
-      role: 'user' | 'assistant' | 'system';
+      sourceId: string;                    // DB messages.id
+      role: 'user' | 'assistant' | 'tool';
       content: string;
-      created_at: string;
-      token_count?: number;
+      attachments?: Array<{                // 图片附件（只有路径与元数据，见 6.6 节）
+        id: string;
+        kind: 'image';
+        path: string;                      // assets/ 相对路径
+        mediaType: 'image/png' | 'image/jpeg' | 'image/webp';
+        sizeBytes: number;
+        createdAt: string;
+      }>;
+      tool_calls?: ToolCall[];             // 工具调用上下文（跨重启保留）
+      tool_call_id?: string;
+      agentMeta?: string;                  // 多智能体讨论板 JSON 快照，仅供前端回放
     }>;
     conversationId: string;
-    permissionMode: 'ask' | 'edit';
+    currentProjectId: string | null;
   }
 }
 ```
@@ -890,6 +903,34 @@ Markdown 文档附件会切换到 Edit 模式；结构化项目文件附件可�
 }
 ```
 
+#### 图片附件（本条消息级）
+
+图片与文档附件语义不同：它是**这一条用户消息**的附件，不是长期挂接的上下文。先经 `chat:upload-image` 把 data URL 落盘到项目 `assets/`，再在 `chat:stream` 中携带返回的相对路径。
+
+```typescript
+// window.api.chat.uploadImage(projectId, dataUrl) —— 通道 chat:upload-image
+{ projectId: string; dataUrl: string }            // data:image/{png|jpeg|webp};base64,...
+→ { success: true, data: { path: 'assets/chat_<hash>.png', mediaType, sizeBytes } }
+
+// window.api.chat.stream(..., imagePaths) —— 通道 chat:stream 的新增入参
+{ ..., imagePaths?: string[] }                    // 项目内相对路径，去重后最多 4 张
+
+// window.api.project.listImages(projectId) —— 通道 project:list-images
+→ { success: true, data: { images: Array<{ path, name, mediaType, sizeBytes, modifiedAt }> } }  // 最多 200 个，新→旧
+```
+
+约束与闸口（安全边界与设计理由见 [IMAGE-ATTACHMENTS.md](IMAGE-ATTACHMENTS.md)）：
+
+| 情况                                                 | 返回                                                             |
+| ---------------------------------------------------- | ---------------------------------------------------------------- |
+| 未配置 `vision.provider` / `vision.model`            | `code: 'VISION_NOT_CONFIGURED'`，用户消息不落库，图片留在输入区   |
+| 图片随斜杠命令、引导模式或专家圆桌发送               | `code: 'IMAGES_UNSUPPORTED_PATH'`                                |
+| 未选择项目                                           | `code: 'PROJECT_REQUIRED'`                                       |
+| 图片不存在、路径越界、内容与扩展名不符、超过 10 MiB  | `code: 'INVALID_IMAGE'`，`error` 为中文可执行文案                 |
+| 一次发送超过 4 张                                    | 入参校验失败（Zod `imagePaths` max 4）                            |
+
+`chat:history` 会为带附件的消息附上 `attachments: Array<{ id, kind: 'image', path, mediaType, sizeBytes, createdAt }>`（只有路径与元数据，base64 像素绝不入库），前端据此渲染缩略图。
+
 ### 6.7 聊天相关事件（主→渲染推送）
 
 除 `chat:mode-changed` 的手动权限切换事件外，下列单次生成事件均包含 5.8 节定义的 `GenerationIdentity`。
@@ -963,6 +1004,10 @@ Markdown 文档附件会切换到 Edit 模式；结构化项目文件附件可�
       app_id?: string;
       app_secret?: string;
     },
+    vision: {
+      provider: string;       // 识图模型服务商（''=未启用识图；须是已配置完整凭据的服务商）
+      model: string;          // 视觉模型名（''=未配置，含图消息与 view_image 一律 fail-closed 拒发）
+    },
     logging: {
       level: string;          // 日志级别: info/debug/warn/error
       pretty: boolean;        // 是否美化输出
@@ -998,6 +1043,10 @@ Markdown 文档附件会切换到 Edit 模式；结构化项目文件附件可�
     enabled?: boolean;
     app_id?: string;
     app_secret?: string;
+  },
+  vision?: {
+    provider?: string;   // 识图模型服务商，凭据复用该服务商在 llm.providers 的槽位（不单独配置 Key）
+    model?: string;      // 视觉模型名；'' = 未配置，含图消息与 view_image 一律拒发
   }
 }
 ```

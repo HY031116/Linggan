@@ -1,5 +1,19 @@
 import type { LLMMessage, ToolDefinition } from './llm.js';
 
+/**
+ * 单张图片的保守 token 预算（OpenAI 高清图量级的保守取值）。
+ * 不按 base64 字符串长度估算——那会把传输编码误算成模型输入，严重高估数十倍。
+ */
+export const IMAGE_TOKEN_ESTIMATE = 1000;
+
+/**
+ * 单条消息按几张图计预算。同一条消息在视觉运行中会同时带 attachments 与
+ * activeImageDataUrls（同一批图），实际发送像素的以 activeImageDataUrls 为准，避免重复计费；
+ * 普通文本运行只按附件元数据估预算。
+ */
+export const countMessageImages = (msg: LLMMessage): number =>
+  msg.activeImageDataUrls?.length || msg.attachments?.length || 0;
+
 /** Conservative local estimate, not a provider tokenizer. Count non-ASCII individually. */
 export const countContextTokens = (text: string): number => {
   let ascii = 0;
@@ -17,6 +31,8 @@ export const countRequestTokens = (messages: LLMMessage[], tools: ToolDefinition
       sum +
       8 +
       countContextTokens(msg.content || '') +
+      // 多模态 content 仅文本参与字符估算；图片按固定预算计费，不按 base64 长度估算。
+      countMessageImages(msg) * IMAGE_TOKEN_ESTIMATE +
       (msg.tool_calls ? countContextTokens(JSON.stringify(msg.tool_calls)) : 0),
     0,
   ) + (tools.length ? countContextTokens(JSON.stringify(tools)) + 16 : 0);
@@ -43,9 +59,53 @@ export const inputBudget = (limits: ContextLimits): number =>
       Math.max(1, limits.estimateScale || 1),
   );
 
-/** Protocol metadata must never leave the local application. */
-export const wireMessages = (messages: LLMMessage[]): LLMMessage[] =>
-  messages.map(({ sourceId: _sourceId, contextType: _contextType, ...message }) => message);
+/** OpenAI 兼容多模态 content part（仅在发往供应商时生成）。 */
+export interface WireTextPart {
+  type: 'text';
+  text: string;
+}
+export interface WireImagePart {
+  type: 'image_url';
+  image_url: { url: string };
+}
+export type WireContentPart = WireTextPart | WireImagePart;
+
+export interface WireLLMMessage extends Omit<
+  LLMMessage,
+  'content' | 'attachments' | 'activeImageDataUrls'
+> {
+  content: string | null | WireContentPart[];
+}
+
+/**
+ * 剥离本地协议元数据并在发往供应商前转换多模态内容。
+ * - sourceId/contextType/attachments 等本地字段绝不离开应用；
+ * - 仅当消息显式携带 activeImageDataUrls（本次视觉运行）时才生成 image_url part；
+ * - 普通文本运行中历史消息只保留文本和路径提示，绝不重发像素。
+ */
+export const wireMessages = (messages: LLMMessage[]): WireLLMMessage[] =>
+  messages.map(
+    ({
+      sourceId: _sourceId,
+      contextType: _contextType,
+      attachments: _attachments,
+      activeImageDataUrls,
+      ...message
+    }) => {
+      const dataUrls = activeImageDataUrls?.filter(Boolean) ?? [];
+      if (dataUrls.length === 0) return message;
+      const text = message.content?.trim()
+        ? message.content
+        : '（用户发送了图片，请结合图片理解并回答。）';
+      return {
+        ...message,
+        content: [
+          { type: 'text', text },
+          ...dataUrls.map((url) => ({ type: 'image_url' as const, image_url: { url } })),
+        ],
+      };
+    },
+  );
 
 export class ContextCapacityError extends Error {
   constructor() {

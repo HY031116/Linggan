@@ -157,6 +157,25 @@ const createTables = () => {
   // （ALTER TABLE ADD COLUMN 幂等性差，需先检查列是否存在）
   migrateMessagesToolColumns();
 
+  // 消息附件（v1 仅图片）：base64 不入库，仅保存项目内相对路径与元数据。
+  // 删除消息/对话/项目时靠外键级联清理附件行（资产文件本身保留，可能被其他文档复用）。
+  db.run(`
+    CREATE TABLE IF NOT EXISTS message_attachments (
+      id TEXT PRIMARY KEY,
+      message_id TEXT NOT NULL,
+      conversation_id TEXT NOT NULL,
+      project_id TEXT,
+      kind TEXT NOT NULL CHECK(kind IN ('image')),
+      path TEXT NOT NULL,
+      media_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY(message_id) REFERENCES messages(id) ON DELETE CASCADE,
+      FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
+      FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    )
+  `);
+
   db.run(`
     CREATE TABLE IF NOT EXISTS doc_chunks (
       id TEXT PRIMARY KEY,
@@ -358,6 +377,12 @@ const createTables = () => {
   db.run(`CREATE INDEX IF NOT EXISTS idx_documents_project ON documents(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id)`);
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_message_attachments_message ON message_attachments(message_id)`,
+  );
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_message_attachments_conversation ON message_attachments(conversation_id)`,
+  );
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_chunks_doc ON doc_chunks(doc_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_chunks_project ON doc_chunks(project_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_doc_versions_doc ON doc_versions(doc_id)`);

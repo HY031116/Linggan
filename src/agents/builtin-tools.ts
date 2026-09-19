@@ -23,6 +23,8 @@ import { registerGenerateImageTool } from './builtin-tools/image-tools.js';
 import { registerAgentTeamTools } from './builtin-tools/agent-team.js';
 import { registerAskUserTool } from './builtin-tools/ask-user.js';
 import { registerProjectFileTools } from './builtin-tools/project-files.js';
+import { registerDeleteDocumentTool } from './builtin-tools/doc-delete.js';
+import { registerVisionTools } from './builtin-tools/vision-tools.js';
 import { registerDesignTaskTools } from './builtin-tools/design-task-tools.js';
 import { registerContextTools } from './builtin-tools/context-tools.js';
 import { logger } from '../utils/logger.js';
@@ -54,6 +56,8 @@ export const registerBuiltinTools = (): void => {
   registerAgentTeamTools();
   registerAskUserTool();
   registerProjectFileTools();
+  registerDeleteDocumentTool();
+  registerVisionTools();
   registerDesignTaskTools();
 
   logger.info('内置工具已注册');

@@ -6,6 +6,7 @@ import {
   selectContext,
   wireMessages,
   ContextCapacityError,
+  IMAGE_TOKEN_ESTIMATE,
 } from '../src/services/context-budget.js';
 import type { LLMMessage, ToolDefinition } from '../src/services/llm.js';
 
@@ -87,5 +88,91 @@ describe('单次请求预算', () => {
         { role: 'user', content: '内容', sourceId: 'msg_1', contextType: 'reference' },
       ]),
     ).toEqual([{ role: 'user', content: '内容' }]);
+  });
+});
+
+// ============================================================================
+// 多模态图片 content（2026-09-18 识图功能）
+// ============================================================================
+
+describe('多模态图片 content', () => {
+  it('wireMessages：activeImageDataUrls 生成 image_url part，本地字段全部剥离', () => {
+    const wired = wireMessages([
+      {
+        role: 'user',
+        content: '看这张图',
+        sourceId: 'msg_1',
+        attachments: [
+          {
+            kind: 'image' as const,
+            path: 'assets/a.png',
+            mediaType: 'image/png' as const,
+            sizeBytes: 100,
+          },
+        ],
+        activeImageDataUrls: ['data:image/png;base64,AAA'],
+      },
+    ]);
+    expect(wired).toHaveLength(1);
+    const content = wired[0].content as Array<Record<string, unknown>>;
+    expect(content[0]).toEqual({ type: 'text', text: '看这张图' });
+    expect(content[1]).toEqual({
+      type: 'image_url',
+      image_url: { url: 'data:image/png;base64,AAA' },
+    });
+    // 本地路径/ID 绝不进入供应商报文
+    expect(JSON.stringify(wired)).not.toContain('assets/a.png');
+    expect(JSON.stringify(wired)).not.toContain('msg_1');
+  });
+
+  it('wireMessages：无 activeImageDataUrls 时保持纯文本 content（历史图片不重发像素）', () => {
+    const wired = wireMessages([
+      {
+        role: 'user',
+        content: '后续文本追问',
+        attachments: [
+          {
+            kind: 'image' as const,
+            path: 'assets/a.png',
+            mediaType: 'image/png' as const,
+            sizeBytes: 1,
+          },
+        ],
+      },
+    ]);
+    expect(wired[0].content).toBe('后续文本追问');
+  });
+
+  it('wireMessages：有图片但文本为空时补占位说明，保证 text part 存在', () => {
+    const wired = wireMessages([
+      { role: 'user', content: '', activeImageDataUrls: ['data:image/png;base64,AAA'] },
+    ]);
+    const content = wired[0].content as Array<{ type: string; text?: string }>;
+    expect(content[0].type).toBe('text');
+    expect(content[0].text).toContain('图片');
+  });
+
+  it('countRequestTokens：attachments 与 activeImageDataUrls 同批图片不重复计费', () => {
+    const attachment = {
+      kind: 'image' as const,
+      path: 'assets/a.png',
+      mediaType: 'image/png' as const,
+      sizeBytes: 1,
+    };
+    const base = { role: 'user' as const, content: 'x' };
+    const empty = countRequestTokens([{ ...base }]);
+    const withBoth = countRequestTokens([
+      {
+        ...base,
+        attachments: [attachment, { ...attachment, path: 'assets/b.png' }],
+        activeImageDataUrls: ['d1', 'd2'],
+      },
+    ]);
+    const withActiveOnly = countRequestTokens([{ ...base, activeImageDataUrls: ['d1', 'd2'] }]);
+    const withAttachOnly = countRequestTokens([{ ...base, attachments: [attachment] }]);
+    expect(withBoth).toBe(withActiveOnly);
+    expect(withAttachOnly - empty).toBe(IMAGE_TOKEN_ESTIMATE);
+    // 两张图 = 两倍固定预算（不按 base64 长度估算）
+    expect(withActiveOnly - empty).toBe(2 * IMAGE_TOKEN_ESTIMATE);
   });
 });

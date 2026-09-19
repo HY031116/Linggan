@@ -4,7 +4,7 @@
 - **项目名称**: 灵感 Linggan
 - **一句话简介**: 面向游戏制作人/主策划的本地桌面端 AI 助手，用于生成、管理和迭代游戏设计文档（GDD）。
 - **阶段定位（2026-07 决策）**: 分阶段演进。**Phase 1（当前）** 聚焦个人 AI Agent 助手（GDD 生成、文档管理、知识库问答、文档迭代、选区级编辑、Skills 复用）；**Phase 2（未来）** 叠加团队协作（GDD 流转、多人评审、任务联动）。详见 [docs/ARCHITECTURE.md §9](docs/ARCHITECTURE.md)。
-- **当前重点**: 选区级 AI 编辑（对标 Cursor Inline Edit）已落地；Skills 系统（可复用 Prompt 模板，默认挂接到新对话）已落地；关键设定数值池（KeySettings，项目级硬约束数值，LLM 提取 + 用户审核）已落地；设计拆解系统（Design Breakdown，维度骨架 + 覆盖度分析 + Agent 副驾引导 + 跨文档项目级聚合）已落地；游戏拆解系统（Game Breakdown，逆向还原已上线游戏设计决策，双层维度 + 混合驱动 + 信息源标注）已落地 Phase 1；**长期记忆系统（Agent Memory，跨会话累积用户偏好/设计决策/历史教训/项目脉络，Agent 主动保存 + 用户审核 + 三层优先级召回）已落地**；**备份与导出系统（启动/每 2h 定时/手动三触发，保留最近 7 份，支持按项目导出）已落地**；**Tavily 联网搜索（web_search / fetch_url 工具，突破 LLM 知识截止）已落地**；**check_terminology 术语一致性校验（命名同义对，与 check_consistency 数值校验互补）已落地**；**AI 生图工具（generate_image，智谱 CogView + 通义万相，用户自带 API Key，图片转存项目 assets 并可插入文档）已落地**；**模型快速切换器（输入区工具栏按供应商分组切换模型，在线拉取模型列表 + 手动兜底，全局即时生效）已落地**；**Embedding ONNX 推理已隔离到 Worker Thread（根治主进程 4.7G 内存占用）**；**多智能体协作（spawn_agent 单点派发 + run_roundtable 圆桌推演，内置 skill 经 `role: agent` 升级为只读专家，共享讨论板互相回应，内嵌讨论时间线，详见 [docs/MULTI-AGENT.md](docs/MULTI-AGENT.md)）已落地**；**ask_user 交互问答（主 Agent 向用户提问的交互卡片：选项点选 + 自由输入 + 跳过，阻塞等待回答后作为工具结果回喂，AbortSignal 级联取消，仅主 Agent 可用，Ask/Edit 均可用）已落地**。
+- **当前重点**: 选区级 AI 编辑（对标 Cursor Inline Edit）已落地；Skills 系统（可复用 Prompt 模板，默认挂接到新对话）已落地；关键设定数值池（KeySettings，项目级硬约束数值，LLM 提取 + 用户审核）已落地；设计拆解系统（Design Breakdown，维度骨架 + 覆盖度分析 + Agent 副驾引导 + 跨文档项目级聚合）已落地；游戏拆解系统（Game Breakdown，逆向还原已上线游戏设计决策，双层维度 + 混合驱动 + 信息源标注）已落地 Phase 1；**长期记忆系统（Agent Memory，跨会话累积用户偏好/设计决策/历史教训/项目脉络，Agent 主动保存 + 用户审核 + 三层优先级召回）已落地**；**备份与导出系统（启动/每 2h 定时/手动三触发，保留最近 7 份，支持按项目导出）已落地**；**Tavily 联网搜索（web_search / fetch_url 工具，突破 LLM 知识截止）已落地**；**check_terminology 术语一致性校验（命名同义对，与 check_consistency 数值校验互补）已落地**；**AI 生图工具（generate_image，智谱 CogView + 通义万相，用户自带 API Key，图片转存项目 assets 并可插入文档）已落地**；**模型快速切换器（输入区工具栏按供应商分组切换模型，在线拉取模型列表 + 手动兜底，全局即时生效）已落地**；**Embedding ONNX 推理已隔离到 Worker Thread（根治主进程 4.7G 内存占用）**；**多智能体协作（spawn_agent 单点派发 + run_roundtable 圆桌推演，内置 skill 经 `role: agent` 升级为只读专家，共享讨论板互相回应，内嵌讨论时间线，详见 [docs/MULTI-AGENT.md](docs/MULTI-AGENT.md)）已落地**；**ask_user 交互问答（主 Agent 向用户提问的交互卡片：选项点选 + 自由输入 + 跳过，阻塞等待回答后作为工具结果回喂，AbortSignal 级联取消，仅主 Agent 可用，Ask/Edit 均可用）已落地**；**消息图片附件与识图模型路由（本条消息级附件 ≤4 张 PNG/JPEG/WebP，落盘项目 assets/，含图那一轮整轮 fail-closed 路由到专用视觉模型，像素只发一次、历史图片按需 view_image 回看，详见 [docs/IMAGE-ATTACHMENTS.md](docs/IMAGE-ATTACHMENTS.md)）已落地**；**delete_document 危险删除工具（复用 ask_user 确认卡片，仅 Edit 模式，删除后广播 document:deleted 清理挂接）已落地**。
 - **主要业务目标**: 对话为核心交互（生成），选区编辑为迭代一等交互（迭代），三栏统一工作台；多对话管理、Ask/Edit 双权限模式、文档附件上下文；所有数据本地存储，仅调用 LLM API 时联网。
 
 ## 2. 技术栈明细 (Tech Stack)
@@ -30,20 +30,20 @@
   - `main.ts`: 应用入口、窗口管理、生命周期、系统/窗口 IPC
   - `preload.ts`: 预加载脚本，通过 contextBridge 安全暴露 `window.api`
   - `db.ts`: SQLite 初始化、迁移、query/queryOne/run 封装、原子写
-  - `/ipc/`: **10 个 IPC 模块**（`index.ts` 统一注册）
-    - `project.ts` / `document.ts` / `conversation.ts` / `template.ts` / `skill.ts` / `key-settings.ts` / `memory.ts` / `backup.ts`（备份创建/列表/项目导出，通道 `backup:create` / `backup:list` / `backup:export-project`）
+  - `/ipc/`: **13 个 IPC 模块**（`index.ts` 统一注册）
+    - `project.ts` / `document.ts` / `conversation.ts` / `template.ts` / `skill.ts` / `key-settings.ts` / `memory.ts` / `backup.ts`（备份创建/列表/项目导出，通道 `backup:create` / `backup:list` / `backup:export-project`）/ `project-file.ts` / `design-task.ts` / `ask-user.ts`
     - `config.ts`: 配置读写与连接测试（`config:get` / `config:update` / `config:testConnection` / `config:pickExportDir`）+ **模型快速切换通道**（`config:listSwitchable` 列凭据完整供应商 / `config:listModels` 拉取 OpenAI 兼容模型列表 / `config:switchModel` 切换生效模型）
-    - `chat.ts`: 聊天主入口（拆分为 `chat-context.ts` 上下文构建 / `chat-gdd.ts` GDD 流程 / `chat-shared.ts` 共享 / `dialog-helper.ts` 模态框 / `validate.ts` Zod 校验）
+    - `chat.ts`: 聊天主入口（拆分为 `chat-context.ts` 上下文构建 / `chat-gdd.ts` GDD 流程 / `chat-shared.ts` 共享 / `dialog-helper.ts` 模态框 / `validate.ts` Zod 校验）+ **图片附件通道**（`chat:upload-image` 上传 data URL 到项目 assets、`chat:stream` 的 `imagePaths` 参数与视觉闸口，详见 [docs/IMAGE-ATTACHMENTS.md](docs/IMAGE-ATTACHMENTS.md)）
     - `conversation-state.ts`: **对话内存状态管理**（核心模块）
   - `/services/`: 持久化层
-    - `project.ts` / `document.ts` / `conversation.ts`
+    - `project.ts` / `document.ts` / `conversation.ts`（`conversation.ts` 另含 `message_attachments` 图片附件写入与读取回填，`getMessagesByConversationId` 按消息分组挂 `msg.attachments`）
     - `backup.ts`: **备份与导出服务**（触发：启动 / 每 2h 定时 / 手动 IPC；保留最近 7 份；核心数据 = `linggan.db` + `projects/` + `config.yaml`，indexes/logs/models 等衍生物不备份，备份目录自身不递归；`exportProject` 按项目导出）
     - `id.ts`: UUID 生成（`{prefix}_{uuidSlice16}`）
     - `selection-edit-matcher.ts`: 选区文本→Markdown 源码定位（四级回退匹配）
 - `/src/agents/`: Agent 编排层（ReAct 模式）
   - `agent.ts`: ReAct 循环、工具调度、流式回调
   - `tools.ts`: 工具注册系统、Function Calling Schema
-  - `builtin-tools.ts`: 内置工具**注册门面**（`registerBuiltinTools` 导出不变）；实现在 `/builtin-tools/` 目录按工具域拆分（doc-read / doc-write / skill-tool / consistency / breakdown / coverage / memory-tools / web-tools / image-tools / agent-team + shared）；READ_ONLY_TOOLS / WRITE_TOOLS / SUB_AGENT_TOOLS 分组在 `tools.ts`
+  - `builtin-tools.ts`: 内置工具**注册门面**（`registerBuiltinTools` 导出不变）；实现在 `/builtin-tools/` 目录按工具域拆分（doc-read / doc-write / doc-delete / skill-tool / consistency / breakdown / coverage / memory-tools / web-tools / image-tools / vision-tools / agent-team / ask-user + shared）；READ_ONLY_TOOLS / WRITE_TOOLS / SUB_AGENT_TOOLS 分组在 `tools.ts`
   - `gdd-generator.ts`: GDD 快速/引导式生成、模板渲染
   - `/skills/`: **Skills 系统**（`index.ts` / `skill-loader.ts` / `skill-registry.ts` / `skill-types.ts`）：用户可复用 Prompt 模板，frontmatter + markdown 正文
   - `/team/`: **多智能体协作**（`session.ts` TeamSession 共享讨论板 + chat:team-update 事件广播 + 快照/finalize；`experts.ts` 专家注册，role: agent 技能 → 只读专家；`minutes.ts` 圆桌结构化纪要提取；`player-personas.ts` 模拟玩家画像注册表；`convergence.ts` 收敛检测（全员复读提前结束），详见 docs/MULTI-AGENT.md）
@@ -55,6 +55,7 @@
   - `project-summary.ts`: 项目级总览摘要（缓存 + 异步 LLM 提取）
   - `tavily.ts`: **Tavily 联网搜索 API 层**（`web_search` / `fetch_url` 工具后端；免费额度 1000 次/月）
   - `image-gen.ts`: **AI 生图服务层**（`generate_image` 工具后端；智谱 CogView 同步 + 通义万相 DashScope 异步轮询；远端临时 URL 强制下载转存本地 `projects/<projectId>/assets/`）
+  - `project-image.ts`: **项目图片存储层**（消息图片附件与识图工具共用：data URL 落盘 `assets/chat_<hash>`、magic bytes/MIME/10 MiB/4 张/路径穿越/符号链接校验、`listProjectImages`、`readProjectImageDataUrl`；`ProjectImageError` 带中文文案与 code）
   - `doc-summary.ts`: 文档摘要生成与缓存（LLM 自治，软约束）
   - `key-settings.ts`: **项目级硬约束数值池**（LLM 提取候选 + 用户审核入库，硬约束；与 doc-summary 软/硬区分）
   - `template.ts`: GDD 模板管理与变量替换
@@ -66,6 +67,7 @@
   - `index.html` + `styles.css`: 三栏工作台结构与样式
   - `main.js` / `state.js` / `utils.js` / `ui.js` / `chat.js` / `document.js`
   - `selection-edit.js`: 选区级 AI 编辑（便签纸面板、Diff 视图、撤销）
+  - `chat-images.js`: **输入区图片附件 UI**（文件选择/粘贴/项目图片库浮层 → `state.pendingImages` 可移除 chip；发送成功才按路径清草稿，校验失败与闸口拒发保留；单条 ≤4 张、单张 ≤10 MiB；换项目/删项目清空）
   - `skills.js`: Skills 管理 UI
   - `key-settings.js`: 关键设定数值池 UI（候选审核、同步状态）
   - `coverage-panel.js`: 设计覆盖度面板 UI（维度完成度、必答问题状态、章节跳转）
@@ -76,7 +78,7 @@
 - `/src/templates/`: GDD 文档模板（mini-gdd / standard-gdd）
 - `/src/utils/`: `logger.ts`（Pino 结构化日志）、`error.ts`（错误处理工具）、`escape.ts`（HTML 转义防 XSS）、`memory-sampler.ts`（主进程内存诊断采样，配合 embedding Worker 化验证）
 - `/src/types/`: TypeScript 类型声明（`sql.js.d.ts`）
-- `/tests/`: **Vitest 单元测试**（37 个文件）
+- `/tests/`: **Vitest 单元测试**（74 个文件）
   - 核心安全路径：`tools-permission.test.ts`（权限隔离）、`providers.test.ts`（Provider 适配）
   - 状态机：`conversation-state.test.ts`
   - 选区匹配：`selection-edit-matcher.test.ts`
@@ -95,10 +97,11 @@
   - 联网搜索：`web-search-tool.test.ts`（web_search / fetch_url 工具）
   - 多智能体：`agent-team.test.ts`（专家注册 + SUB_AGENT 权限隔离/递归防护 + spawn_agent 派发 + run_roundtable 圆桌编排/快照注入 + post_message 入板 + 会议纪要提取/降级 + 玩家群像云试玩 + 收敛检测/提前结束 + expert_tool 上屏 + 引导轮注入 + 上限硬闸（兜底/插话路径）+ session 生命周期 + role/icon 写入往返，集成真实 ReAct 循环与工具注册表）
   - AI 生图：`image-gen.test.ts`（服务层：双 provider 请求形状 + 异步轮询 + 落盘 + 路径穿越防御）、`generate-image-tool.test.ts`（agent 工具：WRITE 权限隔离 + 参数校验）
+  - **图片附件与识图：`project-image.test.ts`（存储层安全校验）、`message-attachments.test.ts`（附件持久化/分组读取）、`vision-tools.test.ts`（list_project_images + view_image 权限分组与 fail-closed）、`chat-image-gate.test.ts`（chat.ts 闸口码 + 视觉路由 + 像素不重发 + 历史回放 + document:deleted 广播）、`delete-document-tool.test.ts`（确认卡片全路径 + 权限隔离）**
   - 向量嵌入：`embedding.test.ts`（cosineSimilarity 纯计算）
   - 项目总览：`project-summary.test.ts`
 - `/scripts/`: 辅助脚本（`smoke-chat.ts` 冒烟测试、`smoke-memory.ts` 记忆冒烟、`measure-b1-tokens.ts` Skills 懒加载 token 测量、`add-aria-hidden.*` / `fix-transition-all.cjs` 一次性修复脚本）
-- `/docs/`: 项目文档（ARCHITECTURE / ARCHITECTURE-VS-PI / PI-SOURCE-MINING / DESIGN-BREAKDOWN / GAME-BREAKDOWN / MULTI-AGENT / MEMORY / API / DEPLOYMENT / USAGE / SKILLS / UI-UX-DESIGN）
+- `/docs/`: 项目文档（ARCHITECTURE / ARCHITECTURE-VS-PI / PI-SOURCE-MINING / DESIGN-BREAKDOWN / GAME-BREAKDOWN / DESIGN-TASK / MULTI-AGENT / MEMORY / CONTEXT-MANAGEMENT / STRUCTURED-FILES / IMAGE-ATTACHMENTS / AGENT-QUALITY / BUILTIN-GAME-DESIGN-SKILLS / API / DEPLOYMENT / USAGE / SKILLS / UI-UX-DESIGN / UI-UX-REVIEW）
 
 ## 4. 环境与配置 (Environment)
 
@@ -112,7 +115,7 @@
 ├── config.yaml              # 应用配置
 ├── linggan.db               # SQLite 数据库
 ├── projects/<projectId>/<safeTitle>.md   # Markdown 文档
-│            └── assets/     # AI 生图输出（generate_image 落盘，随 projects/ 整体备份/导出）
+│            └── assets/     # AI 生图输出 + 消息图片附件（generate_image / chat:upload-image 落盘，随 projects/ 整体备份与导出）
 ├── indexes/                 # 向量索引目录
 ├── backups/                 # 备份目录（startup/scheduled/manual 三触发，保留最近 7 份）
 ├── exports/                 # 项目导出目录
@@ -129,6 +132,7 @@
 - `app.theme`(`auto`) / `app.last_project_id`(null) / `app.window_size`(1200x800)
 - `feishu.enabled`(false) / `feishu.app_id` / `feishu.app_secret`
 - `tavily.api_key`：Tavily 联网搜索密钥（可选，无则 web_search/fetch_url 工具报未配置）
+- **`vision.provider` / `vision.model`（识图模型，2026-09-18 落地）**：两者任一为空 = 未配置，含图片的消息与 `view_image` 一律 fail-closed 拒发（绝不静默回退文本模型）。**不单独配凭据**——复用该服务商在 `llm.providers` vault 中的 Key/BaseURL；设置 UI 服务商下拉只列凭据完整的服务商（`config:listSwitchable`），模型经自定义模态从 `config:listModels` 候选中点选或手动输入。配置链路与安全边界详见 [docs/IMAGE-ATTACHMENTS.md](docs/IMAGE-ATTACHMENTS.md)
 - `imageGen.provider`(`zhipu` | `dashscope`，默认 `zhipu`) / `imageGen.api_key` / `imageGen.model`(留空用服务商默认：`cogview-3-flash` / `wanx2.1-t2i-turbo`)：AI 生图配置（设置 UI 独立区块；预设默认值在 `src/services/image-gen.ts` 的 `IMAGE_GEN_PROVIDER_DEFAULTS` 与 renderer `ui.js` 的 IMAGEGEN_PRESETS 两处需同步维护）
 - `logging.level`(`info`) / `logging.pretty`(true)
 
@@ -206,6 +210,7 @@
 - Token 预算截断：历史消息预算 = `context_window × (1 - context_reserve_ratio)`，system 与易变尾块始终保留，历史消息从最近向最远累加直至预算耗尽；截断后迭代清理孤立 tool 消息（移除无配对 assistant 的 tool 结果、移除有未配对 tool_call_id 的 assistant）
 - B4 截断保护：LLM 响应因 `max_tokens` 截断（`finishReason=length`）时，所有 `tool_call` 不执行并返回错误结果，禁止执行可能含截断参数的写工具
 - 工具消息持久化：`tool_calls` / `tool_call_id` 存入 DB messages 表，跨轮次/跨重启保留完整工具调用上下文；Agent 延迟持久化（所有工具成功后才原子写入 assistant+tool 整组）
+- **图片消息与像素预算（2026-09-18）**：`LLMMessage.attachments`（路径 + 元数据）与 `activeImageDataUrls`（**仅本次视觉运行**填充）都是本地字段，`wireMessages` 出网前剥离前者、按后者生成 `image_url` part（相对路径连本地结构都不外泄）。`prepareVisionContext` 只给**最新**用户消息编码 data URL，更早的带图消息降级为文本尾注 `[本消息附带图片：assets/xxx.png；如需查看请调用 view_image]`——**像素只发一次**，回看是 Agent 的按需动作。图片容量按 `IMAGE_TOKEN_ESTIMATE`(1000/张) 计，`countMessageImages`（activeImageDataUrls 优先，否则 attachments）保证同批图不重复计费，`countRequestTokens`（逐请求预算）与 `estimateMessagesTokens`（历史截断估算）共用该口径
 - 多智能体元数据持久化：`agent_meta` 列（JSON）存最终 assistant 消息附带的团队讨论 transcript 快照，仅供前端历史回放重建讨论时间线，不进 LLM 上下文；`chat:history` 按「内存消息 ↔ DB 行 index + role 双重校验」zip 挂载
 - 孤儿消息防御：Agent 中断/失败时 `trimOrphanToolMessages` 从末尾回溯清理未配对的 tool 消息
 - 低频注入（稳定 system）：项目设计约束（`buildConstraintsContext`）、KeySettings 硬约束（排除当前/附件文档防自引用）、**用户记忆与项目背景（`buildMemoryContext`，三层优先级召回，总字数 ≤1500，标注"参考背景，非硬约束"；排序末位 id 决胜保顺序跨请求稳定）**、Skills 内容（B1 自适应：挂接 skills 总正文 ≤4000 字直接注入 XML 标签隔离正文；>4000 字只注入目录，Agent 用 use_skill 工具读取）、可派发专家花名册
@@ -214,9 +219,10 @@
 `/gdd [mini|standard] [描述]` · `/roundtable [议题]`（打开专家圆桌配置面板）· `/new` · `/clear` · `/help` · `/cancel`（引导模式退出）
 
 ### Agent 工具分组
-- **READ_ONLY_TOOLS**（ask 模式可用）：search_docs、get_document、list_documents、get_current_project、use_skill、check_consistency、check_terminology、analyze_coverage、recall_memory、web_search、fetch_url、spawn_agent、run_roundtable、simulate_players
-- **WRITE_TOOLS**（edit 模式可用）：上述 + create_document、edit_document、update_document、update_project、breakdown_game、save_memory、generate_image
-- **SUB_AGENT_TOOLS**（专家子 Agent 白名单）：search_docs、get_document、list_documents、get_current_project、check_consistency、check_terminology、analyze_coverage、recall_memory、web_search、fetch_url、post_message——不含派发工具（防递归）与 use_skill，无任何写工具（专家只读）；同时用于 agent.ts 的 effectiveAllowedTools（isSubAgent 分支）与 executeToolCall 权限闸
+- **CONTEXT_TOOLS**（工作笔记三件套，主 Agent 与专家均可用）：search_context_history、read_context_history、record_context_note
+- **READ_ONLY_TOOLS**（ask 模式可用）：CONTEXT_TOOLS + search_docs、get_document、list_documents、get_current_project、use_skill、check_consistency、check_terminology、analyze_coverage、recall_memory、web_search、fetch_url、list_project_files、read_project_file、**list_project_images、view_image**（识图，见 docs/IMAGE-ATTACHMENTS.md）、spawn_agent、run_roundtable、simulate_players、ask_user
+- **WRITE_TOOLS**（edit 模式可用）：上述 + create_document、edit_document、update_document、update_project、breakdown_game、save_memory、generate_image、edit_json_file、edit_spreadsheet、edit_docx_file、**delete_document**（危险删除，工具内确认卡片）、start_design_task、confirm_design_task、advance_design_stage、resume_task、record_design_question
+- **SUB_AGENT_TOOLS**（专家子 Agent 白名单）：CONTEXT_TOOLS + search_docs、get_document、list_documents、get_current_project、check_consistency、check_terminology、analyze_coverage、recall_memory、web_search、fetch_url、list_project_files、read_project_file、post_message——不含派发工具（防递归）与 use_skill，**无任何写工具（专家只读），也不含 list_project_images/view_image/ask_user**（专家不并发改着触发视觉 API，问题统一由主 Agent 汇聚）；同时用于 agent.ts 的 effectiveAllowedTools（isSubAgent 分支）与 executeToolCall 权限闸
 - **Tool executionMode**：Tool 接口含 `executionMode` 字段（`parallel` 默认 / `sequential`），Agent 据此决定并行或串行执行
 - **check_consistency**：主动一致性自检工具，复用 `scanExactConflicts`（硬约束冲突）+ `buildConstraintsContext`（软约束摘要）。补齐 agent "能改也能审"闭环——edit_document/update_document 修改后可主动调用自检跨文档矛盾。归入 READ_ONLY_TOOLS，`executionMode: 'sequential'`（与同轮写工具串行，保证读到写入后的最新内容）
 - **check_terminology**：术语/命名一致性校验（如"血量"vs"生命值"同义对候选），与 check_consistency（数值硬约束）互补；工具准备候选，Agent 用 LLM 判断同义关系后输出报告。归入 READ_ONLY_TOOLS，`executionMode: 'sequential'`
@@ -224,9 +230,11 @@
 - **recall_memory**：READ_ONLY_TOOLS，Ask/Edit 模式均可用。Agent 检索长期记忆（用户偏好/设计决策/历史教训/项目脉络），支持 type/keyword/limit 过滤。默认只召回已确认记忆（includeUnverified=false）。归入 READ_ONLY_TOOLS
 - **save_memory**：WRITE_TOOLS，仅 Edit 模式可用。Agent 主动保存值得记忆的信息（候选状态 verified_by_user=0，需用户审核）。防滥用：单对话上限 MAX_SAVE_PER_CONVERSATION=5。preference 类型强制 project_id=NULL（服务层 + 工具层双重保障）。归入 WRITE_TOOLS
 - **generate_image**：AI 生图（智谱 CogView 同步 + 通义万相 DashScope 异步任务轮询，`src/services/image-gen.ts`），参数 prompt（≤800 字符）+ orientation（square/landscape/portrait，各 provider 尺寸预设映射）。按张计费——仅限用户明确要求时调用（工具描述防滥用软约束）。生成后强制下载转存 `projects/<projectId>/assets/`（远端 URL 临时链接会过期），返回相对引用 `assets/<file>` 供 edit_document 插入文档；渲染端 `renderMarkdown` 的 `resolveAssetImages` 将相对引用升级为 file:// URL 显示（文件名白名单防路径穿越，projectId 服务端白名单校验）。归入 WRITE_TOOLS，`executionMode: 'parallel'`；未配置 `imageGen.api_key` 时返回明确错误
+- **list_project_images / view_image**：项目图片只读识图两件套（`src/agents/builtin-tools/vision-tools.ts` + 存储层 `src/services/project-image.ts`）。均归 READ_ONLY_TOOLS（Ask/Edit 可用）、**不进 SUB_AGENT_TOOLS**；`view_image` `executionMode: 'sequential'`。`view_image(path, question?)` 用 `vision.provider/model` 独立视觉模型识别一张 assets 图片，未配置或凭据不全时 `createLLMProviderFor(..., {required:true})` **fail-closed 返回中文指引**（不回退文本模型）。工具描述明确"当前消息已附带的图片模型能直接看到，不要重复调用"，历史图片与素材才需 list→view 按需读取。详见 [docs/IMAGE-ATTACHMENTS.md](docs/IMAGE-ATTACHMENTS.md)
+- **delete_document**：危险写工具（`src/agents/builtin-tools/doc-delete.ts`）。归 WRITE_TOOLS（仅 Edit 模式），不进 SUB_AGENT_TOOLS（权限闸 + schema 双重拒绝），`executionMode: 'sequential'`。前置校验：有项目 / 文档存在 / 文档归属当前项目（跨项目删除拒绝）；删除前工具自己经 `requestAskUserReply`（复用 `chat:ask-user` 交互通道）弹确认卡片，取消/跳过/停止一律不删。成功返回 `documentDeleted: true` 并回调 `context.onDocumentDeleted(docId)`，chat.ts 据此清 `attachedDocIds` 并广播 `document:deleted`；`assets/` 图片不删
 - **get_document 分页**：`max_length` 默认 8000（max 20000），支持 `offset` 参数分页读取超长文档；工具结果缓存上限 8000 字（agent.ts `MAX_TOOL_RESULT_CACHE`）
 - **spawn_agent / run_roundtable / post_message**：多智能体协作三件套（`src/agents/builtin-tools/agent-team.ts`，详见 [docs/MULTI-AGENT.md](docs/MULTI-AGENT.md)）。spawn_agent 单点派发只读专家（Claude Code 式）；run_roundtable 确定性编排多轮圆桌（每轮专家并行、读讨论板快照互相回应，模拟事件发展）；simulate_players 玩家群像云试玩（内置 4 类玩家画像第一人称脑内试玩，kind=playtest，复用圆桌编排链路）；post_message 仅专家可用（主 Agent schema 永远不可见）。专家子 Agent 复用 `runAgentStream` 纯函数（独立上下文、maxIterations=6、`AbortSignal.any([父 signal])` 级联取消）；讨论过程经 `chat:team-update` 事件实时上屏，快照持久化到 `messages.agent_meta`（仅供前端回放，不进 LLM 上下文）；Ask 模式可用（专家只读所以链路安全）；取消/失败路径 `cancelTeamSessions` 不持久化讨论板
-- **maxIterations 默认值**：10（原 5）。Agent ReAct 循环最多迭代 10 轮，配合 get_document 分页能力让 Agent 有更多轮次读取长文档和自检一致性。注意：最坏情况下 maxIterations × max_length = 10 × 20000 = 200K 字工具结果可能入上下文，逼近中文场景 context_window 上限，需监控长对话 token 消耗
+- **maxIterations 默认值**：20（原 5 → 10 → 20，docs/DESIGN-TASK.md M1 为任务级工作流加深）。Agent ReAct 循环最多迭代 20 轮，配合 get_document 分页与上下文工作笔记，让 Agent 能读全项目→写→自检→复检。注意：最坏情况下 maxIterations × max_length = 20 × 20000 = 400K 字工具结果可能入上下文，远超中文场景 context_window，逐请求预算（docs/CONTEXT-MANAGEMENT.md）与工具结果缓存上限是实际护栏，需监控长对话 token 消耗
 
 ### 设计拆解系统（Design Breakdown）
 - **定位**：Agent 系统性引导用户完整拆解游戏设计，保证维度覆盖完整。详见 [docs/DESIGN-BREAKDOWN.md](docs/DESIGN-BREAKDOWN.md)
@@ -323,10 +331,11 @@
 
 ### 数据层规范
 - SQLite 启用外键：`PRAGMA foreign_keys = ON`
-- **数据库表（13 张）**：projects / documents / conversations / messages / doc_chunks（向量分块）/ doc_versions（版本历史）/ **skills** / **conversation_skills** / **doc_summaries**（文档摘要缓存，软约束）/ **key_settings**（项目级硬约束数值池，用户审核入库）/ **document_sync_status**（文档待同步状态）/ **agent_memories**（Agent 长期记忆，跨会话累积，软背景）/ **project_summaries**（项目级总览摘要缓存，文档变更时失效）
+- **数据库表（18 张）**：projects / documents / conversations / messages / doc_chunks（向量分块）/ doc_versions（版本历史）/ **skills** / **conversation_skills** / **doc_summaries**（文档摘要缓存，软约束）/ **key_settings**（项目级硬约束数值池，用户审核入库）/ **document_sync_status**（文档待同步状态）/ **agent_memories**（Agent 长期记忆，跨会话累积，软背景）/ **project_summaries**（项目级总览摘要缓存，文档变更时失效）/ **design_tasks** + **design_questions**（设计任务系统）/ **context_notes** + **context_note_coverage**（任务工作笔记）/ **message_attachments**（消息图片附件）
 - **project_summaries 表**：`project_id`(PK，FK→projects ON DELETE CASCADE) / `summary` / `doc_count` / `source_doc_ids`(JSON) / `updated_at`；无独立索引（PK 即查询键）
-- 主键：TEXT 类型 UUID，格式 `{prefix}_{uuidWithoutDashes.slice(0,16)}`（前缀 `proj_` / `doc_` / `ver_` / `conv_` / `msg_` / `mem_`）
-- 外键级联：projects 删除→documents/conversations/agent_memories 级联；documents 删除→messages/doc_chunks/doc_versions 级联
+- **message_attachments 表**：`id`(前缀 `att_`) / `message_id`(FK→messages CASCADE) / `conversation_id`(FK→conversations CASCADE) / `project_id`(FK→projects CASCADE，允许 NULL) / `kind`(CHECK 目前仅 `'image'`) / `path`(项目内相对路径 `assets/xxx.png`) / `media_type` / `size_bytes` / `created_at`；索引 message_id、conversation_id；**只存路径与元数据，base64 像素绝不入库**
+- 主键：TEXT 类型 UUID，格式 `{prefix}_{uuidWithoutDashes.slice(0,16)}`（前缀 `proj_` / `doc_` / `ver_` / `conv_` / `msg_` / `mem_` / `att_`）
+- 外键级联：projects 删除→documents/conversations/agent_memories 级联；documents 删除→messages/doc_chunks/doc_versions 级联；messages/conversations 删除→message_attachments 级联（磁盘上的图片文件本身不删，可被其他消息与文档复用）
 - **agent_memories 表**：`id` / `project_id`(NULL=跨项目) / `type`(preference/design_decision/lesson/project_arc) / `content` / `source_conversation_id` / `importance`(1-5) / `verified_by_user`(0=候选/1=已确认) / `last_used_at` / `use_count` / `tags`(JSON) / `created_at` / `updated_at`；索引：project_id / type / importance DESC
 - **写入防抖**：500ms debounce；退出时 `closeDatabase()` flush；失败最多重试 5 次；原子写（`.tmp` + rename）
 - 文档文件名：标题非法字符 `<>:"/\|?*` 替换为 `_`
@@ -336,8 +345,9 @@
 - 对话自动命名：首条用户消息后，若标题为「新对话」取前 20 字
 
 ### 流式事件通道（主→渲染）
-- chat: `stream-token` / `stream-done` / `stream-error` / `thinking-update` / `thinking-token` / `reasoning-token` / `mode-changed` / `edit-selection:token|done|error` / `team-update`（多智能体协作事件：session_start / expert_spawn / message / round_start / round_end / session_end / minutes_start / minutes（圆桌结构化纪要），由工具 handler 经 emitToRenderer 广播，**emitToRenderer 必须缓存 import promise**——同一 tick 连续 emit 时重复动态 import 有模块加载竞态，只有首条事件能送达）
-- document: `streaming-start` / `streaming-update` / `streaming-error` / `ai-updating` / `ai-preview` / `ai-done` / `created` / `updated`
+- chat: `stream-token` / `stream-done` / `stream-error` / `thinking-update` / `thinking-token` / `reasoning-token` / `mode-changed` / `ask-user`（ask_user 与 delete_document 共用的交互卡片；回答经 `chat:answer-ask-user` 回传）/ `edit-selection:token|done|error` / `team-update`（多智能体协作事件：session_start / expert_spawn / message / round_start / round_end / session_end / minutes_start / minutes（圆桌结构化纪要），由工具 handler 经 emitToRenderer 广播，**emitToRenderer 必须缓存 import promise**——同一 tick 连续 emit 时重复动态 import 有模块加载竞态，只有首条事件能送达）
+- **`chat:stream-error` 携带 `code`**：图片相关闸口码 `VISION_NOT_CONFIGURED`（未配置识图模型）/ `IMAGES_UNSUPPORTED_PATH`（斜杠命令、引导模式、专家圆桌带图）/ `PROJECT_REQUIRED` / `INVALID_IMAGE`，前端据此保留输入区图片草稿并给出中文指引
+- document: `streaming-start` / `streaming-update` / `streaming-error` / `ai-updating` / `ai-preview` / `ai-done` / `created` / `updated` / **`deleted`**（`delete_document` 删除成功后推送 `{ documentId, title }`，渲染端 `document.js` 据此刷新文档树、关闭该文档、清附件）
 - key-settings: `key-settings:extracted` / `key-settings:sync-status-changed`
 - memory: `memory:extracted`（从对话提取记忆候选完成）/ `memory:changed`（记忆列表变化：create/update/verify/delete/extract）
 - project: `project:summary-extracted`（异步项目总览提取完成，含 `{projectId, success, summary?, error?}`；订阅者：`project-summary-panel.js`）
@@ -393,6 +403,6 @@
 - 数据库保存失败记 error 但不崩溃（重试机制）
 
 ### 测试策略
-- 核心安全路径必须有回归保护：权限隔离、Provider 适配、选区匹配器、对话状态机、上下文构建、孤儿消息清理、DB 迁移、Skills 加载/注册、流式思考、HTML 转义、关键设定提取、设计覆盖度解析、Agent sequential 调度、**长期记忆（CRUD/召回/提取/防滥用/recall_memory 工具/save_memory 工具权限隔离）**、**多智能体（SUB_AGENT 权限隔离/递归防护/圆桌编排/讨论板快照/session 生命周期）**、**备份（触发/保留/导出）、术语一致性、联网搜索工具、生图服务与 generate_image 工具、Embedding 纯计算**
+- 核心安全路径必须有回归保护：权限隔离、Provider 适配、选区匹配器、对话状态机、上下文构建、孤儿消息清理、DB 迁移、Skills 加载/注册、流式思考、HTML 转义、关键设定提取、设计覆盖度解析、Agent sequential 调度、**长期记忆（CRUD/召回/提取/防滥用/recall_memory 工具/save_memory 工具权限隔离）**、**多智能体（SUB_AGENT 权限隔离/递归防护/圆桌编排/讨论板快照/session 生命周期）**、**备份（触发/保留/导出）、术语一致性、联网搜索工具、生图服务与 generate_image 工具、Embedding 纯计算、图片附件（存储层 magic bytes/大小/张数/路径穿越 + chat.ts 四类闸口码 + 像素只发一次 + 跨重启附件回放）、识图工具 fail-closed、delete_document 确认卡片全路径**
 - **跨平台测试铁律（2026-08-29 CI 首跑教训）**：被 mock 的路径若被被测代码用真实 fs 消费，Windows 会按"当前盘符相对路径"解析（`/mock/skills` → `E:\mock\skills` 静默创建成功 = 假通过 + 污染磁盘），Linux CI 上则 EACCES 失败。需要真实 fs 的测试一律用 `os.tmpdir()` 下唯一临时目录（拼 pid + 时间戳），断言目录真实创建，finally 中清理。**换行符同理**：仓库 LF 由 `.gitattributes eol=lf` 保证，测试不要假设工作区换行符
 - 新增功能涉及上述路径时，必须同步补测试；CI 红 = 阻塞合并

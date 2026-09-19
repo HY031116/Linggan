@@ -130,6 +130,60 @@ export const formatUserAnswer = (question: string, answer: AskUserAnswer): strin
   return `<user_answer status="answered" question="${question.replace(/"/g, "'")}">用户回答：${body}</user_answer>`;
 };
 
+/**
+ * 通用交互等待：弹出确认/问答卡片并阻塞等待用户回答。
+ * ask_user 工具与 delete_document 等危险操作二次确认共用此通道。
+ * - 渲染卡片由 chat:ask-user 事件承载（同一套选项 + 自由输入 UI）；
+ * - AbortSignal 触发（停止生成/新消息打断）时以 skipped 收口，绝不悬挂；
+ * - 不做超时：用户离开后回来仍可回答。
+ */
+export const requestAskUserReply = async (
+  context: Pick<AgentContext, 'projectId' | 'conversationId' | 'requestId' | 'signal'>,
+  question: string,
+  requestOptions: { options?: string[] } = {},
+): Promise<AskUserAnswer> => {
+  const options = requestOptions.options ?? [];
+  const questionId = generateId('ask');
+
+  return new Promise<AskUserAnswer>((resolve) => {
+    const pending: PendingAskUser = {
+      questionId,
+      projectId: context.projectId ?? null,
+      conversationId: context.conversationId,
+      requestId: context.requestId,
+      question,
+      options,
+      resolve,
+    };
+    pendingAsks.set(questionId, pending);
+
+    // 取消级联：用户停止生成 / 发送新消息打断 → 立即收口，不悬挂。
+    const onAbort = () => {
+      if (pendingAsks.delete(questionId)) {
+        resolve({ questionId, answer: '', skipped: true });
+      }
+    };
+    if (context.signal) {
+      if (context.signal.aborted) {
+        pendingAsks.delete(questionId);
+        resolve({ questionId, answer: '', skipped: true });
+        return;
+      }
+      context.signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    emitToRenderer(ANSWER_EVENT_CHANNEL, {
+      projectId: context.projectId,
+      conversationId: context.conversationId,
+      requestId: context.requestId,
+      questionId,
+      question,
+      options,
+    });
+    logger.info({ questionId, conversationId: context.conversationId }, 'ask_user：等待用户回答');
+  });
+};
+
 export const registerAskUserTool = (): void => {
   registerTool({
     definition: {
@@ -169,49 +223,7 @@ export const registerAskUserTool = (): void => {
 
       const question = args.question as string;
       const options = (args.options as string[] | undefined) ?? [];
-      const questionId = generateId('ask');
-
-      const answer = await new Promise<AskUserAnswer>((resolve) => {
-        const pending: PendingAskUser = {
-          questionId,
-          projectId: context.projectId,
-          conversationId: context.conversationId,
-          requestId: context.requestId,
-          question,
-          options,
-          resolve,
-        };
-        pendingAsks.set(questionId, pending);
-
-        // 取消级联：用户停止生成 / 发送新消息打断 → 立即收口，不悬挂。
-        // resolve 对已结算的 promise 是无害 no-op，回答后无需专门摘除监听。
-        const onAbort = () => {
-          if (pendingAsks.delete(questionId)) {
-            resolve({ questionId, answer: '', skipped: true });
-          }
-        };
-        if (context.signal) {
-          if (context.signal.aborted) {
-            pendingAsks.delete(questionId);
-            resolve({ questionId, answer: '', skipped: true });
-            return;
-          }
-          context.signal.addEventListener('abort', onAbort, { once: true });
-        }
-
-        emitToRenderer(ANSWER_EVENT_CHANNEL, {
-          projectId: context.projectId,
-          conversationId: context.conversationId,
-          requestId: context.requestId,
-          questionId,
-          question,
-          options,
-        });
-        logger.info(
-          { questionId, conversationId: context.conversationId },
-          'ask_user：等待用户回答',
-        );
-      });
+      const answer = await requestAskUserReply(context, question, { options });
 
       return {
         success: true,

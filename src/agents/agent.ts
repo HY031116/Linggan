@@ -59,6 +59,12 @@ export interface AgentStreamOptions {
    * 与 model 字段配合：model 同时作为该供应商的模型指定（为空用槽位记忆模型）。
    */
   providerId?: string;
+  /**
+   * 指定 providerId 时是否要求绑定必须成功（视觉路由 fail-closed）。
+   * 默认 false：专家模型凭据不完整时回退主模型；true 时凭据/模型缺失直接抛错，
+   * 绝不把含图片的请求静默发给可能不支持视觉的文本模型。
+   */
+  requireProviderBinding?: boolean;
   temperature?: number;
   signal?: AbortSignal;
   allowedTools?: string[];
@@ -168,6 +174,7 @@ export const runAgentStream = async (
     maxIterations = 20,
     model,
     providerId,
+    requireProviderBinding,
     temperature,
     signal,
     allowedTools: optionsAllowedTools,
@@ -183,12 +190,20 @@ export const runAgentStream = async (
   let effectiveModel = model;
   let modelBinding: AgentStreamResult['modelBinding'];
   if (providerId) {
-    const created = createLLMProviderFor(providerId, model);
+    const created = createLLMProviderFor(providerId, model, {
+      required: requireProviderBinding === true,
+    });
     if (created.provider && created.model) {
       llm = created.provider;
       effectiveModel = created.model;
       modelBinding = { provider: providerId, model: created.model, fallback: false };
-      logger.info({ provider: providerId, model: created.model }, '专家模型绑定生效');
+      logger.info({ provider: providerId, model: created.model }, '指定模型绑定生效');
+    } else if (requireProviderBinding) {
+      // fail-closed：视觉路由绑定失败时直接中止，不回退文本模型。
+      throw new Error(
+        created.error ||
+          '识图模型不可用，请在设置 → 识图模型中选择同时支持视觉输入和 Function Calling 的模型',
+      );
     } else {
       const fallbackConfig = getConfig().llm;
       effectiveModel = fallbackConfig.model;
@@ -446,6 +461,7 @@ export const runAgentStream = async (
       toolData.success = result.success;
       if (result.error) toolData.error = result.error;
       if (result.warnings) toolData.warnings = result.warnings;
+      if (result.documentDeleted !== undefined) toolData.documentDeleted = result.documentDeleted;
       if (!result.documentId && WRITE_TOOL_NAMES.has(tcName)) {
         const extracted = extractDocRefFromResult(result.content);
         if (extracted.docId) toolData.documentId = extracted.docId;

@@ -19,6 +19,7 @@ import { validateIpcInput } from './validate.js';
 import { pickDirectory } from './dialog-helper.js';
 import { removeProjectConversationStates } from './conversation-state.js';
 import { getProjectSummary, extractProjectSummary } from '../../services/project-summary.js';
+import { listProjectImages } from '../../services/project-image.js';
 import { getMainWebContents } from '../main.js';
 
 let currentProjectId: string | null = null;
@@ -252,6 +253,19 @@ export const registerProjectIpc = (ipcMain: IpcMain) => {
       return { success: true, data: { path: picked.data.path } };
     } catch (error) {
       logger.error({ error }, '选择项目文档目录失败');
+      return { success: false, error: toErrorMessage(error) };
+    }
+  });
+
+  // 列出项目 assets/ 根目录中的图片（供输入区"从项目图片选择"浮层使用）
+  ipcMain.handle('project:list-images', async (_event, raw) => {
+    const result = validateIpcInput(z.object({ projectId: z.string().min(1) }), raw);
+    if (!result.success) return result;
+    try {
+      const images = listProjectImages(result.data.projectId);
+      return { success: true, data: { images } };
+    } catch (error) {
+      logger.error({ error }, '列出项目图片失败');
       return { success: false, error: toErrorMessage(error) };
     }
   });

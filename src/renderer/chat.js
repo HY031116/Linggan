@@ -468,7 +468,16 @@ async function loadChatHistory(conversationId, selectionToken = conversationSele
     state.currentConversationId = cid;
     if (result.success && result.data?.messages?.length > 0) {
       result.data.messages.forEach((msg) =>
-        addChatMessage(msg.role, msg.content, [], false, null, msg.tool_calls, msg.agentMeta),
+        addChatMessage(
+          msg.role,
+          msg.content,
+          [],
+          false,
+          null,
+          msg.tool_calls,
+          msg.agentMeta,
+          msg.attachments || null,
+        ),
       );
     } else {
       const projectDocs = state.documents.filter((d) => d.project_id === state.currentProjectId);
@@ -794,6 +803,8 @@ async function selectProject(projectId) {
   state.currentConversationTitle = '新对话';
   state.attachedDocs = [];
   state.attachedProjectFiles = [];
+  // 待发送图片路径属于旧项目的 assets/，换项目后无法解析，必须随项目上下文一起清空
+  clearPendingImages();
   state.projectFiles = [];
   state.projectFilesTruncated = false;
   beginChatContextLoad(captureChatContext(projectId, null));
@@ -1094,7 +1105,10 @@ function invalidateAskUserCards() {
 async function sendMessage(presetText) {
   const input = $('chatInput');
   const text = (presetText || input.value).trim();
-  if (!text || state.isLoading) return;
+  const pendingImages = Array.isArray(state.pendingImages) ? state.pendingImages : [];
+  const hasImages = pendingImages.length > 0;
+  if (state.isLoading) return;
+  if ((!text && !hasImages) || state.isLoading) return;
   if (!state.currentProjectId) {
     toast('请先选择一个项目', 'error');
     return;
@@ -1112,8 +1126,15 @@ async function sendMessage(presetText) {
     );
     return;
   }
+  // 图片是单条普通对话附件：斜杠命令不携带图片（输入框已有命令时提示并不清草稿）。
+  if (hasImages && text.startsWith('/')) {
+    toast('图片请通过普通对话发送，斜杠命令暂不支持图片', 'info');
+    return;
+  }
 
   const sendText = text;
+  // 快照本次发送的图片路径；成功后清空，失败保留（用路径快照回滚/清空，避免异步竞态）。
+  const sendImagePaths = pendingImages.map((img) => img.path).filter(Boolean);
   const localCmd = text.trim().toLowerCase();
 
   if (localCmd === '/help' || localCmd === '/help ') {
@@ -1158,7 +1179,7 @@ async function sendMessage(presetText) {
   sendBtn.disabled = false;
   sendBtnIcon.setAttribute('data-lucide', 'square');
   lucide.createIcons();
-  addChatMessage('user', text);
+  addChatMessage('user', text, [], false, null, null, null, pendingImages);
   if (!presetText) {
     input.value = '';
     input.style.height = 'auto';
@@ -1871,6 +1892,7 @@ async function sendMessage(presetText) {
       generationContext.conversationId,
       generationContext.documentId,
       generationContext.requestId,
+      sendImagePaths.length ? sendImagePaths : undefined,
     );
     offToken();
     offThinkingToken();
@@ -1880,6 +1902,10 @@ async function sendMessage(presetText) {
     offAskUser();
     offDone();
     offError();
+    // 业务成功（含用户消息已持久化的中止收口）才清空待发送图片；校验失败/请求失败保留草稿。
+    if (result?.success && typeof removePendingImagesByPaths === 'function') {
+      removePendingImagesByPaths(sendImagePaths);
+    }
     if (!generationEventMatchesContext(result?.data, generationContext)) return;
     if (hasError) return;
     if (result?.success && result.data?.type === 'gdd_generated') {

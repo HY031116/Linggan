@@ -79,6 +79,14 @@ const ConfigSchema = z
         api_key: z.string().default(''),
       })
       .default({}),
+    // 识图模型：复用所选 Provider 在 llm.providers vault 中的 Key/BaseURL，不单独配置凭据。
+    // provider 为空表示未配置；含图片的消息 fail-closed，绝不静默回退到文本模型。
+    vision: z
+      .object({
+        provider: z.string().max(50).default(''),
+        model: z.string().max(200).default(''),
+      })
+      .default({}),
     // AI 生图：provider 预设见 src/services/image-gen.ts，model 留空用服务商默认
     imageGen: z
       .object({
@@ -207,6 +215,7 @@ export const saveConfig = (updates: Partial<Config>): Config => {
     feishu: { ...current.feishu, ...(updates.feishu || {}) },
     tavily: { ...current.tavily, ...(updates.tavily || {}) },
     imageGen: { ...current.imageGen, ...(updates.imageGen || {}) },
+    vision: { ...current.vision, ...(updates.vision || {}) },
     logging: { ...current.logging, ...(updates.logging || {}) },
   };
 

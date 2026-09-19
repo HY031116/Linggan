@@ -390,6 +390,33 @@
                     >0</span
                   >
                 </button>
+                <button
+                  class="mode-lock-btn"
+                  id="imageUploadBtn"
+                  onclick="triggerChatImagePicker()"
+                  disabled
+                  title="上传图片（点击选择，也可直接粘贴；单条消息最多 4 张）"
+                  aria-label="上传图片"
+                >
+                  <i data-lucide="image-plus" class="icon-14"></i>
+                </button>
+                <button
+                  class="mode-lock-btn"
+                  id="imageLibraryBtn"
+                  onclick="openProjectImagePicker()"
+                  disabled
+                  title="从项目 assets 图片中选择"
+                  aria-label="从项目图片选择"
+                >
+                  <i data-lucide="folder-open" class="icon-14"></i>
+                </button>
+                <input
+                  type="file"
+                  id="chatImageFileInput"
+                  accept="image/png,image/jpeg,image/webp"
+                  multiple
+                  style="display: none"
+                />
                 <div class="model-switcher" id="modelSwitcher">
                   <button
                     class="mode-lock-btn model-switch-btn"
@@ -470,6 +497,7 @@
                   >专家会优先回应</span
                 >
               </div>
+              <div class="pending-images-bar" id="pendingImagesBar" style="display: none"></div>
               <div class="input-row">
                 <textarea
                   id="chatInput"
@@ -813,6 +841,44 @@
 
           <div class="settings-divider"></div>
 
+          <!-- 识图模型配置（复用已配置服务商的 Key/BaseURL） -->
+          <div class="settings-section" id="visionSettingsSection">
+            <div class="settings-section-title">识图模型（视觉理解）</div>
+            <div class="settings-section-desc">
+              发送图片消息或 Agent 使用 view_image 时，会把本次对话路由到这里选择的视觉模型；不单独配置 API Key，复用所选服务商已填写的 Key / Base URL。请选择<b>同时支持视觉输入和 Function Calling</b> 的模型。未配置时仍可上传保存图片，但识图请求会提示先设置。
+            </div>
+            <div class="form-group">
+              <label for="cfgVisionProvider">服务商</label>
+              <select id="cfgVisionProvider" autocomplete="off">
+                <option value="">未配置（不启用识图）</option>
+              </select>
+              <div class="form-hint">仅列出已配置完整凭据的服务商。</div>
+            </div>
+            <div class="form-group">
+              <label for="cfgVisionModel">视觉模型</label>
+              <div class="vision-model-row">
+                <input
+                  type="text"
+                  id="cfgVisionModel"
+                  class="form-input"
+                  placeholder="例如 glm-4v、qwen-vl-max、gpt-4o"
+                  autocomplete="off"
+                />
+                <button
+                  type="button"
+                  class="btn-ghost btn-sm"
+                  id="cfgVisionFetchModels"
+                  onclick="fetchVisionModels()"
+                >
+                  拉取模型
+                </button>
+              </div>
+              <div class="form-hint">支持手动输入；若该服务商支持 /models 接口，可点“拉取模型”从列表中确认名称。</div>
+            </div>
+          </div>
+
+          <div class="settings-divider"></div>
+
           <!-- 图像生成 API 配置 -->
           <div class="settings-section" id="imageGenSettingsSection">
             <div class="settings-section-title">图像生成（AI 生图）</div>
@@ -932,6 +998,54 @@
           >
             <i aria-hidden="true" data-lucide="rotate-ccw" class="icon-14"></i>
             回滚到此版本
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 识图模型选择器：在线拉取所选服务商的 /models 列表供点选（禁原生 prompt） -->
+    <div
+      class="modal-overlay"
+      id="visionModelModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="visionModelTitle"
+    >
+      <div class="modal">
+        <button
+          class="modal-close"
+          type="button"
+          onclick="closeVisionModelModal()"
+          aria-label="关闭"
+        >
+          <i aria-hidden="true" data-lucide="x" class="icon-16"></i>
+        </button>
+        <h3 class="modal-title modal-title--icon" id="visionModelTitle">
+          <i aria-hidden="true" data-lucide="eye" class="icon-18"></i>
+          选择识图模型
+        </h3>
+        <p class="vision-model-note">
+          服务商：<span class="vision-model-provider" id="visionModelProviderLabel"></span>
+          。列表来自该服务商的模型接口，名称含视觉标识的已置顶，但
+          <b>接口无法判断模型是否真的支持图片输入</b>，请自行确认所选模型同时支持视觉输入与 Function
+          Calling，否则识图请求会失败。
+        </p>
+        <div class="vision-model-list" id="visionModelList"></div>
+        <div class="form-group">
+          <label for="visionModelManual">手动输入模型名</label>
+          <input
+            type="text"
+            id="visionModelManual"
+            class="form-input"
+            placeholder="例如 glm-4v-plus、qwen-vl-max、gpt-4o"
+            autocomplete="off"
+          />
+          <div class="form-hint">服务商不提供模型列表接口时，直接在此填写模型名。</div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-secondary" type="button" onclick="closeVisionModelModal()">取消</button>
+          <button class="btn-primary" type="button" onclick="applyManualVisionModel()">
+            使用输入的模型
           </button>
         </div>
       </div>
@@ -1519,6 +1633,7 @@
     <script src="ui.js"></script>
     <script src="project-files.js"></script>
     <script src="document.js"></script>
+    <script src="chat-images.js"></script>
     <script src="chat.js"></script>
     <script src="selection-edit.js"></script>
     <script src="skills.js"></script>

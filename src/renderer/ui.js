@@ -418,6 +418,8 @@ function syncContextControls() {
   if (quickGddBtn) {
     quickGddBtn.disabled = !contextReady || state.permissionMode !== 'edit' || state.isLoading;
   }
+  // 图片上传/选择按钮：有项目且非加载/切换中才可用（不要求已配置文本模型，上传本身可先保存）
+  if (typeof syncChatImageControls === 'function') syncChatImageControls();
 
   document.querySelectorAll('.dropdown-project-item').forEach((item) => {
     item.classList.toggle('is-disabled', projectSwitchBlocked);
@@ -870,6 +872,20 @@ function showChatWelcome() {
 
 let historyRoundCounter = 0;
 
+function buildChatAttachmentsHtml(attachments) {
+  if (!Array.isArray(attachments) || attachments.length === 0) return '';
+  const items = attachments
+    .map((att) => {
+      if (!att || att.kind !== 'image' || !att.path) return '';
+      const src = att.dataUrl || resolveAssetSrc(att.path);
+      const name = att.name || att.path.split('/').pop() || '图片';
+      return `<img class="chat-image-attachment" src="${escapeHtmlAttr(src)}" alt="${escapeHtmlAttr(name)}" title="${escapeHtmlAttr(att.path)}" loading="lazy" />`;
+    })
+    .filter(Boolean);
+  if (items.length === 0) return '';
+  return `<div class="chat-image-attachments">${items.join('')}</div>`;
+}
+
 function addChatMessage(
   role,
   content,
@@ -878,6 +894,7 @@ function addChatMessage(
   retryText = null,
   toolCalls = null,
   agentMeta = null,
+  attachments = null,
 ) {
   // tool 消息不直接渲染（作为工具步骤的数据源，历史回看时暂不重建工具步骤）
   if (role === 'tool') return;
@@ -952,11 +969,13 @@ function addChatMessage(
         </div>
       </div>`;
   } else {
+    const attachmentsHtml = buildChatAttachmentsHtml(attachments);
+    const textHtml = content ? `<p>${escapeHtml(content)}</p>` : '';
     div.innerHTML = `
       <div class="message-avatar user">你</div>
       <div class="message-content">
         <div class="message-speaker">你</div>
-        <div class="message-bubble"><p>${escapeHtml(content)}</p></div>
+        <div class="message-bubble user-image-bubble">${attachmentsHtml}${textHtml}</div>
         <span class="message-time">刚刚</span>
       </div>`;
   }
@@ -2523,6 +2542,155 @@ const IMAGEGEN_PRESETS = {
   dashscope: { defaultModel: 'wanx2.1-t2i-turbo' },
 };
 
+// 识图模型服务商下拉：仅列凭据完整供应商（config:listSwitchable），失败时静默降级为只有"未配置"。
+async function populateVisionProviders(cfg) {
+  const select = $('cfgVisionProvider');
+  if (!select) return;
+  const current = cfg?.vision?.provider || '';
+  let providers = [];
+  try {
+    const result = await window.api.config.listSwitchable();
+    if (result?.success) providers = result.data?.providers || [];
+  } catch (_) {
+    /* 拉取失败保留默认选项 */
+  }
+  const options = ['<option value="">未配置（不启用识图）</option>'];
+  const seen = new Set();
+  for (const p of providers) {
+    if (!p.provider || seen.has(p.provider)) continue;
+    seen.add(p.provider);
+    const label =
+      (typeof PROVIDER_PRESETS !== 'undefined' && PROVIDER_PRESETS[p.provider]?.label) ||
+      p.provider;
+    options.push(
+      `<option value="${escapeHtmlAttr(p.provider)}">${escapeHtml(label)}${p.model ? ' · ' + escapeHtml(p.model) : ''}</option>`,
+    );
+  }
+  // 当前已保存的视觉供应商若凭据已不完整，也保留显示，避免静默丢失用户选择。
+  if (current && !seen.has(current)) {
+    options.push(
+      `<option value="${escapeHtmlAttr(current)}">${escapeHtml(current)}（凭据未配置完整）</option>`,
+    );
+  }
+  select.innerHTML = options.join('');
+  select.value = current;
+}
+
+// 识图模型选择器（设置 → 识图模型）：在线拉取所选服务商的模型列表供点选。
+// 模型列表接口不返回模态能力，"名称含视觉标识" 只用于置顶与提示，不假装已校验支持图片输入。
+const VISION_NAME_HINT_RE = /(v(ision)?|vl|4o|omni|image|glm-4v|qwen-vl|claude|gemini)/i;
+
+const visionModelPickerState = { provider: '', models: [] };
+
+function renderVisionModelList({ loading = false, error = '' } = {}) {
+  const box = $('visionModelList');
+  if (!box) return;
+  if (loading) {
+    box.innerHTML =
+      '<div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div>';
+    return;
+  }
+  const models = visionModelPickerState.models;
+  if (error) {
+    box.innerHTML = `<div class="vision-model-empty">${escapeHtml(error)}，请在下方手动输入模型名。</div>`;
+    return;
+  }
+  if (models.length === 0) {
+    box.innerHTML =
+      '<div class="vision-model-empty">该服务商未返回模型列表，请在下方手动输入模型名。</div>';
+    return;
+  }
+  const hinted = new Set(models.filter((m) => VISION_NAME_HINT_RE.test(m)));
+  const ranked = [
+    ...models.filter((m) => hinted.has(m)),
+    ...models.filter((m) => !hinted.has(m)),
+  ];
+  const current = ($('cfgVisionModel')?.value || '').trim();
+  box.innerHTML = ranked
+    .map(
+      (m) => `
+      <button type="button" class="vision-model-option${
+        m === current ? ' is-active' : ''
+      }" data-model="${escapeHtmlAttr(m)}">
+        <span class="vision-model-name">${escapeHtml(m)}</span>
+        ${hinted.has(m) ? '<span class="vision-model-tag">名称含视觉标识</span>' : ''}
+      </button>`,
+    )
+    .join('');
+}
+
+function setupVisionModelPicker() {
+  const box = $('visionModelList');
+  if (box && !box.dataset.bound) {
+    box.dataset.bound = '1';
+    box.addEventListener('click', (e) => {
+      const option = e.target.closest('.vision-model-option');
+      if (option) chooseVisionModel(option.dataset.model);
+    });
+  }
+  const manual = $('visionModelManual');
+  if (manual && !manual.dataset.bound) {
+    manual.dataset.bound = '1';
+    manual.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      applyManualVisionModel();
+    });
+  }
+}
+
+// 点选/手填只写进设置表单（不直接保存），与其余设置字段同一保存链路。
+function chooseVisionModel(model) {
+  const trimmed = (model || '').trim();
+  if (!trimmed) {
+    toast('请先输入模型名称', 'info');
+    return;
+  }
+  const input = $('cfgVisionModel');
+  if (input) input.value = trimmed;
+  closeVisionModelModal();
+  updateSettingsDirtyState();
+  toast(`识图模型已填为 ${trimmed}，点「保存配置」后生效`, 'success');
+}
+
+function applyManualVisionModel() {
+  chooseVisionModel($('visionModelManual')?.value);
+}
+
+function closeVisionModelModal() {
+  closeModal('visionModelModal');
+}
+
+async function fetchVisionModels() {
+  const provider = $('cfgVisionProvider')?.value;
+  if (!provider) {
+    toast('请先选择识图模型的服务商', 'info');
+    return;
+  }
+  setupVisionModelPicker();
+  visionModelPickerState.provider = provider;
+  visionModelPickerState.models = [];
+  const label = $('visionModelProviderLabel');
+  if (label) label.textContent = (PROVIDER_PRESETS[provider] || {}).label || provider;
+  const manual = $('visionModelManual');
+  if (manual) manual.value = '';
+  renderVisionModelList({ loading: true });
+  openModal('visionModelModal', 'visionModelList');
+  try {
+    const result = await window.api.config.listModels({ provider });
+    if (!result?.success) {
+      renderVisionModelList({ error: result?.error || '该服务商不支持模型列表接口' });
+      return;
+    }
+    visionModelPickerState.models = result.data?.models || [];
+    renderVisionModelList();
+  } catch (e) {
+    renderVisionModelList({
+      error: '拉取模型失败：' + (e?.message || '请检查网络'),
+    });
+  }
+}
+
 // 切换生图服务商：模型为空或仍是某家预设默认值时，自动换成新服务商的默认模型
 function onImageGenProviderChange() {
   const modelInput = $('cfgImageGenModel');
@@ -2543,6 +2711,8 @@ function captureFixedBaseline() {
     imageGenProvider: $('cfgImageGenProvider').value,
     imageGenApiKey: $('cfgImageGenApiKey').value,
     imageGenModel: $('cfgImageGenModel').value,
+    visionProvider: $('cfgVisionProvider').value,
+    visionModel: $('cfgVisionModel').value,
   };
 }
 
@@ -2558,6 +2728,8 @@ function fullSettingsState() {
     imageGenProvider: $('cfgImageGenProvider').value,
     imageGenApiKey: $('cfgImageGenApiKey').value,
     imageGenModel: $('cfgImageGenModel').value,
+    visionProvider: $('cfgVisionProvider').value,
+    visionModel: $('cfgVisionModel').value,
     drafts: providerDrafts,
   };
 }
@@ -2578,6 +2750,8 @@ function cleanSettingsState() {
     imageGenProvider: fixedBaseline?.imageGenProvider ?? '',
     imageGenApiKey: fixedBaseline?.imageGenApiKey ?? '',
     imageGenModel: fixedBaseline?.imageGenModel ?? '',
+    visionProvider: fixedBaseline?.visionProvider ?? '',
+    visionModel: fixedBaseline?.visionModel ?? '',
     drafts: {},
   };
 }
@@ -2841,6 +3015,8 @@ function setupSettingsEvents() {
     'cfgImageGenProvider',
     'cfgImageGenApiKey',
     'cfgImageGenModel',
+    'cfgVisionProvider',
+    'cfgVisionModel',
   ];
   fields.forEach((id) => {
     const el = $(id);
@@ -2900,6 +3076,9 @@ async function loadConfigForSettings() {
       $('cfgImageGenProvider').value = cfg.imageGen?.provider || 'zhipu';
       $('cfgImageGenApiKey').value = cfg.imageGen?.api_key || '';
       $('cfgImageGenModel').value = cfg.imageGen?.model || '';
+      await populateVisionProviders(cfg);
+      $('cfgVisionProvider').value = cfg.vision?.provider || '';
+      $('cfgVisionModel').value = cfg.vision?.model || '';
       captureFixedBaseline();
       updateSettingsDirtyState();
     }
@@ -2984,6 +3163,10 @@ async function saveSettings() {
       provider: $('cfgImageGenProvider').value,
       api_key: $('cfgImageGenApiKey').value.trim(),
       model: $('cfgImageGenModel').value.trim(),
+    },
+    vision: {
+      provider: $('cfgVisionProvider').value,
+      model: $('cfgVisionModel').value.trim(),
     },
   };
   try {
@@ -3145,6 +3328,7 @@ async function deleteProject(projectId) {
               state.currentProjectFilePath = null;
               state.attachedDocs = [];
               state.attachedProjectFiles = [];
+              if (typeof clearPendingImages === 'function') clearPendingImages();
               state.projectFiles = [];
               state.projectFilesTruncated = false;
             }
@@ -3210,6 +3394,10 @@ function closeTopModal() {
     closeConfirmModal();
     return true;
   }
+  if ($('visionModelModal').classList.contains('show')) {
+    closeVisionModelModal();
+    return true;
+  }
   if ($('skillEditorModal').classList.contains('show')) {
     closeSkillEditor();
     return true;
@@ -3251,6 +3439,7 @@ function setupModalBackdropClose() {
     'settingsModal',
     'versionHistoryModal',
     'confirmModal',
+    'visionModelModal',
     'projectManagerModal',
     'editProjectModal',
     'skillEditorModal',
@@ -3266,6 +3455,7 @@ function setupModalBackdropClose() {
           else if (id === 'settingsModal') closeSettingsModal();
           else if (id === 'versionHistoryModal') closeVersionHistory();
           else if (id === 'confirmModal') closeConfirmModal();
+          else if (id === 'visionModelModal') closeVisionModelModal();
           else if (id === 'projectManagerModal') closeProjectManager();
           else if (id === 'editProjectModal') closeEditProjectModal();
           else if (id === 'skillEditorModal') closeSkillEditor();

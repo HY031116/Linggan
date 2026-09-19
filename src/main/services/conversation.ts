@@ -23,6 +23,18 @@ export interface Message {
   agent_meta?: string | null;
 }
 
+export interface MessageAttachmentRow {
+  id: string;
+  message_id: string;
+  conversation_id: string;
+  project_id: string | null;
+  kind: 'image';
+  path: string;
+  media_type: 'image/png' | 'image/jpeg' | 'image/webp';
+  size_bytes: number;
+  created_at: string;
+}
+
 export const listConversations = (projectId: string | null): Conversation[] => {
   if (projectId === null) {
     return query<Conversation>(
@@ -109,17 +121,43 @@ export const getOrCreateConversationById = (
   return { conversation: conv, messages };
 };
 
+export const getMessageAttachmentsByConversation = (
+  conversationId: string,
+): Map<string, NonNullable<LLMMessage['attachments']>> => {
+  const rows = query<MessageAttachmentRow>(
+    'SELECT * FROM message_attachments WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC',
+    [conversationId],
+  );
+  const map = new Map<string, NonNullable<LLMMessage['attachments']>>();
+  for (const row of rows) {
+    const list = map.get(row.message_id) ?? [];
+    list.push({
+      id: row.id,
+      kind: 'image',
+      path: row.path,
+      mediaType: row.media_type,
+      sizeBytes: row.size_bytes,
+      createdAt: row.created_at,
+    });
+    map.set(row.message_id, list);
+  }
+  return map;
+};
+
 export const getMessagesByConversationId = (conversationId: string): LLMMessage[] => {
   const rows = query<Message>(
     'SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC',
     [conversationId],
   );
+  const attachmentsByMessage = getMessageAttachmentsByConversation(conversationId);
   return rows.map((r) => {
     const msg: LLMMessage = {
       sourceId: r.id,
       role: r.role as LLMMessage['role'],
       content: r.content,
     };
+    const attachments = attachmentsByMessage.get(r.id);
+    if (attachments?.length) msg.attachments = attachments;
     if (r.tool_calls) {
       try {
         msg.tool_calls = JSON.parse(r.tool_calls) as NonNullable<LLMMessage['tool_calls']>;
@@ -132,6 +170,30 @@ export const getMessagesByConversationId = (conversationId: string): LLMMessage[
     }
     return msg;
   });
+};
+
+export interface PersistImageAttachmentInput {
+  path: string;
+  mediaType: 'image/png' | 'image/jpeg' | 'image/webp';
+  sizeBytes: number;
+}
+
+/** 关联消息与项目图片资产；base64 不入库，仅保存相对路径和元数据。 */
+export const addMessageImageAttachments = (
+  messageId: string,
+  conversationId: string,
+  projectId: string | null,
+  images: PersistImageAttachmentInput[],
+): void => {
+  for (const image of images) {
+    const id = generateId('att');
+    run(
+      `INSERT INTO message_attachments
+        (id, message_id, conversation_id, project_id, kind, path, media_type, size_bytes)
+       VALUES (?, ?, ?, ?, 'image', ?, ?, ?)`,
+      [id, messageId, conversationId, projectId, image.path, image.mediaType, image.sizeBytes],
+    );
+  }
 };
 
 export const addMessage = (
@@ -232,6 +294,8 @@ export default {
   getOrCreateConversation,
   getOrCreateConversationById,
   getMessagesByConversationId,
+  getMessageAttachmentsByConversation,
+  addMessageImageAttachments,
   addMessage,
   deleteLastMessage,
   clearConversation,

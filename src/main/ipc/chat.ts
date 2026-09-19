@@ -1,13 +1,23 @@
 import type { IpcMain, WebContents } from 'electron';
 import { z } from 'zod';
-import { getLLMProvider, isAbortError } from '../../services/llm.js';
+import { getLLMProvider, isAbortError, type LLMMessage } from '../../services/llm.js';
 import { openContextNotebook } from '../services/context-notebook.js';
 import { runAgentStream } from '../../agents/agent.js';
 import { READ_ONLY_TOOLS, WRITE_TOOLS } from '../../agents/tools.js';
 import { getCurrentProjectId } from './project.js';
 import { getConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
-import { clearConversation as clearConv, getConversationById } from '../services/conversation.js';
+import {
+  clearConversation as clearConv,
+  getConversationById,
+  addMessageImageAttachments,
+} from '../services/conversation.js';
+import {
+  createImageRefs,
+  saveProjectImageDataUrl,
+  readProjectImageDataUrl,
+  type ProjectImageRef,
+} from '../../services/project-image.js';
 import { getDocumentById, readDocumentContent, updateDocument } from '../services/document.js';
 import {
   markdownToNormalizedText,
@@ -95,13 +105,91 @@ const resolveConversationState = (
   }
 };
 
+/**
+ * 构造本次视觉运行的多模态上下文（不改动持久化消息）：
+ * - 最新一条用户消息：把附件实际编码为 data URL（真实发送像素），整轮 ReAct 都走视觉模型；
+ * - 历史带图消息：不重发像素，仅在文本末尾临时追加路径提示，Agent 需要时用 view_image 回看。
+ */
+const prepareVisionContext = (messages: LLMMessage[], projectId: string): LLMMessage[] => {
+  let activeIdx = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'user' && !messages[i].contextType) {
+      activeIdx = i;
+      break;
+    }
+  }
+  return messages.map((msg, idx) => {
+    if (idx === activeIdx) {
+      const dataUrls = (msg.attachments ?? [])
+        .map((att) => {
+          try {
+            return readProjectImageDataUrl(projectId, att.path);
+          } catch {
+            return null;
+          }
+        })
+        .filter((url): url is string => !!url);
+      return { ...msg, activeImageDataUrls: dataUrls.length ? dataUrls : undefined };
+    }
+    if (msg.role === 'user' && !msg.contextType && msg.attachments?.length) {
+      const list = msg.attachments.map((a) => a.path).join('、');
+      const note = `[本消息附带图片：${list}；如需查看请调用 view_image]`;
+      return { ...msg, content: msg.content ? `${msg.content}\n\n${note}` : note };
+    }
+    return msg;
+  });
+};
+
 const handleAgentStream: CommandHandler = async (ctx) => {
   const { message, projectId, documentId, conv, sender, signal, requestId } = ctx;
-  addMessage(conv, 'user', message);
 
-  const contextMessages = buildContextMessages(conv, projectId, documentId, {
+  // ---- 本条消息图片附件（仅普通对话，单条消息级，最多 4 张；先校验再落用户消息）----
+  let imageRefs: ProjectImageRef[] = [];
+  const hasImages = !!ctx.imagePaths?.length;
+  if (hasImages) {
+    if (!projectId) {
+      return respondError(sender, '请先选择一个项目，再发送图片', 'PROJECT_REQUIRED');
+    }
+    try {
+      imageRefs = createImageRefs(projectId, ctx.imagePaths ?? []);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : '图片校验失败';
+      return respondError(sender, msg, 'INVALID_IMAGE');
+    }
+    // fail-closed：视觉模型未配置时绝不静默回退文本模型，且不写入用户消息（前端保留草稿）。
+    const vision = getConfig().vision;
+    if (!vision?.provider || !vision.model?.trim()) {
+      return respondError(
+        sender,
+        '尚未配置识图模型：请在「设置 → 识图模型」中选择一个同时支持视觉输入和 Function Calling 的模型后再发送图片（本次消息未发出，图片仍保留在输入区，配置后可直接重试）。',
+        'VISION_NOT_CONFIGURED',
+      );
+    }
+  }
+
+  const userMessageId = addMessage(conv, 'user', message);
+  if (hasImages && projectId) {
+    const lastUserMessage = conv.messages[conv.messages.length - 1];
+    addMessageImageAttachments(userMessageId, conv.conversationId, projectId, imageRefs);
+    lastUserMessage.attachments = imageRefs.map((img) => ({
+      kind: 'image',
+      path: img.path,
+      mediaType: img.mediaType,
+      sizeBytes: img.sizeBytes,
+    }));
+  }
+
+  let contextMessages = buildContextMessages(conv, projectId, documentId, {
     manageHistory: true,
   });
+
+  // 含图片的本次运行整轮路由到专用视觉模型（凭据/模型已在上面 fail-closed 校验）。
+  let visionBinding: { provider: string; model: string } | null = null;
+  if (hasImages && projectId) {
+    const vision = getConfig().vision;
+    visionBinding = { provider: vision.provider, model: vision.model.trim() };
+    contextMessages = prepareVisionContext(contextMessages, projectId);
+  }
   const allowedTools = conv.permissionMode === 'edit' ? WRITE_TOOLS : READ_ONLY_TOOLS;
   const currentConvTitle = getConversationById(conv.conversationId)?.title || '新对话';
   let fullContent = '';
@@ -123,6 +211,10 @@ const handleAgentStream: CommandHandler = async (ctx) => {
         permissionMode: conv.permissionMode,
         getPermissionMode: () => conv.permissionMode,
         attachedDocIds: conv.attachedDocIds,
+        // 删除文档成功后的清理：从对话挂接集移除（具体 document:deleted 广播在 onStatus 中处理）
+        onDocumentDeleted: (docId) => {
+          conv.attachedDocIds = conv.attachedDocIds.filter((id) => id !== docId);
+        },
         // 传递给多智能体工具：spawn_agent/run_roundtable 据此派生子 Agent（AbortSignal.any 级联取消）
         signal,
       },
@@ -134,6 +226,14 @@ const handleAgentStream: CommandHandler = async (ctx) => {
         temperature: 0.7,
         signal,
         allowedTools,
+        // 本次含图片：整轮 ReAct 路由到专用视觉模型（fail-closed，凭据/模型缺失直接中止）。
+        ...(visionBinding
+          ? {
+              providerId: visionBinding.provider,
+              model: visionBinding.model,
+              requireProviderBinding: true,
+            }
+          : {}),
         onPersistMessage: (msg) => {
           // 持久化 Agent 产生的工具中间消息（assistant tool_calls / tool 结果），
           // 使跨轮与跨重启能保留完整工具调用上下文。
@@ -237,6 +337,15 @@ const handleAgentStream: CommandHandler = async (ctx) => {
               }
               sender.send('document:ai-done', { documentId: docId });
               sender.send('document:updated', {
+                documentId: docId,
+                title: status.toolData.documentTitle,
+              });
+            } else if (
+              status.toolName === 'delete_document' &&
+              status.toolData?.documentDeleted === true
+            ) {
+              // 危险删除已在工具内通过确认卡片；此处广播前端树/预览/附件状态刷新。
+              sender.send('document:deleted', {
                 documentId: docId,
                 title: status.toolData.documentTitle,
               });
@@ -369,6 +478,15 @@ const commandTable: Array<{ match: (msg: string) => boolean; handler: CommandHan
 const dispatchMessage = async (ctx: DispatchCtx): Promise<DispatchResult> => {
   const msg = ctx.message.trim();
 
+  // v1：图片只支持普通 Agent 对话；任何斜杠命令或引导模式都不接收图片（本次消息不发出）。
+  if (ctx.imagePaths?.length && (msg.startsWith('/') || ctx.conv.guideMode === 'guide')) {
+    return respondError(
+      ctx.sender,
+      '图片请通过普通对话发送；斜杠命令与引导模式不支持图片附件（本次消息未发出，图片仍保留在输入区）。',
+      'IMAGES_UNSUPPORTED_PATH',
+    );
+  }
+
   if (msg === '/new') {
     const newConv = createNewConvState(ctx.projectId, SYSTEM_PROMPT);
     return respond(ctx.sender, {
@@ -426,6 +544,32 @@ const dispatchMessage = async (ctx: DispatchCtx): Promise<DispatchResult> => {
 // ============================================================================
 
 export const registerChatIpc = (ipcMain: IpcMain) => {
+  // chat:upload-image — 上传单张图片（data URL）到项目 assets/，返回可关联消息的安全引用。
+  // 图片是本条消息附件；服务层负责 MIME/magic bytes/大小/路径穿越校验与安全文件名。
+  ipcMain.handle('chat:upload-image', async (_event, raw) => {
+    const result = validateIpcInput(
+      z.object({
+        projectId: z.string().min(1),
+        dataUrl: z
+          .string()
+          .min(30)
+          .max(20 * 1024 * 1024),
+      }),
+      raw,
+    );
+    if (!result.success) return result;
+    try {
+      const ref = saveProjectImageDataUrl(result.data.projectId, result.data.dataUrl);
+      return { success: true, data: ref };
+    } catch (error) {
+      logger.error({ error }, '上传项目图片失败');
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : '图片上传失败',
+      };
+    }
+  });
+
   const runDispatch = async (
     pid: string | null,
     cid: string | null | undefined,
@@ -433,6 +577,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
     documentId: string | null | undefined,
     requestId: string,
     rawSender: WebContents,
+    imagePaths?: string[],
   ) => {
     const provisionalSender = createGenerationEventSender(rawSender, {
       projectId: pid,
@@ -463,6 +608,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
         projectId: pid,
         conversationId: conv.conversationId,
         documentId,
+        imagePaths,
         conv,
         sender,
         signal,
@@ -492,19 +638,33 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
 
   ipcMain.handle('chat:stream', async (event, raw) => {
     const result = validateIpcInput(
-      z.object({
-        message: z.string().min(1),
-        projectId: z.string().nullable().optional(),
-        conversationId: z.string().nullable().optional(),
-        documentId: z.string().nullable().optional(),
-        requestId: z.string().min(1).max(200),
-      }),
+      z
+        .object({
+          message: z.string().max(20000),
+          projectId: z.string().nullable().optional(),
+          conversationId: z.string().nullable().optional(),
+          documentId: z.string().nullable().optional(),
+          requestId: z.string().min(1).max(200),
+          imagePaths: z.array(z.string().min(1).max(500)).max(4).optional(),
+        })
+        .refine((d) => d.message.trim().length > 0 || (d.imagePaths?.length ?? 0) > 0, {
+          message: '消息内容和图片不能同时为空',
+          path: ['message'],
+        }),
       raw,
     );
     if (!result.success) return result;
-    const { message, projectId, conversationId, documentId, requestId } = result.data;
+    const { message, projectId, conversationId, documentId, requestId, imagePaths } = result.data;
     const pid = projectId || getCurrentProjectId();
-    return runDispatch(pid, conversationId || null, message, documentId, requestId, event.sender);
+    return runDispatch(
+      pid,
+      conversationId || null,
+      message,
+      documentId,
+      requestId,
+      event.sender,
+      imagePaths,
+    );
   });
 
   // chat:interject — 会中插话（用户主持人化）：写入进行中圆桌的讨论板，

@@ -187,6 +187,33 @@ function setupDocumentEvents() {
       }
     });
   }
+
+  // delete_document 工具删除成功后的广播：从文档树/当前预览/挂接附件中移除该文档
+  // （删除前已由工具内确认卡片把关，此处只负责 UI 收口，assets 图片保留）
+  if (window.api.document.onDeleted) {
+    window.api.document.onDeleted((data) => {
+      const documentId = data?.documentId;
+      if (!documentId) return;
+      // 防御跨项目事件串扰：文档在当前列表中且不属于当前项目时忽略
+      const deletedDoc = state.documents.find((d) => d.id === documentId);
+      if (deletedDoc && deletedDoc.project_id !== state.currentProjectId) return;
+      state.documents = state.documents.filter((d) => d.id !== documentId);
+      state.attachedDocs = state.attachedDocs.filter((id) => id !== documentId);
+      if (state.currentDocumentId === documentId) {
+        state.currentDocumentId = null;
+        state.editingDocId = null;
+        state.editOriginalContent = null;
+      }
+      if (typeof closeSelectionEdit === 'function' && state.selectionEdit?.active) {
+        closeSelectionEdit();
+      }
+      renderAttachmentChips();
+      renderDocTree();
+      renderDocPreview();
+      updateEmptyState();
+      toast('文档「' + (data?.title || '未命名文档') + '」已被删除', 'info');
+    });
+  }
 }
 
 async function refreshDocs(projectId = state.currentProjectId, generationContext = null) {

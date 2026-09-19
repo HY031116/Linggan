@@ -91,6 +91,12 @@ check('text-accent / accent-bg(8% on secondary)', S.accent, accentBgOnSecondary)
 check('text-secondary / accent-bg(8% on secondary)', F.textSecondary, accentBgOnSecondary);
 check('reasoning-accent / reasoning-bg(7% on primary)', F.reasoningAccent, reasoningBgOnPrimary);
 
+// 识图模型选择模态（.modal 底为 bg-elevated，列表项为 bg-secondary，2026-09-18）
+check('text-secondary / bg-elevated(模态正文与空态)', F.textSecondary, S.bgElevated);
+check('text-primary / bg-secondary(模型选项行)', F.textPrimary, S.bgSecondary);
+check('text-tertiary(视觉标识标签) / bg-secondary', F.textTertiary, S.bgSecondary);
+check('text-primary / accent-bg(当前模型选中)', F.textPrimary, accentBgOnSecondary);
+
 // UI 组件 3:1（边框/图标/焦点环）
 check('accent(focus环) / bg-primary', S.accent, S.bgPrimary, { ui: true });
 check('border / bg-primary', [0x3d, 0x31, 0x28], S.bgPrimary, { ui: true });

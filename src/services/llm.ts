@@ -4,6 +4,8 @@ import {
   countRequestTokens,
   makeContextLimits,
   wireMessages,
+  countMessageImages,
+  IMAGE_TOKEN_ESTIMATE,
   type ContextLimits,
 } from './context-budget.js';
 import { resolveContextLimits, modelContextKey } from './model-context.js';
@@ -33,6 +35,17 @@ export interface ToolCall {
   function: ToolCallFunction;
 }
 
+/** 消息附件的本地元数据（持久化于 message_attachments 表，绝不直接发给供应商）。 */
+export interface LocalMessageAttachment {
+  id?: string;
+  kind: 'image';
+  /** 项目内相对路径，如 assets/chat_xxx.png */
+  path: string;
+  mediaType: 'image/png' | 'image/jpeg' | 'image/webp';
+  sizeBytes: number;
+  createdAt?: string;
+}
+
 export interface LLMMessage {
   /** Local archive identity; never sent to a provider. */
   sourceId?: string;
@@ -42,6 +55,13 @@ export interface LLMMessage {
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   name?: string;
+  /** 本地附件引用（路径/元数据），仅用于渲染与容量估算，不直接出现在供应商报文中。 */
+  attachments?: LocalMessageAttachment[];
+  /**
+   * 本次视觉运行才填充：附件的 data URL 序列。wireMessages 据此生成 image_url part。
+   * 不持久化、不跨轮次复用；普通文本运行保持缺省，历史图片不会重发像素。
+   */
+  activeImageDataUrls?: string[];
 }
 
 export interface FunctionDefinition {
@@ -653,6 +673,8 @@ export const estimateMessagesTokens = (messages: LLMMessage[]): number => {
   let total = 0;
   for (const msg of messages) {
     if (msg.content) total += estimateTokens(msg.content);
+    // 图片按固定保守预算估算，与 countRequestTokens 共用同一口径（含去重规则）。
+    total += countMessageImages(msg) * IMAGE_TOKEN_ESTIMATE;
     if (msg.tool_calls) {
       for (const tc of msg.tool_calls) {
         total += estimateTokens(tc.function.name + tc.function.arguments);
@@ -733,6 +755,17 @@ export interface ExpertLLMProviderResult {
   model?: string;
   /** 该供应商是否被解析为可用（供日志与上板提示区分「指定成功」与「回退」） */
   ok: boolean;
+  /** required 绑定失败原因（fail-closed 场景供调用方直接展示中文指引） */
+  error?: string;
+  code?: string;
+}
+
+export interface ProviderBindingOptions {
+  /**
+   * 必需绑定（视觉路由）：凭据/模型缺失时不回退主模型，返回 ok=false + 中文错误。
+   * 默认 false 保持专家模型"凭据失败回退主模型"的旧行为。
+   */
+  required?: boolean;
 }
 
 /**
@@ -747,19 +780,37 @@ export interface ExpertLLMProviderResult {
 export const createLLMProviderFor = (
   providerId: string,
   model?: string,
+  options: ProviderBindingOptions = {},
 ): ExpertLLMProviderResult => {
-  if (!providerId || !isValidProvider(providerId)) {
+  const required = options.required === true;
+  const fail = (code: string, error: string): ExpertLLMProviderResult => {
+    if (required) {
+      logger.warn({ providerId, code }, '必需模型绑定失败，已拒绝回退主模型');
+      return { provider: null, ok: false, error, code };
+    }
+    logger.debug({ providerId, code }, '专家模型绑定不可用，回退主模型');
     return { provider: null, ok: false };
+  };
+
+  if (!providerId || !isValidProvider(providerId)) {
+    return fail(
+      'UNKNOWN_PROVIDER',
+      '识图模型供应商无效，请在设置 → 识图模型中选择支持视觉输入和 Function Calling 的模型',
+    );
   }
   const resolved = resolveProviderCredentials(getConfig(), providerId);
   if (!resolved.configured) {
-    logger.debug({ providerId }, '专家模型绑定的供应商凭据不完整，回退主模型');
-    return { provider: null, ok: false };
+    return fail(
+      'NOT_CONFIGURED',
+      '识图模型的供应商凭据不完整，请先在设置 → AI 服务中配置该供应商的 API Key / Base URL，再在「识图模型」中选择模型',
+    );
   }
   const nextModel = (model || '').trim() || resolved.model;
   if (!nextModel) {
-    logger.debug({ providerId }, '专家模型绑定缺少模型名，回退主模型');
-    return { provider: null, ok: false };
+    return fail(
+      'NO_MODEL',
+      '未指定识图模型，请在设置 → 识图模型中填写同时支持视觉输入和 Function Calling 的模型名',
+    );
   }
   const provider = new LLMProvider();
   provider.updateConfig({

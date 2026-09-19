@@ -628,8 +628,11 @@ describe('专家级模型绑定 — spawn/roundtable 覆盖与回退', () => {
     await flushAsync();
 
     expect(result.success).toBe(true);
-    // 工厂以（供应商, 显式模型）调用；专家 LLM 调用走工厂实例（chatStream 被消费）
-    expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('openrouter', 'test-model');
+    // 工厂以（供应商, 显式模型）调用；专家绑定允许回退主模型，故 required:false
+    // 实际 LLM 调用走工厂实例（chatStream 被消费）
+    expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('openrouter', 'test-model', {
+      required: false,
+    });
     expect(mocks.mockChatStream).toHaveBeenCalled();
 
     // 快照 ref 回写 modelBinding 实际值（agent_meta 持久化形态与时间线徽标一致）
@@ -662,7 +665,9 @@ describe('专家级模型绑定 — spawn/roundtable 覆盖与回退', () => {
 
     expect(result.success).toBe(true);
     // 字符串参数不做会议级覆盖，但技能级 frontmatter 绑定仍传递给工厂
-    expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('doubao', 'doubao-pro-32k');
+    expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('doubao', 'doubao-pro-32k', {
+      required: false,
+    });
     const snapshot = finalizeTeamSessions(ctx.conversationId!)[0];
     expect(snapshot.experts[0]).toMatchObject({
       id: 'expert-gamma',
@@ -690,7 +695,9 @@ describe('专家级模型绑定 — spawn/roundtable 覆盖与回退', () => {
       // 会议不中断
       expect(result.success).toBe(true);
       // 工厂被尝试构建（model 未显式传 → undefined，由供应商槽位决定）
-      expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('openrouter', model);
+      expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('openrouter', model, {
+        required: false,
+      });
       for (const call of mocks.mockChatStream.mock.calls) {
         expect(call[2].model).toBe('deepseek-chat');
       }
@@ -742,7 +749,9 @@ describe('专家级模型绑定 — spawn/roundtable 覆盖与回退', () => {
     // alpha 无绑定不走工厂；beta 覆盖对象每轮运行各触发一次（2 轮 = 2 次），model 未传 → undefined
     expect(result.content).not.toContain('次发言失败');
     expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledTimes(2);
-    expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('openrouter', undefined);
+    expect(mocks.mockCreateLLMProviderFor).toHaveBeenCalledWith('openrouter', undefined, {
+      required: false,
+    });
 
     // beta 回退系统提示上板（R1/R2 各一条）
     const systemMsgs = teamEventsOf('message').filter(

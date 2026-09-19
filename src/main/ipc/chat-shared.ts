@@ -64,6 +64,8 @@ export interface DispatchCtx {
   projectId: string | null;
   conversationId: string | null;
   documentId: string | null | undefined;
+  /** 本条消息附带的项目图片相对路径（v1 最多 4 张，单条消息级附件，不长期挂接）。 */
+  imagePaths?: string[];
   conv: ConversationState;
   sender: IpcEventSender;
   signal: AbortSignal;

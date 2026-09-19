@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('api', {
     // 订阅项目总览提取完成事件（异步提取结果通过此事件推送）
     onSummaryExtracted: (callback: (data: unknown) => void) =>
       safeOn('project:summary-extracted', callback),
+    listImages: (projectId: string) => safeInvoke('project:list-images', { projectId }),
     listFiles: (projectId: string) => safeInvoke('project-file:list', { projectId }),
     importFiles: (projectId: string) => safeInvoke('project-file:import', { projectId }),
     previewFile: (projectId: string, path: string, cursor = 0, sheet?: string) =>
@@ -106,6 +107,7 @@ contextBridge.exposeInMainWorld('api', {
       safeOn('document:streaming-error', callback),
     onCreated: (callback: (data: unknown) => void) => safeOn('document:created', callback),
     onUpdated: (callback: (data: unknown) => void) => safeOn('document:updated', callback),
+    onDeleted: (callback: (data: unknown) => void) => safeOn('document:deleted', callback),
     onAiUpdating: (callback: (data: unknown) => void) => safeOn('document:ai-updating', callback),
     onAiPreview: (callback: (data: unknown) => void) => safeOn('document:ai-preview', callback),
     onAiDone: (callback: (data: unknown) => void) => safeOn('document:ai-done', callback),
@@ -117,7 +119,18 @@ contextBridge.exposeInMainWorld('api', {
       conversationId?: string,
       documentId?: string,
       requestId?: string,
-    ) => safeInvoke('chat:stream', { message, projectId, conversationId, documentId, requestId }),
+      imagePaths?: string[],
+    ) =>
+      safeInvoke('chat:stream', {
+        message,
+        projectId,
+        conversationId,
+        documentId,
+        requestId,
+        imagePaths,
+      }),
+    uploadImage: (projectId: string, dataUrl: string) =>
+      safeInvoke('chat:upload-image', { projectId, dataUrl }),
     cancel: (projectId?: string, conversationId?: string) =>
       safeInvoke('chat:cancel', { projectId, conversationId }),
     history: (projectId?: string, conversationId?: string) =>

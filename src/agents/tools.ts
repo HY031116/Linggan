@@ -23,6 +23,9 @@ export const READ_ONLY_TOOLS = [
   'fetch_url',
   'list_project_files',
   'read_project_file',
+  // 项目图片（主 Agent 只读识图；不进 SUB_AGENT_TOOLS，避免专家并发触发视觉 API）
+  'list_project_images',
+  'view_image',
   // 多智能体协作（Ask/Edit 模式均可用，专家只读所以派发链路安全）
   'spawn_agent',
   'run_roundtable',
@@ -42,6 +45,8 @@ export const WRITE_TOOLS = [
   'edit_json_file',
   'edit_spreadsheet',
   'edit_docx_file',
+  // 危险删除：工具内二次确认卡片，仅主 Agent，不进 SUB_AGENT_TOOLS
+  'delete_document',
   // 设计任务系统（docs/DESIGN-TASK.md M3/M4）：任务创建/确认/推进/续作/未决问题记录均为写操作
   'start_design_task',
   'confirm_design_task',
@@ -136,6 +141,8 @@ export interface ToolResult {
    * 覆盖度缺口）的紧凑回喂文本。由调用方追加进 tool result content（Agent 必读通道）。
    */
   warnings?: string;
+  /** delete_document 删除成功标记（调用方据此推送 document:deleted 事件）。 */
+  documentDeleted?: boolean;
 }
 
 export interface Tool {
@@ -169,6 +176,11 @@ export interface AgentContext {
    * 多智能体工具（spawn_agent / run_roundtable）用它派生子 Agent 的 AbortSignal（AbortSignal.any 级联取消）。
    */
   signal?: AbortSignal;
+  /**
+   * 删除文档后的清理回调（delete_document 工具在删除成功后调用）：
+   * 调用方（chat.ts）据此从对话 attachedDocIds 移除并广播 document:deleted 事件。
+   */
+  onDocumentDeleted?: (docId: string) => void;
   /** 标记当前执行流是专家子 Agent（权限闸据此切换到 SUB_AGENT_TOOLS 白名单） */
   isSubAgent?: boolean;
   /** 专家所属讨论板 session ID（post_message 定位目标讨论板） */

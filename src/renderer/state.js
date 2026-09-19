@@ -28,6 +28,11 @@ const state = {
   permissionModeError: false,
   permissionModeChangePending: false,
   attachedDocs: [],
+  // 本条消息待发送的图片附件（单条消息级，最多 4 张；发送成功清空，失败/校验失败保留草稿）
+  // 路径是**当前项目** assets/ 的相对引用，切换/删除项目时必须清空（跨项目路径无法解析）。
+  // 同项目内切换对话时与输入框文字一样保留草稿，避免丢失剪贴板粘贴后只剩哈希文件名的图片。
+  // 每项：{ path, mediaType, sizeBytes, dataUrl?, name? }
+  pendingImages: [],
   commandSuggestionsVisible: false,
   selectedCommandIndex: 0,
   filteredCommands: [],
