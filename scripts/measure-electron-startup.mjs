@@ -275,7 +275,7 @@ for (let index = 0; index < runCount; index++) {
   const child = spawn(executablePath, args, {
     cwd: root,
     windowsHide: !packagedMode,
-    stdio: ['ignore', 'ignore', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env,
       ...(packagedMode
@@ -292,10 +292,12 @@ for (let index = 0; index < runCount; index++) {
       ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
     },
   });
-  let electronStderr = '';
-  child.stderr?.on('data', (chunk) => {
-    electronStderr = (electronStderr + String(chunk)).slice(-2_000);
-  });
+  let electronOutput = '';
+  const captureElectronOutput = (chunk) => {
+    electronOutput = (electronOutput + String(chunk)).slice(-4_000);
+  };
+  child.stdout?.on('data', captureElectronOutput);
+  child.stderr?.on('data', captureElectronOutput);
   const startedAt = performance.now();
   let cdp;
   try {
@@ -401,9 +403,9 @@ for (let index = 0; index < runCount; index++) {
       ...(offlineMode ? { offlineCheck } : {}),
     });
   } catch (error) {
-    if (!dataSnapshot && electronStderr.trim()) {
+    if (!dataSnapshot && electronOutput.trim()) {
       throw new Error(
-        `${error instanceof Error ? error.message : String(error)}\nElectron stderr: ${electronStderr.trim()}`,
+        `${error instanceof Error ? error.message : String(error)}\nElectron output: ${electronOutput.trim()}`,
         { cause: error },
       );
     }
