@@ -44,7 +44,7 @@
 | Embedding     | @xenova/transformers                               | 本地运行向量模型，异步索引，不阻塞主流程                        |
 | 参数验证      | Zod                                                | 所有 IPC 参数验证、配置 Schema 验证                             |
 | 日志          | Pino + pino-pretty                                 | 结构化日志                                                      |
-| Markdown 渲染 | marked.js + highlight.js                           | 轻量，CDN 引入，零构建                                          |
+| Markdown 渲染 | marked.js + highlight.js                           | 固定版本，本地随包交付，无 CDN 依赖；零构建                     |
 | 结构化文件    | jsonc-parser + ExcelJS/SheetJS + docx/JSZip/xmldom | JSON 定点编辑、Excel/CSV 读写、旧 XLS 只读、DOCX OOXML 定点修改 |
 | 取消控制      | AbortController                                    | 用户可中断 LLM 生成                                             |
 | 配置          | js-yaml                                            | YAML 格式配置文件                                               |
