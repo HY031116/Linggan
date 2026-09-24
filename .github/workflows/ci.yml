@@ -87,7 +87,7 @@ jobs:
           app="$(find dist-release -maxdepth 1 -type f -iname '*.AppImage' -print -quit)"
           test -n "$app"
           chmod +x "$app"
-          APPIMAGE_EXTRACT_AND_RUN=1 LINGGAN_C1_PACKAGED_EXE="$app" xvfb-run -a node scripts/measure-electron-startup.mjs
+          timeout 120s env APPIMAGE_EXTRACT_AND_RUN=1 LINGGAN_C1_PACKAGED_EXE="$app" xvfb-run -a node scripts/measure-electron-startup.mjs
         env:
           LINGGAN_C1_OFFLINE: '1'
           LINGGAN_C1_RUNS: '1'
