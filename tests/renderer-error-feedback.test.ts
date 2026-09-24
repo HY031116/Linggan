@@ -165,10 +165,7 @@ describe('renderer failure feedback', () => {
       state: {},
       updateConfigWarning: () => {},
     };
-    vm.runInNewContext(
-      `${source}\nglobalThis.select = selectModelOption;`,
-      context,
-    );
+    vm.runInNewContext(`${source}\nglobalThis.select = selectModelOption;`, context);
     const select = (
       context as {
         select: (provider: string, model: string) => Promise<void>;
