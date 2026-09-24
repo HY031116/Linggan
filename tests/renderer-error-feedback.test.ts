@@ -108,4 +108,78 @@ describe('renderer failure feedback', () => {
     expect(html).toContain('model &lt;invalid&gt;');
     expect(html).toContain('当前模型未更改');
   });
+
+  it('preserves the active model after a failed switch and ignores overlapping selections', async () => {
+    const source = readFunction('model-switcher.js', 'selectModelOption', 'renderModelOption');
+    let resolveSwitch: ((value: { success: false; error: string }) => void) | undefined;
+    let switchCalls = 0;
+    let renderCalls = 0;
+    const current = { provider: 'deepseek', model: 'deepseek-chat' };
+    const dropdownAttributes = new Set<string>();
+    const dropdown = {
+      setAttribute: (name: string) => dropdownAttributes.add(name),
+      removeAttribute: (name: string) => dropdownAttributes.delete(name),
+    };
+    const modelSwitcherState = {
+      open: true,
+      switchInFlight: false,
+      switchError: '',
+      switchable: {
+        current,
+        providers: [{ provider: 'deepseek', model: 'deepseek-chat' }],
+      },
+    };
+    const toasts: string[] = [];
+    const context = {
+      modelSwitcherState,
+      window: {
+        api: {
+          config: {
+            switchModel: () => {
+              switchCalls += 1;
+              return new Promise<{ success: false; error: string }>((resolve) => {
+                resolveSwitch = resolve;
+              });
+            },
+          },
+        },
+      },
+      $: () => dropdown,
+      toast: (message: string) => toasts.push(message),
+      renderModelDropdown: () => {
+        renderCalls += 1;
+      },
+      renderModelSwitcherLabel: () => {},
+      closeModelSwitcher: () => {},
+      getProviderLabel: () => 'DeepSeek',
+      state: {},
+      updateConfigWarning: () => {},
+    };
+    vm.runInNewContext(
+      `${source}\\nglobalThis.select = selectModelOption;`,
+      context,
+    );
+    const select = (
+      context as {
+        select: (provider: string, model: string) => Promise<void>;
+      }
+    ).select;
+
+    const first = select('openai', 'gpt-new');
+    const overlapping = select('qwen', 'qwen-new');
+    await overlapping;
+    expect(switchCalls).toBe(1);
+    expect(modelSwitcherState.switchInFlight).toBe(true);
+    expect(dropdownAttributes.has('aria-busy')).toBe(true);
+
+    resolveSwitch?.({ success: false, error: 'model ID rejected' });
+    await first;
+
+    expect(modelSwitcherState.switchable.current).toBe(current);
+    expect(modelSwitcherState.switchError).toBe('model ID rejected');
+    expect(modelSwitcherState.switchInFlight).toBe(false);
+    expect(dropdownAttributes.has('aria-busy')).toBe(false);
+    expect(renderCalls).toBe(1);
+    expect(toasts).toContain('切换失败：model ID rejected');
+  });
 });
