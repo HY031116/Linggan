@@ -1,5 +1,11 @@
 import fs from 'fs';
 import path from 'path';
+import {
+  assertDocumentTargetAvailable,
+  writeDocumentFile,
+  isSameDocumentFile,
+} from '../document-path-guard.js';
+export { DocumentPathConflictError } from '../document-path-guard.js';
 import { query, queryOne, run } from '../db.js';
 import { logger } from '../../utils/logger.js';
 import { getStoragePaths } from '../../config/index.js';
@@ -101,7 +107,7 @@ export const createDocument = (
 
   const safeTitle = title.replace(/[<>:"/\\|?*]/g, '_');
   const filePath = path.join(docsDir, `${safeTitle}.md`);
-  fs.writeFileSync(filePath, content, 'utf-8');
+  writeDocumentFile(filePath, content);
 
   const wordCount = countWords(content);
 
@@ -164,11 +170,6 @@ export const updateDocument = (
   const titleChanged = title !== doc.title;
   const contentChanged = finalContent !== oldContent;
 
-  let versionId: string | null = null;
-  if (!skipSnapshot && (contentChanged || titleChanged)) {
-    versionId = createVersionSnapshot(id, oldContent, reason);
-  }
-
   const docsDir = getProjectDocsDir(doc.project_id);
   if (!fs.existsSync(docsDir)) {
     fs.mkdirSync(docsDir, { recursive: true });
@@ -176,18 +177,22 @@ export const updateDocument = (
 
   const safeTitle = title.replace(/[<>:"/\\|?*]/g, '_');
   const newPath = path.join(docsDir, `${safeTitle}.md`);
+  const oldPath = resolveDocFilePath(doc);
+  const sameDocumentPath = isSameDocumentFile(oldPath, newPath);
+  assertDocumentTargetAvailable(newPath, oldPath);
+  writeDocumentFile(newPath, finalContent, oldPath);
 
-  fs.writeFileSync(newPath, finalContent, 'utf-8');
-
-  if (newPath !== doc.file_path && doc.file_path) {
-    const oldPath = resolveDocFilePath(doc);
-    if (oldPath !== newPath && fs.existsSync(oldPath)) {
-      try {
-        fs.unlinkSync(oldPath);
-      } catch (e) {
-        logger.warn({ oldPath }, '删除旧文档文件失败');
-      }
+  if (!sameDocumentPath && fs.existsSync(oldPath)) {
+    try {
+      fs.unlinkSync(oldPath);
+    } catch (error) {
+      logger.warn({ oldPath, error }, '删除旧文档文件失败');
     }
+  }
+
+  let versionId: string | null = null;
+  if (!skipSnapshot && (contentChanged || titleChanged)) {
+    versionId = createVersionSnapshot(id, oldContent, reason);
   }
 
   const wordCount = countWords(finalContent);
