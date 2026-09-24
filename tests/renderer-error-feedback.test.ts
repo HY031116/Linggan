@@ -109,4 +109,3 @@ describe('renderer failure feedback', () => {
     expect(html).toContain('当前模型未更改');
   });
 });
-
