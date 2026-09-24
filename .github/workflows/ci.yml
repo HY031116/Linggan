@@ -108,3 +108,77 @@ jobs:
           LINGGAN_C1_RUNS: '5'
           LINGGAN_C1_TIMEOUT_MS: '30000'
           LINGGAN_C1_NO_SANDBOX: '1'
+
+      - name: Use Node.js 22 for Windows NSIS install smoke
+        if: matrix.os == 'windows-latest'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Windows Electron runtime
+        if: matrix.os == 'windows-latest'
+        run: node node_modules/electron/install.js
+
+      - name: Build Windows NSIS installer
+        if: matrix.os == 'windows-latest'
+        run: npx electron-builder --win nsis --x64
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Windows NSIS offline install, launch, and uninstall smoke
+        if: matrix.os == 'windows-latest'
+        timeout-minutes: 10
+        env:
+          LINGGAN_C1_OFFLINE: '1'
+          LINGGAN_C1_RUNS: '1'
+          LINGGAN_C1_TIMEOUT_MS: '60000'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem -LiteralPath 'dist-release' -Filter '*Setup*.exe' -File |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+          if (-not $setup) {
+            throw 'Windows NSIS setup executable was not produced.'
+          }
+
+          $installRoot = Join-Path $env:RUNNER_TEMP 'linggan-nsis-installed'
+          try {
+            $installer = Start-Process -FilePath $setup.FullName -ArgumentList @('/S', "/D=$installRoot") -Wait -PassThru
+            if ($installer.ExitCode -ne 0) {
+              throw "NSIS installation failed with exit code $($installer.ExitCode)."
+            }
+
+            $app = Join-Path $installRoot '灵感 Linggan.exe'
+            if (-not (Test-Path -LiteralPath $app -PathType Leaf)) {
+              throw "Installed application not found: $app"
+            }
+
+            $env:LINGGAN_C1_PACKAGED_EXE = $app
+            & node scripts/measure-electron-startup.mjs
+            if ($LASTEXITCODE -ne 0) {
+              throw "Installed app offline smoke failed with exit code $LASTEXITCODE."
+            }
+          } finally {
+            $uninstaller = Get-ChildItem -LiteralPath $installRoot -Filter 'Uninstall*.exe' -File -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+            if ($uninstaller) {
+              $result = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait -PassThru
+              if ($result.ExitCode -ne 0) {
+                throw "NSIS uninstaller failed with exit code $($result.ExitCode)."
+              }
+            }
+
+            if (Test-Path -LiteralPath $installRoot) {
+              $remaining = @(Get-ChildItem -LiteralPath $installRoot -Force)
+              if ($remaining.Count -gt 0) {
+                throw "NSIS uninstall left $($remaining.Count) items in $installRoot."
+              }
+              $resolvedInstall = [System.IO.Path]::GetFullPath($installRoot)
+              $resolvedRunnerTemp = [System.IO.Path]::GetFullPath($env:RUNNER_TEMP)
+              if (-not $resolvedInstall.StartsWith($resolvedRunnerTemp + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw "Refusing to remove install directory outside RUNNER_TEMP: $resolvedInstall"
+              }
+              Remove-Item -LiteralPath $resolvedInstall -Force
+            }
+          }
