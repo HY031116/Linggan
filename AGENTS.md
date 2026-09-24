@@ -63,7 +63,7 @@
   - `memory.ts`: **Agent 长期记忆服务**（CRUD + 三层优先级召回 + LLM 提取候选 + 上下文注入；与 KeySettings 软/硬约束区分）
 - `/src/config/`: YAML 配置加载与持久化、数据路径管理
 - `/src/renderer/`: 渲染进程（Chromium，多文件模块化，**零构建**）
-  - **类型检查决策（2026-08-29 评估）**：暂不启用 TS `checkJs`——现规模 ~7.4k 行/最大单文件 ui.js 1938 行，启用 checkJs 会产生海量标注改造且违背"改了即生效"原则。**触发条件**：任一文件 >2500 行或功能模块 >12 个时，按文件渐进启用 `// @ts-check`
+  - **类型检查决策（2026-09-24 更新）**：renderer 规模已触发渐进检查；B1 最小切片由 `tsconfig.renderer.json` 的 `checkJs` 覆盖 `error-reporter.js` 与契约类型探针，CI 执行 `npm run typecheck:renderer`，`npm run lint:renderer` 检查同一范围。此处不代表整个 renderer 已通过类型检查，后续按功能文件逐步扩大范围。
   - `index.html` + `styles.css`: 三栏工作台结构与样式
   - `main.js` / `state.js` / `utils.js` / `ui.js` / `chat.js` / `document.js`
   - `selection-edit.js`: 选区级 AI 编辑（便签纸面板、Diff 视图、撤销）
@@ -78,7 +78,7 @@
 - `/src/templates/`: GDD 文档模板（mini-gdd / standard-gdd）
 - `/src/utils/`: `logger.ts`（Pino 结构化日志）、`error.ts`（错误处理工具）、`escape.ts`（HTML 转义防 XSS）、`memory-sampler.ts`（主进程内存诊断采样，配合 embedding Worker 化验证）
 - `/src/types/`: TypeScript 类型声明（`sql.js.d.ts`）
-- `/tests/`: **Vitest 单元测试**（74 个文件）
+- `/tests/`: Vitest 单元测试；测试文件与用例数量以 `npm test` 实际发现结果为准。
   - 核心安全路径：`tools-permission.test.ts`（权限隔离）、`providers.test.ts`（Provider 适配）
   - 状态机：`conversation-state.test.ts`
   - 选区匹配：`selection-edit-matcher.test.ts`
@@ -161,6 +161,8 @@
 | 构建（tsc + 复制 renderer/prompts） | `npm run build` |
 | 启动已构建的应用 | `npm start` |
 | 代码检查 | `npm run lint` |
+| Renderer 类型检查 | `npm run typecheck:renderer` |
+| Renderer lint | `npm run lint:renderer` |
 | 代码格式化并自动修复 | `npm run lint:fix` |
 | **运行全部测试** | `npm test` |
 | **测试 watch 模式** | `npm run test:watch` |
@@ -172,7 +174,7 @@
 | 打包 Linux (AppImage) | `npm run build:linux` |
 | 全平台打包 | `npm run build:all` |
 
-> **CI（`.github/workflows/ci.yml`）**: **ubuntu-latest + windows-latest 双矩阵**，Node 20，依次执行 `npm ci` → `npm run lint` → `npx tsc --noEmit` → `npm test`，push/PR 到 master 触发（2026-08-29 起实际运行）。`fail-fast: false`，两个 OS 结果都保留。
+> **CI（`.github/workflows/ci.yml`）**: Ubuntu/Windows 双矩阵，Node 20 执行主进程 lint/typecheck、renderer lint/typecheck、全量测试和构建；Ubuntu 后续切 Node 22 安装 Electron 43，在 Xvfb 下验证开发 renderer 与 Linux 解包应用的离线资源加载。`fail-fast: false`，两个 OS 结果都保留。
 > **lint 范围**: `npm run lint` 检查 `src/` + `tests/`（2026-08-29 起纳入，存量格式漂移已清理）。新增测试代码必须过 prettier。
 > **换行符**: `.gitattributes` 强制所有平台 LF 签出（与 prettier `endOfLine: lf` 一致）；Windows CI 全新 clone 若 CRLF 签出会对每行报 `Delete CR` 误报——已由 eol=lf 根治，勿删除该文件。
 
