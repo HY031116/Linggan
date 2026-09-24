@@ -33,8 +33,14 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Renderer lint
+        run: npm run lint:renderer
+
       - name: Type check
         run: npx tsc --noEmit
+
+      - name: Renderer contract type check
+        run: npm run typecheck:renderer
 
       - name: Test
         run: npm test

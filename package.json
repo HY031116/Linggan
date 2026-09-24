@@ -15,7 +15,9 @@
     "build:linux": "npm run build && electron-builder --linux",
     "build:all": "npm run build && electron-builder -mwl",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "typecheck:renderer": "tsc -p tsconfig.renderer.json",
+    "lint:renderer": "eslint --no-eslintrc -c eslint.renderer.cjs src/renderer/error-reporter.js tests/renderer-contract-check.js"
   },
   "keywords": [
     "gdd",
