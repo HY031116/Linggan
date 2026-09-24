@@ -156,7 +156,7 @@ describe('renderer failure feedback', () => {
       updateConfigWarning: () => {},
     };
     vm.runInNewContext(
-      `${source}\\nglobalThis.select = selectModelOption;`,
+      `${source}\nglobalThis.select = selectModelOption;`,
       context,
     );
     const select = (
