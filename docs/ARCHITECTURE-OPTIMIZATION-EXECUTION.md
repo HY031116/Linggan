@@ -140,7 +140,7 @@ A1 也是 X0 的前置：后台摘要任务与意外出网会让任何输出质�
 - [x] 将运行时资源固定版本并随包分发：lucide 1.8.0、marked 9.1.6、highlight.js 11.9.0（完整语言包）；esbuild 0.28.1 负责打包。第三方许可证随 dist 分发并在 vendor/THIRD_PARTY_NOTICES.md 记录来源。Google Fonts 移除，使用 Windows/macOS/Linux 本机字体栈。
 - [x] Chromium 用 `--host-resolver-rules=MAP * ~NOTFOUND` 启动 Electron，分别验证开发与 dist renderer：无远程 script/link、无网络失败/运行时异常；88 个图标被渲染，marked/highlight（JS/TS/JSON/YAML/Rust/Erlang）可用，字体走系统回退，侧栏开关可交互。同批 NSIS 安装器已构建；DevTools DOM 冒烟通过，且已复核 1200×800 空项目首屏截图（`docs/evidence/a3b-offline-packaged-start.png`）；未做安装/卸载或其他页面、尺寸的视觉复核。
 
-验收（Windows 本机）：开发与已构建 renderer 在 Chromium 禁网条件下启动并完成交互冒烟；同批 NSIS 构建产物的可见解包应用通过 DNS 禁用离线启动检查。AI 服务联网路径未触发，仍按用户配置请求。NSIS 安装/卸载与 Linux AppImage 安装待后续验收；Ubuntu Xvfb 开发入口和解包应用均通过单次离线冒烟，视觉复核仍仅覆盖 Windows 空项目首屏。
+验收（Windows 本机）：开发与已构建 renderer 在 Chromium 禁网条件下启动并完成交互冒烟；同批 NSIS 构建产物的可见解包应用通过 DNS 禁用离线启动检查。AI 服务联网路径未触发，仍按用户配置请求。NSIS 静默安装与安装版离线启动已通过；静默卸载返回码为 0 但残留被占用的 `resources/app.asar`，完整卸载验收待修；Linux AppImage 安装待后续验收；Ubuntu Xvfb 开发入口和解包应用均通过单次离线冒烟，视觉复核仍仅覆盖 Windows 空项目首屏。
 
 ### X0：输出质量基线与对照（P1，预计 1.5～2 人日）
 
@@ -359,7 +359,7 @@ B2/B3 的启动条件（满足任一条才排期，否则长期搁置）：
 
 
 修订 16（2026-09-24）：本机以 Node 20.20.2 复现旧 Windows CI 的 open-lock `EPERM`：原测试在仍打开的锁文件上直接 `unlink`。改为跨平台原位改写锁令牌并验证提交前返回 `FILE_BUSY`、原文不变和篡改锁保留；另保留仅 POSIX 执行的 inode 替换用例。Node 20 Windows 备份专项 40 项、全量 83 文件/1242 项通过（POSIX 专项 1 项跳过）；Node 20 编译和构建产物清单通过。Linux post-fix CI 仍待远端运行。
-修订 17（2026-09-24）：在独立 `dist-release/verification-20260924/` 构建当前工作树的 NSIS 安装器（`灵感 Linggan Setup 0.9.0.exe`，251,856,098 字节；SHA256 `97F1E983AC472266342A02ED5BF24321FE0C06D5D14DD6BBF33D4D9C894A081A`），保留原有 `dist-release/` 安装器。对同批 `win-unpacked/灵感 Linggan.exe` 运行 1 轮隔离用户目录的可见离线启动冒烟：Chromium DNS 禁用，页面加载完成，lucide/marked/highlight.js/DOMPurify 可用，图标 88 个，远程 script/link 与 performance resource 各 0，PNG 截图 68,487 字节；进程至观测 FCP 2,015.3 ms、导航至 FCP 1,060 ms，仅作单次冒烟而非性能分布。未执行 NSIS 安装/卸载、完整请求拦截、Linux 离线运行或截图人工视觉复核。
+修订 17（2026-09-24）：在独立 `dist-release/verification-20260924/` 构建当前工作树的 NSIS 安装器（`灵感 Linggan Setup 0.9.0.exe`，251,856,098 字节；SHA256 `97F1E983AC472266342A02ED5BF24321FE0C06D5D14DD6BBF33D4D9C894A081A`），保留原有 `dist-release/` 安装器。对同批 `win-unpacked/灵感 Linggan.exe` 运行 1 轮隔离用户目录的可见离线启动冒烟：Chromium DNS 禁用，页面加载完成，lucide/marked/highlight.js/DOMPurify 可用，图标 88 个，远程 script/link 与 performance resource 各 0，PNG 截图 68,487 字节；进程至观测 FCP 2,015.3 ms、导航至 FCP 1,060 ms，仅作单次冒烟而非性能分布。当时未执行 NSIS 安装/卸载、完整请求拦截、Linux 离线运行或截图人工视觉复核；后续安装测试见修订 31。
 修订 18（2026-09-24）：离线启动脚本增加可选截图目录，要求目录已存在且真实路径位于工作区内；工作区外路径拒绝（退出码 1），工作区内目录完成后续离线启动与截图；用同批 NSIS 构建的解包应用再跑 1 轮隔离离线启动，检查仍为页面 complete、四库可用、88 个图标、远程元素/资源各 0。保存并人工查看 [1200×800 空项目首屏](evidence/a3b-offline-packaged-start.png)：三栏、工具栏、按钮和文字正常呈现，没有可见资源缺失或明显遮挡。此次仅覆盖空项目首屏，不代表全部交互、屏幕尺寸或安装器安装后的表现。
 修订 19（2026-09-24）：C1 新增真实本机项目规模的隔离快照测量。首次预跑的副本路径被 Electron `--user-data-dir` 覆盖，项目未加载，已排除该组数据；修正后脚本要求项目列表出现并分别记录 FCP 与就绪时刻。正式 5 轮从只读源复制 17,932,288 字节 DB 与 13 篇文档到每轮临时目录，不复制配置/凭据/索引，离线运行并确认 3 个项目加载：进程至观测 FCP p50/p95 2,595.4/2,693.5 ms，项目列表就绪 p50/p95 2,856.6/2,952.8 ms。前一轮源 DB 复制前后哈希相同。安装器安装后冷启动、Linux、模型预热和更大规模样本仍待测。
 修订 20（2026-09-24）：修正 C1 测量脚本计时点，观测 FCP 立即记时，不再包含截图和项目检查；按同一口径重跑 headless 5 轮与空项目可见打包应用 3 轮并替换旧数字。headless 进程至观测 FCP p50/p95 1,649.0/1,937.1 ms，可见打包应用 1,896.8/2,312.3 ms；两者均为单机小样本，不能据此推断分布回归。当前项目规模的五轮数据已在修正后重新采集，不受此前计时混淆影响。
@@ -373,3 +373,6 @@ B2/B3 的启动条件（满足任一条才排期，否则长期搁置）：
 修订 28（2026-09-24）：[第八轮 CI](https://github.com/HY031116/Linggan/actions/runs/35988865895) 在 Ubuntu/Windows 两个作业均成功。Ubuntu 先以 Node 20 通过 lint、类型检查、全量测试与构建，再以 Node 22 在 Xvfb 下启动 Electron 43 的开发 renderer；单轮页面 complete、lucide/marked/highlight.js/DOMPurify 均可用、图标 88 个、远程 DOM/Performance 资源各 0、PNG 截图 23,991 字节。进程至观测 FCP 5,723.9 ms、导航至 FCP 1,056 ms，仅为 CI 冒烟样本，不纳入 C1 性能分布。`--no-sandbox` 仅在 Linux CI 冒烟显式启用，生产沙箱未验证；Linux AppImage/安装器交付和项目数据规模测量仍待执行。
 修订 29（2026-09-24）：第八轮双平台 CI 通过后，A3b 继续扩到 Linux 解包产物：Ubuntu Node 22 在已有构建后执行 `electron-builder --linux dir --x64`，从 `dist-release/linux-unpacked` 选择 Linggan 主可执行文件，再用隔离用户目录、Xvfb、DNS 禁用及仅 CI 的 `--no-sandbox` 运行相同资源检查。此步骤待下一轮 CI 证实；若通过仅代表 Linux 解包应用运行，不等同于 AppImage 安装或生产沙箱验收。
 修订 30（2026-09-24）：[第九轮 CI](https://github.com/HY031116/Linggan/actions/runs/35991301715) Ubuntu/Windows 双作业成功。Ubuntu Node 22 的 `electron-builder --linux dir --x64` 成功生成 `dist-release/linux-unpacked/linggan`，同一 Xvfb 隔离离线脚本启动该解包应用：页面 complete、四个本地前端库均可用、88 个图标、远程 DOM/Performance 资源各 0、PNG 截图 23,991 字节。单轮进程至观测 FCP 1,598 ms、导航至 FCP 560 ms，仅作运行时冒烟，不纳入 Linux 性能分布。A3b 的 Windows 与 Linux 解包应用离线资源验收已覆盖；NSIS/AppImage 安装流程、生产 Linux 沙箱和更多页面/尺寸的视觉验收仍待补。
+
+
+修订 31（2026-09-24）：使用 SHA256 为 `97F1E983AC472266342A02ED5BF24321FE0C06D5D14DD6BBF33D4D9C894A081A` 的 NSIS 构建，在工作区专用目录静默安装成功；安装版在隔离用户目录、Chromium DNS 禁用下完成一轮离线启动，页面 complete、四个本地库加载、88 个图标、远程 DOM/Performance 资源各 0，截图 68,487 字节，导航到 FCP 1,256 ms（单轮冒烟，不作性能分布）。静默卸载返回码 0，但留下 `resources/app.asar`；未发现该安装路径对应的存活应用进程，文件独占打开仍被系统拒绝。未强制删除被占用文件，完整卸载与残留清理由此保持未验收。
