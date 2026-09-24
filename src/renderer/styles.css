@@ -741,6 +741,33 @@ textarea {
   color: var(--color-error-text);
   line-height: 1.5;
 }
+.model-switch-error {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--color-error);
+  background: var(--color-error-bg);
+  color: var(--color-error-text);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.model-group-retry {
+  align-self: flex-start;
+  margin: 0 var(--space-3) var(--space-2);
+  padding: 3px var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-accent);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.model-group-retry:hover {
+  background: var(--color-hover-wash);
+}
 .model-group-empty {
   padding: var(--space-2) var(--space-3);
   font-size: var(--text-xs);
@@ -2913,6 +2940,12 @@ button.team-evidence-source:focus-visible {
 .tool-step--done {
   opacity: 0.5;
 }
+.tool-step--failed,
+.tool-step--failed .tool-step-label,
+.tool-step--failed .tool-step-done-icon {
+  color: var(--color-error);
+  opacity: 1;
+}
 .tool-step-icon {
   width: 14px;
   height: 14px;
@@ -2990,9 +3023,25 @@ button.team-evidence-source:focus-visible {
   border-color: var(--color-border);
   color: var(--color-text-secondary);
 }
+.tool-steps-summary-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.tool-steps-summary-error {
+  color: var(--color-error-text);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
 .tool-steps-summary .check {
   color: var(--color-check);
   font-size: 11px;
+}
+.tool-steps-summary--failed,
+.tool-steps-summary--failed .check {
+  color: var(--color-error);
 }
 .tool-steps.collapsed {
   display: none;
@@ -6506,6 +6555,7 @@ button.team-evidence-source:focus-visible {
 .command-item:focus-visible,
 .model-option:focus-visible,
 .model-group-header:focus-visible,
+.model-group-retry:focus-visible,
 .model-dropdown-footer-btn:focus-visible,
 .model-switch-btn:focus-visible,
 .doc-actions-item:focus-visible,

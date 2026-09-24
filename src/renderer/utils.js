@@ -238,7 +238,18 @@ function insertEditorLinePrefix(editor, prefix) {
 }
 
 
-function humanizeError(err) {
+function humanizeError(err, code) {
+  if (code === 'VISION_NOT_CONFIGURED') {
+    return '尚未配置识图模型。请在「设置 → 识图模型」中选择支持视觉输入和 Function Calling 的模型；图片仍保留在输入区，配置后可直接重试。';
+  }
+  if (
+    code === 'VISION_REQUEST_FAILED' ||
+    code === 'VISION_BINDING_FAILED' ||
+    code === 'NOT_CONFIGURED'
+  ) {
+    const detail = escapeHtml(String(err || '识图模型不可用'));
+    return `❌ **识图模型请求失败**\n\n${detail}\n\n请检查「设置 → 识图模型」中的供应商凭据、模型名称及视觉/Function Calling 能力。图片仍保留在输入区，修正后可直接重试。`;
+  }
   // 匹配顺序敏感：认证(401) → 余额(402) → 限流(429) → 网络 → 模型 → 上下文 → 取消 → 兜底
   // 顺序遵循"具体错误码优先于通用错误词"原则，避免如含 "model" 的 401 错误被误归类
   const msg = String(err || '').toLowerCase();
@@ -246,10 +257,10 @@ function humanizeError(err) {
     return '抱歉，出了点小问题，请检查网络连接后重试。';
   }
   if (msg.includes('api key') || msg.includes('apikey') || msg.includes('401') || msg.includes('unauthorized') || msg.includes('invalid key') || msg.includes('authentication')) {
-    return '❌ **API Key 无效或未配置**\n\n请检查你的 API Key 是否正确填写。如果还没有 Key，请先去 DeepSeek 平台获取。\n\n点击右上角「设置」按钮重新配置。';
+    return '❌ **当前模型服务商的 API Key 无效或未配置**\n\n请在「设置 → AI 服务」中检查当前服务商的 API Key、Base URL 与账号授权状态。';
   }
   if (msg.includes('402') || msg.includes('insufficient') || msg.includes('balance') || msg.includes('quota') || msg.includes('billing') || msg.includes('充值') || msg.includes('余额')) {
-    return '❌ **账户余额不足**\n\n你的 DeepSeek 账户余额已用完，请充值后再试。首充 10 元即可使用很长时间。';
+    return '❌ **当前模型服务商的额度或余额不足**\n\n请到该服务商的控制台检查余额、套餐、调用额度和账单状态。';
   }
   if (msg.includes('429') || msg.includes('rate limit') || msg.includes('too many requests')) {
     return '⏳ **请求太频繁了**\n\n服务器有点忙，请稍等几秒钟再试。';
