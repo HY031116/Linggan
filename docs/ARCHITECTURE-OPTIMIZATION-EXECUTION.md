@@ -1,6 +1,6 @@
 # 灵感架构复审与优化执行方案
 
-日期：2026-09-21；最近修订：2026-09-24。复审基线：`2afd141`。状态：执行中；A2a、A1、A2b、A3b 已通过 Windows 本机验收，Linux 开发入口与解包应用的 Xvfb 离线 renderer 冒烟也通过；A1/A3a/B1 的 Node 20 Windows 与 Ubuntu CI 已在验证快照草稿 PR #1 双平台通过，B1 最小切片已验收；C1 schema v1、合成服务基线、headless 与 3 轮可见打包应用 FCP 已记录；NSIS 安装器已构建，当前项目规模的隔离数据副本已测；安装器冷启动/Linux 测量待补；D1 文档同步、提示词镜像 CI 检查和六份 ADR 已完成核心工作。X0 fixture 校验、生产上下文 dry-run 与有请求/token 硬闸的 runAgentStream live harness 已实现；真实基线仍等待脱敏样例、模型与预算。
+日期：2026-09-21；最近修订：2026-09-24。复审基线：`2afd141`。状态：执行中；首批按 A2a→A1→A3a 拆为 stacked 草稿 PR #2/#3/#4。A1 的 Windows/Ubuntu Node 20 CI [36000191861](https://github.com/HY031116/Linggan/actions/runs/36000191861) 与 A3a CI [36000346695](https://github.com/HY031116/Linggan/actions/runs/36000346695) 均通过；A2a 同一提交在 A1 堆叠 CI 通过，独立 PR #2 首轮因 master 既有测试问题失败，待依赖栈更新后重跑。A2b、A3b、B1、C1 schema/基线与 D1 核心工作按下方验收表继续推进；X0 真实基线仍等待脱敏样例、已审核 KeySettings/Skills、模型与预算。
 
 修订 2（2026-09-21）：补入输出质量维度（F10～F13、执行包 X0～X4），并据此给 A1 增加“X0 基线前置”这一条立项理由、把 B2/B3 改为条件触发、扩充 D1 范围。原表只覆盖可靠性与可维护性，未覆盖上下文注入与产出质量，而后者是当前“专业判断泛泛”这类可感缺陷的来源。
 
@@ -319,9 +319,9 @@ B2/B3 的启动条件（满足任一条才排期，否则长期搁置）：
 
 | 执行包 | 状态                             | 提交/日期  | 验证证据                                                                                                                                                                                                                                 | 剩余限制                                                                                         |
 | ------ | -------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| A2a    | 已完成（Windows 本机，未提交）   | 当前工作树 | document-path.test.ts：11 项通过，含大小写碰撞；类型检查与 lint 通过                                                                                                                                                                     | 跨进程并发未单独压力测试；跨介质恢复由 A2b 覆盖                                                  |
-| A1     | 双平台 CI 已通过，验收完成 | 验证快照 `e88cea2` / 2026-09-24 | [CI 运行 35985210428](https://github.com/HY031116/Linggan/actions/runs/35985210428)：Ubuntu/Windows Node 20 的 lint、类型检查、测试与构建均成功；本地 Windows 83 文件/1243 项通过、POSIX 专项 1 项跳过 | 快照为草稿 PR #1，尚未拆分交付提交；无网络守卫覆盖范围见 A1 章节 |
-| A3a    | 双平台 CI 已通过，验收完成 | 验证快照 `e88cea2` / 2026-09-24 | [CI 运行 35985210428](https://github.com/HY031116/Linggan/actions/runs/35985210428) 中 Ubuntu/Windows 的 `npm run build` 均成功；缺资源/旧 dist 探针 4 项通过 | CI 验证的是集成快照；尚未拆分提交或合并 master |
+| A2a    | 代码已独立提交；堆叠 CI 双平台通过 | `6bd540f` / 2026-09-24 | 专项 11/11；[A1 堆叠 CI 36000191861](https://github.com/HY031116/Linggan/actions/runs/36000191861) 同一 A2a 提交在 Windows/Ubuntu 全量测试通过 | 单独 PR #2 的初始 CI 因 master 基线 Worker/锁文件测试失败；待依赖栈合并后重跑 PR #2 |
+| A1     | Windows/Ubuntu Node 20 CI 通过；独立草稿 PR #3 | `26dd8d0` + `5118b07` / 2026-09-24 | [CI 36000191861](https://github.com/HY031116/Linggan/actions/runs/36000191861)：两端各 76 文件、1208 项通过、1 项 POSIX 专项跳过；默认拒网 teardown 未报意外请求 | PR #3 仍为草稿且含 A2a 前置提交；A2a→A1 堆叠尚未合并 |
+| A3a    | Windows/Ubuntu Node 20 CI 通过；独立草稿 PR #4 | `5f74f52` / 2026-09-24 | [CI 36000346695](https://github.com/HY031116/Linggan/actions/runs/36000346695)：全量测试与新增 `npm run build` 清单步骤均通过；本机 A3a 探针 6/6 | PR #4 以 A1 分支为 base，尚未合并；A3a 不包含 A3b 的断网运行时验收 |
 | X0     | harness 准备完成，真实基线待输入 | 当前工作树 | 旧评测边界已记录；fixture validator、生产 `buildContextMessages` dry-run、`runAgentStream` 工具轨迹/variant live harness 已实现；合成预算闸门证明 0 次模型请求                                                                           | 仍需 10～15 篇脱敏文档、已审核 KeySettings/技能、模型与真实 token/API 预算；X0 before 基线未采集 |
 | X1     | 待实施                           | —          | —                                                                                                                                                                                                                                        | 未测量逐篇装填后的实际 token 增量                                                                |
 | A2b    | 已完成（Windows 本机，双平台测试通过） | 验证快照 `e88cea2` / 2026-09-24 | 故障补偿、SQL.js 重载、恢复与回滚用例随 [Ubuntu/Windows Node 20 CI](https://github.com/HY031116/Linggan/actions/runs/35985210428) 全量测试通过 | 未做 OS 级强杀/断电；自定义外部目录缺专门集成用例；代码仍待分包交付 |
@@ -376,3 +376,5 @@ B2/B3 的启动条件（满足任一条才排期，否则长期搁置）：
 
 
 修订 31（2026-09-24）：使用 SHA256 为 `97F1E983AC472266342A02ED5BF24321FE0C06D5D14DD6BBF33D4D9C894A081A` 的 NSIS 构建，在工作区专用目录静默安装成功；安装版在隔离用户目录、Chromium DNS 禁用下完成一轮离线启动，页面 complete、四个本地库加载、88 个图标、远程 DOM/Performance 资源各 0，截图 68,487 字节，导航到 FCP 1,256 ms（单轮冒烟，不作性能分布）。静默卸载返回码 0，但留下 `resources/app.asar`；未发现该安装路径对应的存活应用进程；Restart Manager 将文件占用归于当前 Codex 桌面进程（ChatGPT.exe），未结束宿主进程或强制删除。未强制删除被占用文件，完整卸载与残留清理由此保持未验收。
+
+修订 32（2026-09-24）：将首批已验收改动拆为依赖顺序的草稿 PR：A2a #2、A1 #3（堆叠含 A2a 前置提交）、A3a #4（以 A1 为 base，仅包含 A3a 增量）。A1 的最新 Windows/Ubuntu Node 20 CI 运行 36000191861 通过；A3a 的 stacked Windows/Ubuntu Node 20 CI 运行 36000346695 通过。A2a 独立 PR 的首轮 CI 记录为失败，但同一 A2a 提交已在通过的 A1 stacked CI 中运行完整套件；PR #2 保持草稿，待堆叠基线合并后重跑。上述 PR 均未合并。
