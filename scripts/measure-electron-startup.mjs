@@ -18,6 +18,7 @@ const electronPath = path.join(
 const packagedPath = process.env.LINGGAN_C1_PACKAGED_EXE;
 const packagedMode = Boolean(packagedPath);
 const offlineMode = process.env.LINGGAN_C1_OFFLINE === '1';
+const ciNoSandbox = process.env.LINGGAN_C1_NO_SANDBOX === '1';
 const sourceDataDir = process.env.LINGGAN_C1_SOURCE_DATA_DIR
   ? path.resolve(process.env.LINGGAN_C1_SOURCE_DATA_DIR)
   : undefined;
@@ -44,6 +45,8 @@ const executablePath = packagedMode ? path.resolve(packagedPath) : electronPath;
 const runCount = Number(process.env.LINGGAN_C1_RUNS || 5);
 const timeoutMs = Number(process.env.LINGGAN_C1_TIMEOUT_MS || 20_000);
 
+if (ciNoSandbox && (process.platform !== 'linux' || process.env.CI !== 'true'))
+  throw new Error('LINGGAN_C1_NO_SANDBOX is limited to Linux CI smoke runs.');
 if (process.platform !== 'win32' && process.platform !== 'linux')
   throw new Error('This measurement currently targets Windows and Linux.');
 if (!fs.existsSync(executablePath))
@@ -103,7 +106,7 @@ async function getFreePort() {
 async function waitForPage(port, child, deadline) {
   let lastTargets = [];
   while (performance.now() < deadline) {
-    if (child.exitCode !== null)
+    if (child.exitCode !== null || child.signalCode !== null)
       throw new Error(`Electron exited early with code ${child.exitCode}.`);
     try {
       const response = await fetch(`http://127.0.0.1:${port}/json/list`);
@@ -225,6 +228,7 @@ for (let index = 0; index < runCount; index++) {
     : process.platform === 'linux'
       ? [`--remote-debugging-port=${port}`, '.']
       : ['--headless=new', '--disable-gpu', `--remote-debugging-port=${port}`, '.'];
+  if (ciNoSandbox) args.unshift('--no-sandbox');
   if (offlineMode) args.unshift('--host-resolver-rules=MAP * ~NOTFOUND');
   const child = spawn(executablePath, args, {
     cwd: root,
