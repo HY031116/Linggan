@@ -79,4 +79,4 @@ SQL.js 部分测到数据库初始化；Electron 部分覆盖开发 headless ren
 
 2026-09-24 使用 SHA256 为 `97F1E983AC472266342A02ED5BF24321FE0C06D5D14DD6BBF33D4D9C894A081A` 的安装器，在工作区专用验证目录静默安装，安装器退出码为 0。安装后的 `灵感 Linggan.exe` 以一轮可见窗口启动，使用测量脚本创建的隔离 APPDATA/LOCALAPPDATA/USERPROFILE 与用户数据目录，并启用 Chromium DNS 禁用。页面达到 `complete`，lucide、marked、highlight.js、DOMPurify 均可用，88 个图标，远程 DOM 元素和 Performance 资源均为 0，截图 68,487 字节；进程启动至脚本观测 FCP 3,909.4 ms，导航至 FCP 1,256 ms。该单轮仅为安装后离线冒烟，不纳入性能分布。
 
-静默卸载程序返回码为 0，但安装目录留下 `resources/app.asar`。查询未发现从该安装路径运行的 Electron 进程，但 Windows 仍拒绝独占打开/删除该文件；本次未强制删除。故安装启动路径已验证，完整卸载清理仍未通过；工作区临时目录需要在文件占用解除后清理。
+静默卸载程序返回码为 0，但安装目录留下 `resources/app.asar`。查询未发现从该安装路径运行的 Electron 进程，但 Restart Manager 确认占用方为当前 Codex 桌面进程（ChatGPT.exe）；本次未结束宿主进程或强制删除。故安装启动路径已验证，完整卸载清理仍未通过；工作区临时目录需要在文件占用解除后清理。
