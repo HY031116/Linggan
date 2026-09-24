@@ -1305,10 +1305,13 @@ function syncToolStepItems(stepsEl, roundTools) {
     } else {
       // 已存在：只更新 done 状态相关内容，不重建 DOM（避免动画重置）
       const doneClass = step.done ? ' tool-step--done' : '';
-      el.className = `tool-step${doneClass}`;
+      el.className = `tool-step${doneClass}${step.failed ? ' tool-step--failed' : ''}`;
+      el.title = step.failed ? step.error || '操作失败' : '';
       // 同步 label / target：工具完成后文案要从"正在修改文档"切换为"修改了文档《xxx》"，
       // target 依赖 tool_call 阶段带回的完整 args / skillName，这里一并刷新
-      const { label, target } = getToolLabel(step.tool, step.args, step.done, step.skillName);
+      const { label, target } = step.failed
+        ? { label: '操作失败', target: step.tool }
+        : getToolLabel(step.tool, step.args, step.done, step.skillName);
       const labelEl = el.querySelector('.tool-step-label');
       if (labelEl) labelEl.textContent = label;
       let targetEl = el.querySelector('.tool-step-target');
@@ -1325,7 +1328,7 @@ function syncToolStepItems(stepsEl, roundTools) {
       const iconEl = el.querySelector('.tool-step-icon');
       if (iconEl) {
         if (step.done) {
-          const iconName = getToolIcon(step.tool);
+          const iconName = step.failed ? 'circle-x' : getToolIcon(step.tool);
           iconEl.innerHTML = `<i aria-hidden="true" data-lucide="${iconName}" class="tool-step-done-icon"></i>`;
         } else {
           iconEl.innerHTML = '<span class="spinner"></span>';
@@ -2123,16 +2126,27 @@ function buildRoundToolStepsHtml(roundTools, isCurrentStreaming, roundIndex) {
   if (roundTools.length === 0) return '';
   // 完成后或历史 round：折叠为 summary
   if (isStreamingDone || !isCurrentStreaming) {
-    const doneCount = roundTools.filter((s) => s.done).length;
+    const failedCount = roundTools.filter((s) => s.failed).length;
+    const doneCount = roundTools.filter((s) => s.done && !s.failed).length;
     const hasCreate = roundTools.some((s) => s.tool === 'create_document');
     const hasUpdate = roundTools.some((s) => ['update_document', 'edit_document'].includes(s.tool));
     let summaryText = `已完成 ${doneCount} 个操作`;
-    if (hasCreate && hasUpdate) summaryText = '已创建并更新文档';
+    if (failedCount) summaryText = `${failedCount} 个操作失败，${doneCount} 个已完成`;
+    else if (hasCreate && hasUpdate) summaryText = '已创建并更新文档';
     else if (hasCreate) summaryText = '已创建文档';
     else if (hasUpdate) summaryText = '已更新文档';
-    return `<div class="tool-steps-summary" data-round="${roundIndex}" role="button" tabindex="0" onclick="this.nextElementSibling.classList.toggle('collapsed');this.querySelector('.toggle-icon').classList.toggle('collapsed');" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.nextElementSibling.classList.toggle('collapsed');this.querySelector('.toggle-icon').classList.toggle('collapsed');}">
-      <span class="check">✓</span>
-      <span>${summaryText}</span>
+    const failureDetails = roundTools
+      .filter((step) => step.failed)
+      .map((step) => {
+        const label = getToolLabel(step.tool, step.args, true, step.skillName).label;
+        return `${label}：${step.error || '工具执行失败'}`;
+      })
+      .join('；');
+    const visibleFailureDetails =
+      failureDetails.length > 240 ? `${failureDetails.slice(0, 240)}…` : failureDetails;
+    return `<div class="tool-steps-summary${failedCount ? ' tool-steps-summary--failed' : ''}" data-round="${roundIndex}" role="button" tabindex="0" onclick="this.nextElementSibling.classList.toggle('collapsed');this.querySelector('.toggle-icon').classList.toggle('collapsed');" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.nextElementSibling.classList.toggle('collapsed');this.querySelector('.toggle-icon').classList.toggle('collapsed');}">
+      <span class="check">${failedCount ? '!' : '✓'}</span>
+      <span class="tool-steps-summary-copy"><span>${summaryText}</span>${visibleFailureDetails ? `<span class="tool-steps-summary-error" title="${escapeHtmlAttr(failureDetails)}">${escapeHtml(visibleFailureDetails)}</span>` : ''}</span>
       <span class="toggle-icon collapsed" style="margin-left:auto;font-size:10px;">▾</span>
     </div><div class="tool-steps collapsed" data-round="${roundIndex}">${roundTools.map(renderSingleStep).join('')}</div>`;
   }
@@ -2173,17 +2187,21 @@ function getToolIcon(toolName) {
 }
 
 function renderSingleStep(step) {
-  const { label, target } = getToolLabel(step.tool, step.args, step.done, step.skillName);
+  const { label, target } = step.failed
+    ? { label: '操作失败', target: step.tool }
+    : getToolLabel(step.tool, step.args, step.done, step.skillName);
   let statusIcon;
   if (step.done) {
-    const iconName = getToolIcon(step.tool);
+    const iconName = step.failed ? 'circle-x' : getToolIcon(step.tool);
     statusIcon = `<i aria-hidden="true" data-lucide="${iconName}" class="tool-step-done-icon"></i>`;
   } else {
     statusIcon = '<span class="spinner"></span>';
   }
   const targetHtml = target ? `<span class="tool-step-target">${escapeHtml(target)}</span>` : '';
   const doneClass = step.done ? ' tool-step--done' : '';
-  return `<div class="tool-step${doneClass}" data-step-id="${escapeHtml(step.id)}"><span class="tool-step-icon">${statusIcon}</span><span class="tool-step-label">${escapeHtml(label)}</span>${targetHtml}</div>`;
+  const failedClass = step.failed ? ' tool-step--failed' : '';
+  const errorTitle = step.failed ? ` title="${escapeHtmlAttr(step.error || '操作失败')}"` : '';
+  return `<div class="tool-step${doneClass}${failedClass}" data-step-id="${escapeHtml(step.id)}"${errorTitle}><span class="tool-step-icon">${statusIcon}</span><span class="tool-step-label">${escapeHtml(label)}</span>${targetHtml}</div>`;
 }
 
 function updateStreamingMessage(content, thinkingContent, isHtml) {

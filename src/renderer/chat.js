@@ -1487,6 +1487,8 @@ async function sendMessage(presetText) {
       const existingIdx = toolSteps.findIndex((s) => s.id === stepId);
       if (existingIdx >= 0) {
         toolSteps[existingIdx].done = true;
+        toolSteps[existingIdx].failed = data.data?.success === false;
+        toolSteps[existingIdx].error = data.data?.error || data.result || '';
         toolSteps[existingIdx].args = data.data?.arguments;
         toolSteps[existingIdx].durationMs =
           performance.now() - (toolSteps[existingIdx].startTime || performance.now());
@@ -1500,6 +1502,8 @@ async function sendMessage(presetText) {
           tool: data.tool,
           args: data.data?.arguments,
           done: true,
+          failed: data.data?.success === false,
+          error: data.data?.error || data.result || '',
           durationMs: 0,
         });
       }
@@ -1881,7 +1885,7 @@ async function sendMessage(presetText) {
     state.aiUpdatingDocId = null;
     state.aiUpdatingTitle = null;
     state.aiUpdatingMeta = null;
-    const errMsg = humanizeError(data.error);
+    const errMsg = humanizeError(data.error, data.code);
     finalizeWithError(errMsg, sendText);
   });
 
