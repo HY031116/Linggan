@@ -77,3 +77,19 @@ jobs:
           LINGGAN_C1_TIMEOUT_MS: '30000'
           LINGGAN_C1_NO_SANDBOX: '1'
 
+      - name: Build Linux AppImage
+        if: matrix.os == 'ubuntu-latest'
+        run: npx electron-builder --linux AppImage --x64
+
+      - name: Linux offline AppImage smoke
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          app="$(find dist-release -maxdepth 1 -type f -iname '*.AppImage' -print -quit)"
+          test -n "$app"
+          chmod +x "$app"
+          APPIMAGE_EXTRACT_AND_RUN=1 LINGGAN_C1_PACKAGED_EXE="$app" xvfb-run -a node scripts/measure-electron-startup.mjs
+        env:
+          LINGGAN_C1_OFFLINE: '1'
+          LINGGAN_C1_RUNS: '1'
+          LINGGAN_C1_TIMEOUT_MS: '30000'
+          LINGGAN_C1_NO_SANDBOX: '1'
