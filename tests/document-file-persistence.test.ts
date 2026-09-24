@@ -45,8 +45,10 @@ import {
 const hash = (value: string): string => createHash('sha256').update(value).digest('hex');
 const journalPath = (id: string): string =>
   path.join(state.root, 'document-operations', `${id}.json`);
+const externalDirs: string[] = [];
 
 beforeEach(async () => {
+  externalDirs.length = 0;
   state.root = fs.mkdtempSync(path.join(os.tmpdir(), `linggan-doc-persist-${process.pid}-`));
   await initDatabase();
   run('INSERT INTO projects (id, name) VALUES (?, ?)', ['proj_test', '事务测试项目']);
@@ -56,6 +58,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await closeDatabase();
   fs.rmSync(state.root, { recursive: true, force: true });
+  for (const directory of externalDirs) fs.rmSync(directory, { recursive: true, force: true });
 });
 
 describe('document operation recovery across database reload', () => {
@@ -176,5 +179,55 @@ describe('document operation recovery across database reload', () => {
         'docop_commit',
       ]),
     ).toEqual([]);
+  });
+
+  it('recovers an interrupted rename in a user-selected external document directory', async () => {
+    const customDir = fs.mkdtempSync(path.join(os.tmpdir(), `linggan-doc-custom-${process.pid}-`));
+    externalDirs.push(customDir);
+    run('UPDATE projects SET docs_dir = ? WHERE id = ?', [customDir, 'proj_test']);
+
+    const oldPath = path.join(customDir, 'old.md');
+    const newPath = path.join(customDir, 'new.md');
+    const backupPath = path.join(state.root, 'document-operations', 'docop_custom.bak');
+    const newBackupPath = path.join(state.root, 'document-operations', 'docop_custom.new');
+    fs.mkdirSync(path.dirname(backupPath), { recursive: true });
+    fs.writeFileSync(oldPath, '旧内容');
+    fs.writeFileSync(backupPath, '旧内容');
+    fs.writeFileSync(newBackupPath, '新内容');
+    fs.writeFileSync(newPath, '新内容');
+    run(
+      'INSERT INTO documents (id, project_id, title, file_path, word_count) VALUES (?, ?, ?, ?, ?)',
+      ['doc_custom', 'proj_test', '旧标题', oldPath, 3],
+    );
+    fs.writeFileSync(
+      journalPath('docop_custom'),
+      JSON.stringify({
+        id: 'docop_custom',
+        docId: 'doc_custom',
+        projectId: 'proj_test',
+        operation: 'update',
+        phase: 'prepared',
+        oldPath,
+        newPath,
+        backupPath,
+        newBackupPath,
+        tempPath: `${newPath}.docop_custom.tmp`,
+        oldHash: hash('旧内容'),
+        newHash: hash('新内容'),
+      }),
+    );
+    flushDatabase();
+    await closeDatabase();
+
+    await initDatabase();
+    expect(recoverDocumentFileTransactions()).toEqual({ recovered: 1, unresolved: 0 });
+    expect(fs.readFileSync(oldPath, 'utf-8')).toBe('旧内容');
+    expect(fs.existsSync(newPath)).toBe(false);
+    expect(
+      query<{ title: string; file_path: string }>(
+        'SELECT title, file_path FROM documents WHERE id = ?',
+        ['doc_custom'],
+      )[0],
+    ).toEqual({ title: '旧标题', file_path: oldPath });
   });
 });
