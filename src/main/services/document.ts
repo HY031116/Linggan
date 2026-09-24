@@ -9,7 +9,7 @@ export { DocumentPathConflictError } from '../document-path-guard.js';
 import { query, queryOne, run } from '../db.js';
 import { logger } from '../../utils/logger.js';
 import { getStoragePaths } from '../../config/index.js';
-import { indexDocument, removeDocumentChunks } from '../../services/doc-chunks.js';
+import { scheduleDocumentIndexing, removeDocumentChunks } from '../../services/doc-chunks.js';
 import { triggerSummaryExtraction, removeSummary } from '../../services/doc-summary.js';
 import { invalidateProjectSummary } from '../../services/project-summary.js';
 import { diffKeySettingsOnDocumentUpdate } from '../../services/key-settings.js';
@@ -124,9 +124,7 @@ export const createDocument = (
     logger.info({ id, projectId, title }, '文档已创建');
 
     if (!skipIndex) {
-      indexDocument(id, projectId, content).catch((e) =>
-        logger.error({ error: e, id }, '异步索引文档失败'),
-      );
+      scheduleDocumentIndexing(id, projectId, content);
     }
 
     // 异步提取文档关键设定摘要（用于跨文档生成时一致性约束）
@@ -205,9 +203,7 @@ export const updateDocument = (
   logger.info({ id, title, reason, titleChanged, contentChanged }, '文档已更新');
 
   if (!skipIndex) {
-    indexDocument(id, doc.project_id, finalContent).catch((e) =>
-      logger.error({ error: e, id }, '异步索引文档失败'),
-    );
+    scheduleDocumentIndexing(id, doc.project_id, finalContent);
   }
 
   // 内容有变更时，异步重新提取摘要（用于跨文档一致性约束）

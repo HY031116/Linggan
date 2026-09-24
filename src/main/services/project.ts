@@ -612,18 +612,19 @@ export const importProject = async (
     const project = getProjectById(projectId);
     if (!project) throw new Error('导入后无法读取项目记录');
     if (files.length > 0) {
-      const [{ indexDocument }, { triggerSummaryExtraction }, { invalidateProjectSummary }] =
-        await Promise.all([
-          import('../../services/doc-chunks.js'),
-          import('../../services/doc-summary.js'),
-          import('../../services/project-summary.js'),
-        ]);
+      const [
+        { scheduleDocumentIndexing },
+        { triggerSummaryExtraction },
+        { invalidateProjectSummary },
+      ] = await Promise.all([
+        import('../../services/doc-chunks.js'),
+        import('../../services/doc-summary.js'),
+        import('../../services/project-summary.js'),
+      ]);
       invalidateProjectSummary(projectId);
       for (const [index, file] of files.entries()) {
         const documentId = documentIds[index];
-        indexDocument(documentId, projectId, file.content).catch((error) =>
-          logger.warn({ error, documentId }, '导入文档索引失败'),
-        );
+        scheduleDocumentIndexing(documentId, projectId, file.content);
         triggerSummaryExtraction(documentId);
       }
     }

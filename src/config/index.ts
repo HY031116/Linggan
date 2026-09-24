@@ -119,7 +119,7 @@ export const setDataPath = (p: string): void => {
 
 export const getDataPath = (): string => {
   if (!dataPath) {
-    dataPath = path.join(process.cwd(), 'data');
+    dataPath = process.env.LINGGAN_TEST_DATA_DIR?.trim() || path.join(process.cwd(), 'data');
   }
   return dataPath;
 };
