@@ -51,6 +51,20 @@ const createSanitizedStream = (
 
 export interface AgentStreamOptions {
   maxIterations?: number;
+  /** Hard cap for provider requests in this run, including context-note extraction. */
+  maxLLMRequests?: number;
+  /** Optional output-token cap applied to each provider request. */
+  maxOutputTokensPerRequest?: number;
+  /** Metadata-only request telemetry; message bodies are never exposed. */
+  onLLMRequest?: (event: {
+    phase: 'start' | 'finish';
+    index: number;
+    kind: 'agent' | 'context_note';
+    promptTokens?: number;
+    completionTokens?: number;
+    maxOutputTokens: number;
+    estimated?: boolean;
+  }) => void;
   model?: string;
   /**
    * 指定本 Agent 运行使用的 LLM 供应商（多智能体专家级模型绑定）。
@@ -172,6 +186,9 @@ export const runAgentStream = async (
     // 20（docs/DESIGN-TASK.md M1）：配合任务级工作流需要"读全项目 → 写 → 自检 → 复检"的轮次深度；
     // 原值 10 只够"读 2 篇 + 改 1 篇 + 自检一次"。写后验证钩子回喂的缺口需要额外轮次消化。
     maxIterations = 20,
+    maxLLMRequests,
+    maxOutputTokensPerRequest,
+    onLLMRequest,
     model,
     providerId,
     requireProviderBinding,
@@ -183,6 +200,16 @@ export const runAgentStream = async (
     onReasoningToken,
     onToolCallArgumentsDelta,
   } = options;
+
+  if (maxLLMRequests !== undefined && (!Number.isInteger(maxLLMRequests) || maxLLMRequests < 1)) {
+    throw new Error('maxLLMRequests must be a positive integer');
+  }
+  if (
+    maxOutputTokensPerRequest !== undefined &&
+    (!Number.isInteger(maxOutputTokensPerRequest) || maxOutputTokensPerRequest < 1)
+  ) {
+    throw new Error('maxOutputTokensPerRequest must be a positive integer');
+  }
 
   // LLM 实例解析：providerId 指定时构建专家级独立实例（多智能体模型绑定），
   // 凭据不完整/未知供应商回退全局主模型并标记 fallback，供上层上板提示
@@ -242,7 +269,45 @@ export const runAgentStream = async (
   };
 
   const agentMessages: LLMMessage[] = [...messages];
-
+  let llmRequestCount = 0;
+  const beginLLMRequest = (
+    kind: 'agent' | 'context_note',
+    requestMessages: LLMMessage[],
+    maxOutputTokens: number,
+    tools: LLMOptions['tools'] = [],
+  ): number => {
+    if (maxLLMRequests !== undefined && llmRequestCount >= maxLLMRequests) {
+      throw new Error(`Agent LLM request limit reached (${maxLLMRequests})`);
+    }
+    const index = ++llmRequestCount;
+    onLLMRequest?.({
+      phase: 'start',
+      index,
+      kind,
+      promptTokens: countRequestTokens(requestMessages, tools),
+      maxOutputTokens,
+      estimated: true,
+    });
+    return index;
+  };
+  const finishLLMRequest = (
+    index: number,
+    kind: 'agent' | 'context_note',
+    maxOutputTokens: number,
+    promptTokens: number,
+    completionTokens: number,
+    estimated: boolean,
+  ): void => {
+    onLLMRequest?.({
+      phase: 'finish',
+      index,
+      kind,
+      promptTokens,
+      completionTokens,
+      maxOutputTokens,
+      estimated,
+    });
+  };
   let iterations = 0;
   let totalToolCalls = 0;
   const usedTools: string[] = [];
@@ -310,10 +375,27 @@ export const runAgentStream = async (
         request.tools || [],
         limits,
         async (messages, options) => {
-          const result = await llm.chat(messages, { ...options, model: effectiveModel });
-          accumulateTokens(
-            result.usage?.prompt_tokens ?? countRequestTokens(messages),
-            result.usage?.completion_tokens ?? countContextTokens(result.content || ''),
+          const maxOutputTokens = Math.min(
+            maxOutputTokensPerRequest ?? Number.POSITIVE_INFINITY,
+            options.max_tokens ?? limits.outputTokens,
+          );
+          const requestIndex = beginLLMRequest('context_note', messages, maxOutputTokens);
+          const result = await llm.chat(messages, {
+            ...options,
+            model: effectiveModel,
+            max_tokens: maxOutputTokens,
+          });
+          const promptTokens = result.usage?.prompt_tokens ?? countRequestTokens(messages);
+          const completionTokens =
+            result.usage?.completion_tokens ?? countContextTokens(result.content || '');
+          accumulateTokens(promptTokens, completionTokens);
+          finishLLMRequest(
+            requestIndex,
+            'context_note',
+            maxOutputTokens,
+            promptTokens,
+            completionTokens,
+            !result.usage,
           );
           return result;
         },
@@ -373,16 +455,35 @@ export const runAgentStream = async (
       }
       if (prepared.noteError)
         logger.warn({ error: prepared.noteError }, '工作笔记提取失败，原始历史仍可检索');
+      const maxOutputTokens = Math.min(
+        maxOutputTokensPerRequest ?? Number.POSITIVE_INFINITY,
+        request.max_tokens ?? limits.outputTokens,
+        limits.outputTokens,
+      );
+      const requestIndex = beginLLMRequest(
+        'agent',
+        prepared.messages,
+        maxOutputTokens,
+        request.tools,
+      );
       const result = await llm.chatStream(prepared.messages, onToken, {
         ...request,
-        max_tokens: Math.min(request.max_tokens ?? limits.outputTokens, limits.outputTokens),
+        max_tokens: maxOutputTokens,
       });
-      accumulateTokens(
-        result.usage?.prompt_tokens ?? lastInputTokens,
+      const promptTokens = result.usage?.prompt_tokens ?? lastInputTokens;
+      const completionTokens =
         result.usage?.completion_tokens ??
-          countContextTokens(
-            (result.content || '') + (result.tool_calls ? JSON.stringify(result.tool_calls) : ''),
-          ),
+        countContextTokens(
+          (result.content || '') + (result.tool_calls ? JSON.stringify(result.tool_calls) : ''),
+        );
+      accumulateTokens(promptTokens, completionTokens);
+      finishLLMRequest(
+        requestIndex,
+        'agent',
+        maxOutputTokens,
+        promptTokens,
+        completionTokens,
+        !result.usage,
       );
       return result;
     },

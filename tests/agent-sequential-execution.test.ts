@@ -264,4 +264,35 @@ describe('B5 sequential 调度 — check_consistency 与 edit_document 同轮', 
     // 串行执行：按 tool_call 顺序（check_consistency 先，edit_document 后）
     expect(callOrder).toEqual(['check_consistency', 'edit_document']);
   });
+  it('enforces the per-run LLM request ceiling and output-token cap', async () => {
+    mockChatStream.mockImplementation(async (_messages, onToken, opts) =>
+      simulateStream(onToken, opts, '', [
+        { id: 'call_read', name: 'get_document', args: { doc_id: 'doc_1' } },
+      ]),
+    );
+    mockExecuteToolCall.mockResolvedValue({ success: true, content: 'document contents' });
+    const telemetry: Array<Record<string, unknown>> = [];
+
+    await expect(
+      runAgentStream(
+        [{ role: 'user', content: 'read this document' }] as LLMMessage[],
+        makeContext(),
+        () => {},
+        {
+          maxIterations: 4,
+          maxLLMRequests: 1,
+          maxOutputTokensPerRequest: 321,
+          onLLMRequest: (event) => telemetry.push(event),
+        },
+      ),
+    ).rejects.toThrow('Agent LLM request limit reached (1)');
+
+    expect(mockChatStream).toHaveBeenCalledTimes(1);
+    expect(mockChatStream.mock.calls[0][2]).toMatchObject({ max_tokens: 321 });
+    expect(telemetry).toMatchObject([
+      { phase: 'start', index: 1, kind: 'agent', maxOutputTokens: 321 },
+      { phase: 'finish', index: 1, kind: 'agent', maxOutputTokens: 321 },
+    ]);
+    expect(JSON.stringify(telemetry)).not.toContain('document contents');
+  });
 });

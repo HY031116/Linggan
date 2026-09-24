@@ -1,0 +1,54 @@
+# Agent 质量评测记录
+
+此目录保存显式 opt-in 的真实模型评测结果。默认 `npm test` 不发网络请求；运行评测会向所选模型 API 发送 fixture 内容并产生费用，必须由操作者在命令行明确启动。
+
+## 已有提示词对比（2026-09-15）
+
+`../../scripts/eval-agent-writing.ts` 按 Git 基准提交读取 `SYSTEM_PROMPT`，与工作树版本比较三道固定合成题；通过非流式 `llm.chat` 请求，不调用 Agent 工具、不构建项目上下文、不读取文档或挂接技能。它适合复查提示词文本，但不能证明技能注入、工具轨迹或完整 Agent 质量。既有结果见 `2026-09-15-writing-initial.json` 与 `2026-09-15-writing-revised.json`，不要覆盖。
+
+## X0 新基线准备
+
+fixture manifest 模板见 [`fixture-template/manifest.json`](fixture-template/manifest.json)。按用户选择，可复制到仓库内的 `docs/evaluations/private-fixture/`；该目录由 `.gitignore` 排除，放入前仍须完成脱敏审核，禁止提交或推送原始文档。也可使用 OS 临时/专用隔离目录。将 10～15 个 Markdown 文档放入 `documents/`、固定挂接技能放入 `skills/`。本地校验（不调用模型/API）：`npm run validate:eval-fixture -- <fixture 目录>`；命令仅打印 ID、哈希和长度，不输出正文。之后可运行 `npm run evaluate:agent-quality -- --dry-run <fixture 目录>`，在 OS 临时目录构建隔离 SQL.js 项目，按三类任务调用生产 `buildContextMessages`，检查挂接技能的直接注入/目录模式和评审目标附件。dry-run 只输出哈希、计数和上下文长度，不运行 Agent、模型或外部工具，并在结束时关闭数据库、删除临时目录；它验证 fixture 到上下文的本地链路，不能替代 Agent 工具轨迹或质量基线。
+
+X0 需要用户提供或审核：
+
+- 10～15 篇脱敏的真实 GDD/设计文档；删除人名、公司/项目身份、联系方式、未公开商业信息和不必要的玩家数据。不要直接复制 `data/` 中的原始用户文档。
+- 对应项目级、已审核的 KeySettings；挂接技能清单固定，并注明其版本/内容哈希。
+- 三类代表任务各一题：新案撰写、指定文档评审、已上线游戏拆解。题目和文档的对应关系固定。
+- 明确供应商/模型、temperature、上下文窗口、API 预算上限，以及是否允许评测中触发 Tavily/其他外部工具。未明确外部工具范围时，禁止评测流量调用额外服务。
+
+在这些条件齐备前不调用真实模型 API。评测 fixture 应放在 OS 临时/专用隔离目录，不把原始文档或凭据写入 Git；可跟踪结果需经过脱敏复核。
+
+## 结果记录口径
+
+每个 task × variant × repeat 记录：模型供应商和 ID、非秘密配置快照、日期、temperature、预算参数、fixture 内容哈希与文档数、已审核 KeySettings ID、挂接技能 ID/哈希、技能注入模式/已注入与仅目录列表、system 字符数、原始输出、finish reason、模型 usage、工具名/顺序/结果状态/耗时。不得保存 API key、Authorization header 或环境变量快照。
+
+同一模型、温度、fixture、技能集与工具权限下，每道任务每个 variant 运行两次。输出事实，不生成自动“质量分”。人工复核分别记录：发现条数、可回查原文引用数、落到具体玩家情境的条数、读完即可删除的空句数；每条计数须能由原始回答复算。输出可能复述 fixture 内容，提交/分享前需要做脱敏复核。
+
+X1/X2 只与同配置的 X0 原始输出比较。所有真实模型调用都是显式命令，不加入默认测试或 CI。
+
+## 显式 opt-in 的 Agent 运行
+
+完成真实样本脱敏审核、确认模型与费用预算后，才运行 live harness。远程 Provider 的 Key 只从 `LINGGAN_EVAL_API_KEY` 环境变量读取，写入独立临时配置后随临时目录删除；应用现有配置和其他环境变量不参与。Ollama 可不设 Key。结果文件必须是仓库外的新路径，包含原始模型回答，分享或提交前需人工脱敏。
+
+```powershell
+$env:LINGGAN_EVAL_API_KEY = '<用户自行设置，不要写进命令记录或文件>'
+npm run run:agent-quality -- `
+  --fixture '<fixture 目录>' `
+  --provider deepseek `
+  --model '<固定模型 ID>' `
+  --base-url 'https://api.deepseek.com' `
+  --temperature 0.7 `
+  --context-window 64000 `
+  --max-llm-requests 30 `
+  --max-output-tokens 2000 `
+  --max-estimated-tokens 100000 `
+  --variant X0 `
+  --output "$env:TEMP\linggan-X0-baseline.json"
+```
+
+`--max-llm-requests` 是整次六个 task/repeat 的总请求硬上限，主 Agent 和 ContextNotebook 提取请求共用；`--max-output-tokens` 限制每次请求的输出上限。`--max-estimated-tokens` 在发请求前按本地估算的输入 token + 输出预留拦截超额运行，是 token 预算而非美元账单保证，供应商 tokenizer、缓存和价格仍需按实际 usage/账单复核。达到任一上限后停止后续任务，并保存部分结果。
+
+Harness 只允许本地文档/技能/覆盖度/一致性/记忆工具；游戏拆解任务可使用纯本地 `breakdown_game` 骨架工具。它不开放 Tavily、URL 抓取、生图、图片、Agent 派发或文档写入工具，因此不会触发这些额外服务或文档摘要后台模型调用。撰写结果保存在输出 JSON，不落入 fixture 项目。所有 task 固定重复两次，并保存变体名、非秘密模型配置、fixture/manifest 哈希、技能注入模式、请求 token usage 与工具名/顺序/状态/耗时。
+
+本次 harness 只通过 token 预算为 1 的预请求闸门验证，报告显示 `requestCount: 0`；没有发送真实模型请求。真实 X0 基线仍待用户提供审核后的 fixture 和实际预算参数。
