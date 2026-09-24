@@ -103,13 +103,14 @@ async function getFreePort() {
   return address.port;
 }
 
-async function waitForPage(port, child, deadline) {
+async function waitForPage(port, child, deadline, readActivePort = () => port) {
   let lastTargets = [];
   while (performance.now() < deadline) {
     if (child.exitCode !== null || child.signalCode !== null)
       throw new Error(`Electron exited early with code ${child.exitCode}.`);
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/json/list`, {
+      const activePort = readActivePort();
+      const response = await fetch(`http://127.0.0.1:${activePort}/json/list`, {
         signal: AbortSignal.timeout(Math.max(1, deadline - performance.now())),
       });
       if (response.ok) {
@@ -126,7 +127,7 @@ async function waitForPage(port, child, deadline) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error(
-    'Timed out waiting for the renderer debugging target. Last targets: ' +
+    `Timed out waiting for the renderer debugging target on port ${readActivePort()}. Last targets: ` +
       JSON.stringify(lastTargets),
   );
 }
@@ -302,7 +303,10 @@ for (let index = 0; index < runCount; index++) {
   let cdp;
   try {
     const deadline = startedAt + timeoutMs;
-    const page = await waitForPage(port, child, deadline);
+    const page = await waitForPage(port, child, deadline, () => {
+      const actualPort = electronOutput.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)?.[1];
+      return actualPort ? Number(actualPort) : port;
+    });
     cdp = await connectCdp(page.webSocketDebuggerUrl, child, deadline);
     await cdp.command('Performance.enable');
     await cdp.command('Page.enable');
