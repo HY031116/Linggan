@@ -1002,12 +1002,16 @@ function renderAskUserCard(data) {
       <span class="ask-user-card__label">灵感 GDD 想先和你确认</span>
     </div>
     <div class="ask-user-card__question">${escapeHtml(data.question || '')}</div>
-    ${options.length > 0 ? `<div class="ask-user-card__options">${options
-      .map(
-        (opt) =>
-          `<button type="button" class="ask-user-card__option" data-option="${escapeHtmlAttr(opt)}">${escapeHtml(opt)}</button>`,
-      )
-      .join('')}</div>` : ''}
+    ${
+      options.length > 0
+        ? `<div class="ask-user-card__options">${options
+            .map(
+              (opt) =>
+                `<button type="button" class="ask-user-card__option" data-option="${escapeHtmlAttr(opt)}">${escapeHtml(opt)}</button>`,
+            )
+            .join('')}</div>`
+        : ''
+    }
     <div class="ask-user-card__free">
       <input type="text" class="ask-user-card__input" maxlength="2000"
         placeholder="${options.length > 0 ? '或输入自定义回答…' : '输入你的回答…'}" />
@@ -1451,7 +1455,11 @@ async function sendMessage(presetText) {
       // 单次请求容量占用（含输出预留），与累计消耗分开。
       const ratio = data.data?.ratio;
       const pct = ratio ? Math.round(ratio * 100) : 80;
-      toast(`当前请求预计占用模型容量 ${pct}%（含输出预留），历史会按需整理并保留原文`, 'warning', 5000);
+      toast(
+        `当前请求预计占用模型容量 ${pct}%（含输出预留），历史会按需整理并保留原文`,
+        'warning',
+        5000,
+      );
       return;
     }
 
@@ -1462,7 +1470,8 @@ async function sendMessage(presetText) {
         const { inputTokens, outputTokens, safetyTokens, contextWindow } = data.data;
         input.title = `本次上下文估算：输入 ${inputTokens} + 输出预留 ${outputTokens} + 安全余量 ${safetyTokens} / ${contextWindow}`;
       }
-      if (data.data?.noteError) toast('本次工作笔记未能生成，原始历史仍可搜索，任务继续执行', 'warning', 5000);
+      if (data.data?.noteError)
+        toast('本次工作笔记未能生成，原始历史仍可搜索，任务继续执行', 'warning', 5000);
       return;
     }
     const stepId = data.toolId || data.tool;
@@ -1487,6 +1496,8 @@ async function sendMessage(presetText) {
       const existingIdx = toolSteps.findIndex((s) => s.id === stepId);
       if (existingIdx >= 0) {
         toolSteps[existingIdx].done = true;
+        toolSteps[existingIdx].failed = data.data?.success === false;
+        toolSteps[existingIdx].error = data.data?.error || data.result || '';
         toolSteps[existingIdx].args = data.data?.arguments;
         toolSteps[existingIdx].durationMs =
           performance.now() - (toolSteps[existingIdx].startTime || performance.now());
@@ -1500,6 +1511,8 @@ async function sendMessage(presetText) {
           tool: data.tool,
           args: data.data?.arguments,
           done: true,
+          failed: data.data?.success === false,
+          error: data.data?.error || data.result || '',
           durationMs: 0,
         });
       }

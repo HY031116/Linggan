@@ -22,11 +22,13 @@
 
 > **决策依据**：GDD 的终极价值在团队对齐，但"生成+迭代"的高频痛点在个人。先用 Phase 1 把个人 Agent 体验做到极致（含选区级编辑），再以已沉淀的文档资产为锚点引入协作，避免过早陷入权限/同步/冲突合并的复杂度泥潭。团队协作**确定要做**，但不是现阶段重点。
 
+架构优化执行记录与当前批次：[ARCHITECTURE-OPTIMIZATION-EXECUTION.md](ARCHITECTURE-OPTIMIZATION-EXECUTION.md)；设计决策索引：[adr/README.md](adr/README.md)。
+
 ### 1.2 设计原则（第一性原则推导）
 
 | 原则                                               | 推导过程                                                                                                                                                                                                                                                                                    |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **本地优先**                                       | 事实1：GDD 是游戏团队的核心资产，数据敏感<br>事实2：本地应用不需要服务器，部署成本为零<br>结论：数据完全本地，只在调用 LLM 时联网                                                                                                                                                           |
+| **本地优先**                                       | 事实1：GDD 是游戏团队的核心资产，数据敏感<br>事实2：本地应用不需要服务器，部署成本为零<br>结论：业务数据存于本地；调用 LLM、Tavily 搜索/抓取或 AI 生图服务时按功能联网                                                                                                                                                           |
 | **个人优先，团队演进**                             | 事实1：制作人/主策划的个人深度使用是高频痛点，团队协作是低频但终极价值<br>事实2：一次性引入多用户体系会大幅增加复杂度（权限/同步/冲突），稀释单机体验<br>事实3：已沉淀的文档资产是引入协作的最佳锚点<br>结论：Phase 1 聚焦个人 Agent 体验做到极致，Phase 2 再叠加团队协作                   |
 | **对话即操作（生成阶段），选区即编辑（迭代阶段）** | 事实1：AI 时代最自然的"从 0 到 1"交互是对话<br>事实2：但 GDD 迭代是"从 1 到 100"的高频操作，用户心智是"改这一段"而非"描述我想改什么"<br>事实3：Cursor 的 Inline Edit 比 Chat 更高频，证明迭代场景选区编辑优于纯对话<br>结论：生成阶段以对话为主界面；迭代阶段引入选区级 AI 编辑作为一等交互 |
 | **文档常驻**                                       | 事实1：用户的核心工作对象是 GDD 文档<br>事实2：每次生成/迭代后，用户都想看文档<br>结论：右侧文档预览常驻，减少切换成本                                                                                                                                                                      |
@@ -44,7 +46,7 @@
 | Embedding     | @xenova/transformers                               | 本地运行向量模型，异步索引，不阻塞主流程                        |
 | 参数验证      | Zod                                                | 所有 IPC 参数验证、配置 Schema 验证                             |
 | 日志          | Pino + pino-pretty                                 | 结构化日志                                                      |
-| Markdown 渲染 | marked.js + highlight.js                           | 轻量，CDN 引入，零构建                                          |
+| Markdown 渲染 | marked.js + highlight.js                           | 固定版本并随应用本地交付，离线可渲染                                          |
 | 结构化文件    | jsonc-parser + ExcelJS/SheetJS + docx/JSZip/xmldom | JSON 定点编辑、Excel/CSV 读写、旧 XLS 只读、DOCX OOXML 定点修改 |
 | 取消控制      | AbortController                                    | 用户可中断 LLM 生成                                             |
 | 配置          | js-yaml                                            | YAML 格式配置文件                                               |
@@ -99,7 +101,7 @@
 │  │  │  • 增量解析tool_calls：id+name就绪即触发UI spinner  │   │   │
 │  │  │  • 参数JSON解析成功立即执行工具（无需等待完整响应）  │   │   │
 │  │  │  • 内容缓冲：检测到tool_call时flush为thinking文本   │   │   │
-│  │  │  • 并行工具执行：Promise.all + 有序tool消息组装     │   │   │
+│  │  │  • executionMode 调度：按需串行或 Promise.all + 有序 tool 消息组装     │   │   │
 │  │  │  • 错误自修复：参数错误重试/文档错误重查（最多2次）  │   │   │
 │  │  │  Ask模式（只读工具）/ Edit模式（读写工具）            │   │   │
 │  │  └──────────────────────┬──────────────────────────────┘   │   │
@@ -173,50 +175,57 @@
 
 | 模块               | 路径                                                                                                 | 核心职责                                                                                                          |
 | ------------------ | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| **应用入口**       | [main.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/main.ts)                                     | Electron 应用初始化、窗口管理、生命周期、全局错误处理                                                             |
-| **预加载脚本**     | [preload.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/preload.ts)                               | contextBridge 安全暴露 window.api，禁止暴露通用 ipcRenderer                                                       |
-| **数据库**         | [db.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/db.ts)                                         | SQLite 初始化、迁移、query/queryOne/run 封装、500ms防抖写入                                                       |
-| **IPC 入口**       | [ipc/index.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/index.ts)                           | 统一注册所有 6 个 IPC 子模块                                                                                      |
-| **项目IPC**        | [ipc/project.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/project.ts)                       | 项目 CRUD、当前项目切换                                                                                           |
-| **文档IPC**        | [ipc/document.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/document.ts)                     | 文档 CRUD、版本历史、版本回滚                                                                                     |
-| **聊天IPC**        | [ipc/chat.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/chat.ts)                             | 聊天消息分发、Agent 调度、流式响应、斜杠命令、权限模式、附件管理                                                  |
-| **对话IPC**        | [ipc/conversation.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/conversation.ts)             | 多对话 CRUD（列表/创建/重命名/删除）                                                                              |
-| **对话状态**       | [ipc/conversation-state.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/conversation-state.ts) | **对话内存状态管理**（核心内部模块，不直接注册IPC通道，被chat/conversation/project模块内部使用），见下方详细说明  |
-| **配置IPC**        | [ipc/config.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/config.ts)                         | 配置读取/更新/LLM 连接测试                                                                                        |
-| **模板IPC**        | [ipc/template.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/template.ts)                     | GDD 模板列表/读取                                                                                                 |
-| **Agent 编排**     | [agents/agent.ts](file:///d:/My%20Project/SOLO/Linggan/src/agents/agent.ts)                          | 流式 ReAct 循环、增量工具调用解析、并行工具执行、错误自修复                                                       |
-| **工具系统**       | [agents/tools.ts](file:///d:/My%20Project/SOLO/Linggan/src/agents/tools.ts)                          | 工具注册、调用、Function Calling Schema 生成                                                                      |
-| **内置工具**       | [agents/builtin-tools.ts](file:///d:/My%20Project/SOLO/Linggan/src/agents/builtin-tools.ts)          | READ_ONLY_TOOLS / WRITE_TOOLS 分组，按权限模式隔离                                                                |
-| **GDD 生成器**     | [agents/gdd-generator.ts](file:///d:/My%20Project/SOLO/Linggan/src/agents/gdd-generator.ts)          | 快速生成、引导式生成、模板渲染                                                                                    |
-| **项目服务**       | [services/project.ts](file:///d:/My%20Project/SOLO/Linggan/src/services/project.ts)                  | 项目数据库操作                                                                                                    |
-| **文档服务**       | [services/document.ts](file:///d:/My%20Project/SOLO/Linggan/src/services/document.ts)                | 文档 CRUD + 文件读写 + 版本快照 + 向量索引触发                                                                    |
+| **应用入口**       | [main.ts](../src/main/main.ts)                                     | Electron 应用初始化、窗口管理、生命周期、全局错误处理                                                             |
+| **预加载脚本**     | [preload.ts](../src/main/preload.ts)                               | contextBridge 安全暴露 window.api，禁止暴露通用 ipcRenderer                                                       |
+| **数据库**         | [db.ts](../src/main/db.ts)                                         | SQLite 初始化、迁移、query/queryOne/run 封装、500ms防抖写入                                                       |
+| **IPC 入口**       | [ipc/index.ts](../src/main/ipc/index.ts)                           | 统一注册 13 个业务 IPC 处理模块                                                                                      |
+| **项目IPC**        | [ipc/project.ts](../src/main/ipc/project.ts)                       | 项目 CRUD、当前项目切换                                                                                           |
+| **文档IPC**        | [ipc/document.ts](../src/main/ipc/document.ts)                     | 文档 CRUD、版本历史、版本回滚                                                                                     |
+| **聊天IPC**        | [ipc/chat.ts](../src/main/ipc/chat.ts)                             | 聊天消息分发、Agent 调度、流式响应、斜杠命令、权限模式、附件管理                                                  |
+| **对话IPC**        | [ipc/conversation.ts](../src/main/ipc/conversation.ts)             | 多对话 CRUD（列表/创建/重命名/删除）                                                                              |
+| **对话状态**       | [ipc/conversation-state.ts](../src/main/ipc/conversation-state.ts) | **对话内存状态管理**（核心内部模块，不直接注册IPC通道，被chat/conversation/project模块内部使用），见下方详细说明  |
+| **配置IPC**        | [ipc/config.ts](../src/main/ipc/config.ts)                         | 配置读取/更新/LLM 连接测试                                                                                        |
+| **模板IPC**        | [ipc/template.ts](../src/main/ipc/template.ts)                     | GDD 模板列表/读取                                                                                                 |
+| **Skills IPC**     | [ipc/skill.ts](../src/main/ipc/skill.ts)                                 | Skill 列表、读取、保存与会话挂接 |
+| **关键设定 IPC**  | [ipc/key-settings.ts](../src/main/ipc/key-settings.ts)                   | 项目数值候选审核与查询 |
+| **记忆 IPC**       | [ipc/memory.ts](../src/main/ipc/memory.ts)                               | Agent 长期记忆管理与候选审核 |
+| **备份 IPC**       | [ipc/backup.ts](../src/main/ipc/backup.ts)                               | 手动备份、备份列表与按项目导出 |
+| **项目文件 IPC**  | [ipc/project-file.ts](../src/main/ipc/project-file.ts)                 | 项目内 JSON、表格和 DOCX 文件操作 |
+| **设计任务 IPC**  | [ipc/design-task.ts](../src/main/ipc/design-task.ts)                   | 结构化设计任务与阶段推进 |
+| **用户提问 IPC**  | [ipc/ask-user.ts](../src/main/ipc/ask-user.ts)                          | Agent 交互式提问、回答与取消 |
+| **Agent 编排**     | [agents/agent.ts](../src/agents/agent.ts)                          | 流式 ReAct 循环、增量工具调用解析、按 executionMode 串并行调度、错误自修复                                                       |
+| **工具系统**       | [agents/tools.ts](../src/agents/tools.ts)                          | 工具注册、调用、Function Calling Schema 生成                                                                      |
+| **内置工具**       | [agents/builtin-tools.ts](../src/agents/builtin-tools.ts)          | READ_ONLY_TOOLS / WRITE_TOOLS 分组，按权限模式隔离                                                                |
+| **GDD 生成器**     | [agents/gdd-generator.ts](../src/agents/gdd-generator.ts)          | 快速生成、引导式生成、模板渲染                                                                                    |
+| **项目服务**       | [services/project.ts](../src/services/project.ts)                  | 项目数据库操作                                                                                                    |
+| **文档服务**       | [services/document.ts](../src/services/document.ts)                | 文档 CRUD + 文件读写 + 版本快照 + 向量索引触发                                                                    |
 | **项目文件边界**   | [services/project-file.ts](../src/main/services/project-file.ts)                                     | 项目根目录解析、路径/符号链接校验、文件与 OOXML 上限、哈希和原子写                                                |
 | **结构化文件服务** | [structured-files/](../src/services/structured-files/)                                               | JSON、XLSX/XLS/CSV/TSV、DOCX 的格式化读取与受控改写                                                               |
 | **备份服务**       | [services/backup.ts](../src/main/services/backup.ts) + `backup-worker.ts`                            | 主线程序列化不可变数据库字节并快照项目清单，串行 Worker 执行目录备份、列表统计和原子发布式项目导出；保留最近 7 份 |
-| **对话服务**       | [services/conversation.ts](file:///d:/My%20Project/SOLO/Linggan/src/services/conversation.ts)        | 对话/消息数据库操作（含首条用户消息自动命名对话）                                                                 |
-| **LLM 服务**       | [services/llm.ts](file:///d:/My%20Project/SOLO/Linggan/src/services/llm.ts)                          | 统一大模型接口，多 Provider 适配，流式/非流式调用，增量tool_call解析                                              |
-| **向量检索**       | [services/doc-chunks.ts](file:///d:/My%20Project/SOLO/Linggan/src/services/doc-chunks.ts)            | 文档分块、向量索引、RAG 检索、索引清理                                                                            |
-| **Embedding**      | [services/embedding.ts](file:///d:/My%20Project/SOLO/Linggan/src/services/embedding.ts)              | 本地向量嵌入计算                                                                                                  |
-| **模板服务**       | [services/template.ts](file:///d:/My%20Project/SOLO/Linggan/src/services/template.ts)                | GDD 模板管理、变量替换、渲染                                                                                      |
-| **配置管理**       | [config/index.ts](file:///d:/My%20Project/SOLO/Linggan/src/config/index.ts)                          | 应用配置加载与持久化（YAML）、数据路径管理                                                                        |
-| **日志**           | [utils/logger.ts](file:///d:/My%20Project/SOLO/Linggan/src/utils/logger.ts)                          | Pino 结构化日志输出                                                                                               |
+| **对话服务**       | [services/conversation.ts](../src/services/conversation.ts)        | 对话/消息数据库操作（含首条用户消息自动命名对话）                                                                 |
+| **LLM 服务**       | [services/llm.ts](../src/services/llm.ts)                          | 统一大模型接口，多 Provider 适配，流式/非流式调用，增量tool_call解析                                              |
+| **向量检索**       | [services/doc-chunks.ts](../src/services/doc-chunks.ts)            | 文档分块、向量索引、RAG 检索、索引清理                                                                            |
+| **Embedding**      | [services/embedding.ts](../src/services/embedding.ts)              | 本地向量嵌入计算                                                                                                  |
+| **模板服务**       | [services/template.ts](../src/services/template.ts)                | GDD 模板管理、变量替换、渲染                                                                                      |
+| **配置管理**       | [config/index.ts](../src/config/index.ts)                          | 应用配置加载与持久化（YAML）、数据路径管理                                                                        |
+| **日志**           | [utils/logger.ts](../src/utils/logger.ts)                          | Pino 结构化日志输出                                                                                               |
 
 #### 渲染进程模块
 
-渲染进程采用**多文件模块化架构**（2026-07-12 从单文件 index.html 拆分，触发条件：选区编辑新增 JS >300 行），零构建步骤，通过 `<script>` 标签按依赖顺序引入：
+渲染进程采用**多文件经典脚本架构**，零构建步骤，通过 `<script>` 标签按依赖顺序引入。当前有 18 个 `.js` 文件约 13.8k 行，`ui.js` 3,482 行、`chat.js` 2,649 行、CSS 8,243 行；renderer 的 checkJs 与 lint 已接入 CI，但仅覆盖 `error-reporter.js` 和契约探针，后续按文件扩展：
 
 | 模块           | 路径                                                                                     | 核心职责                                                                |
 | -------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| **统一工作台** | [index.html](file:///d:/My%20Project/SOLO/Linggan/src/renderer/index.html)               | HTML 骨架 + CSS/JS 资源引入                                             |
-| **样式**       | [styles.css](file:///d:/My%20Project/SOLO/Linggan/src/renderer/styles.css)               | 所有 CSS：变量系统、布局、组件样式（~3100行，含便签纸选区编辑样式）     |
-| **状态管理**   | [state.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/state.js)                   | 全局状态对象（项目、文档、对话、选区编辑状态等）                        |
-| **入口**       | [main.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/main.js)                     | 初始化：IPC 事件监听、全局快捷键、模块 setup 调用                       |
-| **通用 UI**    | [ui.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/ui.js)                         | 消息渲染、模态框、toast、命令面板等通用 UI 组件                         |
-| **聊天模块**   | [chat.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/chat.js)                     | 中栏聊天区：消息流、流式输出、斜杠命令、输入处理                        |
-| **文档模块**   | [document.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/document.js)             | 右栏文档区：Markdown 预览、手动编辑、版本历史、工具栏                   |
-| **选区编辑**   | [selection-edit.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/selection-edit.js) | 选区级 AI 编辑：浮层工具栏、编辑面板（便签纸样式）、diff 预览、替换逻辑 |
-| **工具函数**   | [utils.js](file:///d:/My%20Project/SOLO/Linggan/src/renderer/utils.js)                   | `$()`、escapeHtml、countWords、Markdown 渲染、编辑器工具函数            |
-| **资源**       | [assets/](file:///d:/My%20Project/SOLO/Linggan/src/renderer/assets/)                     | 图片等静态资源（如 AI 头像）                                            |
+| **统一工作台** | [index.html](../src/renderer/index.html)               | HTML 骨架 + CSS/JS 资源引入                                             |
+| **样式**       | [styles.css](../src/renderer/styles.css)               | 所有 CSS：变量系统、布局、组件样式（当前约 8.2k 行）     |
+| **状态管理**   | [state.js](../src/renderer/state.js)                   | 全局状态对象（项目、文档、对话、选区编辑状态等）                        |
+| **入口**       | [main.js](../src/renderer/main.js)                     | 初始化：IPC 事件监听、全局快捷键、模块 setup 调用                       |
+| **通用 UI**    | [ui.js](../src/renderer/ui.js)                         | 消息渲染、模态框、toast、命令面板等通用 UI 组件                         |
+| **聊天模块**   | [chat.js](../src/renderer/chat.js)                     | 中栏聊天区：消息流、流式输出、斜杠命令、输入处理                        |
+| **文档模块**   | [document.js](../src/renderer/document.js)             | 右栏文档区：Markdown 预览、手动编辑、版本历史、工具栏                   |
+| **选区编辑**   | [selection-edit.js](../src/renderer/selection-edit.js) | 选区级 AI 编辑：浮层工具栏、编辑面板（便签纸样式）、diff 预览、替换逻辑 |
+| **工具函数**   | [utils.js](../src/renderer/utils.js)                   | `$()`、escapeHtml、countWords、Markdown 渲染、编辑器工具函数            |
+| **资源**       | [assets/](../src/renderer/assets/)                     | 图片等静态资源（如 AI 头像）                                            |
 
 ---
 
@@ -251,7 +260,7 @@
 └── models/                  # 本地模型缓存（Embedding）
 ```
 
-### 3.3 数据库表结构（共6张表）
+### 3.3 数据库表结构（当前 19 张表，schema version 1）
 
 SQLite 必须启用外键约束：`PRAGMA foreign_keys = ON`。所有表使用 TEXT 类型 UUID 主键（格式：`{prefix}_{uuidWithoutDashes,slice(0,16)}`，如 `proj_`、`doc_`、`conv_`、`msg_`、`chunk_`、`ver_`）。
 
@@ -326,6 +335,20 @@ SQLite 必须启用外键约束：`PRAGMA foreign_keys = ON`。所有表使用 T
 > 版本历史规则：内容变化时自动快照，最多保留 30 个版本；回滚时通过 `updateDocument(reason='rollback')` 创建新快照，不直接覆盖历史。
 
 ---
+
+
+其余业务表也由当前 schema 创建（下列清单与 `src/main/db.ts` 的 19 个 `CREATE TABLE` 定义对应）：
+
+| 表 | 用途 |
+| --- | --- |
+| `message_attachments` | 消息图片附件元数据 |
+| `document_file_operations` | Markdown 文件与数据库事务的持久化恢复标记 |
+| `skills` / `conversation_skills` | 用户技能及对话级挂接 |
+| `doc_summaries` / `project_summaries` | 文档摘要与项目总览缓存 |
+| `key_settings` / `document_sync_status` | 项目硬约束数值及文档同步状态 |
+| `agent_memories` | 长期记忆及来源关联 |
+| `context_notes` / `context_note_coverage` | 对话工作笔记与历史覆盖区间 |
+| `design_tasks` / `design_questions` | 结构化设计任务与待决问题 |
 
 ## 4. 核心流程
 
@@ -408,7 +431,7 @@ LLM 流式输出 token
 │     ↓
 │   无需等待LLM输出完成！参数解析成功就执行
 │     ↓
-│   Promise.all 并行执行多个就绪的工具
+│   全部工具为 parallel：Promise.all；有任一写/顺序工具：按 LLM 顺序串行
 │     ↓
 │   工具执行完成 → 补发 tool_start 事件（UI更新）+ ai-preview 文档预览
 └─ LLM 输出结束（[DONE]）→ flush 缓冲的content作为thinking文本
@@ -424,7 +447,7 @@ LLM 流式输出 token
 
 - **边思考边输出**：thinking 文本实时显示，用户看到"💭 思考中..."的增量内容
 - **工具就绪即执行**：不用等整个响应结束，参数 JSON 一完整就跑工具，大幅减少多轮工具调用的延迟
-- **并行工具执行**：多个工具同时就绪时用 Promise.all 并行跑，总耗时 = max(工具耗时) 而非 sum
+- **工具串并行调度**：默认 parallel 工具用 Promise.all；只要一轮含写工具或 `executionMode: sequential`，整轮按 LLM 输出顺序串行，避免同轮写后读/并发改写读到旧内容。tool 消息仍按 LLM 顺序组装。
 - **错误自修复**：参数错误自动重试、文档不存在自动重查，最多失败 2 次
 - **DSML 过滤**：DeepSeek 模型在流式时可能输出内部 DSML 标记，自动 sanitize 防止泄露到 UI
 
@@ -786,7 +809,7 @@ Agent 如需要完整内容，再调用 get_document 读取特定章节
 - **事实1**：GDD 生命周期中，"生成"只发生一次，"迭代"发生数十至上百次。当前产品的价值曲线在前 30 分钟（生成）极高，之后陡降（迭代体验未差异化）。
 - **事实2**：迭代场景下，用户心智是"改这一段"，而非"描述我想改什么让你去改"。当前 Edit 模式仍是"对话→AI 全文重写/段落替换"，心智路径过长。
 - **事实3**：Cursor 的 Inline Edit 比 Chat 更高频，证明迭代场景"选区即编辑"优于纯对话。
-- **事实4**：后端已存在 [edit_document](file:///d:/My%20Project/SOLO/Linggan/src/agents/builtin-tools.ts) 工具（精准文本替换、多匹配检测、上下文建议），具备选区编辑的底层能力，但前端 UI 未充分暴露。
+- **事实4**：后端已存在 [edit_document](../src/agents/builtin-tools.ts) 工具（精准文本替换、多匹配检测、上下文建议），具备选区编辑的底层能力，但前端 UI 未充分暴露。
 - **结论**：引入选区级 AI 编辑，让用户在文档区选中段落→直接输入修改意图→AI 局部改写并 diff 预览，是 Phase 1 内 ROI 最高的体验升级。
 
 **与现有 Edit 模式的关系**：
