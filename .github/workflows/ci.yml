@@ -54,6 +54,17 @@ jobs:
       - name: Build and verify packaged resources
         run: npm run build
 
+      - name: Use Node.js 22 for Electron runtime smoke
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Linux Electron runtime
+        if: matrix.os == 'ubuntu-latest'
+        run: node node_modules/electron/install.js
+
       - name: Linux offline Electron renderer smoke
         if: matrix.os == 'ubuntu-latest'
         run: xvfb-run -a node scripts/measure-electron-startup.mjs
