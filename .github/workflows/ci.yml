@@ -36,5 +36,17 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
+      - name: Evaluation harness type check
+        run: npm run typecheck:eval
+
+      - name: Renderer contract type check
+        run: npm run typecheck:renderer
+
+      - name: System prompt mirror check
+        run: npm run check:prompt-mirror
+
       - name: Test
         run: npm test
+
+      - name: Build and verify packaged resources
+        run: npm run build

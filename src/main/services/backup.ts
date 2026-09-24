@@ -184,11 +184,13 @@ const runBackupWorker = <T extends BackupWorkerResult>(job: BackupWorkerJob): Pr
     const transferList =
       job.kind === 'create-backup' ? [job.databaseSnapshot.buffer as ArrayBuffer] : undefined;
     const worker = new Worker(
-      new URL(runningFromTypeScript ? './backup-worker.ts' : './backup-worker.js', import.meta.url),
+      new URL(
+        runningFromTypeScript ? './backup-worker-bootstrap.mjs' : './backup-worker.js',
+        import.meta.url,
+      ),
       {
         workerData: job,
         ...(transferList ? { transferList } : {}),
-        execArgv: runningFromTypeScript ? ['--import', 'tsx'] : [],
       },
     );
     let settled = false;

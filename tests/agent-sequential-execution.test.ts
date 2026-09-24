@@ -185,6 +185,78 @@ describe('B5 sequential 调度 — check_consistency 与 edit_document 同轮', 
     expect(callOrder).toEqual(['edit_document', 'check_consistency']);
   });
 
+  it('同轮有写工具时，后续读取等待写入完成', async () => {
+    let firstCallDone = false;
+    mockChatStream.mockImplementation(async (_msgs, onToken, opts) => {
+      if (!firstCallDone) {
+        firstCallDone = true;
+        return simulateStream(onToken, opts, '', [
+          { id: 'call_edit', name: 'edit_document', args: { doc_id: 'doc_1' } },
+          { id: 'call_read', name: 'get_document', args: { doc_id: 'doc_1' } },
+        ]);
+      }
+      return simulateStream(onToken, opts, '完成', []);
+    });
+    mockGetTool.mockReturnValue(undefined);
+
+    let editFinished = false;
+    mockExecuteToolCall.mockImplementation(async (tc) => {
+      if (tc.name === 'edit_document') {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        editFinished = true;
+      } else {
+        expect(editFinished).toBe(true);
+      }
+      return { success: true, content: '完成' };
+    });
+
+    await runAgentStream(
+      [{ role: 'user', content: '先修改再读取' }] as LLMMessage[],
+      makeContext(),
+      () => {},
+      { maxIterations: 3 },
+      () => {},
+    );
+    expect(mockExecuteToolCall.mock.calls.map(([tc]) => tc.name)).toEqual([
+      'edit_document',
+      'get_document',
+    ]);
+  });
+
+  it('文档工具失败时仍回传目标文档 ID 与失败状态', async () => {
+    let firstCallDone = false;
+    mockChatStream.mockImplementation(async (_msgs, onToken, opts) => {
+      if (!firstCallDone) {
+        firstCallDone = true;
+        return simulateStream(onToken, opts, '', [
+          { id: 'call_edit', name: 'edit_document', args: { doc_id: 'doc_1' } },
+        ]);
+      }
+      return simulateStream(onToken, opts, '修改失败', []);
+    });
+    mockGetTool.mockReturnValue(undefined);
+    mockExecuteToolCall.mockResolvedValue({
+      success: false,
+      content: '错误：文档已被删除',
+      error: '文档已被删除',
+    });
+    const statuses: Array<Record<string, unknown>> = [];
+
+    await runAgentStream(
+      [{ role: 'user', content: '修改文档' }] as LLMMessage[],
+      makeContext(),
+      () => {},
+      { maxIterations: 3 },
+      (status) => statuses.push(status),
+    );
+    const failed = statuses.find((status) => status.phase === 'tool_call');
+    expect(failed?.toolData).toMatchObject({
+      success: false,
+      documentId: 'doc_1',
+      error: '文档已被删除',
+    });
+  });
+
   it('S2: 两个 parallel 工具同轮时走 Promise.all（不强制顺序）', async () => {
     let firstCallDone = false;
     mockChatStream.mockImplementation(async (msgs, onToken, opts) => {
@@ -263,5 +335,36 @@ describe('B5 sequential 调度 — check_consistency 与 edit_document 同轮', 
 
     // 串行执行：按 tool_call 顺序（check_consistency 先，edit_document 后）
     expect(callOrder).toEqual(['check_consistency', 'edit_document']);
+  });
+  it('enforces the per-run LLM request ceiling and output-token cap', async () => {
+    mockChatStream.mockImplementation(async (_messages, onToken, opts) =>
+      simulateStream(onToken, opts, '', [
+        { id: 'call_read', name: 'get_document', args: { doc_id: 'doc_1' } },
+      ]),
+    );
+    mockExecuteToolCall.mockResolvedValue({ success: true, content: 'document contents' });
+    const telemetry: Array<Record<string, unknown>> = [];
+
+    await expect(
+      runAgentStream(
+        [{ role: 'user', content: 'read this document' }] as LLMMessage[],
+        makeContext(),
+        () => {},
+        {
+          maxIterations: 4,
+          maxLLMRequests: 1,
+          maxOutputTokensPerRequest: 321,
+          onLLMRequest: (event) => telemetry.push(event),
+        },
+      ),
+    ).rejects.toThrow('Agent LLM request limit reached (1)');
+
+    expect(mockChatStream).toHaveBeenCalledTimes(1);
+    expect(mockChatStream.mock.calls[0][2]).toMatchObject({ max_tokens: 321 });
+    expect(telemetry).toMatchObject([
+      { phase: 'start', index: 1, kind: 'agent', maxOutputTokens: 321 },
+      { phase: 'finish', index: 1, kind: 'agent', maxOutputTokens: 321 },
+    ]);
+    expect(JSON.stringify(telemetry)).not.toContain('document contents');
   });
 });

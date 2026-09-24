@@ -9,6 +9,18 @@
  *   - startScheduledBackup / stopScheduledBackup：启停不报错
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+
+vi.mock('../src/services/doc-summary.js', () => ({
+  triggerSummaryExtraction: vi.fn(),
+  removeSummary: vi.fn(),
+  extractSummary: vi.fn(async () => null),
+}));
+vi.mock('../src/services/doc-chunks.js', () => ({
+  indexDocument: vi.fn(async () => {}),
+  scheduleDocumentIndexing: vi.fn(),
+  removeDocumentChunks: vi.fn(),
+  semanticSearch: vi.fn(async () => []),
+}));
 import path from 'path';
 import fs from 'fs';
 import os from 'os';

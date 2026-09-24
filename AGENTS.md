@@ -1,6 +1,7 @@
 # Project Context (项目上下文)
 
 ## 1. 核心概述 (Overview)
+
 - **项目名称**: 灵感 Linggan
 - **一句话简介**: 面向游戏制作人/主策划的本地桌面端 AI 助手，用于生成、管理和迭代游戏设计文档（GDD）。
 - **阶段定位（2026-07 决策）**: 分阶段演进。**Phase 1（当前）** 聚焦个人 AI Agent 助手（GDD 生成、文档管理、知识库问答、文档迭代、选区级编辑、Skills 复用）；**Phase 2（未来）** 叠加团队协作（GDD 流转、多人评审、任务联动）。详见 [docs/ARCHITECTURE.md §9](docs/ARCHITECTURE.md)。
@@ -8,6 +9,7 @@
 - **主要业务目标**: 对话为核心交互（生成），选区编辑为迭代一等交互（迭代），三栏统一工作台；多对话管理、Ask/Edit 双权限模式、文档附件上下文；所有数据本地存储，仅调用 LLM API 时联网。
 
 ## 2. 技术栈明细 (Tech Stack)
+
 - **Runtime**: Node.js v20+ (ESM `"type": "module"`)
 - **Desktop Framework**: Electron 43 (无边框窗口 `frame: false`)
 - **Language**: TypeScript 5.5 (strict mode)
@@ -18,7 +20,7 @@
 - **Embedding**: @xenova/transformers（本地向量模型，异步索引）
 - **Config**: js-yaml (YAML 配置文件)
 - **Logging**: Pino + pino-pretty
-- **Markdown**: marked.js + highlight.js (CDN)
+- **Markdown**: marked.js + highlight.js（固定版本、本地随包交付；开发与构建 renderer 禁网冒烟已通过）
 - **Cancellation**: AbortController（用户可中断 LLM 生成）
 - **Test**: Vitest 4.x（globals 模式，环境 node），CI 通过 GitHub Actions
 - **Lint/Format**: ESLint 8 + @typescript-eslint + Prettier（singleQuote / 100 cols / trailingComma all）
@@ -26,6 +28,7 @@
 - **Build**: electron-builder（NSIS / DMG / AppImage）
 
 ## 3. 目录结构与职责 (Directory Structure)
+
 - `/src/main/`: Electron 主进程（Node.js 环境，所有业务逻辑）
   - `main.ts`: 应用入口、窗口管理、生命周期、系统/窗口 IPC
   - `preload.ts`: 预加载脚本，通过 contextBridge 安全暴露 `window.api`
@@ -37,7 +40,7 @@
     - `conversation-state.ts`: **对话内存状态管理**（核心模块）
   - `/services/`: 持久化层
     - `project.ts` / `document.ts` / `conversation.ts`（`conversation.ts` 另含 `message_attachments` 图片附件写入与读取回填，`getMessagesByConversationId` 按消息分组挂 `msg.attachments`）
-    - `backup.ts`: **备份与导出服务**（触发：启动 / 每 2h 定时 / 手动 IPC；保留最近 7 份；核心数据 = `linggan.db` + `projects/` + `config.yaml`，indexes/logs/models 等衍生物不备份，备份目录自身不递归；`exportProject` 按项目导出）
+    - `backup.ts`: **备份与导出服务**（触发：启动 / 每 2h 定时 / 手动 IPC；保留最近 7 份；核心数据 = `linggan.db` + `projects/` + `config.yaml`，indexes/logs/models 等衍生物不备份，备份目录自身不递归；`backup-worker.ts` 开发测试通过 `.mjs` bootstrap 在 Worker 内注册 TSX，生产使用编译后的 `.js`；`exportProject` 按项目导出）
     - `id.ts`: UUID 生成（`{prefix}_{uuidSlice16}`）
     - `selection-edit-matcher.ts`: 选区文本→Markdown 源码定位（四级回退匹配）
 - `/src/agents/`: Agent 编排层（ReAct 模式）
@@ -63,7 +66,7 @@
   - `memory.ts`: **Agent 长期记忆服务**（CRUD + 三层优先级召回 + LLM 提取候选 + 上下文注入；与 KeySettings 软/硬约束区分）
 - `/src/config/`: YAML 配置加载与持久化、数据路径管理
 - `/src/renderer/`: 渲染进程（Chromium，多文件模块化，**零构建**）
-  - **类型检查决策（2026-08-29 评估）**：暂不启用 TS `checkJs`——现规模 ~7.4k 行/最大单文件 ui.js 1938 行，启用 checkJs 会产生海量标注改造且违背"改了即生效"原则。**触发条件**：任一文件 >2500 行或功能模块 >12 个时，按文件渐进启用 `// @ts-check`
+  - **类型检查决策（2026-09-24 更新）**：renderer 有 18 个 `.js` 文件、13,789 行，`ui.js` 3,482 行、`chat.js` 2,649 行；原定“单文件 >2500 行”触发条件已满足。已启用渐进检查：`tsconfig.renderer.json` 的 `checkJs` 仅覆盖 `error-reporter.js` 与契约类型探针，CI 执行 `npm run typecheck:renderer`，`npm run lint:renderer` 检查同一切片。后续按功能文件逐步扩大范围，不一次性全量开启。
   - `index.html` + `styles.css`: 三栏工作台结构与样式
   - `main.js` / `state.js` / `utils.js` / `ui.js` / `chat.js` / `document.js`
   - `selection-edit.js`: 选区级 AI 编辑（便签纸面板、Diff 视图、撤销）
@@ -78,7 +81,7 @@
 - `/src/templates/`: GDD 文档模板（mini-gdd / standard-gdd）
 - `/src/utils/`: `logger.ts`（Pino 结构化日志）、`error.ts`（错误处理工具）、`escape.ts`（HTML 转义防 XSS）、`memory-sampler.ts`（主进程内存诊断采样，配合 embedding Worker 化验证）
 - `/src/types/`: TypeScript 类型声明（`sql.js.d.ts`）
-- `/tests/`: **Vitest 单元测试**（74 个文件）
+- `/tests/`: **Vitest 单元测试**（83 个文件；规模以 `npm test` 实际发现结果为准）
   - 核心安全路径：`tools-permission.test.ts`（权限隔离）、`providers.test.ts`（Provider 适配）
   - 状态机：`conversation-state.test.ts`
   - 选区匹配：`selection-edit-matcher.test.ts`
@@ -100,16 +103,19 @@
   - **图片附件与识图：`project-image.test.ts`（存储层安全校验）、`message-attachments.test.ts`（附件持久化/分组读取）、`vision-tools.test.ts`（list_project_images + view_image 权限分组与 fail-closed）、`chat-image-gate.test.ts`（chat.ts 闸口码 + 视觉路由 + 像素不重发 + 历史回放 + document:deleted 广播）、`delete-document-tool.test.ts`（确认卡片全路径 + 权限隔离）**
   - 向量嵌入：`embedding.test.ts`（cosineSimilarity 纯计算）
   - 项目总览：`project-summary.test.ts`
-- `/scripts/`: 辅助脚本（`smoke-chat.ts` 冒烟测试、`smoke-memory.ts` 记忆冒烟、`measure-b1-tokens.ts` Skills 懒加载 token 测量、`add-aria-hidden.*` / `fix-transition-all.cjs` 一次性修复脚本）
-- `/docs/`: 项目文档（ARCHITECTURE / ARCHITECTURE-VS-PI / PI-SOURCE-MINING / DESIGN-BREAKDOWN / GAME-BREAKDOWN / DESIGN-TASK / MULTI-AGENT / MEMORY / CONTEXT-MANAGEMENT / STRUCTURED-FILES / IMAGE-ATTACHMENTS / AGENT-QUALITY / BUILTIN-GAME-DESIGN-SKILLS / API / DEPLOYMENT / USAGE / SKILLS / UI-UX-DESIGN / UI-UX-REVIEW）
+  - X0 fixture 校验：`evaluation-fixture.test.ts`（任务/样本结构、KeySettings 原文核验、路径穿越及文档/技能符号链接逃逸）
+- `/scripts/`: 辅助脚本（`smoke-chat.ts` 冒烟测试、`smoke-memory.ts` 记忆冒烟、`measure-b1-tokens.ts` Skills 懒加载 token 测量、`measure-c1-baseline.ts` SQL.js/查询/备份性能基线、`measure-electron-startup.mjs` Electron renderer FCP（headless / 可见打包应用）测量、`validate-evaluation-fixture.ts` X0 fixture 本地校验、`evaluate-agent-quality.ts` X0 上下文 dry-run、`run-agent-quality.ts` X0 限额 live harness、`add-aria-hidden.*` / `fix-transition-all.cjs` 一次性修复脚本）
+- `/docs/`: 项目文档（ARCHITECTURE / ARCHITECTURE-OPTIMIZATION-EXECUTION / C1-PERFORMANCE-BASELINE / evaluations/README / adr/README / ARCHITECTURE-VS-PI / PI-SOURCE-MINING / DESIGN-BREAKDOWN / GAME-BREAKDOWN / DESIGN-TASK / MULTI-AGENT / MEMORY / CONTEXT-MANAGEMENT / STRUCTURED-FILES / IMAGE-ATTACHMENTS / AGENT-QUALITY / BUILTIN-GAME-DESIGN-SKILLS / API / DEPLOYMENT / USAGE / SKILLS / UI-UX-DESIGN / UI-UX-REVIEW）
 
 ## 4. 环境与配置 (Environment)
 
 ### 数据存储位置
+
 - **开发环境**: `<项目根目录>/data/`（通过 `process.execPath` 检测，匹配 `/node_modules/electron/`）
 - **生产环境（打包后）**: Windows `%APPDATA%/linggan/` · macOS `~/Library/Application Support/linggan/` · Linux `~/.config/linggan/`
 
 ### 数据目录结构
+
 ```
 <dataRoot>/
 ├── config.yaml              # 应用配置
@@ -124,6 +130,7 @@
 ```
 
 ### 配置文件 Schema（config.yaml，Zod 验证）
+
 - `llm.provider`: `deepseek` | `zhipu` | `moonshot` | `qwen` | `doubao` | `siliconflow` | `openai` | `gemini` | `xai` | `openrouter` | `ollama` | `custom`（默认 `deepseek`；预设注册表在 `src/services/providers.ts`，UI 镜像表在 `renderer/ui.js` PROVIDER_PRESETS，两处需同步维护）
 - `llm.providers`: **每服务商独立凭据 vault**（record：provider id → `{api_key, base_url, model}`，schema 不锁键名）。**镜像不变式**：顶层 `llm.api_key/base_url/model` 始终 = 当前生效服务商的值（设置保存时由 renderer 同步写入），`llm.ts`/`config:testConnection`/环境变量覆盖只读顶层字段、不做 vault 解析。设置 UI 切换服务商时按 `草稿 > vault > 预设默认值` 换装各自凭据（`renderer/ui.js` 的 providerVault/providerDrafts，未保存编辑暂存为草稿）；首次升级时 renderer 把顶层凭据种入当前服务商槽位防丢失
 - **模型快速切换器（2026-08-30 落地）**：输入框工具栏「当前模型」按钮（`renderer/model-switcher.js`）→ 按供应商分组切换。凭据解析唯一权威规则 = `resolveProviderCredentials`（`llm.ts`：vault 槽位 > 当前生效服务商顶层镜像 > 预设字段级兜底；ollama 免 Key、custom 须 Key+BaseURL），`config:listSwitchable`/`listModels`/`switchModel` 三通道共用；切换走 `applyModelSwitch`（顶层四字段 + 该供应商槽位 model 一次写入 + `resetLLMProvider()`，下一条消息即刻生效）；模型列表 = 主进程 `fetchProviderModels` 请求 `GET {base_url}/models`（10s 超时、401/404/429/超时映射中文），渲染层会话内缓存，拉取失败可手动输入模型名兜底。回归测试 `tests/model-switch.test.ts`
@@ -137,12 +144,15 @@
 - `logging.level`(`info`) / `logging.pretty`(true)
 
 ### 环境变量覆盖
+
 `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` 覆盖 config.yaml 对应字段；`TAVILY_API_KEY` 覆盖 `tavily.api_key`。
 
 ### 遗留 .env.example
-`.env.example` 中的 PORT/HOST/ADMIN_*/FEISHU_WEBHOOK_* 等为旧 Web 版遗留，当前 Electron 桌面版不使用。
+
+`.env.example` 中的 PORT/HOST/ADMIN__/FEISHU_WEBHOOK__ 等为旧 Web 版遗留，当前 Electron 桌面版不使用。
 
 ### 开发机环境（2026-08-29 修复记录）
+
 - 本项目从其他开发环境拷贝而来，本机工具链为**便携版安装**（用户无管理员权限，勿用需要 UAC 的 MSI/安装器方案）：
   - Node v22.23.2 + npm 10.9.8 → `%LOCALAPPDATA%\nodejs`（已写入用户 PATH；已运行进程需重启才能看到）
   - Git 2.55.0 → `%LOCALAPPDATA%\PortableGit`（含 Git Credential Manager）
@@ -153,38 +163,46 @@
 
 ## 5. 常用命令手册 (Command Bible)
 
-| 操作 | 命令 |
-| :--- | :--- |
-| 安装依赖 | `npm install` |
-| 本地开发（构建+启动） | `npm run dev` |
-| 仅 TypeScript 类型检查 | `npx tsc --noEmit` |
-| 构建（tsc + 复制 renderer/prompts） | `npm run build` |
-| 启动已构建的应用 | `npm start` |
-| 代码检查 | `npm run lint` |
-| 代码格式化并自动修复 | `npm run lint:fix` |
-| **运行全部测试** | `npm test` |
-| **测试 watch 模式** | `npm run test:watch` |
-| **运行单个测试文件** | `npx vitest run tests/providers.test.ts` |
-| **运行单个测试用例** | `npx vitest run -t "用例名称"` |
-| 冒烟测试（手写脚本） | `npx tsx scripts/smoke-chat.ts` |
-| 打包 Windows (NSIS) | `npm run build:win` |
-| 打包 macOS (DMG) | `npm run build:mac` |
-| 打包 Linux (AppImage) | `npm run build:linux` |
-| 全平台打包 | `npm run build:all` |
+| 操作                                | 命令                                                 |
+| :---------------------------------- | :--------------------------------------------------- |
+| 安装依赖                            | `npm install`                                        |
+| 本地开发（构建+启动）               | `npm run dev`                                        |
+| 仅 TypeScript 类型检查              | `npx tsc --noEmit`                                   |
+| 构建（tsc + 复制 renderer/prompts） | `npm run build`                                      |
+| 启动已构建的应用                    | `npm start`                                          |
+| 代码检查                            | `npm run lint`                                       |
+| 代码格式化并自动修复                | `npm run lint:fix`                                   |
+| **renderer 类型检查**               | `npm run typecheck:renderer`                         |
+| **SYSTEM_PROMPT 镜像校验**          | `npm run check:prompt-mirror`                        |
+| **renderer lint**                   | `npm run lint:renderer`                              |
+| **运行全部测试**                    | `npm test`                                           |
+| **校验评测 fixture**                | `npm run validate:eval-fixture -- <目录>`            |
+| **评测上下文 dry-run**              | `npm run evaluate:agent-quality -- --dry-run <目录>` |
+| **显式 Agent live 评测**            | `npm run run:agent-quality -- <必填参数>`            |
+| **测试 watch 模式**                 | `npm run test:watch`                                 |
+| **运行单个测试文件**                | `npx vitest run tests/providers.test.ts`             |
+| **运行单个测试用例**                | `npx vitest run -t "用例名称"`                       |
+| 冒烟测试（手写脚本）                | `npx tsx scripts/smoke-chat.ts`                      |
+| 打包 Windows (NSIS)                 | `npm run build:win`                                  |
+| 打包 macOS (DMG)                    | `npm run build:mac`                                  |
+| 打包 Linux (AppImage)               | `npm run build:linux`                                |
+| 全平台打包                          | `npm run build:all`                                  |
 
-> **CI（`.github/workflows/ci.yml`）**: **ubuntu-latest + windows-latest 双矩阵**，Node 20，依次执行 `npm ci` → `npm run lint` → `npx tsc --noEmit` → `npm test`，push/PR 到 master 触发（2026-08-29 起实际运行）。`fail-fast: false`，两个 OS 结果都保留。
-> **lint 范围**: `npm run lint` 检查 `src/` + `tests/`（2026-08-29 起纳入，存量格式漂移已清理）。新增测试代码必须过 prettier。
+> **CI（`.github/workflows/ci.yml`）**: **ubuntu-latest + windows-latest 双矩阵**，Node 20，执行 `npm ci`、主进程 lint/typecheck、renderer checkJs/lint、评测 harness 类型检查、SYSTEM_PROMPT 镜像校验、全量测试和构建；push/PR 到 master 触发。`fail-fast: false`，两个 OS 结果都保留。
+> **lint 范围**: `npm run lint` 检查 `src/` + `tests/` TypeScript；`npm run lint:renderer` 检查 renderer 受检 JS 与负向契约探针。新增测试代码必须过 prettier。
 > **换行符**: `.gitattributes` 强制所有平台 LF 签出（与 prettier `endOfLine: lf` 一致）；Windows CI 全新 clone 若 CRLF 签出会对每行报 `Delete CR` 误报——已由 eol=lf 根治，勿删除该文件。
 
 ## 6. 编码规范与命名约定 (Conventions)
 
 ### TypeScript 规范
+
 - 严格模式：`strict: true`、`noUnusedLocals`、`noUnusedParameters`、`noImplicitReturns`、`noFallthroughCasesInSwitch`
 - 模块系统：ESM，导入路径必须带 `.js` 后缀（TS 编译后）
 - 未使用参数前缀 `_` 可忽略 unused 警告
 - ESLint 强制：`@typescript-eslint/no-explicit-any: error`、`no-console: warn`、`prettier/prettier: error`
 
 ### IPC 通信规范（强制）
+
 - **通道命名**: `domain:action`（如 `project:list`、`chat:send`、`document:update`、`skill:create`）
 - **返回格式**: `{ success: boolean, data?: T, error?: string, code?: string }`
 - **Preload 安全**: `contextIsolation: true`、`nodeIntegration: false`、`sandbox: false`
@@ -194,7 +212,9 @@
 - **事件推送**: 主→渲染用 `webContents.send()`，通道名同命名规范
 
 ### 对话内存状态（ConversationState）
+
 每个活跃对话在内存 `Map<conversationId, ConversationState>`：
+
 - `messages: LLMMessage[]`（含 system prompt）、`guideState` / `guideMode`、`templateId`
 - `permissionMode: 'ask' | 'edit'`（**核心安全机制**）
   - `edit`（默认/可写）：Agent 可用 WRITE_TOOLS（create/update/edit_document）
@@ -204,6 +224,7 @@
 - **并发保护**: 新消息到达先 `abort()` 上一个 AbortController
 
 ### LLM 上下文构建规则
+
 - **任务笔记与逐请求容量（2026-09-09）**：主 Agent 不再预先丢弃旧历史；`ContextNotebook` 持久化带来源的工作笔记，并提供当前对话原始历史搜索/分页读取。每次模型请求（含专家、工具续轮、笔记提取与最终兜底）在服务层校验输入、工具 schema、输出预留及安全余量；完整工具交换按组裁减，原文保留。模型容量独立配置于 `llm.model_contexts`，未知模型不继承旧模型窗口。本地 token 数为估算，结合供应商 usage 收紧校准，不能视为精确 tokenizer；详见 [docs/CONTEXT-MANAGEMENT.md](docs/CONTEXT-MANAGEMENT.md)。下面的比例截断规则仅保留于兼容构建路径。`record_context_note` 是内部工作状态，Ask/专家可用，但不会写入业务文档、长期记忆或硬约束；专家档案仅限本次执行。
 - **前缀缓存友好三层结构（2026-09-02 改造，`chat-context.ts`）**：OpenAI 兼容服务商普遍内置自动前缀缓存（命中条件 = 请求消息序列前缀逐字节相同，命中部分约 1/10~1/31 价），消息链按稳定性分层——(1) **稳定 system** = 基础提示词 + 低频注入（约束/硬约束/记忆/Skills/专家花名册），多轮间逐字节一致；(2) **历史消息**只追加不回写；(3) **易变尾块** = 每轮都变的内容（当前日期、权限模式提示、附件文档、当前打开文档），追加在消息序列末尾，不回写 `conv.messages`（不持久化、不进 UI 历史）。工具结果不再单独注入（已由 tool 消息承载于历史，重复注入会击穿前缀缓存）
 - **缓存命中率观测**：`llm.ts` 在 chat/chatStream 成功后读取 usage 的 `prompt_cache_hit_tokens`（DeepSeek 系）或 `prompt_tokens_details.cached_tokens`（OpenAI 系），info 日志输出命中率；供应商中立，无相关字段则静默跳过
@@ -216,9 +237,11 @@
 - 低频注入（稳定 system）：项目设计约束（`buildConstraintsContext`）、KeySettings 硬约束（排除当前/附件文档防自引用）、**用户记忆与项目背景（`buildMemoryContext`，三层优先级召回，总字数 ≤1500，标注"参考背景，非硬约束"；排序末位 id 决胜保顺序跨请求稳定）**、Skills 内容（B1 自适应：挂接 skills 总正文 ≤4000 字直接注入 XML 标签隔离正文；>4000 字只注入目录，Agent 用 use_skill 工具读取）、可派发专家花名册
 
 ### 斜杠命令
+
 `/gdd [mini|standard] [描述]` · `/roundtable [议题]`（打开专家圆桌配置面板）· `/new` · `/clear` · `/help` · `/cancel`（引导模式退出）
 
 ### Agent 工具分组
+
 - **CONTEXT_TOOLS**（工作笔记三件套，主 Agent 与专家均可用）：search_context_history、read_context_history、record_context_note
 - **READ_ONLY_TOOLS**（ask 模式可用）：CONTEXT_TOOLS + search_docs、get_document、list_documents、get_current_project、use_skill、check_consistency、check_terminology、analyze_coverage、recall_memory、web_search、fetch_url、list_project_files、read_project_file、**list_project_images、view_image**（识图，见 docs/IMAGE-ATTACHMENTS.md）、spawn_agent、run_roundtable、simulate_players、ask_user
 - **WRITE_TOOLS**（edit 模式可用）：上述 + create_document、edit_document、update_document、update_project、breakdown_game、save_memory、generate_image、edit_json_file、edit_spreadsheet、edit_docx_file、**delete_document**（危险删除，工具内确认卡片）、start_design_task、confirm_design_task、advance_design_stage、resume_task、record_design_question
@@ -237,6 +260,7 @@
 - **maxIterations 默认值**：20（原 5 → 10 → 20，docs/DESIGN-TASK.md M1 为任务级工作流加深）。Agent ReAct 循环最多迭代 20 轮，配合 get_document 分页与上下文工作笔记，让 Agent 能读全项目→写→自检→复检。注意：最坏情况下 maxIterations × max_length = 20 × 20000 = 400K 字工具结果可能入上下文，远超中文场景 context_window，逐请求预算（docs/CONTEXT-MANAGEMENT.md）与工具结果缓存上限是实际护栏，需监控长对话 token 消耗
 
 ### 设计拆解系统（Design Breakdown）
+
 - **定位**：Agent 系统性引导用户完整拆解游戏设计，保证维度覆盖完整。详见 [docs/DESIGN-BREAKDOWN.md](docs/DESIGN-BREAKDOWN.md)
 - **核心原则**：设计树是文档的"骨架视图"，不独立存储（单一数据源原则）；覆盖度是文档的投影，永不脱节
 - **维度骨架**：`src/config/design-framework.yaml`（6 固定基线维度 + 5 品类扩展 roguelike/mmo/card/strategy/casual）；Zod schema 验证；core_gameplay 含 must_answer 的 `unique_hook` 问题（Unique Hook 删除测试："删掉它游戏还成立吗"，2026-08-29 加入——存量文档该项会显示未答，属预期行为）
@@ -248,6 +272,7 @@
 - **跨文档决策要点**（详见 [docs/DESIGN-BREAKDOWN.md §5.5](docs/DESIGN-BREAKDOWN.md)）：(1) 默认全量项目文档 + 手动排除，不做多选 UI（80% 场景不需排除）；(2) 重复内容标注来源不去重（中文相似度判断不可靠 + 重复是冗余信号）；(3) 合并 `project_id` 参数到 `analyze_coverage` 而非新增独立工具（减少 Agent 工具选择负担）
 
 ### 游戏拆解系统（Game Breakdown，逆向还原已上线游戏）
+
 - **定位**：与设计拆解（自审）逆向——拆解已上线游戏的设计决策，还原设计师心智模型。详见 [docs/GAME-BREAKDOWN.md](docs/GAME-BREAKDOWN.md)
 - **与自审的本质区别**：自审是规范性（should-be，"该写的写了没"）；拆解是描述性（as-is）+ 推断性（why，"设计师为什么这么决策"）
 - **双层维度框架**：`src/config/game-breakdown-framework.yaml`（6 描述维度 + 4 推断维度，Zod schema 验证）
@@ -263,6 +288,7 @@
 - **分阶段实施**：Phase 1（已落地）= 核心闭环（框架+工具+服务+测试）；Phase 2（未来）= 拆解完整度面板（三态可视化）+ 拆解与 GDD 关联 + 批量对比；Phase 3（未来）= 联网搜集补充（底层能力 `web_search` / `fetch_url` 已于 2026-08 落地，可直接复用）
 
 ### 多智能体协作系统（Multi-Agent，专家派发 + 圆桌推演）
+
 - **定位**：主 Agent 可派发只读专家子 Agent（`spawn_agent`，Claude Code 式单点派发），或召开多专家圆桌（`run_roundtable`，确定性编排多轮会议，专家读共享讨论板互相回应，模拟方案推演）。详见 [docs/MULTI-AGENT.md](docs/MULTI-AGENT.md)
 - **专家 = `role: agent` 的技能**：persona 即 SKILL.md 正文；9 个内置 skill 中 7 个已声明 `role: agent` + `icon`（恶魔代言人/创意发散/试玩分析官/系统五问/玩法与规则策划/经济与数值策划/关卡与遭遇策划）；策划案撰写与设计改动交接由主 Agent 使用；专家 system prompt = `src/prompts/expert-spawn-prompt.md` 模板（含协作纪律：只读沙盒、回应他人、不替用户决策）+ persona
 - **内置技能随应用分发**：SKILL.md 收录在仓库 `src/builtin-skills/`（build 经 `copy-builtin-skills` 复制到 dist），`initSkillRegistry` 启动时按 mtime 增量播种到 `data/skills/`（用户删除会恢复，自建技能不受影响）；frontmatter 带作者及适用时的上游来源
@@ -295,6 +321,7 @@
 - **上下文注入解析契约**：chat-context 经 `resolveConversationSkillContext(conversationId, activeSkillIds)` 获取「挂接组 + 可推荐组」——挂接组按对话挂接集解析（activeSkillIds 优先，兜底查 conversation_skills 表），**不可退化为无参 `resolveForConversation()`**（无参 = 只返回默认挂接集，对话级挂接会全部丢失，2026-08-29 修复的回归）；可推荐组 = 全量技能减挂接集，以目录形式注入供 use_skill 读取。恢复已有对话时 activeSkillIds 以 DB 挂接集为准（跨重启保留手动挂接），无记录时播种默认挂接集
 
 ### 长期记忆系统（Agent Memory，跨会话累积）
+
 - **定位**：Agent 跨会话累积用户偏好/设计决策/历史教训/项目脉络，区别于 KeySettings（硬约束数值）与 doc_summaries（文档摘要软约束）。Memory 为"软背景"，影响生成风格/方向，不参与冲突检测，注入 prompt 时标注"参考背景，非硬约束"
 - **与 KeySettings 边界铁律**：数值（血量=100）→ key_settings（硬约束，可被 check_consistency 校验）；方向（战斗用回合制）→ agent_memories（软背景）
 - **记忆类型（4 类，GDD 领域化）**：
@@ -308,13 +335,14 @@
   1. 当前项目的 design_decision + project_arc（最高优先级）
   2. 跨项目 preference（次高）
   3. 当前项目的 lesson（避免重蹈覆辙）
-  按 importance DESC, last_used_at DESC, use_count DESC 取 top N，总字数 ≤ `MAX_MEMORY_CONTEXT_CHARS`(1500)
+     按 importance DESC, last_used_at DESC, use_count DESC 取 top N，总字数 ≤ `MAX_MEMORY_CONTEXT_CHARS`(1500)
 - **召回默认仅已确认**：`includeUnverified=false`，未审核候选不进入上下文注入
 - **工作流**：Agent 对话中主动 `save_memory`（候选）→ 用户在记忆面板 `verify`/`edit`/`delete` → 入库后作为软背景注入；或用户手动 `memory:create`（直接已确认）；或 `memory:extract` 从对话历史 LLM 提取候选
 - **召回后反馈**：每次召回成功后同步更新 `use_count = use_count + 1` 和 `last_used_at`，作为后续召回排序信号
 - **用户记忆管理面板**：`memory.js`，抽屉式 UI（参考 KeySettings 抽屉模式），支持列表/按类型筛选/关键词搜索/编辑/删除/手动新增/候选审核；订阅 `memory:extracted` 和 `memory:changed` 事件实时刷新
 
 ### 关键设定数值池（KeySettings，硬约束）
+
 - **定位**：项目级硬约束数值池，区别于 doc_summaries（LLM 自治摘要，软约束）。KeySettings 为 LLM 提取候选 + 用户审核入库，注入 prompt 时标注"必须原样使用"
 - **可靠性来源**：(1) `concept` 作为项目内归并键（UNIQUE(project_id, concept)，同一概念只有一个权威值）；(2) `verified_by_user` 标记，未审核候选不进入硬约束池；(3) `source_quote` 原文摘录供用户审核对照；(4) 主文档更新时 diff 旧/新值，标记子文档"待同步"（document_sync_status 表）
 - **value_type**: `number` | `formula` | `enum` | `string`
@@ -322,6 +350,7 @@
 - **同步状态**：主文档数值变更后，依赖该数值的子文档打"待同步"标记，`syncStatusList` 查询项目级待同步清单
 
 ### 项目级总览摘要（ProjectSummary，项目级认知层）
+
 - **定位**：跨文档综合，输出项目整体蓝图（项目定位/核心玩法/主要系统/关键设计决策/覆盖状态），帮助用户快速回忆项目全貌
 - **与 doc_summaries 区别**：doc_summaries 是单文档摘要（用于跨文档约束注入，软约束）；ProjectSummary 综合所有文档的标题 + 单文档摘要，输出项目级总览
 - **与 KeySettings / agent_memories 区别**：KeySettings 为硬约束数值池；agent_memories 为跨会话软背景；ProjectSummary 不参与约束检测，仅作为"项目级认知"层
@@ -330,6 +359,7 @@
 - **入口**：titlebar-right 「项目总览」按钮（与「长期记忆」「设置」同级），抽屉式 UI（复用 `.ks-drawer*` 样式）
 
 ### 数据层规范
+
 - SQLite 启用外键：`PRAGMA foreign_keys = ON`
 - **数据库表（18 张）**：projects / documents / conversations / messages / doc_chunks（向量分块）/ doc_versions（版本历史）/ **skills** / **conversation_skills** / **doc_summaries**（文档摘要缓存，软约束）/ **key_settings**（项目级硬约束数值池，用户审核入库）/ **document_sync_status**（文档待同步状态）/ **agent_memories**（Agent 长期记忆，跨会话累积，软背景）/ **project_summaries**（项目级总览摘要缓存，文档变更时失效）/ **design_tasks** + **design_questions**（设计任务系统）/ **context_notes** + **context_note_coverage**（任务工作笔记）/ **message_attachments**（消息图片附件）
 - **project_summaries 表**：`project_id`(PK，FK→projects ON DELETE CASCADE) / `summary` / `doc_count` / `source_doc_ids`(JSON) / `updated_at`；无独立索引（PK 即查询键）
@@ -345,6 +375,7 @@
 - 对话自动命名：首条用户消息后，若标题为「新对话」取前 20 字
 
 ### 流式事件通道（主→渲染）
+
 - chat: `stream-token` / `stream-done` / `stream-error` / `thinking-update` / `thinking-token` / `reasoning-token` / `mode-changed` / `ask-user`（ask_user 与 delete_document 共用的交互卡片；回答经 `chat:answer-ask-user` 回传）/ `edit-selection:token|done|error` / `team-update`（多智能体协作事件：session_start / expert_spawn / message / round_start / round_end / session_end / minutes_start / minutes（圆桌结构化纪要），由工具 handler 经 emitToRenderer 广播，**emitToRenderer 必须缓存 import promise**——同一 tick 连续 emit 时重复动态 import 有模块加载竞态，只有首条事件能送达）
 - **`chat:stream-error` 携带 `code`**：图片相关闸口码 `VISION_NOT_CONFIGURED`（未配置识图模型）/ `IMAGES_UNSUPPORTED_PATH`（斜杠命令、引导模式、专家圆桌带图）/ `PROJECT_REQUIRED` / `INVALID_IMAGE`，前端据此保留输入区图片草稿并给出中文指引
 - document: `streaming-start` / `streaming-update` / `streaming-error` / `ai-updating` / `ai-preview` / `ai-done` / `created` / `updated` / **`deleted`**（`delete_document` 删除成功后推送 `{ documentId, title }`，渲染端 `document.js` 据此刷新文档树、关闭该文档、清附件）
@@ -354,6 +385,7 @@
 - window: `maximized-changed`
 
 ### 安全规范
+
 - 外部 URL：仅 `http:` / `https:`，走 `openExternalSafe()` 白名单
 - 用户可见错误：必须 `escapeHtml()` 防 XSS
 - 禁用 Electron 原生 `prompt()`/`alert()`/`confirm()`，用自定义模态框（支持 `danger` 类型）
@@ -361,6 +393,7 @@
 - `setWindowOpenHandler`: 所有新窗口走 `openExternalSafe`，默认 `action: 'deny'`
 
 ### UI 规范（渲染进程）
+
 - CSS 变量优先：`--color-*` / `--radius-*` / `--space-*`，禁止硬编码颜色
 - 按钮类名：`.btn-primary` / `.btn-secondary` / `.btn-danger` / `.btn-ghost`，小按钮加 `-sm`
 - **按钮执行细则（2026-08-29 评审确立）**：`.btn-danger` 必须自足完整（不得依赖与 `.btn-primary` 组合生效，曾致确认模态主按钮样式整体失效）；danger 文字用 `--color-on-error`、hover 用 `--color-error-hover`（加深而非变浅，保对比度）；`.btn-sm` 为通用小尺寸修饰符（与其他按钮类组合，写在 class 末位）；error 作深底文字一律 `--color-error-text`
@@ -378,12 +411,15 @@
 - 窗口：无边框，自定义标题栏
 
 ### 初始化顺序（强制）
+
 `setDataPath → loadConfig → initDatabase → registerIpcHandlers → registerBuiltinTools → createWindow`，严格按序防竞态。开发环境在 `app.whenReady()` 前调 `app.setPath('userData', dataRoot)`。
 
 ### 开发环境检测
+
 用 `process.execPath` 正则 `/[\\/]node_modules[\\/]electron[\\/]/`，**不要用 `app.isPackaged`**（Electron 43 兼容问题）。
 
 ### Windows 路径铁律（必须遵守）
+
 - 所有路径操作必须用 Node.js `path` 模块（`path.join` / `path.normalize` / `path.resolve` / `path.dirname` / `path.isAbsolute`）
 - 禁止字符串字面量直接写 `\` 判断（会触发 JS SyntaxError），用 `\\` 转义或改用 path 方法
 - 禁止二次拼接路径：IPC 层传完整路径（含扩展名），服务层不得再 `path.join(dataDir, xxx)`，避免 `data/data/xxx.db` 重复目录
@@ -392,17 +428,21 @@
 - 跨平台：代码中硬编码分隔符用 `/`，读写磁盘让 path.join 处理
 
 ### 字数统计
+
 中英文混合：中文字符（`\u4e00-\u9fa5`）每字算 1，英文连续字母串每词算 1。
 
 ### 快捷键
+
 `Ctrl/Cmd+K`（聚焦搜索 / 选区编辑触发器，有选区时触发选区编辑）· `Ctrl/Cmd+B`（侧边栏）· `Ctrl/Cmd+Shift+B`（文档面板/右预览栏，隐藏时打开文档或选区编辑会自动展开）· `Ctrl/Cmd+N`（新对话）· `Ctrl/Cmd+E`（切换 Ask/Edit）· `Ctrl/Cmd+Shift+E`（选区编辑备选）· `Esc`（关闭模态框/取消编辑/清除搜索）
 
 ### 日志
+
 - 主进程用 `pino`，必须监听 `uncaughtException` / `unhandledRejection`
 - 渲染进程需 `window.onerror` / `unhandledrejection` 全局处理
 - 数据库保存失败记 error 但不崩溃（重试机制）
 
 ### 测试策略
+
 - 核心安全路径必须有回归保护：权限隔离、Provider 适配、选区匹配器、对话状态机、上下文构建、孤儿消息清理、DB 迁移、Skills 加载/注册、流式思考、HTML 转义、关键设定提取、设计覆盖度解析、Agent sequential 调度、**长期记忆（CRUD/召回/提取/防滥用/recall_memory 工具/save_memory 工具权限隔离）**、**多智能体（SUB_AGENT 权限隔离/递归防护/圆桌编排/讨论板快照/session 生命周期）**、**备份（触发/保留/导出）、术语一致性、联网搜索工具、生图服务与 generate_image 工具、Embedding 纯计算、图片附件（存储层 magic bytes/大小/张数/路径穿越 + chat.ts 四类闸口码 + 像素只发一次 + 跨重启附件回放）、识图工具 fail-closed、delete_document 确认卡片全路径**
 - **跨平台测试铁律（2026-08-29 CI 首跑教训）**：被 mock 的路径若被被测代码用真实 fs 消费，Windows 会按"当前盘符相对路径"解析（`/mock/skills` → `E:\mock\skills` 静默创建成功 = 假通过 + 污染磁盘），Linux CI 上则 EACCES 失败。需要真实 fs 的测试一律用 `os.tmpdir()` 下唯一临时目录（拼 pid + 时间戳），断言目录真实创建，finally 中清理。**换行符同理**：仓库 LF 由 `.gitattributes eol=lf` 保证，测试不要假设工作区换行符
 - 新增功能涉及上述路径时，必须同步补测试；CI 红 = 阻塞合并

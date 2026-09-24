@@ -1,18 +1,24 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type {
+  ChatStreamDoneEvent,
+  ChatStreamErrorEvent,
+  ChatStreamTokenEvent,
+} from '../contracts/chat.js';
+import type { DocumentRecord, DocumentWithContent } from '../contracts/document.js';
+import type { IpcResult } from '../contracts/ipc.js';
 
-const safeInvoke = async (channel: string, ...args: unknown[]) => {
+const safeInvoke = async <T = unknown>(channel: string, ...args: unknown[]): Promise<T> => {
   try {
-    return await ipcRenderer.invoke(channel, ...args);
+    return (await ipcRenderer.invoke(channel, ...args)) as T;
   } catch (error) {
     return {
       success: false,
       error: error instanceof Error ? error.message : String(error),
-    };
+    } as T;
   }
 };
-
-const safeOn = (channel: string, callback: (...args: unknown[]) => void) => {
-  const listener = (_event: unknown, ...args: unknown[]) => callback(...args);
+const safeOn = <T>(channel: string, callback: (data: T) => void) => {
+  const listener = (_event: unknown, ...args: unknown[]) => callback(args[0] as T);
   ipcRenderer.on(channel, listener);
   return () => ipcRenderer.removeListener(channel, listener);
 };
@@ -73,12 +79,18 @@ contextBridge.exposeInMainWorld('api', {
     onFileChanged: (callback: (data: unknown) => void) => safeOn('project-file:changed', callback),
   },
   document: {
-    list: (projectId: string) => safeInvoke('document:list', { projectId }),
-    get: (id: string) => safeInvoke('document:get', { id }),
+    list: (projectId: string) =>
+      safeInvoke<IpcResult<DocumentRecord[]>>('document:list', { projectId }),
+    get: (id: string) => safeInvoke<IpcResult<DocumentWithContent>>('document:get', { id }),
     create: (projectId: string, title: string, content: string, templateId?: string) =>
-      safeInvoke('document:create', { projectId, title, content, templateId }),
+      safeInvoke<IpcResult<DocumentWithContent>>('document:create', {
+        projectId,
+        title,
+        content,
+        templateId,
+      }),
     update: (id: string, title?: string, content?: string) =>
-      safeInvoke('document:update', { id, title, content }),
+      safeInvoke<IpcResult<DocumentWithContent>>('document:update', { id, title, content }),
     delete: (id: string) => safeInvoke('document:delete', { id }),
     export: (id: string) => safeInvoke('document:export', { id }),
     exportProject: (projectId: string) => safeInvoke('document:exportProject', { projectId }),
@@ -105,8 +117,10 @@ contextBridge.exposeInMainWorld('api', {
       safeOn('document:streaming-start', callback),
     onStreamingError: (callback: (data: unknown) => void) =>
       safeOn('document:streaming-error', callback),
-    onCreated: (callback: (data: unknown) => void) => safeOn('document:created', callback),
-    onUpdated: (callback: (data: unknown) => void) => safeOn('document:updated', callback),
+    onCreated: (callback: (data: DocumentWithContent) => void) =>
+      safeOn('document:created', callback),
+    onUpdated: (callback: (data: DocumentWithContent) => void) =>
+      safeOn('document:updated', callback),
     onDeleted: (callback: (data: unknown) => void) => safeOn('document:deleted', callback),
     onAiUpdating: (callback: (data: unknown) => void) => safeOn('document:ai-updating', callback),
     onAiPreview: (callback: (data: unknown) => void) => safeOn('document:ai-preview', callback),
@@ -115,13 +129,13 @@ contextBridge.exposeInMainWorld('api', {
   chat: {
     stream: (
       message: string,
-      projectId?: string,
-      conversationId?: string,
-      documentId?: string,
+      projectId?: string | null,
+      conversationId?: string | null,
+      documentId?: string | null,
       requestId?: string,
       imagePaths?: string[],
     ) =>
-      safeInvoke('chat:stream', {
+      safeInvoke<IpcResult<ChatStreamDoneEvent>>('chat:stream', {
         message,
         projectId,
         conversationId,
@@ -166,9 +180,12 @@ contextBridge.exposeInMainWorld('api', {
       suffix: string,
       newText: string,
     ) => safeInvoke('chat:apply-selection-edit', { docId, oldText, prefix, suffix, newText }),
-    onStreamToken: (callback: (data: unknown) => void) => safeOn('chat:stream-token', callback),
-    onStreamDone: (callback: (data: unknown) => void) => safeOn('chat:stream-done', callback),
-    onStreamError: (callback: (data: unknown) => void) => safeOn('chat:stream-error', callback),
+    onStreamToken: (callback: (data: ChatStreamTokenEvent) => void) =>
+      safeOn('chat:stream-token', callback),
+    onStreamDone: (callback: (data: ChatStreamDoneEvent) => void) =>
+      safeOn('chat:stream-done', callback),
+    onStreamError: (callback: (data: ChatStreamErrorEvent) => void) =>
+      safeOn('chat:stream-error', callback),
     onThinkingUpdate: (callback: (data: unknown) => void) =>
       safeOn('chat:thinking-update', callback),
     onThinkingToken: (callback: (data: unknown) => void) => safeOn('chat:thinking-token', callback),

@@ -55,12 +55,62 @@ vi.mock('../src/main/db.js', () => ({
       const row = mocks.docRows.get(params[1] as string);
       if (row) row.file_path = params[0];
     }
+    if (/INSERT\s+INTO\s+documents/i.test(sql) && params) {
+      const [id, project_id, title, template_id, file_path, word_count] = params;
+      mocks.docRows.set(id as string, {
+        id,
+        project_id,
+        title,
+        template_id,
+        file_path,
+        word_count,
+        created_at: '',
+        updated_at: '',
+      });
+    }
+    if (/UPDATE\s+documents\s+SET\s+title/i.test(sql) && params) {
+      const [title, file_path, word_count, id] = params;
+      const row = mocks.docRows.get(id as string);
+      if (row) Object.assign(row, { title, file_path, word_count });
+    }
     // 模拟删除
     const del = sql.match(/DELETE\s+FROM\s+documents\s+WHERE\s+id/i);
     if (del && params) {
       mocks.docRows.delete(params[0] as string);
     }
   }),
+}));
+
+vi.mock('../src/main/document-file-transaction.js', () => ({
+  publishDocumentFileTransaction: (options: {
+    docId: string;
+    operation: string;
+    oldPath?: string | null;
+    newPath: string;
+    content: string;
+    commitDb: () => void;
+  }) => {
+    fs.mkdirSync(path.dirname(options.newPath), { recursive: true });
+    const tempPath = `${options.newPath}.test-tmp`;
+    fs.writeFileSync(tempPath, options.content, 'utf-8');
+    if (options.oldPath && path.resolve(options.oldPath) === path.resolve(options.newPath)) {
+      fs.renameSync(tempPath, options.newPath);
+    } else {
+      try {
+        fs.linkSync(tempPath, options.newPath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+          Object.assign(error as object, { code: 'DOCUMENT_PATH_CONFLICT' });
+        }
+        throw error;
+      }
+      fs.unlinkSync(tempPath);
+    }
+    options.commitDb();
+    if (options.oldPath && path.resolve(options.oldPath) !== path.resolve(options.newPath)) {
+      fs.unlinkSync(options.oldPath);
+    }
+  },
 }));
 
 vi.mock('../src/services/doc-chunks.js', () => ({
@@ -79,7 +129,13 @@ vi.mock('../src/services/key-settings.js', () => ({
   diffKeySettingsOnDocumentUpdate: vi.fn(),
 }));
 
-import { readDocumentContent, deleteDocument } from '../src/main/services/document.js';
+import {
+  createDocument,
+  deleteDocument,
+  DocumentPathConflictError,
+  readDocumentContent,
+  updateDocument,
+} from '../src/main/services/document.js';
 
 const PID = 'proj_test';
 
@@ -157,5 +213,91 @@ describe('文档路径解析 — 目录迁移后存量绝对路径失效', () =>
     expect(deleteDocument('doc_5')).toBe(true);
     expect(fs.existsSync(derived)).toBe(false);
     expect(mocks.docRows.has('doc_5')).toBe(false);
+  });
+});
+
+describe('文档写入路径碰撞防护', () => {
+  beforeEach(() => {
+    mocks.projectRows.set(PID, { id: PID, docs_dir: '' });
+  });
+
+  it('创建同名文档时拒绝覆盖已有文件', () => {
+    const target = derivedPath('核心玩法');
+    fs.writeFileSync(target, '用户已有内容', 'utf-8');
+
+    let conflict: unknown;
+    try {
+      createDocument(PID, '核心玩法', '新内容', '', true, true);
+    } catch (error) {
+      conflict = error;
+    }
+    expect(conflict).toMatchObject({
+      code: 'DOCUMENT_PATH_CONFLICT',
+      message: expect.stringContaining('已存在'),
+    });
+    expect(fs.readFileSync(target, 'utf-8')).toBe('用户已有内容');
+    expect(mocks.docRows.size).toBe(0);
+  });
+
+  it('不同标题经非法字符归一化到同一路径时拒绝覆盖', () => {
+    const target = derivedPath('a/b');
+    fs.writeFileSync(target, '原文件', 'utf-8');
+
+    expect(() => createDocument(PID, 'a:b', '覆盖内容', '', true, true)).toThrowError(
+      DocumentPathConflictError,
+    );
+    expect(fs.readFileSync(target, 'utf-8')).toBe('原文件');
+  });
+
+  it('改名到另一篇已登记文档的路径时保留两篇原文件和元数据', () => {
+    const source = derivedPath('源文档');
+    const destination = derivedPath('目标文档');
+    fs.writeFileSync(source, '源内容', 'utf-8');
+    fs.writeFileSync(destination, '目标内容', 'utf-8');
+    makeDocRow('doc_source', '源文档', source);
+    makeDocRow('doc_target', '目标文档', destination);
+
+    expect(() =>
+      updateDocument('doc_source', '目标文档', '新内容', true, 'test', true),
+    ).toThrowError(DocumentPathConflictError);
+
+    expect(fs.readFileSync(source, 'utf-8')).toBe('源内容');
+    expect(fs.readFileSync(destination, 'utf-8')).toBe('目标内容');
+    expect(mocks.docRows.get('doc_source')!.title).toBe('源文档');
+    expect(mocks.docRows.get('doc_source')!.file_path).toBe(source);
+  });
+
+  it('改名到未登记但已存在的 Markdown 文件时拒绝覆盖', () => {
+    const source = derivedPath('源文档');
+    const destination = derivedPath('外部文件');
+    fs.writeFileSync(source, '源内容', 'utf-8');
+    fs.writeFileSync(destination, '不在数据库中的内容', 'utf-8');
+    makeDocRow('doc_source', '源文档', source);
+
+    expect(() =>
+      updateDocument('doc_source', '外部文件', '新内容', true, 'test', true),
+    ).toThrowError(DocumentPathConflictError);
+
+    expect(fs.readFileSync(source, 'utf-8')).toBe('源内容');
+    expect(fs.readFileSync(destination, 'utf-8')).toBe('不在数据库中的内容');
+  });
+
+  it('允许编辑当前文档自己的文件', () => {
+    const target = derivedPath('核心玩法');
+    fs.writeFileSync(target, '旧内容', 'utf-8');
+    makeDocRow('doc_self', '核心玩法', target);
+
+    expect(updateDocument('doc_self', '核心玩法', '新内容', true, 'test', true)).toBe('no_change');
+    expect(fs.readFileSync(target, 'utf-8')).toBe('新内容');
+  });
+
+  it.skipIf(process.platform !== 'win32')('Windows 下按不区分大小写的路径拒绝创建碰撞', () => {
+    const upper = path.join(mocks.tempDir, 'projects', PID, 'CaseName.md');
+    fs.writeFileSync(upper, '原文件', 'utf-8');
+
+    expect(() => createDocument(PID, 'casename', '新内容', '', true, true)).toThrowError(
+      DocumentPathConflictError,
+    );
+    expect(fs.readFileSync(upper, 'utf-8')).toBe('原文件');
   });
 });
