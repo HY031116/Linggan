@@ -135,7 +135,7 @@ describe('run-agent-quality budget gate', () => {
           '--temperature',
           '0.7',
           '--context-window',
-          '4096',
+          '256000',
           '--max-llm-requests',
           '6',
           '--max-output-tokens',
