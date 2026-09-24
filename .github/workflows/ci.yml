@@ -33,6 +33,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Renderer lint
+        run: npm run lint:renderer
+
       - name: Type check
         run: npx tsc --noEmit
 

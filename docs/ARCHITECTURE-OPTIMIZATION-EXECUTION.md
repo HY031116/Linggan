@@ -1,12 +1,12 @@
 # 灵感架构复审与优化执行方案
 
-日期：2026-09-21；最近修订：2026-09-24。复审基线：`2afd141`。状态：执行中；A2a、A1、A2b、A3b 已通过 Windows 本机验收，A3a Windows 构建通过；远端基线 CI 两 OS 测试失败，Worker 启动修复已在本地 Node 20 Windows 验证、Linux post-fix CI 待验收，B1 最小切片已验收；C1 schema v1、合成服务基线、headless 与 3 轮可见打包应用 FCP 已记录；NSIS 安装器已构建，当前项目规模的隔离数据副本已测；安装器冷启动/Linux 测量待补；D1 文档同步、提示词镜像 CI 检查和六份 ADR 已完成核心工作。X0 fixture 校验、生产上下文 dry-run 与有请求/token 硬闸的 runAgentStream live harness 已实现；真实基线仍等待脱敏样例、模型与预算。
+日期：2026-09-21；最近修订：2026-09-24。复审基线：`2afd141`。状态：执行中；A2a、A1、A2b、A3b 已通过 Windows 本机验收；A1/A3a/B1 的 Node 20 Windows 与 Ubuntu CI 已在验证快照草稿 PR #1 双平台通过，B1 最小切片已验收；C1 schema v1、合成服务基线、headless 与 3 轮可见打包应用 FCP 已记录；NSIS 安装器已构建，当前项目规模的隔离数据副本已测；安装器冷启动/Linux 测量待补；D1 文档同步、提示词镜像 CI 检查和六份 ADR 已完成核心工作。X0 fixture 校验、生产上下文 dry-run 与有请求/token 硬闸的 runAgentStream live harness 已实现；真实基线仍等待脱敏样例、模型与预算。
 
 修订 2（2026-09-21）：补入输出质量维度（F10～F13、执行包 X0～X4），并据此给 A1 增加“X0 基线前置”这一条立项理由、把 B2/B3 改为条件触发、扩充 D1 范围。原表只覆盖可靠性与可维护性，未覆盖上下文注入与产出质量，而后者是当前“专业判断泛泛”这类可感缺陷的来源。
 
 修订 3（2026-09-24）：将 A2 拆成先防覆盖、后做跨介质恢复，将 A3 拆成先校验构建、后做离线资源；调整首批顺序，收窄 X2 到有明确源文档的评审试点，并把 X3 改为基线触发。当时各包均待实施；当前执行状态见下方实施记录和 §7。
 
-实施记录（2026-09-24）：A2a、A1、A2b、A3b 已完成 Windows 本机验收。A2b 新增文件操作日志、旧/新内容恢复副本、DB 持久化标记、启动恢复与真实 SQL.js 重载测试。A3a 构建检查及双平台 CI 配置已完成，Windows 本机构建通过，Linux CI 尚待远端执行。A3b 已本地化图标、Markdown、高亮资源，并通过开发/构建 renderer 禁网冒烟；当前 NSIS 安装器构建及其解包应用的离线可见启动冒烟也已通过。B1 最小契约切片已完成，覆盖边界见 §7。C1 schema v1 治理、本机合成服务基线及 Electron headless 和 3 轮可见解包应用 FCP 已完成；安装器安装后冷启动和 Linux 测量仍待补；当前本机项目规模已用隔离副本测量。X0 已完成旧评测入口审查与 fixture 协议；真实 fixture、harness 扩展和模型运行待脱敏样例/模型/API 预算，因此 X1 暂不启动。
+实施记录（2026-09-24）：A2a、A1、A2b、A3b 已完成 Windows 本机验收。A2b 新增文件操作日志、旧/新内容恢复副本、DB 持久化标记、启动恢复与真实 SQL.js 重载测试。A3a 构建检查及双平台 CI 配置已完成；验证快照 `b111203` 的 Windows/Ubuntu Node 20 CI 测试与构建均通过。A3b 已本地化图标、Markdown、高亮资源，并通过开发/构建 renderer 禁网冒烟；当前 NSIS 安装器构建及其解包应用的离线可见启动冒烟也已通过。B1 最小契约切片已完成，覆盖边界见 §7。C1 schema v1 治理、本机合成服务基线及 Electron headless 和 3 轮可见解包应用 FCP 已完成；安装器安装后冷启动和 Linux 测量仍待补；当前本机项目规模已用隔离副本测量。X0 已完成旧评测入口审查与 fixture 协议；真实 fixture、harness 扩展和模型运行待脱敏样例/模型/API 预算，因此 X1 暂不启动。
 
 修订 4（2026-09-24）：已实际执行 A2a、A1，并启动 A3a。回填验收记录，明确当前工作树状态与待 CI 验证项。
 
@@ -22,7 +22,7 @@
 
 保留 Electron、TypeScript、原生 renderer、SQL.js 和现有 Agent 编排。以小批次修改推进数据写入可靠性、测试隔离、交付完整性、模块边界和输出质量；每批可独立验收与回退。
 
-2026-09-21 复审基线为 lint、主进程类型检查通过，74 个测试文件、1196 个用例通过。2026-09-24 加入评测夹具校验后，全量串行复测 83 个测试文件、1240 个用例通过；加入 runAgentStream 请求预算硬闸后复测仍为 83 文件、1240 用例通过。2026-09-24 实施后在 Windows 本机运行 lint、`npx tsc --noEmit`、`npm run build`，并以 2 个 Worker 运行全量测试：82 个文件、1233 个用例通过；默认拒网守卫未发现非预期 fetch/http/https/Worker 请求，未再出现摘要 API 401。A2b 故障测试覆盖文件发布失败、DB 回调/版本写入失败、数据库落盘失败、模拟改名中断、重载后按持久化 marker 回滚/完成，以及 create→rename→version→rollback；未做强制杀进程或电源故障测试。A3a 的 Linux CI 尚未实际执行；A3b 已构建 NSIS 安装器并对同批解包应用做离线可见启动冒烟；尚未执行安装器安装/卸载；已复核 1200×800 空项目首屏截图，其他页面和尺寸待验。已完成本机合成性能基线（SQL.js、查询、会话历史与备份），边界见 `docs/C1-PERFORMANCE-BASELINE.md`；已补 3 轮可见解包应用的 renderer FCP；尚未测安装器安装后冷启动、Linux 环境、更大规模项目或 LLM 输出质量。以下区分代码可直接确认的事实与需要测试证明的风险，不用测试数量代替安全、性能或输出质量结论。
+2026-09-21 复审基线为 lint、主进程类型检查通过，74 个测试文件、1196 个用例通过。2026-09-24 加入评测夹具校验后，全量串行复测 83 个测试文件、1240 个用例通过；加入 runAgentStream 请求预算硬闸后复测仍为 83 文件、1240 用例通过。2026-09-24 实施后在 Windows 本机运行 lint、`npx tsc --noEmit`、`npm run build`，并以 2 个 Worker 运行全量测试：82 个文件、1233 个用例通过；默认拒网守卫未发现非预期 fetch/http/https/Worker 请求，未再出现摘要 API 401。A2b 故障测试覆盖文件发布失败、DB 回调/版本写入失败、数据库落盘失败、模拟改名中断、重载后按持久化 marker 回滚/完成，以及 create→rename→version→rollback；未做强制杀进程或电源故障测试。A3a 的验证快照已在 Linux/Windows CI 通过；A3b 已构建 NSIS 安装器并对同批解包应用做离线可见启动冒烟；尚未执行安装器安装/卸载；已复核 1200×800 空项目首屏截图，其他页面和尺寸待验。已完成本机合成性能基线（SQL.js、查询、会话历史与备份），边界见 `docs/C1-PERFORMANCE-BASELINE.md`；已补 3 轮可见解包应用的 renderer FCP；尚未测安装器安装后冷启动、Linux 环境、更大规模项目或 LLM 输出质量。以下区分代码可直接确认的事实与需要测试证明的风险，不用测试数量代替安全、性能或输出质量结论。
 
 本轮将 A2a、A1、A2b、A3a、A3b 与 B1 最小切片计入进度，C1 schema 与合成基线完成、完整测量待补，D1 核心同步已完成；工作树中原有的 Agent 多工具调用、模型切换和图片路由修改不计入。未编辑用户 GDD 或应用配置；架构/执行/项目指令文档按 D1 做了同步。一次早期 Electron 冒烟未成功使用隔离数据目录，曾在项目 `data/` 下创建启动备份 `2026-09-24-123307-startup-028b6f9c`，并由新版本初始化数据库 schema（新增恢复标记表）；之后修复开发模式数据目录覆写并使用临时隔离目录完成冒烟。该备份保留，未删除。工期按一名熟悉项目的开发者估算，属于排期参考，不是承诺；每阶段结束按实际结果更新。
 
@@ -130,8 +130,8 @@ A1 也是 X0 的前置：后台摘要任务与意外出网会让任何输出质�
 #### A3a：构建失败检测与产物清单（首批，无 A1 硬前置）
 
 - [x] 用 Node 脚本替换以 `|| echo` 收尾的混合 shell 资源复制；源资源不存在、复制失败或目标清单不完整时必须非零退出。干净构建或显式清单校验要排除旧 `dist` 残留造成的假成功；清理仅限明确构建目录。
-- [x] Windows/Linux CI 已加入 npm run build 和产物清单校验，检查 renderer、prompts、templates、YAML、内置 Skills 与 Worker 入口；Windows 本机通过，Linux 结果待 CI 运行。
-- [x] 缺少必需 prompt 或 Worker 入口的受控探针会令构建失败；Windows 本机构建通过，Linux 远端结果待确认。
+- [x] Windows/Linux CI 已加入 npm run build 和产物清单校验，检查 renderer、prompts、templates、YAML、内置 Skills 与 Worker 入口；Windows 本机及验证快照的 Ubuntu/Windows Node 20 CI 均通过。
+- [x] 缺少必需 prompt 或 Worker 入口的受控探针会令构建失败；Windows 本机构建与 Ubuntu/Windows CI 构建均通过。
 
 验收：缺资源和复制错误均不能绿灯；干净构建产物清单完整。A3a 不宣称应用已可断网启动。
 
@@ -320,19 +320,19 @@ B2/B3 的启动条件（满足任一条才排期，否则长期搁置）：
 | 执行包 | 状态                             | 提交/日期  | 验证证据                                                                                                                                                                                                                                 | 剩余限制                                                                                         |
 | ------ | -------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | A2a    | 已完成（Windows 本机，未提交）   | 当前工作树 | document-path.test.ts：11 项通过，含大小写碰撞；类型检查与 lint 通过                                                                                                                                                                     | 跨进程并发未单独压力测试；跨介质恢复由 A2b 覆盖                                                  |
-| A1     | 本机验证通过，跨平台待回归          | 当前工作树 | Node 20 Windows 全量 83 文件/1242 用例通过、POSIX 专项 1 项跳过；无非预期网络记录、无摘要 401；lint/typecheck/build 通过                                                                                                                                                  | 2026-09-19 基线 CI 的 Windows 测试曾失败；Linux 另有 worker `.ts` 加载失败，post-fix CI 待验收 |
-| A3a    | 已实施（待 post-fix CI）          | 当前工作树 | Windows Node 20 编译+产物清单通过；manifest 缺文件与旧 dist 残留探针 4 项通过；已读取远端基线 job，测试失败使 build 步骤未运行                                                                                                                                 | 当前工作树加入 Node 20 worker bootstrap；Linux 构建与全量 job 尚无 post-fix 证据              |
+| A1     | 双平台 CI 已通过，验收完成 | 验证快照 `b111203` / 2026-09-24 | [CI 运行 35983256311](https://github.com/HY031116/Linggan/actions/runs/35983256311)：Ubuntu/Windows Node 20 的 lint、类型检查、测试与构建均成功；本地 Windows 83 文件/1242 项通过 | 快照为草稿 PR #1，尚未拆分为交付提交；无网络守卫覆盖范围见 A1 章节 |
+| A3a    | 双平台 CI 已通过，验收完成 | 验证快照 `b111203` / 2026-09-24 | 同一 [CI 运行](https://github.com/HY031116/Linggan/actions/runs/35983256311) 中 Ubuntu/Windows 的 `npm run build` 均成功；缺资源/旧 dist 探针 4 项通过 | CI 验证的是集成快照；尚未拆分提交或合并 master |
 | X0     | harness 准备完成，真实基线待输入 | 当前工作树 | 旧评测边界已记录；fixture validator、生产 `buildContextMessages` dry-run、`runAgentStream` 工具轨迹/variant live harness 已实现；合成预算闸门证明 0 次模型请求                                                                           | 仍需 10～15 篇脱敏文档、已审核 KeySettings/技能、模型与真实 token/API 预算；X0 before 基线未采集 |
 | X1     | 待实施                           | —          | —                                                                                                                                                                                                                                        | 未测量逐篇装填后的实际 token 增量                                                                |
-| A2b    | 已完成（Windows 本机，未提交）   | 当前工作树 | document-file-transaction + document-file-persistence：故障补偿、SQL.js 重载、已提交/未提交恢复、版本回滚；全量 83 文件/1240 用例、lint、typecheck、build 通过                                                                           | 未做 OS 级强杀/断电或 Linux 测试；自定义外部目录缺专门集成用例                                   |
+| A2b    | 已完成（Windows 本机，双平台测试通过） | 验证快照 `b111203` / 2026-09-24 | 故障补偿、SQL.js 重载、恢复与回滚用例随 Ubuntu/Windows Node 20 CI 全量测试通过 | 未做 OS 级强杀/断电；自定义外部目录缺专门集成用例；代码仍待分包交付 |
 | X2     | 待实施                           | —          | —                                                                                                                                                                                                                                        | 文档评审试点载体未定；引用误拒率未知                                                             |
 | A3b    | 已完成（Windows 本机，未提交）   | 当前工作树 | 版本锁定、许可清单、开发/构建入口禁网冒烟；新 NSIS 安装器 251,856,098 字节，同批解包应用离线可见启动检查通过：88 个图标、4 个前端库可用，远程元素/资源均为 0，截图非空 | 未执行安装器安装/卸载或 Linux 离线；视觉复核仅覆盖 1200×800 空项目首屏 |
-| B1     | 已完成（最小切片，Windows 本机） | 当前工作树 | document CRUD/chat:stream 共享 Zod schema；preload/window.api 类型；error-reporter.js + 契约探针 checkJs；renderer lint/typecheck 已接入 CI；83 文件/1240 用例、build、lint 通过；preload 参数和 unsubscribe 回归通过                    | 其他 IPC 域与业务 renderer 模块未覆盖；Linux CI 待远端执行                                       |
+| B1     | 已完成（最小切片，双平台 CI 通过） | 验证快照 `b111203` / 2026-09-24 | document CRUD/chat:stream 共享 Zod；preload/window.api 类型；renderer typecheck、preload 回归与全量测试随 Ubuntu/Windows CI 通过；renderer lint 本机通过，已补入 CI 待复跑 | 其他 IPC 域与业务 renderer 模块未覆盖；代码仍待分包交付 |
 | X4     | 待实施                           | —          | —                                                                                                                                                                                                                                        | 任务态划分口径未定，需先枚举现存状态组合                                                         |
 | C1     | 进行中（schema v1 + 本机基线） | 当前工作树 | 旧库迁移保护测试通过；合成服务、5 轮 headless、3 轮空项目可见解包应用与 5 轮当前项目规模隔离副本测量见 C1-PERFORMANCE-BASELINE.md | 安装器安装后冷启动、Linux 和更大规模项目待测；样本不足以设性能回归阈值 |
 | X3     | 条件触发，待评估                 | —          | —                                                                                                                                                                                                                                        | 须由 X0 及后续对照证明收益超过时延与 token 成本                                                  |
 | B2/B3  | 条件触发，待排期                 | —          | —                                                                                                                                                                                                                                        | 无满足 §6 启动条件的证据                                                                         |
-| D1     | 进行中（核心同步已完成）         | 2026-09-24 | ARCHITECTURE/AGENTS、IPC/DB/renderer 事实与索引已同步；F04 状态回填；镜像漂移修复并接入 CI；六份 ADR 已建。lint、renderer lint、主进程/renderer/eval harness 三套类型检查、镜像校验、build、全量 83 文件/1240 用例及 diff check 均通过。 | 提交信息待整体交付；Linux CI 和后续包的实证按其批次补记。提交信息与最终日期尚未回填。            |
+| D1     | 进行中（核心同步及双平台 CI 已通过） | 验证快照 `b111203` / 2026-09-24 | ARCHITECTURE/AGENTS、六份 ADR、提示词镜像校验已入草稿 PR #1；[CI 运行](https://github.com/HY031116/Linggan/actions/runs/35983256311) 双平台 lint、三套类型检查、镜像、测试与构建均成功 | 草稿 PR 为集成快照，需拆分交付提交；后续包的实证继续回填 |
 
 修订 9（2026-09-24）：完成 C1 本机服务基线并补 Electron headless FCP；执行 D1，同步 ARCHITECTURE 与 AGENTS，按实际运行时 SYSTEM_PROMPT 修复镜像漂移并新增 CI 校验，建立六份 ADR 与索引。D1 最终验证与提交信息待整体交付时回填。
 
@@ -363,3 +363,5 @@ B2/B3 的启动条件（满足任一条才排期，否则长期搁置）：
 修订 18（2026-09-24）：离线启动脚本增加可选截图目录，要求目录已存在且真实路径位于工作区内；工作区外路径拒绝（退出码 1），工作区内目录完成后续离线启动与截图；用同批 NSIS 构建的解包应用再跑 1 轮隔离离线启动，检查仍为页面 complete、四库可用、88 个图标、远程元素/资源各 0。保存并人工查看 [1200×800 空项目首屏](evidence/a3b-offline-packaged-start.png)：三栏、工具栏、按钮和文字正常呈现，没有可见资源缺失或明显遮挡。此次仅覆盖空项目首屏，不代表全部交互、屏幕尺寸或安装器安装后的表现。
 修订 19（2026-09-24）：C1 新增真实本机项目规模的隔离快照测量。首次预跑的副本路径被 Electron `--user-data-dir` 覆盖，项目未加载，已排除该组数据；修正后脚本要求项目列表出现并分别记录 FCP 与就绪时刻。正式 5 轮从只读源复制 17,932,288 字节 DB 与 13 篇文档到每轮临时目录，不复制配置/凭据/索引，离线运行并确认 3 个项目加载：进程至观测 FCP p50/p95 2,595.4/2,693.5 ms，项目列表就绪 p50/p95 2,856.6/2,952.8 ms。前一轮源 DB 复制前后哈希相同。安装器安装后冷启动、Linux、模型预热和更大规模样本仍待测。
 修订 20（2026-09-24）：修正 C1 测量脚本计时点，观测 FCP 立即记时，不再包含截图和项目检查；按同一口径重跑 headless 5 轮与空项目可见打包应用 3 轮并替换旧数字。headless 进程至观测 FCP p50/p95 1,649.0/1,937.1 ms，可见打包应用 1,896.8/2,312.3 ms；两者均为单机小样本，不能据此推断分布回归。当前项目规模的五轮数据已在修正后重新采集，不受此前计时混淆影响。
+修订 21（2026-09-24）：为避免触碰原有未提交工作树，在系统临时目录创建 `codex/architecture-ci-20260924` 独立验证工作树；跟踪补丁 SHA256 与原工作区一致，46 个未跟踪源文件逐字节一致，未包含 `data/`、配置凭据或生成发布物。提交集成快照 `b11120378347243e1f80f05ee891967887d681b3`，推送私有分支并建立[草稿 PR #1](https://github.com/HY031116/Linggan/pull/1)（仅供 CI，不作为单提交合并方案）。[GitHub Actions 运行 35983256311](https://github.com/HY031116/Linggan/actions/runs/35983256311) 的 Ubuntu/Windows Node 20 两个作业均成功：`npm ci`、lint、主进程/eval/renderer 类型检查、提示词镜像、全量测试和构建清单均通过。此前 2026-09-19 基线 CI 的 Worker `.ts` 加载和 Windows 锁文件问题，已在此集成快照的双平台 CI 中回归通过。Linux GUI 离线运行、安装器安装后启动及 X0 真实模型基线不在该 CI 覆盖范围。
+修订 22（2026-09-24）：复核 CI 步骤发现 B1 文档声称 renderer lint 已接入，但成功运行 35983256311 仅执行 TS lint 与 renderer typecheck。已在 `.github/workflows/ci.yml` 补 `npm run lint:renderer`，本机运行通过；该新增步骤须由下一轮 Ubuntu/Windows CI 证实，未把首轮成功误记为此项通过。

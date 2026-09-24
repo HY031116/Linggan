@@ -53,7 +53,7 @@
 
 ## 当前项目规模的隔离数据快照（可见打包应用）
 
-2026-09-24 从项目开发数据目录只读复制 `linggan.db` 与 `projects/` 到每轮新的 Electron `--user-data-dir`，不复制 `config.yaml`、索引、模型、日志或备份；清空 LLM/Tavily 环境凭据，并以 Chromium DNS 禁用模式启动新 NSIS 构建同批的 `win-unpacked` 应用。源数据为 17,932,288 字节数据库、3 个项目、13 个 Markdown 文件（共 229,762 字节）；没有读取或输出文档正文。命令：设置 `LINGGAN_C1_PACKAGED_EXE` 为该解包应用、`LINGGAN_C1_SOURCE_DATA_DIR` 为工作区 `data/`、`LINGGAN_C1_OFFLINE=1`、`LINGGAN_C1_RUNS=5`，然后运行 `node scripts/measure-electron-startup.mjs`。每轮退出后清理对应临时副本；源数据库在前一轮复制测量前后 SHA256 相同。
+2026-09-24 从项目开发数据目录只读复制 `linggan.db` 与 `projects/` 到每轮新的 Electron `--user-data-dir`，不复制 `config.yaml`、索引、模型、日志或备份；清空 LLM/Tavily 环境凭据，并以 Chromium DNS 禁用模式启动新 NSIS 构建同批的 `win-unpacked` 应用。源数据为 17,932,288 字节数据库、3 个项目、13 个 Markdown 文件（共 229,762 字节）；没有解析或输出文档正文。命令：设置 `LINGGAN_C1_PACKAGED_EXE` 为该解包应用、`LINGGAN_C1_SOURCE_DATA_DIR` 为工作区 `data/`、`LINGGAN_C1_OFFLINE=1`、`LINGGAN_C1_RUNS=5`，然后运行 `node scripts/measure-electron-startup.mjs`。每轮退出后清理对应临时副本；源数据库在前一轮复制测量前后 SHA256 相同。
 
 | 指标 | 5 轮结果 |
 | --- | ---: |
