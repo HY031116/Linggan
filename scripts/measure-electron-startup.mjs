@@ -215,20 +215,32 @@ function connectCdp(url, child, deadline) {
 }
 
 async function stopChild(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  child.kill();
-  await Promise.race([once(child, 'exit'), new Promise((resolve) => setTimeout(resolve, 2_000))]);
-  if (child.exitCode === null && child.signalCode === null && child.pid) {
-    if (process.platform === 'win32') {
-      const killer = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
-        windowsHide: true,
-        stdio: 'ignore',
-      });
-      await once(killer, 'exit');
-    } else {
-      child.kill('SIGKILL');
-      await once(child, 'exit');
+  const signalGroup = (signal) => {
+    if (process.platform === 'linux' && child.pid) {
+      try {
+        process.kill(-child.pid, signal);
+        return;
+      } catch (error) {
+        if (error?.code !== 'ESRCH') throw error;
+      }
     }
+    if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+  };
+
+  signalGroup('SIGTERM');
+  await Promise.race([once(child, 'exit'), new Promise((resolve) => setTimeout(resolve, 2_000))]);
+  if (process.platform === 'win32' && child.exitCode === null && child.signalCode === null && child.pid) {
+    const killer = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+    await once(killer, 'exit');
+  } else if (process.platform === 'linux') {
+    // AppImage extract-and-run may leave Electron alive after its launcher exits.
+    signalGroup('SIGKILL');
+  } else if (child.exitCode === null && child.signalCode === null && child.pid) {
+    child.kill('SIGKILL');
+    await once(child, 'exit');
   }
 }
 
@@ -272,6 +284,7 @@ for (let index = 0; index < runCount; index++) {
   if (offlineMode) args.unshift('--host-resolver-rules=MAP * ~NOTFOUND');
   const child = spawn(executablePath, args, {
     cwd: root,
+    detached: process.platform === 'linux',
     windowsHide: !packagedMode,
     stdio: ['ignore', 'ignore', 'pipe'],
     env: {
