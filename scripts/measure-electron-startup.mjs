@@ -103,66 +103,13 @@ async function getFreePort() {
   return address.port;
 }
 
-async function findPageViaBrowserTarget(port, deadline) {
-  try {
-    const response = await fetch(`http://127.0.0.1:${port}/json/version`, {
-      signal: AbortSignal.timeout(Math.max(1, deadline - performance.now())),
-    });
-    if (!response.ok) return undefined;
-    const version = await response.json();
-    if (!version.webSocketDebuggerUrl) return undefined;
-    return await new Promise((resolve) => {
-      const socket = new WebSocket(version.webSocketDebuggerUrl);
-      const timer = setTimeout(() => {
-        socket.close();
-        resolve(undefined);
-      }, Math.max(1, deadline - performance.now()));
-      socket.addEventListener('open', () => {
-        socket.send(JSON.stringify({ id: 1, method: 'Target.getTargets' }));
-      });
-      socket.addEventListener('message', (event) => {
-        let message;
-        try {
-          message = JSON.parse(String(event.data));
-        } catch {
-          return;
-        }
-        if (message.id !== 1) return;
-        clearTimeout(timer);
-        socket.close();
-        const target = message.result?.targetInfos?.find(
-          (item) => item.type === 'page' && item.url.includes('index.html'),
-        );
-        resolve(
-          target
-            ? {
-                ...target,
-                webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/${target.targetId}`,
-              }
-            : undefined,
-        );
-      });
-      socket.addEventListener('error', () => {
-        clearTimeout(timer);
-        resolve(undefined);
-      }, { once: true });
-    });
-  } catch {
-    return undefined;
-  }
-}
-
-async function waitForPage(port, child, deadline, readActivePort = () => port) {
+async function waitForPage(port, child, deadline) {
   let lastTargets = [];
-  let attempts = 0;
   while (performance.now() < deadline) {
     if (child.exitCode !== null || child.signalCode !== null)
       throw new Error(`Electron exited early with code ${child.exitCode}.`);
     try {
-      const activePort = readActivePort();
-      const response = await fetch(`http://127.0.0.1:${activePort}/json/list`, {
-        signal: AbortSignal.timeout(Math.max(1, deadline - performance.now())),
-      });
+      const response = await fetch(`http://127.0.0.1:${port}/json/list`);
       if (response.ok) {
         const targets = await response.json();
         lastTargets = targets;
@@ -170,11 +117,6 @@ async function waitForPage(port, child, deadline, readActivePort = () => port) {
           (target) => target.type === 'page' && target.url.includes('index.html'),
         );
         if (page?.webSocketDebuggerUrl) return page;
-        attempts++;
-        if (targets.length === 0 && attempts % 10 === 0) {
-          const pageViaBrowser = await findPageViaBrowserTarget(activePort, deadline);
-          if (pageViaBrowser) return pageViaBrowser;
-        }
       }
     } catch {
       // The debugging server is not listening yet.
@@ -182,7 +124,7 @@ async function waitForPage(port, child, deadline, readActivePort = () => port) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error(
-    `Timed out waiting for the renderer debugging target on port ${readActivePort()}. Last targets: ` +
+    'Timed out waiting for the renderer debugging target. Last targets: ' +
       JSON.stringify(lastTargets),
   );
 }
@@ -331,7 +273,7 @@ for (let index = 0; index < runCount; index++) {
   const child = spawn(executablePath, args, {
     cwd: root,
     windowsHide: !packagedMode,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'ignore', 'pipe'],
     env: {
       ...process.env,
       ...(packagedMode
@@ -348,20 +290,15 @@ for (let index = 0; index < runCount; index++) {
       ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
     },
   });
-  let electronOutput = '';
-  const captureElectronOutput = (chunk) => {
-    electronOutput = (electronOutput + String(chunk)).slice(-4_000);
-  };
-  child.stdout?.on('data', captureElectronOutput);
-  child.stderr?.on('data', captureElectronOutput);
+  let electronStderr = '';
+  child.stderr?.on('data', (chunk) => {
+    electronStderr = (electronStderr + String(chunk)).slice(-2_000);
+  });
   const startedAt = performance.now();
   let cdp;
   try {
     const deadline = startedAt + timeoutMs;
-    const page = await waitForPage(port, child, deadline, () => {
-      const actualPort = electronOutput.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)?.[1];
-      return actualPort ? Number(actualPort) : port;
-    });
+    const page = await waitForPage(port, child, deadline);
     cdp = await connectCdp(page.webSocketDebuggerUrl, child, deadline);
     await cdp.command('Performance.enable');
     await cdp.command('Page.enable');
@@ -462,9 +399,9 @@ for (let index = 0; index < runCount; index++) {
       ...(offlineMode ? { offlineCheck } : {}),
     });
   } catch (error) {
-    if (!dataSnapshot && electronOutput.trim()) {
+    if (!dataSnapshot && electronStderr.trim()) {
       throw new Error(
-        `${error instanceof Error ? error.message : String(error)}\nElectron output: ${electronOutput.trim()}`,
+        `${error instanceof Error ? error.message : String(error)}\nElectron stderr: ${electronStderr.trim()}`,
         { cause: error },
       );
     }
