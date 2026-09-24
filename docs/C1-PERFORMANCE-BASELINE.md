@@ -54,6 +54,9 @@
 ## Ubuntu Xvfb 离线开发入口冒烟
 
 [GitHub Actions 运行 35988865895](https://github.com/HY031116/Linggan/actions/runs/35988865895) 在 Ubuntu runner 先用 Node 20 完成测试与构建，再用 Node 22 安装 Electron 43，于 Xvfb 虚拟显示器中启动开发 renderer。由于 runner 的 `chrome-sandbox` 没有 SUID 所需所有权/权限，仅此 CI 冒烟显式使用 `--no-sandbox`；Chromium DNS 禁用，空数据目录且无模型凭据。页面 complete，四个本地前端库可用，88 个图标、远程 DOM 元素 0、远程 Performance 资源 0，截图 23,991 字节。单轮进程至脚本观测 FCP 5,723.9 ms，导航至 FCP 1,056 ms。**此结果用于验证 Linux 开发入口离线资源加载，不作为 Linux 启动性能基线或生产沙箱/打包应用验收。**
+## Ubuntu Xvfb Linux 解包应用离线冒烟
+
+[GitHub Actions 运行 35991301715](https://github.com/HY031116/Linggan/actions/runs/35991301715) 在 Ubuntu runner 以 `electron-builder --linux dir --x64` 生成解包应用，再用 Xvfb、隔离用户目录、DNS 禁用和仅 CI 的 `--no-sandbox` 启动 `dist-release/linux-unpacked/linggan`。单轮页面 complete，lucide/marked/highlight.js/DOMPurify 均可用，88 个图标，远程 DOM 元素和 Performance 资源各 0，截图 23,991 字节。进程至脚本观测 FCP 1,598 ms，导航至 FCP 560 ms。**这证明 Linux 解包产物的离线 renderer 可以启动，不是 AppImage 安装验证或 Linux 冷启动性能分布。**
 ## 当前项目规模的隔离数据快照（可见打包应用）
 
 2026-09-24 从项目开发数据目录只读复制 `linggan.db` 与 `projects/` 到每轮新的 Electron `--user-data-dir`，不复制 `config.yaml`、索引、模型、日志或备份；清空 LLM/Tavily 环境凭据，并以 Chromium DNS 禁用模式启动新 NSIS 构建同批的 `win-unpacked` 应用。源数据为 17,932,288 字节数据库、3 个项目、13 个 Markdown 文件（共 229,762 字节）；没有解析或输出文档正文。命令：设置 `LINGGAN_C1_PACKAGED_EXE` 为该解包应用、`LINGGAN_C1_SOURCE_DATA_DIR` 为工作区 `data/`、`LINGGAN_C1_OFFLINE=1`、`LINGGAN_C1_RUNS=5`，然后运行 `node scripts/measure-electron-startup.mjs`。每轮退出后清理对应临时副本；源数据库在前一轮复制测量前后 SHA256 相同。
