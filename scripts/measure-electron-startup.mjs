@@ -109,7 +109,9 @@ async function waitForPage(port, child, deadline) {
     if (child.exitCode !== null || child.signalCode !== null)
       throw new Error(`Electron exited early with code ${child.exitCode}.`);
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/json/list`);
+      const response = await fetch(`http://127.0.0.1:${port}/json/list`, {
+        signal: AbortSignal.timeout(Math.max(1, deadline - performance.now())),
+      });
       if (response.ok) {
         const targets = await response.json();
         lastTargets = targets;
