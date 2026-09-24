@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { spawn } from 'node:child_process';
 import { createHash } from 'crypto';
+import { pathToFileURL } from 'node:url';
 
 const state = vi.hoisted(() => ({ root: '' }));
 vi.mock('../src/config/index.js', () => ({
@@ -230,4 +232,83 @@ describe('document operation recovery across database reload', () => {
       )[0],
     ).toEqual({ title: '旧标题', file_path: oldPath });
   });
+
+  it('recovers an actually terminated process after publishing a renamed file', async () => {
+    const oldPath = path.join(state.root, 'projects', 'proj_test', 'old.md');
+    const newPath = path.join(state.root, 'projects', 'proj_test', 'new.md');
+    const markerPath = path.join(state.root, 'child-published');
+    fs.writeFileSync(oldPath, '旧内容');
+    run(
+      'INSERT INTO documents (id, project_id, title, file_path, word_count) VALUES (?, ?, ?, ?, ?)',
+      ['doc_crash', 'proj_test', '旧标题', oldPath, 3],
+    );
+    flushDatabase();
+    await closeDatabase();
+
+    const child = spawn(
+      process.execPath,
+      [
+        '--import',
+        pathToFileURL(path.join(process.cwd(), 'tests/fixtures/node-userinfo-test-shim.mjs')).href,
+        '--import',
+        'tsx',
+        path.join(process.cwd(), 'tests/fixtures/document-crash-child.ts'),
+      ],
+      {
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          LLM_API_KEY: '',
+          LLM_BASE_URL: '',
+          LLM_MODEL: '',
+          TAVILY_API_KEY: '',
+          LINGGAN_CRASH_TEST_DATA_ROOT: state.root,
+          LINGGAN_CRASH_TEST_MARKER: markerPath,
+          LINGGAN_CRASH_TEST_OLD_PATH: oldPath,
+          LINGGAN_CRASH_TEST_NEW_PATH: newPath,
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let childOutput = '';
+    child.stdout.setEncoding('utf-8').on('data', (chunk: string) => (childOutput += chunk));
+    child.stderr.setEncoding('utf-8').on('data', (chunk: string) => (childOutput += chunk));
+    const childExit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+      (resolve, reject) => {
+        child.once('error', reject);
+        child.once('exit', (code, signal) => resolve({ code, signal }));
+      },
+    );
+    let databaseReopened = false;
+
+    try {
+      const deadline = Date.now() + 15_000;
+      while (!fs.existsSync(markerPath) && Date.now() < deadline && child.exitCode === null) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(fs.existsSync(markerPath), childOutput).toBe(true);
+      expect(child.kill()).toBe(true);
+      await childExit;
+
+      await initDatabase();
+      databaseReopened = true;
+      expect(recoverDocumentFileTransactions()).toEqual({ recovered: 1, unresolved: 0 });
+      expect(fs.readFileSync(oldPath, 'utf-8')).toBe('旧内容');
+      expect(fs.existsSync(newPath)).toBe(false);
+      expect(
+        query<{ title: string; file_path: string }>(
+          'SELECT title, file_path FROM documents WHERE id = ?',
+          ['doc_crash'],
+        )[0],
+      ).toEqual({ title: '旧标题', file_path: oldPath });
+    } finally {
+      if (child.exitCode === null) {
+        child.kill();
+        await childExit;
+      }
+      if (!databaseReopened) {
+        await initDatabase();
+      }
+    }
+  }, 20_000);
 });
