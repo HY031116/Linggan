@@ -188,7 +188,7 @@
 | 打包 Linux (AppImage)               | `npm run build:linux`                                |
 | 全平台打包                          | `npm run build:all`                                  |
 
-> **CI（`.github/workflows/ci.yml`）**: **ubuntu-latest + windows-latest 双矩阵**，Node 20，执行 `npm ci`、主进程 lint/typecheck、renderer checkJs/lint、评测 harness 类型检查、SYSTEM_PROMPT 镜像校验、全量测试和构建；push/PR 到 master 触发。`fail-fast: false`，两个 OS 结果都保留。
+> **CI（`.github/workflows/ci.yml`）**: **ubuntu-latest + windows-latest 双矩阵**，Node 20，执行 `npm ci`、主进程 lint/typecheck、renderer checkJs/lint、评测 harness 类型检查、SYSTEM_PROMPT 镜像校验、全量测试和构建；Ubuntu 在这些 Node 20 检查之后切 Node 22、显式安装 Electron 43，并在 Xvfb 下执行仅 CI 使用 `--no-sandbox` 的离线 renderer 冒烟；push/PR 到 master 触发。`fail-fast: false`，两个 OS 结果都保留。
 > **lint 范围**: `npm run lint` 检查 `src/` + `tests/` TypeScript；`npm run lint:renderer` 检查 renderer 受检 JS 与负向契约探针。新增测试代码必须过 prettier。
 > **换行符**: `.gitattributes` 强制所有平台 LF 签出（与 prettier `endOfLine: lf` 一致）；Windows CI 全新 clone 若 CRLF 签出会对每行报 `Delete CR` 误报——已由 eol=lf 根治，勿删除该文件。
 

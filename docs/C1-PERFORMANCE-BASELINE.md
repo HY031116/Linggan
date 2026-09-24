@@ -51,6 +51,9 @@
 这一轮以 Chromium `--host-resolver-rules=MAP * ~NOTFOUND` 禁用 DNS，页面达到 `complete`；lucide、marked、highlight.js、DOMPurify 均可用，渲染了 88 个图标；DOM 远程 script/link 数和 Performance 远程资源条目数均为 0；截图非空（68,487 字节）。进程启动到脚本观测 FCP 为 2,015.3 ms，导航到 FCP 为 1,060 ms。**这是单次离线启动冒烟，不计入上方三轮性能基线，也不用于设置分位数或回归阈值。**同批解包应用再次执行 1 轮隔离离线启动检查，结果一致；设置 `LINGGAN_C1_SCREENSHOT_DIR` 为工作区内已存在的验证目录后，保存 [1200×800 空项目首屏截图](evidence/a3b-offline-packaged-start.png)；人工复核未见资源缺失或明显遮挡。此检查未执行安装器安装/卸载、完整网络请求拦截、Linux 离线运行或其他页面与尺寸的视觉复核。
 以上 headless 5 轮与空项目可见应用 3 轮均使用修正后的同一计时脚本重测。旧版脚本把截图及后续检查时间混入“进程启动 → 观测 FCP”，旧数字已由本节结果取代；导航到 FCP 取浏览器 Paint Timing，本机进程到观测 FCP 包含脚本连接/轮询开销。
 
+## Ubuntu Xvfb 离线开发入口冒烟
+
+[GitHub Actions 运行 35988865895](https://github.com/HY031116/Linggan/actions/runs/35988865895) 在 Ubuntu runner 先用 Node 20 完成测试与构建，再用 Node 22 安装 Electron 43，于 Xvfb 虚拟显示器中启动开发 renderer。由于 runner 的 `chrome-sandbox` 没有 SUID 所需所有权/权限，仅此 CI 冒烟显式使用 `--no-sandbox`；Chromium DNS 禁用，空数据目录且无模型凭据。页面 complete，四个本地前端库可用，88 个图标、远程 DOM 元素 0、远程 Performance 资源 0，截图 23,991 字节。单轮进程至脚本观测 FCP 5,723.9 ms，导航至 FCP 1,056 ms。**此结果用于验证 Linux 开发入口离线资源加载，不作为 Linux 启动性能基线或生产沙箱/打包应用验收。**
 ## 当前项目规模的隔离数据快照（可见打包应用）
 
 2026-09-24 从项目开发数据目录只读复制 `linggan.db` 与 `projects/` 到每轮新的 Electron `--user-data-dir`，不复制 `config.yaml`、索引、模型、日志或备份；清空 LLM/Tavily 环境凭据，并以 Chromium DNS 禁用模式启动新 NSIS 构建同批的 `win-unpacked` 应用。源数据为 17,932,288 字节数据库、3 个项目、13 个 Markdown 文件（共 229,762 字节）；没有解析或输出文档正文。命令：设置 `LINGGAN_C1_PACKAGED_EXE` 为该解包应用、`LINGGAN_C1_SOURCE_DATA_DIR` 为工作区 `data/`、`LINGGAN_C1_OFFLINE=1`、`LINGGAN_C1_RUNS=5`，然后运行 `node scripts/measure-electron-startup.mjs`。每轮退出后清理对应临时副本；源数据库在前一轮复制测量前后 SHA256 相同。
@@ -67,4 +70,4 @@
 
 Worker 备份在这份小数据上的端到端耗时更长，但主事件循环延迟明显更低；应用启动与定时备份当前使用 Worker 路径。同步备份用于对照，不代表产品常规启动路径。SQL.js 快照导出仍发生在主线程，所以 Worker 模式仍观察到约 21 ms 的事件循环延迟。
 
-SQL.js 部分测到数据库初始化；Electron 部分覆盖开发 headless renderer 与可见解包应用的 FCP。已测当前项目规模的隔离数据副本，但尚未测安装器安装后的冷启动、模型预热/调用、万级独立 Markdown 文件或 Linux；空项目可见打包应用仅 3 轮、当前项目规模仅 5 轮，不能代表冷启动分布。RSS 只记录操作前后，没有强制 GC，因此不能当作稳态内存泄漏结论。单次基线不设性能回归阈值，也不足以证明需要新增 Worker 或拆分服务。
+SQL.js 部分测到数据库初始化；Electron 部分覆盖开发 headless renderer 与可见解包应用的 FCP。已测当前项目规模的隔离数据副本，但尚未测安装器安装后的冷启动、模型预热/调用、万级独立 Markdown 文件或 Linux 启动性能分布；空项目可见打包应用仅 3 轮、当前项目规模仅 5 轮，不能代表冷启动分布。RSS 只记录操作前后，没有强制 GC，因此不能当作稳态内存泄漏结论。单次基线不设性能回归阈值，也不足以证明需要新增 Worker 或拆分服务。
