@@ -24,6 +24,16 @@ const readFunction = (relativePath: string, name: string, nextFunction: string):
   if (start < 0 || end < 0) throw new Error(`无法提取 renderer 函数：${name}`);
   return source.slice(start, end);
 };
+const readAsyncFunction = (relativePath: string, name: string, nextFunction: string): string => {
+  const source = fs.readFileSync(
+    new URL(`../src/renderer/${relativePath}`, import.meta.url),
+    'utf8',
+  );
+  const start = source.indexOf(`async function ${name}(`);
+  const end = source.indexOf(`function ${nextFunction}(`, start);
+  if (start < 0 || end < 0) throw new Error(`无法提取 renderer 异步函数：${name}`);
+  return source.slice(start, end);
+};
 
 describe('renderer failure feedback', () => {
   it('uses provider-neutral recovery guidance for model authentication, quota, and ID errors', () => {
@@ -110,7 +120,7 @@ describe('renderer failure feedback', () => {
   });
 
   it('preserves the active model after a failed switch and ignores overlapping selections', async () => {
-    const source = readFunction('model-switcher.js', 'selectModelOption', 'renderModelOption');
+    const source = readAsyncFunction('model-switcher.js', 'selectModelOption', 'renderModelOption');
     let resolveSwitch: ((value: { success: false; error: string }) => void) | undefined;
     let switchCalls = 0;
     let renderCalls = 0;
