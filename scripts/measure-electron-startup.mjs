@@ -134,20 +134,48 @@ function connectCdp(url, child, deadline) {
     const socket = new WebSocket(url);
     const pending = new Map();
     let nextId = 0;
+    let isOpen = false;
+    const rejectPending = (error) => {
+      for (const [id, request] of pending) {
+        clearTimeout(request.timer);
+        pending.delete(id);
+        request.reject(error);
+      }
+    };
     const timer = setTimeout(
-      () => reject(new Error('Timed out connecting to renderer CDP.')),
+      () => {
+        socket.close();
+        reject(new Error('Timed out connecting to renderer CDP.'));
+      },
       Math.max(1, deadline - performance.now()),
     );
     socket.addEventListener(
       'open',
       () => {
+        isOpen = true;
         clearTimeout(timer);
         const cdp = {
           command(method, params = {}) {
             const id = ++nextId;
             return new Promise((resolveCommand, rejectCommand) => {
-              pending.set(id, { resolve: resolveCommand, reject: rejectCommand });
-              socket.send(JSON.stringify({ id, method, params }));
+              const timeout = Math.max(1, deadline - performance.now());
+              const commandTimer = setTimeout(() => {
+                pending.delete(id);
+                rejectCommand(new Error(`Timed out waiting for renderer CDP command: ${method}.`));
+              }, timeout);
+              pending.set(id, {
+                resolve: resolveCommand,
+                reject: rejectCommand,
+                timer: commandTimer,
+              });
+              socket.send(JSON.stringify({ id, method, params }), (error) => {
+                if (!error) return;
+                const request = pending.get(id);
+                if (!request) return;
+                pending.delete(id);
+                clearTimeout(request.timer);
+                request.reject(error);
+              });
             });
           },
           close() {
@@ -159,18 +187,30 @@ function connectCdp(url, child, deadline) {
       { once: true },
     );
     socket.addEventListener('message', (event) => {
-      const message = JSON.parse(String(event.data));
+      let message;
+      try {
+        message = JSON.parse(String(event.data));
+      } catch {
+        return;
+      }
+      if (typeof message.id !== 'number') return;
       const request = pending.get(message.id);
       if (!request) return;
       pending.delete(message.id);
+      clearTimeout(request.timer);
       if (message.error) request.reject(new Error(message.error.message));
       else request.resolve(message.result);
     });
-    socket.addEventListener(
-      'error',
-      () => reject(new Error(`Renderer CDP connection failed (pid ${child.pid}).`)),
-      { once: true },
-    );
+    socket.addEventListener('error', () => {
+      clearTimeout(timer);
+      const error = new Error(`Renderer CDP connection failed (pid ${child.pid}).`);
+      rejectPending(error);
+      if (!isOpen) reject(error);
+    });
+    socket.addEventListener('close', () => {
+      clearTimeout(timer);
+      rejectPending(new Error(`Renderer CDP connection closed (pid ${child.pid}).`));
+    });
   });
 }
 
@@ -426,3 +466,4 @@ process.stdout.write(
     2,
   )}\n`,
 );
+
