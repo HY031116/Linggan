@@ -25,6 +25,12 @@ import { getConfig } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
 import { toErrorMessage } from '../../utils/error.js';
 import { validateIpcInput } from './validate.js';
+import {
+  documentCreateRequestSchema,
+  documentGetRequestSchema,
+  documentListRequestSchema,
+  documentUpdateRequestSchema,
+} from '../../contracts/document.js';
 
 const safeFileName = (name: string): string => {
   const cleaned = (name || '未命名文档').replace(/[<>:"/\\|?*]/g, '_').trim();
@@ -49,7 +55,7 @@ const getExportDefaultDir = (): string | undefined => {
 
 export const registerDocumentIpc = (ipcMain: IpcMain) => {
   ipcMain.handle('document:list', async (_event, raw) => {
-    const result = validateIpcInput(z.object({ projectId: z.string().min(1) }), raw);
+    const result = validateIpcInput(documentListRequestSchema, raw);
     if (!result.success) return result;
     const { projectId } = result.data;
     try {
@@ -62,7 +68,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
   });
 
   ipcMain.handle('document:get', async (_event, raw) => {
-    const result = validateIpcInput(z.object({ id: z.string().min(1) }), raw);
+    const result = validateIpcInput(documentGetRequestSchema, raw);
     if (!result.success) return result;
     const { id } = result.data;
     try {
@@ -79,15 +85,7 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
   });
 
   ipcMain.handle('document:create', async (_event, raw) => {
-    const result = validateIpcInput(
-      z.object({
-        projectId: z.string().min(1),
-        title: z.string().min(1),
-        content: z.string().optional(),
-        templateId: z.string().optional(),
-      }),
-      raw,
-    );
+    const result = validateIpcInput(documentCreateRequestSchema, raw);
     if (!result.success) return result;
     const { projectId, title, content, templateId } = result.data;
     try {
@@ -102,19 +100,19 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       return { success: true, data: docWithContent };
     } catch (error) {
       logger.error({ error, projectId, title }, '创建文档失败');
-      return { success: false, error: toErrorMessage(error) };
+      const code =
+        error !== null &&
+        typeof error === 'object' &&
+        'code' in error &&
+        typeof error.code === 'string'
+          ? error.code
+          : undefined;
+      return { success: false, error: toErrorMessage(error), ...(code ? { code } : {}) };
     }
   });
 
   ipcMain.handle('document:update', async (_event, raw) => {
-    const result = validateIpcInput(
-      z.object({
-        id: z.string().min(1),
-        title: z.string().optional(),
-        content: z.string().optional(),
-      }),
-      raw,
-    );
+    const result = validateIpcInput(documentUpdateRequestSchema, raw);
     if (!result.success) return result;
     const { id, title, content } = result.data;
     try {
@@ -132,7 +130,14 @@ export const registerDocumentIpc = (ipcMain: IpcMain) => {
       return { success: true, data: { ...updatedDoc, content: newContent } };
     } catch (error) {
       logger.error({ error, id }, '更新文档失败');
-      return { success: false, error: toErrorMessage(error) };
+      const code =
+        error !== null &&
+        typeof error === 'object' &&
+        'code' in error &&
+        typeof error.code === 'string'
+          ? error.code
+          : undefined;
+      return { success: false, error: toErrorMessage(error), ...(code ? { code } : {}) };
     }
   });
 

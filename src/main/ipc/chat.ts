@@ -54,6 +54,7 @@ import {
 } from './chat-shared.js';
 import { handleGddCommandStream, handleGuideModeStream } from './chat-gdd.js';
 import { validateIpcInput } from './validate.js';
+import { chatStreamRequestSchema } from '../../contracts/chat.js';
 import {
   normalizeProjectRelativePath,
   ProjectFileError,
@@ -637,22 +638,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   };
 
   ipcMain.handle('chat:stream', async (event, raw) => {
-    const result = validateIpcInput(
-      z
-        .object({
-          message: z.string().max(20000),
-          projectId: z.string().nullable().optional(),
-          conversationId: z.string().nullable().optional(),
-          documentId: z.string().nullable().optional(),
-          requestId: z.string().min(1).max(200),
-          imagePaths: z.array(z.string().min(1).max(500)).max(4).optional(),
-        })
-        .refine((d) => d.message.trim().length > 0 || (d.imagePaths?.length ?? 0) > 0, {
-          message: '消息内容和图片不能同时为空',
-          path: ['message'],
-        }),
-      raw,
-    );
+    const result = validateIpcInput(chatStreamRequestSchema, raw);
     if (!result.success) return result;
     const { message, projectId, conversationId, documentId, requestId, imagePaths } = result.data;
     const pid = projectId || getCurrentProjectId();

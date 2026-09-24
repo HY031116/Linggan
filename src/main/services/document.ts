@@ -16,16 +16,9 @@ import { diffKeySettingsOnDocumentUpdate } from '../../services/key-settings.js'
 import { generateId } from './id.js';
 import { getProjectById } from './project.js';
 
-export interface Document {
-  id: string;
-  project_id: string;
-  title: string;
-  template_id: string;
-  file_path: string;
-  created_at: string;
-  updated_at: string;
-  word_count: number;
-}
+import type { DocumentRecord } from '../../contracts/document.js';
+
+export type Document = DocumentRecord;
 
 export interface DocVersion {
   id: string;
