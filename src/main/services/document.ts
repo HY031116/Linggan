@@ -1,12 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import {
-  assertDocumentTargetAvailable,
-  writeDocumentFile,
-  isSameDocumentFile,
-} from '../document-path-guard.js';
-export { DocumentPathConflictError } from '../document-path-guard.js';
-import { query, queryOne, run } from '../db.js';
+import { query, queryOne, run, withTransaction } from '../db.js';
+import { publishDocumentFileTransaction } from '../document-file-transaction.js';
 import { logger } from '../../utils/logger.js';
 import { getStoragePaths } from '../../config/index.js';
 import { scheduleDocumentIndexing, removeDocumentChunks } from '../../services/doc-chunks.js';
@@ -15,7 +10,6 @@ import { invalidateProjectSummary } from '../../services/project-summary.js';
 import { diffKeySettingsOnDocumentUpdate } from '../../services/key-settings.js';
 import { generateId } from './id.js';
 import { getProjectById } from './project.js';
-
 export interface Document {
   id: string;
   project_id: string;
@@ -34,6 +28,15 @@ export interface DocVersion {
   word_count: number;
   reason: string;
   created_at: string;
+}
+
+export class DocumentPathConflictError extends Error {
+  readonly code = 'DOCUMENT_PATH_CONFLICT';
+
+  constructor(filePath: string) {
+    super(`目标文档路径已存在，为保护原文件未执行写入：${path.basename(filePath)}`);
+    this.name = 'DocumentPathConflictError';
+  }
 }
 
 const MAX_VERSIONS_PER_DOC = 30;
@@ -84,6 +87,20 @@ const resolveDocFilePath = (doc: Document): string => {
   return doc.file_path || derived;
 };
 
+const canonicalFilePath = (filePath: string): string => {
+  const resolved = path.resolve(filePath);
+  let canonical = resolved;
+  try {
+    canonical = fs.realpathSync.native(resolved);
+  } catch {
+    // 新目标尚不存在时按绝对规范化路径比较。
+  }
+  return process.platform === 'win32' ? canonical.toLowerCase() : canonical;
+};
+
+const isSameFilePath = (left: string, right: string): boolean =>
+  canonicalFilePath(left) === canonicalFilePath(right);
+
 const countWords = (text: string): number => {
   const chineseChars = (text.match(/[\u4e00-\u9fa5]/g) || []).length;
   const englishWords = (text.match(/[a-zA-Z]+/g) || []).length;
@@ -100,46 +117,45 @@ export const createDocument = (
 ): Document | null => {
   const id = generateId('doc');
   const docsDir = getProjectDocsDir(projectId);
-
-  if (!fs.existsSync(docsDir)) {
-    fs.mkdirSync(docsDir, { recursive: true });
-  }
+  fs.mkdirSync(docsDir, { recursive: true });
 
   const safeTitle = title.replace(/[<>:"/\\|?*]/g, '_');
   const filePath = path.join(docsDir, `${safeTitle}.md`);
-  writeDocumentFile(filePath, content);
-
   const wordCount = countWords(content);
+  let versionId: string | null = null;
 
   try {
-    run(
-      'INSERT INTO documents (id, project_id, title, template_id, file_path, word_count) VALUES (?, ?, ?, ?, ?, ?)',
-      [id, projectId, title, templateId, filePath, wordCount],
-    );
-
-    if (!skipSnapshot) {
-      createVersionSnapshot(id, content, 'create');
-    }
-
-    logger.info({ id, projectId, title }, '文档已创建');
-
-    if (!skipIndex) {
-      scheduleDocumentIndexing(id, projectId, content);
-    }
-
-    // 异步提取文档关键设定摘要（用于跨文档生成时一致性约束）
-    // 仅对非临时文档触发（临时文档 skipSnapshot=true 时跳过）
-    if (!skipSnapshot) {
-      triggerSummaryExtraction(id);
-      // 新文档加入项目，项目总览需更新，失效缓存
-      invalidateProjectSummary(projectId);
-    }
-
-    return getDocumentById(id);
+    publishDocumentFileTransaction({
+      docId: id,
+      projectId,
+      operation: 'create',
+      newPath: filePath,
+      content,
+      commitDb: () => {
+        run(
+          'INSERT INTO documents (id, project_id, title, template_id, file_path, word_count) VALUES (?, ?, ?, ?, ?, ?)',
+          [id, projectId, title, templateId, filePath, wordCount],
+        );
+        if (!skipSnapshot) versionId = insertVersionSnapshot(id, content, 'create');
+      },
+      rollbackDb: () => run('DELETE FROM documents WHERE id = ?', [id]),
+    });
+    if (versionId) pruneDocumentVersions(id);
   } catch (error) {
+    if ((error as { code?: string }).code === 'DOCUMENT_PATH_CONFLICT') {
+      throw new DocumentPathConflictError(filePath);
+    }
     logger.error({ error, projectId, title }, '创建文档失败');
     return null;
   }
+
+  logger.info({ id, projectId, title }, '文档已创建');
+  if (!skipIndex) scheduleDocumentIndexing(id, projectId, content);
+  if (!skipSnapshot) {
+    triggerSummaryExtraction(id);
+    invalidateProjectSummary(projectId);
+  }
+  return getDocumentById(id);
 };
 
 export const getDocumentById = (id: string): Document | null => {
@@ -176,29 +192,48 @@ export const updateDocument = (
   const safeTitle = title.replace(/[<>:"/\\|?*]/g, '_');
   const newPath = path.join(docsDir, `${safeTitle}.md`);
   const oldPath = resolveDocFilePath(doc);
-  const sameDocumentPath = isSameDocumentFile(oldPath, newPath);
-  assertDocumentTargetAvailable(newPath, oldPath);
-  writeDocumentFile(newPath, finalContent, oldPath);
+  const sameDocumentPath = isSameFilePath(oldPath, newPath);
+  if (
+    fs.existsSync(oldPath) &&
+    canonicalFilePath(path.dirname(oldPath)) !== canonicalFilePath(docsDir)
+  ) {
+    const error = new Error(
+      '文档当前文件已不在项目文档目录内，为避免误删外部文件，请先修复项目文档路径。',
+    );
+    Object.assign(error, { code: 'DOCUMENT_PATH_OUTSIDE_PROJECT' });
+    throw error;
+  }
 
-  if (!sameDocumentPath && fs.existsSync(oldPath)) {
-    try {
-      fs.unlinkSync(oldPath);
-    } catch (error) {
-      logger.warn({ oldPath, error }, '删除旧文档文件失败');
-    }
+  if (fs.existsSync(newPath) && !sameDocumentPath) {
+    throw new DocumentPathConflictError(newPath);
   }
 
   let versionId: string | null = null;
-  if (!skipSnapshot && (contentChanged || titleChanged)) {
-    versionId = createVersionSnapshot(id, oldContent, reason);
-  }
-
   const wordCount = countWords(finalContent);
-
-  run(
-    'UPDATE documents SET title = ?, file_path = ?, word_count = ?, updated_at = datetime("now") WHERE id = ?',
-    [title, newPath, wordCount, id],
-  );
+  const shouldSnapshot = !skipSnapshot && (contentChanged || titleChanged);
+  publishDocumentFileTransaction({
+    docId: id,
+    projectId: doc.project_id,
+    operation: 'update',
+    oldPath,
+    newPath,
+    content: finalContent,
+    commitDb: () => {
+      if (shouldSnapshot) versionId = insertVersionSnapshot(id, oldContent, reason);
+      run(
+        'UPDATE documents SET title = ?, file_path = ?, word_count = ?, updated_at = datetime("now") WHERE id = ?',
+        [title, newPath, wordCount, id],
+      );
+    },
+    rollbackDb: () => {
+      run(
+        'UPDATE documents SET title = ?, file_path = ?, word_count = ?, updated_at = ? WHERE id = ?',
+        [doc.title, doc.file_path, doc.word_count, doc.updated_at, id],
+      );
+      if (versionId) run('DELETE FROM doc_versions WHERE id = ?', [versionId]);
+    },
+  });
+  if (versionId) pruneDocumentVersions(id);
 
   logger.info({ id, title, reason, titleChanged, contentChanged }, '文档已更新');
 
@@ -231,33 +266,46 @@ export const updateDocument = (
   return versionId || 'no_change';
 };
 
+const insertVersionSnapshot = (docId: string, content: string, reason: string): string => {
+  const versionId = generateId('ver');
+  const wordCount = countWords(content);
+  run('INSERT INTO doc_versions (id, doc_id, content, word_count, reason) VALUES (?, ?, ?, ?, ?)', [
+    versionId,
+    docId,
+    content,
+    wordCount,
+    reason,
+  ]);
+  return versionId;
+};
+
+const pruneDocumentVersions = (docId: string): void => {
+  try {
+    const existingVersions = query<{ id: string; created_at: string }>(
+      'SELECT id, created_at FROM doc_versions WHERE doc_id = ? ORDER BY created_at DESC, rowid DESC',
+      [docId],
+    );
+    if (existingVersions.length > MAX_VERSIONS_PER_DOC) {
+      withTransaction(() => {
+        for (const version of existingVersions.slice(MAX_VERSIONS_PER_DOC)) {
+          run('DELETE FROM doc_versions WHERE id = ?', [version.id]);
+        }
+      });
+    }
+  } catch (error) {
+    // Version retention must not turn a successfully committed document write into a false failure.
+    logger.warn({ error, docId }, '清理旧文档版本失败');
+  }
+};
+
 export const createVersionSnapshot = (
   docId: string,
   content: string,
   reason: string = 'manual_edit',
 ): string | null => {
   try {
-    const versionId = generateId('ver');
-    const wordCount = countWords(content);
-
-    run(
-      'INSERT INTO doc_versions (id, doc_id, content, word_count, reason) VALUES (?, ?, ?, ?, ?)',
-      [versionId, docId, content, wordCount, reason],
-    );
-
-    const existingVersions = query<{ id: string; created_at: string }>(
-      'SELECT id, created_at FROM doc_versions WHERE doc_id = ? ORDER BY created_at DESC, rowid DESC',
-      [docId],
-    );
-
-    if (existingVersions.length > MAX_VERSIONS_PER_DOC) {
-      const toDelete = existingVersions.slice(MAX_VERSIONS_PER_DOC);
-      for (const v of toDelete) {
-        run('DELETE FROM doc_versions WHERE id = ?', [v.id]);
-      }
-      logger.debug({ docId, deleted: toDelete.length }, '已清理旧版本');
-    }
-
+    const versionId = insertVersionSnapshot(docId, content, reason);
+    pruneDocumentVersions(docId);
     logger.debug({ docId, versionId, reason }, '版本快照已创建');
     return versionId;
   } catch (error) {

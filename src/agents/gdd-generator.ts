@@ -308,6 +308,7 @@ export const generateGDDStream = async (
       savedDocId = docId;
     }
 
+    if (!docId) return { success: false, error: '文档 ID 无效' };
     const doc = getDocumentById(docId);
 
     logger.info({ projectId, docId, title: finalTitle }, 'GDD 流式生成完成');
