@@ -332,7 +332,7 @@ B2/B3 的启动条件（满足任一条才排期，否则长期搁置）：
 | C1     | 独立草稿 PR #8；Windows/Ubuntu Node 20 CI 通过 | `a19ce8e` / 2026-09-25 | [PR #8](https://github.com/HY031116/Linggan/pull/8) 基于 A2b #5，包含 schema v1 迁移入口/拒绝高版本/失败关闭、回归测试、合成性能 harness、C1 基线与 ADR-004；同步 AGENTS/ARCHITECTURE 的有序迁移说明和相对源码链接；[CI 36049005092](https://github.com/HY031116/Linggan/actions/runs/36049005092) 文档更新后双平台通过 | 本机全新安装复测因 GPU 子进程 DLL 加载失败，未取得安装版 FCP；静默卸载残留未清理；Linux 性能分布及更大规模项目未测；样本不足以设性能阈值；PR 未合并 |
 | X3     | 条件触发，待评估                 | —          | —                                                                                                                                                                                                                                        | 须由 X0 及后续对照证明收益超过时延与 token 成本                                                  |
 | B2/B3  | 条件触发，待排期                 | —          | —                                                                                                                                                                                                                                        | 无满足 §6 启动条件的证据                                                                         |
-| D1     | 进行中（执行方案与证据台账已拆为 PR #12） | `0120ef6` / 2026-09-25 | 执行文档独立草稿 PR #12 基于 A1；已记录 A3b AppImage 载荷与 extract-and-run 运行器 smoke；ADR-001 已入 A2b #5，ADR-002/003 与 B1 检查说明入 PR #7，C1 迁移说明/相对链接入 PR #8；[CI 36058444096](https://github.com/HY031116/Linggan/actions/runs/36057484392) Windows/Ubuntu Node 20 均通过 | ARCHITECTURE、AGENTS 其他主题与 ADR 索引仍在未合并的集成快照 PR #1；ADR-005/006 依赖 X0/X1/X2 评测，暂留原草稿；X0 真实基线等 fixture |
+| D1     | 进行中（执行方案与证据台账已拆为 PR #12） | `1f1e41e` / 2026-09-25 | 执行文档独立草稿 PR #12 基于 A1；已记录 A3b AppImage 载荷与 extract-and-run 运行器 smoke；ADR-001 已入 A2b #5，ADR-002/003 与 B1 检查说明入 PR #7，C1 迁移说明/相对链接入 PR #8；[CI 36058444096](https://github.com/HY031116/Linggan/actions/runs/36057484392) Windows/Ubuntu Node 20 均通过 | ARCHITECTURE、AGENTS 其他主题与 ADR 索引仍在未合并的集成快照 PR #1；ADR-005/006 依赖 X0/X1/X2 评测，暂留原草稿；X0 真实基线等 fixture |
 
 修订 9（2026-09-24）：完成 C1 本机服务基线并补 Electron headless FCP；执行 D1，同步 ARCHITECTURE 与 AGENTS，按实际运行时 SYSTEM_PROMPT 修复镜像漂移并新增 CI 校验，建立六份 ADR 与索引。D1 最终验证与提交信息待整体交付时回填。
 
@@ -420,3 +420,5 @@ B2/B3 的启动条件（满足任一条才排期，否则长期搁置）：
 
 
 修订 59（2026-09-25）：A3b 新增 AppImage extract-and-run 离线 smoke。[CI 36059912774](https://github.com/HY031116/Linggan/actions/runs/36059912774) Windows/Ubuntu Node 20 均通过；Ubuntu 经 AppImage 内置运行器启动实际 AppImage，页面 complete、4 个本地库可用、88 个图标、远程 DOM/资源均为 0、截图 23,991 字节，单轮进程至观测 FCP 4,246.6 ms。第一次尝试暴露运行器退出后 Electron 子进程残留及临时目录 ENOTEMPTY；harness 增加 Linux 隔离进程组并在退出时回收后回归通过。该 smoke 使用 APPIMAGE_EXTRACT_AND_RUN=1，不代表正常 FUSE 挂载、安装或 Linux 生产沙箱；单次值不构成性能分布。
+
+修订 60（2026-09-25）：D1 台账同步 A3b AppImage extract-and-run 离线 smoke 与进程组清理回归；对应文档 CI [36060494155](https://github.com/HY031116/Linggan/actions/runs/36060494155) 在 Windows/Ubuntu Node 20 均通过。PR #12 仍为草稿、未合并。
