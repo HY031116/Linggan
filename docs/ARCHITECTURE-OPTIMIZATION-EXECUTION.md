@@ -401,3 +401,4 @@ B2/B3 的启动条件（满足任一条才排期，否则长期搁置）：
 
 修订 43（2026-09-25）：将 X0 的 fixture 校验、上下文 dry-run、live Agent harness、请求/token 预算闸门及评测协议从集成工作树拆为基于 A3a 的独立草稿 [PR #10](https://github.com/HY031116/Linggan/pull/10)。为用户计划的 `docs/evaluations/private-fixture/` 补 Git 忽略规则，防止原始样例误提交。fixture 校验测试 8/8、预算与 fixture 定向测试 14/14 通过；Windows/Ubuntu CI 36041579192 已通过。没有真实用户 fixture，也没有发起模型请求。
 修订 44（2026-09-25）：用 OS 临时目录生成 10 篇合成文档、1 个技能和 3 类任务，运行 fixture 校验及生产上下文 dry-run；三个任务均生成上下文，指定文档评审附件、技能直注状态均符合预期，结果明确 `modelApiCalled: false`、`externalToolsCalled: false`。由于本机 Node 24 的 tsx 初始化调用 `os.userInfo()` 报 `uv_os_get_passwd returned ENOMEM`，仅对本次合成冒烟加载了临时 shim；验证后删除了临时 fixture 和 shim。未读取真实用户数据、未调用模型/外部服务，故 X0 真实 before 基线仍待 fixture 和预算。
+修订 45（2026-09-25）：将当前执行方案、分包 CI 证据与未完成门槛独立交付为草稿 [PR #11](https://github.com/HY031116/Linggan/pull/11)，基于 master，仅新增本文档；本文仍标注真实 X0 基线、X1/X2 等门槛任务未完成。PR 初始提交 `0e77b72`，当前 PR 未合并；后续验收有新证据时继续更新执行记录。
