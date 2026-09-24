@@ -96,7 +96,7 @@ jobs:
           LINGGAN_C1_TIMEOUT_MS: '30000'
           LINGGAN_C1_NO_SANDBOX: '1'
 
-      - name: Linux offline AppImage runtime extract-and-run smoke
+      - name: Linux AppImage runtime extract-and-run repeat startup samples
         if: matrix.os == 'ubuntu-latest'
         run: |
           app="$(find dist-release -maxdepth 1 -type f -iname '*.AppImage' -print -quit)"
@@ -105,6 +105,6 @@ jobs:
           timeout 120s env APPIMAGE_EXTRACT_AND_RUN=1 LINGGAN_C1_PACKAGED_EXE="$GITHUB_WORKSPACE/$app" xvfb-run -a node scripts/measure-electron-startup.mjs
         env:
           LINGGAN_C1_OFFLINE: '1'
-          LINGGAN_C1_RUNS: '1'
+          LINGGAN_C1_RUNS: '5'
           LINGGAN_C1_TIMEOUT_MS: '30000'
           LINGGAN_C1_NO_SANDBOX: '1'
