@@ -57,6 +57,19 @@
 ## Ubuntu Xvfb Linux 解包应用离线冒烟
 
 [GitHub Actions 运行 35991301715](https://github.com/HY031116/Linggan/actions/runs/35991301715) 在 Ubuntu runner 以 `electron-builder --linux dir --x64` 生成解包应用，再用 Xvfb、隔离用户目录、DNS 禁用和仅 CI 的 `--no-sandbox` 启动 `dist-release/linux-unpacked/linggan`。单轮页面 complete，lucide/marked/highlight.js/DOMPurify 均可用，88 个图标，远程 DOM 元素和 Performance 资源各 0，截图 23,991 字节。进程至脚本观测 FCP 1,598 ms，导航至 FCP 560 ms。**这证明 Linux 解包产物的离线 renderer 可以启动，不是 AppImage 安装验证或 Linux 冷启动性能分布。**
+## Ubuntu Xvfb AppImage extract-and-run 重复启动样本
+
+[GitHub Actions 运行 36061328107](https://github.com/HY031116/Linggan/actions/runs/36061328107) 在 Ubuntu 24.04.5 hosted runner 构建 Electron 43 AppImage，以 `APPIMAGE_EXTRACT_AND_RUN=1` 通过 AppImage 内置运行器启动实际 `.AppImage` 文件，不经过 FUSE 挂载。测量环境为 Xvfb 可见 renderer、仅 CI 使用 `--no-sandbox`、Chromium DNS 禁用、无模型凭据；5 次顺序启动各自使用新的隔离用户数据目录。运行器启动、renderer 离线资源检查和清理均成功，没有遗留 Electron 子进程。
+
+| 指标 | 5 轮结果 |
+| --- | ---: |
+| 进程启动 → 脚本观测到 renderer FCP | p50 1,861.7 ms；p95 6,299 ms |
+| renderer 导航开始 → `first-contentful-paint` | p50 504 ms；p95 560 ms |
+| 原始进程到 FCP 样本 | 6,299、1,861.7、2,012.4、1,825.2、1,842.8 ms |
+| 离线资源检查/截图 | 5/5 通过；每轮四个本地库可用、88 个图标、远程 DOM/Performance 资源各 0；截图 23,991 字节 |
+
+首轮进程到观测 FCP 远慢于后续四轮，故保留原始值，不把它隐藏在平均数中。这个小样本描述 GitHub Ubuntu runner 上的 AppImage extract-and-run 路径及 Xvfb renderer，不是 FUSE 挂载、Linux 桌面合成器或用户机器的性能分布，不设置回归阈值。
+
 ## 当前项目规模的隔离数据快照（可见打包应用）
 
 2026-09-24 从项目开发数据目录只读复制 `linggan.db` 与 `projects/` 到每轮新的 Electron `--user-data-dir`，不复制 `config.yaml`、索引、模型、日志或备份；清空 LLM/Tavily 环境凭据，并以 Chromium DNS 禁用模式启动新 NSIS 构建同批的 `win-unpacked` 应用。源数据为 17,932,288 字节数据库、3 个项目、13 个 Markdown 文件（共 229,762 字节）；没有解析或输出文档正文。命令：设置 `LINGGAN_C1_PACKAGED_EXE` 为该解包应用、`LINGGAN_C1_SOURCE_DATA_DIR` 为工作区 `data/`、`LINGGAN_C1_OFFLINE=1`、`LINGGAN_C1_RUNS=5`，然后运行 `node scripts/measure-electron-startup.mjs`。每轮退出后清理对应临时副本；源数据库在前一轮复制测量前后 SHA256 相同。
@@ -73,7 +86,7 @@
 
 Worker 备份在这份小数据上的端到端耗时更长，但主事件循环延迟明显更低；应用启动与定时备份当前使用 Worker 路径。同步备份用于对照，不代表产品常规启动路径。SQL.js 快照导出仍发生在主线程，所以 Worker 模式仍观察到约 21 ms 的事件循环延迟。
 
-SQL.js 部分测到数据库初始化；Electron 部分覆盖开发 headless renderer 与可见解包应用的 FCP。已测当前项目规模的隔离数据副本，但尚未测安装器安装后的冷启动分布、模型预热/调用、万级独立 Markdown 文件或 Linux 启动性能分布；空项目可见打包应用仅 3 轮、当前项目规模仅 5 轮，不能代表冷启动分布。RSS 只记录操作前后，没有强制 GC，因此不能当作稳态内存泄漏结论。单次基线不设性能回归阈值，也不足以证明需要新增 Worker 或拆分服务。
+SQL.js 部分测到数据库初始化；Electron 部分覆盖开发 headless renderer 与可见解包应用的 FCP。已测当前项目规模的隔离数据副本，但尚未测安装器安装后的冷启动分布、模型预热/调用、万级独立 Markdown 文件或原生 Linux 桌面/生产沙箱性能分布；现有 Ubuntu hosted runner 的 AppImage extract-and-run 五轮样本仅用于 CI 诊断，不代表用户机器性能，也不能替代安装后冷启动分布。空项目可见打包应用仅 3 轮、当前项目规模仅 5 轮，不能代表冷启动分布。RSS 只记录操作前后，没有强制 GC，因此不能当作稳态内存泄漏结论。单次基线不设性能回归阈值，也不足以证明需要新增 Worker 或拆分服务。
 
 ## NSIS 安装版离线启动与卸载检查
 
