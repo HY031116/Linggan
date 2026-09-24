@@ -222,12 +222,14 @@ for (let index = 0; index < runCount; index++) {
   const port = await getFreePort();
   const args = packagedMode
     ? [`--remote-debugging-port=${port}`, `--user-data-dir=${electronUserDataRoot}`]
-    : ['--headless=new', '--disable-gpu', `--remote-debugging-port=${port}`, '.'];
+    : process.platform === 'linux'
+      ? [`--remote-debugging-port=${port}`, '.']
+      : ['--headless=new', '--disable-gpu', `--remote-debugging-port=${port}`, '.'];
   if (offlineMode) args.unshift('--host-resolver-rules=MAP * ~NOTFOUND');
   const child = spawn(executablePath, args, {
     cwd: root,
     windowsHide: !packagedMode,
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
     env: {
       ...process.env,
       ...(packagedMode
@@ -243,6 +245,10 @@ for (let index = 0; index < runCount; index++) {
       TAVILY_API_KEY: '',
       ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
     },
+  });
+  let electronStderr = '';
+  child.stderr?.on('data', (chunk) => {
+    electronStderr = (electronStderr + String(chunk)).slice(-2_000);
   });
   const startedAt = performance.now();
   let cdp;
@@ -348,6 +354,14 @@ for (let index = 0; index < runCount; index++) {
       ...(dataSnapshot ? { dataSnapshot, projectListCount, projectListReadyMs } : {}),
       ...(offlineMode ? { offlineCheck } : {}),
     });
+  } catch (error) {
+    if (!dataSnapshot && electronStderr.trim()) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\nElectron stderr: ${electronStderr.trim()}`,
+        { cause: error },
+      );
+    }
+    throw error;
   } finally {
     cdp?.close();
     await stopChild(child);

@@ -71,3 +71,4 @@ jobs:
         env:
           LINGGAN_C1_OFFLINE: '1'
           LINGGAN_C1_RUNS: '1'
+          LINGGAN_C1_TIMEOUT_MS: '30000'
