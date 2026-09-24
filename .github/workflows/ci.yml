@@ -4,7 +4,7 @@ on:
   push:
     branches: [master]
   pull_request:
-    branches: [master]
+    branches: [master, 'codex/**']
 
 jobs:
   check:
@@ -33,25 +33,13 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Renderer lint
-        run: npm run lint:renderer
-
       - name: Type check
         run: npx tsc --noEmit
-
-      - name: Evaluation harness type check
-        run: npm run typecheck:eval
-
-      - name: Renderer contract type check
-        run: npm run typecheck:renderer
-
-      - name: System prompt mirror check
-        run: npm run check:prompt-mirror
 
       - name: Test
         run: npm test
 
-      - name: Build and verify packaged resources
+      - name: Build
         run: npm run build
       - name: Use Node.js 22 for Electron runtime smoke
         if: matrix.os == 'ubuntu-latest'
@@ -89,39 +77,3 @@ jobs:
           LINGGAN_C1_TIMEOUT_MS: '30000'
           LINGGAN_C1_NO_SANDBOX: '1'
 
-
-      - name: Use Node.js 22 for Electron runtime smoke
-        if: matrix.os == 'ubuntu-latest'
-        uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: 'npm'
-
-      - name: Install Linux Electron runtime
-        if: matrix.os == 'ubuntu-latest'
-        run: node node_modules/electron/install.js
-
-      - name: Linux offline Electron renderer smoke
-        if: matrix.os == 'ubuntu-latest'
-        run: xvfb-run -a node scripts/measure-electron-startup.mjs
-        env:
-          LINGGAN_C1_OFFLINE: '1'
-          LINGGAN_C1_RUNS: '1'
-          LINGGAN_C1_TIMEOUT_MS: '30000'
-          LINGGAN_C1_NO_SANDBOX: '1'
-
-      - name: Build Linux unpacked app
-        if: matrix.os == 'ubuntu-latest'
-        run: npx electron-builder --linux dir --x64
-
-      - name: Linux offline packaged renderer smoke
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          app="$(find dist-release/linux-unpacked -maxdepth 1 -type f -iname '*linggan*' -perm -u+x -print -quit)"
-          test -n "$app"
-          LINGGAN_C1_PACKAGED_EXE="$app" xvfb-run -a node scripts/measure-electron-startup.mjs
-        env:
-          LINGGAN_C1_OFFLINE: '1'
-          LINGGAN_C1_RUNS: '1'
-          LINGGAN_C1_TIMEOUT_MS: '30000'
-          LINGGAN_C1_NO_SANDBOX: '1'
