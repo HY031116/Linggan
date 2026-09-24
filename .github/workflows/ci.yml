@@ -73,3 +73,19 @@ jobs:
           LINGGAN_C1_RUNS: '1'
           LINGGAN_C1_TIMEOUT_MS: '30000'
           LINGGAN_C1_NO_SANDBOX: '1'
+
+      - name: Build Linux unpacked app
+        if: matrix.os == 'ubuntu-latest'
+        run: npx electron-builder --linux dir --x64
+
+      - name: Linux offline packaged renderer smoke
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          app="$(find dist-release/linux-unpacked -maxdepth 1 -type f -iname '*linggan*' -perm -u+x -print -quit)"
+          test -n "$app"
+          LINGGAN_C1_PACKAGED_EXE="$app" xvfb-run -a node scripts/measure-electron-startup.mjs
+        env:
+          LINGGAN_C1_OFFLINE: '1'
+          LINGGAN_C1_RUNS: '1'
+          LINGGAN_C1_TIMEOUT_MS: '30000'
+          LINGGAN_C1_NO_SANDBOX: '1'
