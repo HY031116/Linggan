@@ -29,7 +29,7 @@
 - `/src/main/`: Electron 主进程（Node.js 环境，所有业务逻辑）
   - `main.ts`: 应用入口、窗口管理、生命周期、系统/窗口 IPC
   - `preload.ts`: 预加载脚本，通过 contextBridge 安全暴露 `window.api`
-  - `db.ts`: SQLite 初始化、迁移、query/queryOne/run 封装、原子写
+  - `db.ts`: SQL.js 初始化与有序迁移（`PRAGMA user_version`）；接管无版本旧库，未知更高版本与迁移失败 fail-fast；封装 query/queryOne/run 与原子落盘
   - `/ipc/`: **13 个 IPC 模块**（`index.ts` 统一注册）
     - `project.ts` / `document.ts` / `conversation.ts` / `template.ts` / `skill.ts` / `key-settings.ts` / `memory.ts` / `backup.ts`（备份创建/列表/项目导出，通道 `backup:create` / `backup:list` / `backup:export-project`）/ `project-file.ts` / `design-task.ts` / `ask-user.ts`
     - `config.ts`: 配置读写与连接测试（`config:get` / `config:update` / `config:testConnection` / `config:pickExportDir`）+ **模型快速切换通道**（`config:listSwitchable` 列凭据完整供应商 / `config:listModels` 拉取 OpenAI 兼容模型列表 / `config:switchModel` 切换生效模型）
