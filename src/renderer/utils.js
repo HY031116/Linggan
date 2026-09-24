@@ -269,7 +269,7 @@ function humanizeError(err, code) {
     return '🌐 **网络连接失败**\n\n无法连接到 AI 服务器，请检查你的网络连接后重试。如果使用的是自定义模型地址，请确认地址是否正确。';
   }
   if (msg.includes('model') && (msg.includes('not found') || msg.includes('does not exist') || msg.includes('invalid'))) {
-    return '❌ **模型名称错误**\n\n你填写的模型名称不存在，请在设置中检查模型名称是否正确（DeepSeek 用户填写 `deepseek-chat`）。';
+    return '❌ **模型名称无法识别**\n\n请确认模型 ID 与当前服务商、API Base URL 和账号权限相匹配。若模型列表接口不可用，可在设置中手动填写服务商提供的模型 ID。';
   }
   if (msg.includes('context length') || msg.includes('maximum context') || msg.includes('token limit') || msg.includes('too long')) {
     return '📝 **对话太长了**\n\n当前对话内容已超出模型处理上限，建议新建一个对话重新开始，或者发送「/clear」清空当前对话。';
