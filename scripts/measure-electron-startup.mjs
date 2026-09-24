@@ -5,9 +5,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import net from 'node:net';
+import WebSocket from 'ws';
 
 const root = process.cwd();
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe');
+const electronPath = path.join(
+  root,
+  'node_modules',
+  'electron',
+  'dist',
+  process.platform === 'win32' ? 'electron.exe' : 'electron',
+);
 const packagedPath = process.env.LINGGAN_C1_PACKAGED_EXE;
 const packagedMode = Boolean(packagedPath);
 const offlineMode = process.env.LINGGAN_C1_OFFLINE === '1';
@@ -37,8 +44,8 @@ const executablePath = packagedMode ? path.resolve(packagedPath) : electronPath;
 const runCount = Number(process.env.LINGGAN_C1_RUNS || 5);
 const timeoutMs = Number(process.env.LINGGAN_C1_TIMEOUT_MS || 20_000);
 
-if (process.platform !== 'win32')
-  throw new Error('This measurement currently targets the Windows development host.');
+if (process.platform !== 'win32' && process.platform !== 'linux')
+  throw new Error('This measurement currently targets Windows and Linux.');
 if (!fs.existsSync(executablePath))
   throw new Error(`Electron executable not found: ${executablePath}`);
 if (!Number.isInteger(runCount) || runCount < 1 || runCount > 10)
@@ -169,11 +176,16 @@ async function stopChild(child) {
   child.kill();
   await Promise.race([once(child, 'exit'), new Promise((resolve) => setTimeout(resolve, 2_000))]);
   if (child.exitCode === null && child.signalCode === null && child.pid) {
-    const killer = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
-      windowsHide: true,
-      stdio: 'ignore',
-    });
-    await once(killer, 'exit');
+    if (process.platform === 'win32') {
+      const killer = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+      await once(killer, 'exit');
+    } else {
+      child.kill('SIGKILL');
+      await once(child, 'exit');
+    }
   }
 }
 
@@ -185,7 +197,7 @@ function percentile(values, p) {
 const samples = [];
 for (let index = 0; index < runCount; index++) {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'linggan-electron-c1-'));
-  if (!path.resolve(tempRoot).startsWith(path.resolve(os.tmpdir())))
+  if (path.dirname(path.resolve(tempRoot)) !== path.resolve(os.tmpdir()))
     throw new Error('Refusing to use a data directory outside the OS temp root.');
   const appDataRoot = path.join(tempRoot, 'appdata');
   const localAppDataRoot = path.join(tempRoot, 'localappdata');
@@ -341,7 +353,7 @@ for (let index = 0; index < runCount; index++) {
     await stopChild(child);
     const resolvedTempRoot = path.resolve(tempRoot);
     if (
-      !resolvedTempRoot.startsWith(path.resolve(os.tmpdir())) ||
+      path.dirname(resolvedTempRoot) !== path.resolve(os.tmpdir()) ||
       !path.basename(resolvedTempRoot).startsWith('linggan-electron-c1-')
     ) {
       throw new Error('Refusing to remove a path outside this run’s isolated temp directory.');
@@ -368,7 +380,7 @@ process.stdout.write(
         runs: runCount,
         mode: packagedMode
           ? 'visible packaged app; isolated APPDATA/LOCALAPPDATA/USERPROFILE per process; no model/network calls'
-          : 'headless Chromium; fresh isolated data directory per process; no model/network calls',
+          : 'Electron renderer; fresh isolated data directory per process; no model/network calls',
         offlineMode,
         executablePath,
       },

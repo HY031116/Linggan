@@ -53,3 +53,10 @@ jobs:
 
       - name: Build and verify packaged resources
         run: npm run build
+
+      - name: Linux offline Electron renderer smoke
+        if: matrix.os == 'ubuntu-latest'
+        run: xvfb-run -a node scripts/measure-electron-startup.mjs
+        env:
+          LINGGAN_C1_OFFLINE: '1'
+          LINGGAN_C1_RUNS: '1'
