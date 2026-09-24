@@ -103,8 +103,58 @@ async function getFreePort() {
   return address.port;
 }
 
+async function findPageViaBrowserTarget(port, deadline) {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/json/version`, {
+      signal: AbortSignal.timeout(Math.max(1, deadline - performance.now())),
+    });
+    if (!response.ok) return undefined;
+    const version = await response.json();
+    if (!version.webSocketDebuggerUrl) return undefined;
+    return await new Promise((resolve) => {
+      const socket = new WebSocket(version.webSocketDebuggerUrl);
+      const timer = setTimeout(() => {
+        socket.close();
+        resolve(undefined);
+      }, Math.max(1, deadline - performance.now()));
+      socket.addEventListener('open', () => {
+        socket.send(JSON.stringify({ id: 1, method: 'Target.getTargets' }));
+      });
+      socket.addEventListener('message', (event) => {
+        let message;
+        try {
+          message = JSON.parse(String(event.data));
+        } catch {
+          return;
+        }
+        if (message.id !== 1) return;
+        clearTimeout(timer);
+        socket.close();
+        const target = message.result?.targetInfos?.find(
+          (item) => item.type === 'page' && item.url.includes('index.html'),
+        );
+        resolve(
+          target
+            ? {
+                ...target,
+                webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/${target.targetId}`,
+              }
+            : undefined,
+        );
+      });
+      socket.addEventListener('error', () => {
+        clearTimeout(timer);
+        resolve(undefined);
+      }, { once: true });
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 async function waitForPage(port, child, deadline, readActivePort = () => port) {
   let lastTargets = [];
+  let attempts = 0;
   while (performance.now() < deadline) {
     if (child.exitCode !== null || child.signalCode !== null)
       throw new Error(`Electron exited early with code ${child.exitCode}.`);
@@ -120,6 +170,11 @@ async function waitForPage(port, child, deadline, readActivePort = () => port) {
           (target) => target.type === 'page' && target.url.includes('index.html'),
         );
         if (page?.webSocketDebuggerUrl) return page;
+        attempts++;
+        if (targets.length === 0 && attempts % 10 === 0) {
+          const pageViaBrowser = await findPageViaBrowserTarget(activePort, deadline);
+          if (pageViaBrowser) return pageViaBrowser;
+        }
       }
     } catch {
       // The debugging server is not listening yet.
