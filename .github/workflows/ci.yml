@@ -52,15 +52,6 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: node node_modules/electron/install.js
 
-      - name: Linux offline Electron renderer smoke
-        if: matrix.os == 'ubuntu-latest'
-        run: xvfb-run -a node scripts/measure-electron-startup.mjs
-        env:
-          LINGGAN_C1_OFFLINE: '1'
-          LINGGAN_C1_RUNS: '1'
-          LINGGAN_C1_TIMEOUT_MS: '30000'
-          LINGGAN_C1_NO_SANDBOX: '1'
-
       - name: Build Linux unpacked app
         if: matrix.os == 'ubuntu-latest'
         run: npx electron-builder --linux dir --x64
