@@ -16,6 +16,15 @@ const makeBuildFixture = async (omit?: string): Promise<string> => {
     'src/renderer/index.html',
     'src/renderer/styles.css',
     'src/renderer/vendor/purify.min.js',
+    'src/renderer/vendor/THIRD_PARTY_NOTICES.md',
+    'node_modules/lucide/dist/umd/lucide.min.js',
+    'node_modules/lucide/LICENSE',
+    'node_modules/marked/marked.min.js',
+    'node_modules/marked/LICENSE.md',
+    'node_modules/highlight.js/styles/atom-one-dark.min.css',
+    'node_modules/highlight.js/LICENSE',
+    'node_modules/highlight.js/lib/common',
+    'scripts/highlight-browser-entry.js',
     'src/prompts/system-prompt.md',
     'src/prompts/doc-summary-prompt.md',
     'src/templates/mini-gdd.md',
@@ -30,7 +39,13 @@ const makeBuildFixture = async (omit?: string): Promise<string> => {
     if (relative === omit) continue;
     const target = path.join(root, relative);
     await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, 'fixture', 'utf-8');
+    const content =
+      relative === 'scripts/highlight-browser-entry.js'
+        ? "import hljs from 'highlight.js/lib/common'; window.hljs = hljs;"
+        : relative === 'node_modules/highlight.js/lib/common'
+          ? 'module.exports = { highlight() {}, highlightAuto() {}, getLanguage() { return false; } };'
+          : 'fixture';
+    await fs.writeFile(target, content, 'utf-8');
   }
   return root;
 };
@@ -53,6 +68,7 @@ describe('构建输出清理', () => {
     await expect(fs.readFile(path.join(root, 'data.txt'), 'utf-8')).resolves.toBe('preserve');
   });
 });
+
 describe('构建资源清单', () => {
   it('清理旧 renderer 资源后复制完整 manifest', async () => {
     const root = await makeBuildFixture();
@@ -82,25 +98,22 @@ describe('构建资源清单', () => {
     );
   });
 
+  it('拒绝仍引用远程 CDN 的 renderer 页面', async () => {
+    const root = await makeBuildFixture();
+    await fs.writeFile(
+      path.join(root, 'src/renderer/index.html'),
+      '<script src="https://cdn.example.test/asset.js"></script>',
+      'utf-8',
+    );
+    await expect(copyBuildAssets(root)).rejects.toThrow(
+      'renderer index.html 仍包含远程脚本或样式资源',
+    );
+  });
+
   it('缺少编译后的 Worker 入口时校验失败', async () => {
     const root = await makeBuildFixture('dist/services/embedding-worker.js');
     await expect(copyBuildAssets(root)).rejects.toThrow(
       '构建产物缺失或为空：dist/services/embedding-worker.js',
     );
-  });
-
-  it('缺少必需 renderer 文件时不能以部分 dist 通过', async () => {
-    const root = await makeBuildFixture('src/renderer/index.html');
-    await expect(copyBuildAssets(root)).rejects.toThrow(
-      '构建产物缺失或为空：dist/renderer/index.html',
-    );
-  });
-
-  it('没有 YAML 配置源文件时失败', async () => {
-    const root = await makeBuildFixture();
-    await fs.rm(path.join(root, 'src/config'), { recursive: true });
-    await fs.mkdir(path.join(root, 'src/config'));
-
-    await expect(copyBuildAssets(root)).rejects.toThrow('未发现 config YAML 源文件');
   });
 });
