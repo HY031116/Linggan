@@ -96,7 +96,13 @@ export const initDatabase = async (): Promise<void> => {
     logger.info({ dbPath }, '新数据库已创建');
   }
 
-  createTables();
+  try {
+    runSchemaMigrations();
+  } catch (error) {
+    db.close();
+    db = null;
+    throw error;
+  }
   scheduleSave();
   logger.info('数据库初始化完成');
 };
@@ -447,6 +453,7 @@ export const migrateProjectDocsDir = (dbInstance: SqlJsDatabase): void => {
     logger.info('projects 表 docs_dir 字段迁移完成');
   } catch (error) {
     logger.error({ error }, 'projects docs_dir 字段迁移失败');
+    throw error;
   }
 };
 
@@ -515,12 +522,12 @@ const migrateConversationsFK = () => {
       db.run('DROP TABLE conversations');
       db.run('ALTER TABLE conversations_new RENAME TO conversations');
       db.run('CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(project_id)');
-      db.run('COMMIT');
-
       const fkCheck = db.exec('PRAGMA foreign_key_check');
       if (fkCheck.length > 0 && fkCheck[0].values.length > 0) {
-        logger.error({ violations: fkCheck[0].values }, '外键完整性检查发现违规，数据可能不一致');
+        throw new Error('外键迁移完整性检查失败');
       }
+
+      db.run('COMMIT');
 
       logger.info('conversations 表外键迁移完成');
     } catch (err) {
@@ -531,6 +538,7 @@ const migrateConversationsFK = () => {
     }
   } catch (error) {
     logger.error({ error }, 'conversations 外键迁移失败');
+    throw error;
   }
 };
 
@@ -617,12 +625,12 @@ const migrateAgentMemoriesSourceConvFK = () => {
         `CREATE INDEX IF NOT EXISTS idx_agent_memories_verified ON agent_memories(verified_by_user)`,
       );
 
-      db.run('COMMIT');
-
       const fkCheck = db.exec('PRAGMA foreign_key_check');
       if (fkCheck.length > 0 && fkCheck[0].values.length > 0) {
-        logger.error({ violations: fkCheck[0].values }, '外键完整性检查发现违规，数据可能不一致');
+        throw new Error('外键迁移完整性检查失败');
       }
+
+      db.run('COMMIT');
 
       logger.info('agent_memories.source_conversation_id FK 迁移完成');
     } catch (err) {
@@ -633,9 +641,47 @@ const migrateAgentMemoriesSourceConvFK = () => {
     }
   } catch (error) {
     logger.error({ error }, 'agent_memories.source_conversation_id FK 迁移失败');
+    throw error;
   }
 };
 
+interface SchemaMigration {
+  version: number;
+  name: string;
+  up: () => void;
+}
+
+const SCHEMA_MIGRATIONS: SchemaMigration[] = [
+  // Existing unversioned databases are adopted through this idempotent baseline migration.
+  // New changes must be appended with a monotonically increasing version.
+  { version: 1, name: 'baseline-schema', up: createTables },
+];
+
+const readSchemaVersion = (): number => {
+  if (!db) throw new Error('数据库未初始化');
+  const rows = db.exec('PRAGMA user_version');
+  return rows.length && rows[0].values.length ? Number(rows[0].values[0][0]) : 0;
+};
+
+const runSchemaMigrations = (): void => {
+  if (!db) throw new Error('数据库未初始化');
+  let version = readSchemaVersion();
+  const latestVersion = SCHEMA_MIGRATIONS.at(-1)?.version ?? 0;
+  if (version > latestVersion) {
+    throw new Error(
+      `数据库 schema 版本 ${version} 高于当前应用支持的版本 ${latestVersion}。为避免旧版覆盖新数据，应用已停止数据库写入，请升级到较新版本。`,
+    );
+  }
+
+  for (const migration of SCHEMA_MIGRATIONS) {
+    if (migration.version <= version) continue;
+    logger.info({ from: version, to: migration.version, name: migration.name }, '开始数据库迁移');
+    migration.up();
+    db.run(`PRAGMA user_version = ${migration.version}`);
+    version = migration.version;
+    logger.info({ version, name: migration.name }, '数据库迁移完成');
+  }
+};
 /** Persist the current SQL.js image now; unlike the debounced path, errors propagate. */
 export const flushDatabase = (): void => {
   if (!db) throw new Error('数据库未初始化');
