@@ -55,12 +55,62 @@ vi.mock('../src/main/db.js', () => ({
       const row = mocks.docRows.get(params[1] as string);
       if (row) row.file_path = params[0];
     }
+    if (/INSERT\s+INTO\s+documents/i.test(sql) && params) {
+      const [id, project_id, title, template_id, file_path, word_count] = params;
+      mocks.docRows.set(id as string, {
+        id,
+        project_id,
+        title,
+        template_id,
+        file_path,
+        word_count,
+        created_at: '',
+        updated_at: '',
+      });
+    }
+    if (/UPDATE\s+documents\s+SET\s+title/i.test(sql) && params) {
+      const [title, file_path, word_count, id] = params;
+      const row = mocks.docRows.get(id as string);
+      if (row) Object.assign(row, { title, file_path, word_count });
+    }
     // 模拟删除
     const del = sql.match(/DELETE\s+FROM\s+documents\s+WHERE\s+id/i);
     if (del && params) {
       mocks.docRows.delete(params[0] as string);
     }
   }),
+}));
+
+vi.mock('../src/main/document-file-transaction.js', () => ({
+  publishDocumentFileTransaction: (options: {
+    docId: string;
+    operation: string;
+    oldPath?: string | null;
+    newPath: string;
+    content: string;
+    commitDb: () => void;
+  }) => {
+    fs.mkdirSync(path.dirname(options.newPath), { recursive: true });
+    const tempPath = `${options.newPath}.test-tmp`;
+    fs.writeFileSync(tempPath, options.content, 'utf-8');
+    if (options.oldPath && path.resolve(options.oldPath) === path.resolve(options.newPath)) {
+      fs.renameSync(tempPath, options.newPath);
+    } else {
+      try {
+        fs.linkSync(tempPath, options.newPath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+          Object.assign(error as object, { code: 'DOCUMENT_PATH_CONFLICT' });
+        }
+        throw error;
+      }
+      fs.unlinkSync(tempPath);
+    }
+    options.commitDb();
+    if (options.oldPath && path.resolve(options.oldPath) !== path.resolve(options.newPath)) {
+      fs.unlinkSync(options.oldPath);
+    }
+  },
 }));
 
 vi.mock('../src/services/doc-chunks.js', () => ({
@@ -80,11 +130,11 @@ vi.mock('../src/services/key-settings.js', () => ({
 }));
 
 import {
-  readDocumentContent,
-  deleteDocument,
   createDocument,
-  updateDocument,
+  deleteDocument,
   DocumentPathConflictError,
+  readDocumentContent,
+  updateDocument,
 } from '../src/main/services/document.js';
 
 const PID = 'proj_test';

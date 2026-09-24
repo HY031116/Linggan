@@ -1,9 +1,10 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import type { WebContents } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { logger } from '../utils/logger.js';
 import { initDatabase, closeDatabase } from './db.js';
+import { recoverDocumentFileTransactions } from './document-file-transaction.js';
 import { registerIpcHandlers } from './ipc/index.js';
 import { loadConfig, setDataPath } from '../config/index.js';
 import { registerBuiltinTools } from '../agents/builtin-tools.js';
@@ -16,9 +17,13 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const isDev = /[\\/]node_modules[\\/]electron[\\/]/.test(process.execPath);
-// dev 数据目录从主模块位置推导（dist/main/main.js → 项目根/data），而非 process.cwd()：
-// cwd 跟随启动方式（旧终端残留 cwd、快捷方式"起始位置"），目录迁移或异地启动会指向不存在的路径
-const dataRoot = isDev ? path.resolve(__dirname, '..', '..', 'data') : app.getPath('userData');
+// dev 数据目录从主模块位置推导；隔离冒烟测试可显式传入临时目录，避免触碰项目 data/。
+const isolatedTestDataRoot = isDev ? process.env.LINGGAN_TEST_DATA_DIR?.trim() : undefined;
+const dataRoot = isolatedTestDataRoot
+  ? path.resolve(isolatedTestDataRoot)
+  : isDev
+    ? path.resolve(__dirname, '..', '..', 'data')
+    : app.getPath('userData');
 if (isDev) {
   app.setPath('userData', dataRoot);
 }
@@ -131,9 +136,23 @@ app.whenReady().then(async () => {
 
   try {
     await initDatabase();
+    const recovery = recoverDocumentFileTransactions();
+    logger.info(recovery, '文档文件操作恢复检查完成');
     logger.info('数据库初始化完成');
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     logger.error({ error }, '数据库初始化失败');
+    await dialog.showMessageBox({
+      type: 'error',
+      title: '数据库无法打开',
+      message: '应用数据尚未修改，灵感将退出以保护数据库。',
+      detail: `${message}\n\n请使用支持此数据库版本的较新应用，或先备份数据目录后再处理。`,
+      buttons: ['退出'],
+      defaultId: 0,
+      noLink: true,
+    });
+    app.quit();
+    return;
   }
 
   // 启动备份 + 定时备份（在 initDatabase 之后，确保可序列化不可变数据库字节）

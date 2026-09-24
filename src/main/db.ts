@@ -8,6 +8,7 @@ let db: SqlJsDatabase | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSave: Promise<void> | null = null;
 let closingDb: Promise<void> | null = null;
+let saveRevision = 0;
 const SAVE_DEBOUNCE_MS = 500;
 const SAVE_MAX_RETRIES = 5;
 const SAVE_RETRY_DELAY_MS = 500;
@@ -29,11 +30,15 @@ const writeDbAtomic = (dbPath: string, buffer: Buffer): void => {
 const saveDatabaseAsync = async (): Promise<void> => {
   if (!db) return;
   const dbPath = getDbPath();
-  const data = db.export();
-  const buffer = Buffer.from(data);
+  let revision = saveRevision;
+  let buffer = Buffer.from(db.export());
 
   for (let retries = SAVE_MAX_RETRIES; retries >= 0; retries--) {
     try {
+      if (revision !== saveRevision) {
+        revision = saveRevision;
+        buffer = Buffer.from(db.export());
+      }
       writeDbAtomic(dbPath, buffer);
       return;
     } catch (error) {
@@ -59,6 +64,7 @@ const saveDatabaseSync = (): void => {
 };
 
 const scheduleSave = (): void => {
+  saveRevision += 1;
   if (saveTimer) {
     clearTimeout(saveTimer);
   }
@@ -71,6 +77,7 @@ const scheduleSave = (): void => {
 };
 
 export const initDatabase = async (): Promise<void> => {
+  closingDb = null;
   const dbPath = getDbPath();
   const dbDir = path.dirname(dbPath);
 
@@ -199,6 +206,17 @@ const createTables = () => {
       reason TEXT DEFAULT '',
       created_at TEXT DEFAULT (datetime('now')),
       FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE
+    )
+  `);
+
+  // Durable marker used by document file-operation recovery. Keep it until filesystem
+  // side effects complete and marker deletion has itself been flushed to disk.
+  db.run(`
+    CREATE TABLE IF NOT EXISTS document_file_operations (
+      operation_id TEXT PRIMARY KEY,
+      doc_id TEXT NOT NULL,
+      operation TEXT NOT NULL,
+      created_at TEXT DEFAULT (datetime('now'))
     )
   `);
 
@@ -616,6 +634,19 @@ const migrateAgentMemoriesSourceConvFK = () => {
   } catch (error) {
     logger.error({ error }, 'agent_memories.source_conversation_id FK 迁移失败');
   }
+};
+
+/** Persist the current SQL.js image now; unlike the debounced path, errors propagate. */
+export const flushDatabase = (): void => {
+  if (!db) throw new Error('数据库未初始化');
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  saveRevision += 1;
+  const dbPath = getDbPath();
+  const buffer = Buffer.from(db.export());
+  writeDbAtomic(dbPath, buffer);
 };
 
 export const closeDatabase = async (): Promise<void> => {
