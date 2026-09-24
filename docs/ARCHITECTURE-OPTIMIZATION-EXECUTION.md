@@ -1,6 +1,6 @@
 # 灵感架构复审与优化执行方案
 
-日期：2026-09-21；最近修订：2026-09-25。复审基线：`2afd141`。状态：执行中；A2a、A1、A3a 已按依赖顺序拆为 stacked 草稿 PR #2/#3/#4，A2b、A3b、B1、C1 已分别交付为草稿 PR #5/#6/#7/#8；Agent/模型/图片错误反馈为草稿 PR #9（基于 #6），X0 本地评测 harness 为草稿 PR #10（基于 #4）。A1、A3a、A2b、A3b、B1、C1、#9、#10 的 Windows/Ubuntu Node 20 CI 均通过；A2a 同一提交在 A1 堆叠 CI 通过，独立 PR #2 首轮因 master 基线测试问题失败，待依赖栈更新后复核。X0 真实基线仍等用户提供脱敏样例、已审核 KeySettings/Skills、模型和 API/token 预算；样例目录 `docs/evaluations/private-fixture/` 已纳入 Git 忽略。X1 保持 X0 基线通过后的顺序门槛。
+日期：2026-09-21；最近修订：2026-09-25。复审基线：`2afd141`。状态：执行中；A2a、A1、A3a 已按依赖顺序拆为 stacked 草稿 PR #2/#3/#4，A2b、A3b、B1、C1 已分别交付为草稿 PR #5/#6/#7/#8；Agent/模型/图片错误反馈为草稿 PR #9（基于 #6），X0 本地评测 harness 为草稿 PR #10（基于 #4），执行记录 D1 为基于 A1 的草稿 PR #12。A1、A3a、A2b、A3b、B1、C1、#9、#10、#12 的 Windows/Ubuntu Node 20 CI 均通过；A2a 同一提交在 A1 堆叠 CI 通过，独立 PR #2 首轮因 master 基线测试问题失败，待依赖栈更新后复核。X0 真实基线仍等用户提供脱敏样例、已审核 KeySettings/Skills、模型和 API/token 预算；样例目录 `docs/evaluations/private-fixture/` 已纳入 Git 忽略。X1 保持 X0 基线通过后的顺序门槛。
 
 修订 2（2026-09-21）：补入输出质量维度（F10～F13、执行包 X0～X4），并据此给 A1 增加“X0 基线前置”这一条立项理由、把 B2/B3 改为条件触发、扩充 D1 范围。原表只覆盖可靠性与可维护性，未覆盖上下文注入与产出质量，而后者是当前“专业判断泛泛”这类可感缺陷的来源。
 
@@ -332,7 +332,7 @@ B2/B3 的启动条件（满足任一条才排期，否则长期搁置）：
 | C1     | 独立草稿 PR #8；Windows/Ubuntu Node 20 CI 通过 | `38fcfcb` / 2026-09-25 | [PR #8](https://github.com/HY031116/Linggan/pull/8) 基于 A2b #5，包含 schema v1 迁移入口/拒绝高版本/失败关闭、回归测试、合成性能 harness、C1 基线与 ADR-004；[CI 36034751639](https://github.com/HY031116/Linggan/actions/runs/36034751639) 通过，[更新记录后的 CI 36036737711](https://github.com/HY031116/Linggan/actions/runs/36036737711) 也双平台通过 | 本机全新安装复测因 GPU 子进程 DLL 加载失败，未取得安装版 FCP；静默卸载残留未清理；Linux 性能分布及更大规模项目未测；样本不足以设性能阈值；PR 未合并 |
 | X3     | 条件触发，待评估                 | —          | —                                                                                                                                                                                                                                        | 须由 X0 及后续对照证明收益超过时延与 token 成本                                                  |
 | B2/B3  | 条件触发，待排期                 | —          | —                                                                                                                                                                                                                                        | 无满足 §6 启动条件的证据                                                                         |
-| D1     | 进行中（核心同步及双平台 CI 已通过） | 验证快照 `e88cea2` / 2026-09-24 | ARCHITECTURE/AGENTS、六份 ADR、提示词镜像校验已入草稿 PR #1；[CI 运行 35985210428](https://github.com/HY031116/Linggan/actions/runs/35985210428) 双平台 TS/renderer lint、三套类型检查、镜像、测试与构建均成功 | 草稿 PR 为集成快照，需拆分交付提交；后续包的实证继续回填 |
+| D1     | 进行中（执行方案与证据台账已拆为 PR #12） | `dde6d17` / 2026-09-25 | 执行文档独立草稿 PR #12 基于 A1；[CI 36043095503](https://github.com/HY031116/Linggan/actions/runs/36043095503) Windows/Ubuntu Node 20 通过，后续证据修订 [CI 36043514229](https://github.com/HY031116/Linggan/actions/runs/36043514229) 再次双平台通过 | ARCHITECTURE/AGENTS 与六份 ADR 仍在未合并的集成快照 PR #1；后续随各包验收继续回填，X0 真实基线等 fixture |
 
 修订 9（2026-09-24）：完成 C1 本机服务基线并补 Electron headless FCP；执行 D1，同步 ARCHITECTURE 与 AGENTS，按实际运行时 SYSTEM_PROMPT 修复镜像漂移并新增 CI 校验，建立六份 ADR 与索引。D1 最终验证与提交信息待整体交付时回填。
 
@@ -404,3 +404,4 @@ B2/B3 的启动条件（满足任一条才排期，否则长期搁置）：
 修订 45（2026-09-25）：执行记录首次作为 master 上的文档草稿 [PR #11](https://github.com/HY031116/Linggan/pull/11) 提交。该基线的双平台 CI 重现了 A1 已修复的 master 遗留失败（Worker `.ts` 启动、内置 Skill mtime 1 ms 漂移，以及 Linux/Windows 文件锁断言差异）；因此关闭该草稿，改以已通过 A1 验收的分支作基线，避免把旧基线失败误记为本文回归。
 修订 46（2026-09-25）：将执行记录改为基于 A1 分支的独立草稿 PR #12；只新增本文档，继续明确 X0 真实基线与 X1/X2 门槛未完成。
 修订 47（2026-09-25）：PR #12 的 [CI 36043095503](https://github.com/HY031116/Linggan/actions/runs/36043095503) 在 Windows/Ubuntu Node 20 均通过 lint、类型检查及全量测试。PR #12 仍为草稿、未合并；前一个基于 master 的文档草稿 #11 已关闭，因其 CI 重现了 A1 前置修复的 master 遗留失败。
+修订 48（2026-09-25）：复核 PR #1 仍为包含 ARCHITECTURE/AGENTS 与 ADR 的集成验证快照、草稿且未合并；同步更新本文开头和 D1 行，区分当前独立执行记录 PR #12 与仍待拆分/随包验收的其他文档。
