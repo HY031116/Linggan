@@ -170,4 +170,3 @@ describe('run-agent-quality budget gate', () => {
     }
   }, 30_000);
 });
-
