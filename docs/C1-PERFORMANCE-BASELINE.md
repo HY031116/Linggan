@@ -98,7 +98,9 @@ SQL.js 部分测到数据库初始化；Electron 部分覆盖开发 headless ren
 
 为尝试补足安装器安装后的冷启动分布，在全新工作区隔离目录使用同一 SHA256（`97F1E983AC472266342A02ED5BF24321FE0C06D5D14DD6BBF33D4D9C894A081A`）安装；安装退出码为 0。运行一轮隔离离线启动时，Electron 已报告 renderer 调试目标，但在第一条 CDP 性能命令返回前连接关闭。stderr 显示 GPU 子进程多次以 `0xc0000135` 退出并报 GPU process 不可用；增加 `--disable-gpu` 的诊断重试仍复现，因此没有有效 FCP、离线资源检查或截图。本次失败不代表正常用户配置下的安装版启动失败，也不计入任何性能样本。
 
-两次验证安装的静默卸载命令都返回 0，但检查时安装目录仍保留应用文件；未强制删除。现有证据无法确认残留原因，清理状态保持未验收。后续需在可识别 GPU 子进程缺失依赖并确认卸载器目标路径的环境中重测。此前 2026-09-24 的单轮安装版离线冒烟仍是一次独立的成功冒烟，不构成性能分布。
+本机两次验证安装的静默卸载命令都返回 0，但检查时安装目录仍保留应用文件；未强制删除。现有证据无法确认本机残留原因，清理状态保持未验收。此前 2026-09-24 的单轮安装版离线冒烟仍是一次独立的成功冒烟，不构成性能分布。
+
+2026-09-25 的 GitHub Actions Windows Server 2025 运行 [36069206504](https://github.com/HY031116/Linggan/actions/runs/36069206504) 使用 A3b 当前 NSIS 构建完成隔离静默安装、安装版离线启动和静默卸载；renderer complete，四个本地库可用、88 个图标、远程 DOM/Performance 资源各 0，截图 47,646 字节。单次进程至观测 FCP 2,082.8 ms、导航至 FCP 1,112 ms；卸载后安装目录无残留。该 hosted runner 单轮只用于证明该环境中的安装包运行路径，不计入冷启动性能分布，也不能证明本机 GPU 子进程失败已解决。
 
 2026-09-25 对该失败做只读排查：Windows Secondary Logon（`seclogon`）当前为 Running、Manual（按需启动）；安装目录中的 Electron 主程序所带 `d3dcompiler_47.dll`、`dxcompiler.dll`、`dxil.dll`、`ffmpeg.dll`、`libEGL.dll`、`libGLESv2.dll`、`vk_swiftshader.dll`、`vulkan-1.dll` 与当前 `node_modules/electron/dist` 副本逐个 SHA256 一致；系统登记了 x64 Visual C++ Runtime `14.44.35211.00`，`vcruntime140.dll`、`vcruntime140_1.dll`、`msvcp140.dll`、`concrt140.dll` 均存在。用现有 PE 解析库检查 Electron dist 目录全部 9 个 EXE/DLL 的静态及延迟导入，所有非 Windows API Set 依赖均可在应用目录或 System32 找到；该检查不能覆盖运行时 `LoadLibrary` 及 GPU 驱动动态加载依赖。以上排除了 Secondary Logon 未启动、上述 Electron DLL 漏打包、VC++ Runtime 未安装或静态导入项缺失这几种直接解释，但仍不能确定 `0xc0000135` 的具体缺失模块。
 
