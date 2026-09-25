@@ -31,6 +31,17 @@ const SAFE_TOOLS = [
 const REPEATS = 2;
 let outputReservation: string | undefined;
 let outputCompleted = false;
+let activeAbortController: AbortController | null = null;
+let interruptionSignal: NodeJS.Signals | 'timeout' | null = null;
+let maxRunTimer: ReturnType<typeof setTimeout> | undefined;
+
+const requestInterruption = (reason: NodeJS.Signals | 'timeout'): void => {
+  interruptionSignal = reason;
+  activeAbortController?.abort();
+};
+
+process.on('SIGINT', () => requestInterruption('SIGINT'));
+process.on('SIGTERM', () => requestInterruption('SIGTERM'));
 const PROVIDERS = new Set([
   'deepseek',
   'zhipu',
@@ -103,6 +114,18 @@ const main = async (): Promise<void> => {
   const maxOutputTokens = positiveInt(args['--max-output-tokens'], '--max-output-tokens');
   const maxEstimatedTokens = positiveInt(args['--max-estimated-tokens'], '--max-estimated-tokens');
   const contextWindow = positiveInt(args['--context-window'], '--context-window');
+  const maxIterationsPerTask =
+    args['--max-iterations-per-task'] === undefined
+      ? 8
+      : positiveInt(args['--max-iterations-per-task'], '--max-iterations-per-task');
+  if (maxIterationsPerTask > 8) throw new Error('--max-iterations-per-task 最大为 8');
+  const maxRunDurationSeconds =
+    args['--max-run-duration-seconds'] === undefined
+      ? 1_800
+      : positiveInt(args['--max-run-duration-seconds'], '--max-run-duration-seconds');
+  if (maxRunDurationSeconds > 86_400) {
+    throw new Error('--max-run-duration-seconds 最大为 86400');
+  }
   const temperature = args['--temperature'] === undefined ? 0.7 : Number(args['--temperature']);
   if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2) {
     throw new Error('--temperature 必须在 0 至 2 之间');
@@ -127,6 +150,9 @@ const main = async (): Promise<void> => {
     throw new Error('--output 必须位于仓库目录之外，避免原始回答意外进入 Git');
   }
   if (fs.existsSync(outputPath)) throw new Error('--output 文件已存在；为保护既有结果，不覆盖');
+  const checkpointPath = `${outputPath}.tmp`;
+  if (fs.existsSync(checkpointPath))
+    throw new Error('--output 检查点文件已存在；为保护既有结果，不覆盖');
   const variant = args['--variant'].trim();
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(variant))
     throw new Error('--variant 仅允许字母、数字、下划线和连字符');
@@ -157,6 +183,55 @@ const main = async (): Promise<void> => {
   let requestCount = 0;
   let estimatedTokenReservation = 0;
   let stopAfterFailure = false;
+  let activeTaskSnapshot: Record<string, unknown> | null = null;
+  const createdAt = new Date().toISOString();
+  const writeSnapshot = (runStatus: 'running' | 'finished' | 'interrupted'): void => {
+    const snapshot = {
+      schemaVersion: 1,
+      mode: 'live',
+      runStatus,
+      variant,
+      createdAt,
+      updatedAt: new Date().toISOString(),
+      config: {
+        provider,
+        model,
+        baseUrl: normalizedBaseUrl,
+        temperature,
+        contextWindow,
+        maxOutputTokensPerRequest: maxOutputTokens,
+        maxIterationsPerTask,
+        maxRunDurationSeconds,
+        maxLLMRequests,
+        maxEstimatedTokens,
+        estimatedTokenReservation,
+        requestCount,
+        allowedTools: [...SAFE_TOOLS, 'breakdown_game'],
+        externalToolsEnabled: false,
+      },
+      fixture: {
+        projectHash: createHash('sha256').update(fixture.project.name).digest('hex'),
+        manifestSha256: createHash('sha256')
+          .update(fs.readFileSync(path.join(fixture.fixtureRoot, 'manifest.json')))
+          .digest('hex'),
+        documentCount: fixture.documents.length,
+        documentHashes: fixture.documents.map(({ id, sha256, sizeBytes }) => ({
+          id,
+          sha256,
+          sizeBytes,
+        })),
+        approvedKeySettingIds: fixture.keySettings.map((setting) => setting.id),
+        skills: fixture.skills.map(({ id, sha256, sizeBytes }) => ({ id, sha256, sizeBytes })),
+      },
+      requestEvents,
+      tasks: activeTaskSnapshot ? [...results, activeTaskSnapshot] : results,
+    };
+    fs.writeFileSync(checkpointPath, JSON.stringify(snapshot, null, 2), {
+      encoding: 'utf8',
+      flag: 'wx',
+    });
+    fs.renameSync(checkpointPath, outputPath);
+  };
   try {
     setDataPath(tempRoot);
     const config = getConfig();
@@ -223,8 +298,9 @@ const main = async (): Promise<void> => {
     const tasks = fixture.tasks.flatMap((task) =>
       Array.from({ length: REPEATS }, (_, repeat) => ({ task, repeat: repeat + 1 })),
     );
+    maxRunTimer = setTimeout(() => requestInterruption('timeout'), maxRunDurationSeconds * 1_000);
     for (const { task, repeat } of tasks) {
-      if (stopAfterFailure || requestCount >= maxLLMRequests) break;
+      if (stopAfterFailure || requestCount >= maxLLMRequests || interruptionSignal) break;
       const conversationId = `eval-${task.id}-${repeat}`;
       run('INSERT INTO conversations (id, project_id, title) VALUES (?, ?, ?)', [
         conversationId,
@@ -279,6 +355,22 @@ const main = async (): Promise<void> => {
       const taskTools: Array<Record<string, unknown>> = [];
       const toolStartedAt = new Map<string, number>();
       const startedAt = Date.now();
+      const taskAbortController = new AbortController();
+      activeAbortController = taskAbortController;
+      activeTaskSnapshot = {
+        taskId: task.id,
+        taskType: task.type,
+        repeat,
+        allowedTools,
+        skillMode: directSkillInjection ? 'direct' : 'catalog',
+        injectedSkillIds,
+        catalogSkillIds,
+        systemChars: systemContent.length,
+        status: 'running',
+        toolTrace: taskTools,
+        requests: taskRequests,
+      };
+      writeSnapshot('running');
       const onRequest = (event: {
         phase: 'start' | 'finish';
         index: number;
@@ -299,6 +391,7 @@ const main = async (): Promise<void> => {
         const record = { ...event };
         requestEvents.push(record);
         taskRequests.push(record);
+        writeSnapshot('running');
       };
       const onStatus = (status: {
         phase: string;
@@ -316,6 +409,7 @@ const main = async (): Promise<void> => {
             success: status.toolData?.success === true,
             durationMs: Date.now() - started,
           });
+          writeSnapshot('running');
         }
       };
       try {
@@ -331,10 +425,11 @@ const main = async (): Promise<void> => {
           },
           () => {},
           {
-            maxIterations: Math.min(8, remainingRequests),
+            maxIterations: Math.min(maxIterationsPerTask, remainingRequests),
             maxLLMRequests: remainingRequests,
             maxOutputTokensPerRequest: maxOutputTokens,
             temperature,
+            signal: taskAbortController.signal,
             allowedTools,
             onLLMRequest: onRequest,
           },
@@ -349,7 +444,7 @@ const main = async (): Promise<void> => {
           injectedSkillIds,
           catalogSkillIds,
           systemChars: systemContent.length,
-          status: 'complete',
+          status: interruptionSignal ? 'interrupted' : 'complete',
           output: result.content,
           finishReason: result.finishReason,
           iterations: result.iterations,
@@ -360,6 +455,9 @@ const main = async (): Promise<void> => {
           tokenUsage: result.tokenUsage,
           elapsedMs: Date.now() - startedAt,
         });
+        activeTaskSnapshot = null;
+        activeAbortController = null;
+        writeSnapshot('running');
       } catch (error) {
         results.push({
           taskId: task.id,
@@ -370,61 +468,30 @@ const main = async (): Promise<void> => {
           injectedSkillIds,
           catalogSkillIds,
           systemChars: systemContent.length,
-          status: 'failed',
+          status: interruptionSignal ? 'interrupted' : 'failed',
           error: redactError(error, apiKey || ''),
           toolTrace: taskTools,
           requests: taskRequests,
           elapsedMs: Date.now() - startedAt,
         });
+        activeTaskSnapshot = null;
+        activeAbortController = null;
+        writeSnapshot('running');
         stopAfterFailure = true;
       }
     }
 
-    const snapshot = {
-      schemaVersion: 1,
-      mode: 'live',
-      variant,
-      createdAt: new Date().toISOString(),
-      config: {
-        provider,
-        model,
-        baseUrl: normalizedBaseUrl,
-        temperature,
-        contextWindow,
-        maxOutputTokensPerRequest: maxOutputTokens,
-        maxLLMRequests,
-        maxEstimatedTokens,
-        estimatedTokenReservation,
-        requestCount,
-        allowedTools: [...SAFE_TOOLS, 'breakdown_game'],
-        externalToolsEnabled: false,
-      },
-      fixture: {
-        projectHash: createHash('sha256').update(fixture.project.name).digest('hex'),
-        manifestSha256: createHash('sha256')
-          .update(fs.readFileSync(path.join(fixture.fixtureRoot, 'manifest.json')))
-          .digest('hex'),
-        documentCount: fixture.documents.length,
-        documentHashes: fixture.documents.map(({ id, sha256, sizeBytes }) => ({
-          id,
-          sha256,
-          sizeBytes,
-        })),
-        approvedKeySettingIds: fixture.keySettings.map((setting) => setting.id),
-        skills: fixture.skills.map(({ id, sha256, sizeBytes }) => ({ id, sha256, sizeBytes })),
-      },
-      requestEvents,
-      tasks: results,
-    };
-    fs.writeFileSync(outputPath, JSON.stringify(snapshot, null, 2), {
-      encoding: 'utf8',
-      flag: 'w',
-    });
+    writeSnapshot(interruptionSignal ? 'interrupted' : 'finished');
     outputCompleted = true;
+    if (interruptionSignal) {
+      process.exitCode =
+        interruptionSignal === 'SIGINT' ? 130 : interruptionSignal === 'SIGTERM' ? 143 : 124;
+    }
     console.log(
       JSON.stringify({ output: outputPath, taskRuns: results.length, requestCount, mode: 'live' }),
     );
   } finally {
+    clearTimeout(maxRunTimer);
     try {
       if (databaseInitialized) await closeDatabase();
     } finally {
@@ -434,7 +501,18 @@ const main = async (): Promise<void> => {
 };
 
 main().catch((error: unknown) => {
-  if (outputReservation && !outputCompleted) fs.rmSync(outputReservation, { force: true });
+  if (outputReservation && !outputCompleted) {
+    try {
+      const checkpoint = JSON.parse(fs.readFileSync(outputReservation, 'utf8')) as {
+        runStatus?: string;
+      };
+      if (checkpoint.runStatus !== 'running' && checkpoint.runStatus !== 'finished') {
+        fs.rmSync(outputReservation, { force: true });
+      }
+    } catch {
+      fs.rmSync(outputReservation, { force: true });
+    }
+  }
   const message = error instanceof Error ? error.message : String(error);
   console.error(message.slice(0, 500));
   process.exitCode = 1;
