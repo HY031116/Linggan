@@ -15,7 +15,11 @@
     "build:linux": "npm run build && electron-builder --linux",
     "build:all": "npm run build && electron-builder -mwl",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "validate:eval-fixture": "tsx scripts/validate-evaluation-fixture.ts",
+    "evaluate:agent-quality": "tsx scripts/evaluate-agent-quality.ts",
+    "run:agent-quality": "tsx scripts/run-agent-quality.ts",
+    "typecheck:eval": "tsc --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext --lib ES2022 --esModuleInterop --skipLibCheck --strict --noUnusedLocals --noUnusedParameters --noImplicitReturns src/types/sql.js.d.ts scripts/evaluate-agent-quality.ts scripts/run-agent-quality.ts"
   },
   "keywords": [
     "gdd",

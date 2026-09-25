@@ -73,3 +73,6 @@ db-missing/
 
 # ZCode CLI session metadata
 .zcode/
+
+# Private user-reviewed evaluation fixture; never commit raw documents
+docs/evaluations/private-fixture/
