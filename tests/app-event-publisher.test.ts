@@ -13,8 +13,10 @@ describe('createRendererEventPublisher', () => {
   it('resolves the target for each event and skips missing or destroyed windows', () => {
     const send = vi.fn();
     let destroyed = true;
-    let target: { isDestroyed: () => boolean; send: (channel: string, payload: unknown) => void } | null =
-      null;
+    let target: {
+      isDestroyed: () => boolean;
+      send: (channel: string, payload: unknown) => void;
+    } | null = null;
     const publisher = createRendererEventPublisher(() => target);
 
     publisher.publish('design-task:changed', { action: 'create', taskId: 'task_1' });

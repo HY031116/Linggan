@@ -52,7 +52,7 @@ const pendingAsks = new Map<string, PendingAskUser>();
 
 export const ANSWER_EVENT_CHANNEL = 'chat:ask-user';
 
-* 活跃提问数量（测试与诊断用） */
+/** 活跃提问数量（测试与诊断用） */
 export const pendingAskUserCount = (): number => pendingAsks.size;
 
 /**

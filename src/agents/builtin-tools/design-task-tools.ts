@@ -39,7 +39,7 @@ import { handleToolError } from './shared.js';
 import { logger } from '../../utils/logger.js';
 import { publishAppEvent } from '../../services/app-events.js';
 
-* 广播任务变化（UI 面板刷新信号） */
+/** 广播任务变化（UI 面板刷新信号） */
 const emitTaskChanged = (
   action: 'create' | 'confirm' | 'advance' | 'resume',
   taskId: string,

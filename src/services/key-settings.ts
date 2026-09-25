@@ -426,7 +426,7 @@ export const triggerKeySettingsExtraction = (docId: string): void => {
     .catch((e) => logger.error({ error: e, docId }, '异步 KeySettings 提取异常'));
 };
 
- ===================== 硬约束注入 =====================
+/** ===================== 硬约束注入 ===================== */
 
 /**
  * 构建项目级"硬约束清单"文本，用于注入 system prompt

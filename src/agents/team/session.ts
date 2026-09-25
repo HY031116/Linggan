@@ -225,7 +225,7 @@ const notifyTeamMessageListeners = (session: TeamSession, message: TeamMessage):
   }
 };
 
-port const emitTeamUpdate = (
+export const emitTeamUpdate = (
   session: TeamSession,
   event: TeamUpdateEvent['event'],
   extra?: Pick<TeamUpdateEvent, 'agent' | 'message' | 'minutes' | 'status' | 'audit' | 'delta'> &
