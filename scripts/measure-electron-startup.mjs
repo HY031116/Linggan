@@ -215,6 +215,10 @@ function connectCdp(url, child, deadline) {
 }
 
 async function stopChild(child) {
+  const waitForExit = async (timeoutMs) => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    await Promise.race([once(child, 'exit'), new Promise((resolve) => setTimeout(resolve, timeoutMs))]);
+  };
   const signalGroup = (signal) => {
     if (process.platform === 'linux' && child.pid) {
       try {
@@ -227,15 +231,30 @@ async function stopChild(child) {
     if (child.exitCode === null && child.signalCode === null) child.kill(signal);
   };
 
-  signalGroup('SIGTERM');
-  await Promise.race([once(child, 'exit'), new Promise((resolve) => setTimeout(resolve, 2_000))]);
-  if (process.platform === 'win32' && child.exitCode === null && child.signalCode === null && child.pid) {
+  if (process.platform === 'win32' && child.pid) {
+    // Kill the process tree while the parent PID is still live so Chromium helpers cannot
+    // keep profile files locked after the Electron root process exits.
     const killer = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
       windowsHide: true,
       stdio: 'ignore',
     });
-    await once(killer, 'exit');
-  } else if (process.platform === 'linux') {
+    const [killCode] = await once(killer, 'exit');
+    if (killCode !== 0 && child.exitCode === null && child.signalCode === null) {
+      throw new Error(`Could not stop the Electron process tree (taskkill exit code ${killCode}).`);
+    }
+    await waitForExit(2_000);
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGKILL');
+      await once(child, 'exit');
+    }
+    // Windows releases Chromium profile handles asynchronously after taskkill returns.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return;
+  }
+
+  signalGroup('SIGTERM');
+  await waitForExit(2_000);
+  if (process.platform === 'linux') {
     // AppImage extract-and-run may leave Electron alive after its launcher exits.
     signalGroup('SIGKILL');
   } else if (child.exitCode === null && child.signalCode === null && child.pid) {
@@ -243,7 +262,6 @@ async function stopChild(child) {
     await once(child, 'exit');
   }
 }
-
 function percentile(values, p) {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)];
@@ -429,7 +447,25 @@ for (let index = 0; index < runCount; index++) {
     ) {
       throw new Error('Refusing to remove a path outside this run’s isolated temp directory.');
     }
-    fs.rmSync(resolvedTempRoot, { recursive: true, force: true });
+    let cleanupError;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      try {
+        fs.rmSync(resolvedTempRoot, { recursive: true, force: true });
+        cleanupError = undefined;
+        break;
+      } catch (error) {
+        cleanupError = error;
+        if (
+          process.platform !== 'win32' ||
+          !['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error?.code) ||
+          attempt === 7
+        ) {
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    }
+    if (cleanupError) throw cleanupError;
   }
 }
 
