@@ -8,7 +8,7 @@
  * - 确认卡片流程：确认删除才执行、取消/跳过/abort 一律不删、成功后回调 onDocumentDeleted
  * - 参数校验：doc_id 非空
  *
- * 测试隔离与 ask-user-tool.test.ts 同构：logger/db/config mock + main.js 捕获 chat:ask-user 事件。
+ * 测试隔离与 ask-user-tool.test.ts 同构：logger/db/config mock + app-events 捕获 chat:ask-user 事件。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -23,12 +23,9 @@ vi.mock('../src/utils/logger.js', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-vi.mock('../src/main/main.js', () => ({
-  getMainWebContents: () => ({
-    send: (channel: string, payload: Record<string, unknown>) =>
-      mocks.rendererEvents.push({ channel, payload }),
-    isDestroyed: () => false,
-  }),
+vi.mock('../src/services/app-events.js', () => ({
+  publishAppEvent: (channel: string, payload: Record<string, unknown>) =>
+    mocks.rendererEvents.push({ channel, payload }),
 }));
 
 vi.mock('../src/main/services/document.js', () => ({

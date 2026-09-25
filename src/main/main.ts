@@ -3,8 +3,10 @@ import type { WebContents } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { logger } from '../utils/logger.js';
+import { setAppEventPublisher } from '../services/app-events.js';
 import { initDatabase, closeDatabase } from './db.js';
 import { registerIpcHandlers } from './ipc/index.js';
+import { createRendererEventPublisher } from './event-publisher.js';
 import { loadConfig, setDataPath } from '../config/index.js';
 import { registerBuiltinTools } from '../agents/builtin-tools.js';
 import { initSkillRegistry } from '../agents/skills/index.js';
@@ -41,6 +43,8 @@ let mainWindow: BrowserWindow | null = null;
 export const getMainWebContents = (): WebContents | null => {
   return mainWindow?.webContents ?? null;
 };
+
+setAppEventPublisher(createRendererEventPublisher(getMainWebContents));
 
 process.on('uncaughtException', (error) => {
   logger.error({ err: error }, '主进程未捕获异常');

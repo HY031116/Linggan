@@ -11,7 +11,7 @@
  * - 参数校验：question 必填、options 数量与长度限制
  *
  * 测试隔离：与 agent-team.test.ts 同构 —— logger/db/config mock，
- * main/main.js mock 捕获 chat:ask-user 事件。
+ * app-events mock 捕获 chat:ask-user 事件。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
@@ -45,12 +45,9 @@ vi.mock('../src/main/db.js', () => ({
   run: vi.fn(),
 }));
 
-vi.mock('../src/main/main.js', () => ({
-  getMainWebContents: () => ({
-    send: (channel: string, payload: Record<string, unknown>) =>
-      mocks.rendererEvents.push({ channel, payload }),
-    isDestroyed: () => false,
-  }),
+vi.mock('../src/services/app-events.js', () => ({
+  publishAppEvent: (channel: string, payload: Record<string, unknown>) =>
+    mocks.rendererEvents.push({ channel, payload }),
 }));
 
 import {

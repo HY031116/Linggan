@@ -12,6 +12,7 @@
  * - 持久化只进 agent_meta 列，不进 LLM 上下文（讨论板内容靠快照按需注入）
  */
 import { logger } from '../../utils/logger.js';
+import { publishAppEvent } from '../../services/app-events.js';
 import { generateId } from '../../main/services/id.js';
 import type { TeamMinutes } from './minutes.js';
 
@@ -224,33 +225,7 @@ const notifyTeamMessageListeners = (session: TeamSession, message: TeamMessage):
   }
 };
 
-/**
- * 推送事件到渲染进程；窗口未就绪时安全跳过。
- * 与 key-settings.ts 的 emitToRenderer 同一模式：非 IPC 上下文的工具 handler
- * 也需要推事件，直接动态 import main 模块 getter 避免循环依赖。
- *
- * 注意：必须缓存 import promise——圆桌场景会在同一 tick 内连续 emit 多条事件
- * （session_start / expert_spawn × N / message），每次重新 import 会导致并发的
- * 模块加载竞态，只有第一条事件能送达。失败时清空缓存以便下次重试。
- */
-let mainModulePromise: Promise<typeof import('../../main/main.js')> | null = null;
-const emitToRenderer = (channel: string, payload: unknown): void => {
-  if (!mainModulePromise) {
-    mainModulePromise = import('../../main/main.js');
-    mainModulePromise.catch(() => {
-      mainModulePromise = null;
-    });
-  }
-  void mainModulePromise
-    .then(({ getMainWebContents }) => {
-      const wc = getMainWebContents();
-      if (!wc || wc.isDestroyed()) return;
-      wc.send(channel, payload);
-    })
-    .catch((e) => logger.warn({ error: e, channel }, '推送事件到渲染进程失败'));
-};
-
-export const emitTeamUpdate = (
+port const emitTeamUpdate = (
   session: TeamSession,
   event: TeamUpdateEvent['event'],
   extra?: Pick<TeamUpdateEvent, 'agent' | 'message' | 'minutes' | 'status' | 'audit' | 'delta'> &
@@ -291,7 +266,7 @@ export const emitTeamUpdate = (
       ...payload.audit,
     });
   }
-  emitToRenderer('chat:team-update', payload);
+  publishAppEvent('chat:team-update', payload);
 };
 
 export const createTeamSession = (input: {

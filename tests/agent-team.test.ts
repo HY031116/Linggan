@@ -17,7 +17,7 @@
  * - getDataPath mock 到 os.tmpdir() 下唯一临时目录，真实 fs 创建 SKILL.md
  * - services/llm.js 脚本化 mock（按专家 persona + 轮次路由），agent.ts / 工具注册表 /
  *   权限闸走真实实现（集成覆盖）
- * - main/main.js mock 捕获 chat:team-update 事件
+ * - app-events mock 捕获 chat:team-update 事件
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
@@ -60,13 +60,10 @@ vi.mock('../src/main/db.js', () => ({
   run: vi.fn(),
 }));
 
-// main：捕获 chat:team-update 事件（session.ts emitToRenderer 的动态 import 命中此 mock）
-vi.mock('../src/main/main.js', () => ({
-  getMainWebContents: () => ({
-    send: (channel: string, payload: Record<string, unknown>) =>
-      mocks.teamEvents.push({ channel, payload }),
-    isDestroyed: () => false,
-  }),
+// main：捕获 chat:team-update 事件（session.ts 的事件发布命中此 mock）
+vi.mock('../src/services/app-events.js', () => ({
+  publishAppEvent: (channel: string, payload: Record<string, unknown>) =>
+    mocks.teamEvents.push({ channel, payload }),
 }));
 
 // llm：脚本化 chatStream / chat（圆桌专家走 chatStream，纪要提取走非流式 chat）+ 估算函数

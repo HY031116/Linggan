@@ -20,11 +20,13 @@ import { query, queryOne, run } from '../main/db.js';
 import { generateId } from '../main/services/id.js';
 import { getDocumentById, getProjectDocuments } from '../main/services/document.js';
 import { logger } from '../utils/logger.js';
+import { publishAppEvent } from './app-events.js';
+import type { KeySettingCandidate, KeySettingValueType } from '../contracts/key-settings.js';
+
+export type { KeySettingCandidate, KeySettingValueType } from '../contracts/key-settings.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-export type KeySettingValueType = 'number' | 'formula' | 'enum' | 'string';
 
 export interface KeySetting {
   id: string;
@@ -41,16 +43,6 @@ export interface KeySetting {
   verified_at: string | null;
   created_at: string;
   updated_at: string;
-}
-
-export interface KeySettingCandidate {
-  key: string;
-  concept: string;
-  value: string;
-  value_type: KeySettingValueType;
-  unit: string;
-  source_section: string;
-  source_quote: string;
 }
 
 export interface PendingChange {
@@ -424,7 +416,7 @@ export const triggerKeySettingsExtraction = (docId: string): void => {
   extractKeySettings(docId)
     .then((candidates) => {
       const doc = getDocumentById(docId);
-      emitToRenderer('key-settings:extracted', {
+      publishAppEvent('key-settings:extracted', {
         docId,
         projectId: doc?.project_id ?? '',
         candidateCount: candidates.length,
@@ -434,25 +426,7 @@ export const triggerKeySettingsExtraction = (docId: string): void => {
     .catch((e) => logger.error({ error: e, docId }, '异步 KeySettings 提取异常'));
 };
 
-/**
- * 推送事件到渲染进程；窗口未就绪时安全跳过。
- *
- * 这里直接依赖 main 模块的 getter，是为了让 GDD 流程的非 IPC 调用方
- * 也能推送事件。service 层已依赖 main/db 和 main/services/document，
- * 此处再依赖 main/main 在架构上保持一致。
- */
-const emitToRenderer = (channel: string, payload: unknown): void => {
-  // 延迟 require 避免循环依赖（main.ts 不会在加载本模块时被立即求值）
-  void import('../main/main.js')
-    .then(({ getMainWebContents }) => {
-      const wc = getMainWebContents();
-      if (!wc || wc.isDestroyed()) return;
-      wc.send(channel, payload);
-    })
-    .catch((e) => logger.warn({ error: e, channel }, '推送事件到渲染进程失败'));
-};
-
-// ===================== 硬约束注入 =====================
+ ===================== 硬约束注入 =====================
 
 /**
  * 构建项目级"硬约束清单"文本，用于注入 system prompt
