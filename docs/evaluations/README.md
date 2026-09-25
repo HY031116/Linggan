@@ -29,7 +29,7 @@ X1/X2 只与同配置的 X0 原始输出比较。所有真实模型调用都是�
 
 ## 显式 opt-in 的 Agent 运行
 
-完成真实样本脱敏审核、确认模型与费用预算后，才运行 live harness。远程 Provider 的 Key 只从 `LINGGAN_EVAL_API_KEY` 环境变量读取，写入独立临时配置后随临时目录删除；应用现有配置和其他环境变量不参与。Ollama 可不设 Key。结果文件必须是仓库外的新路径，包含原始模型回答，分享或提交前需人工脱敏。
+完成真实样本脱敏审核、确认模型与费用预算后，才运行 live harness。远程 Provider 的 Key 只从 `LINGGAN_EVAL_API_KEY` 环境变量读取，写入独立临时配置后随临时目录删除；应用配置不会由 harness 自动读取。若用户明确授权复用当前应用 Key，本机包装进程可从本地配置文件读取，并只通过子进程的 LINGGAN_EVAL_API_KEY 环境变量交给 harness；不得打印 Key、放进命令行或结果 JSON。其他环境变量不参与。Ollama 可不设 Key。结果文件必须是仓库外的新路径，包含原始模型回答，分享或提交前需人工脱敏。
 
 ```powershell
 $env:LINGGAN_EVAL_API_KEY = '<用户自行设置，不要写进命令记录或文件>'
@@ -40,6 +40,8 @@ npm run run:agent-quality -- `
   --base-url 'https://api.deepseek.com' `
   --temperature 0.7 `
   --context-window 64000 `
+  --max-iterations-per-task 5 `
+  --max-run-duration-seconds 1500 `
   --max-llm-requests 30 `
   --max-output-tokens 2000 `
   --max-estimated-tokens 100000 `
@@ -49,6 +51,8 @@ npm run run:agent-quality -- `
 
 `--max-llm-requests` 是整次六个 task/repeat 的总请求硬上限，主 Agent 和 ContextNotebook 提取请求共用；`--max-output-tokens` 限制每次请求的输出上限。`--max-estimated-tokens` 在发请求前按本地估算的输入 token + 输出预留拦截超额运行，是 token 预算而非美元账单保证，供应商 tokenizer、缓存和价格仍需按实际 usage/账单复核。达到任一上限后停止后续任务，并保存部分结果。
 
+`--max-iterations-per-task` 限制每个 task/repeat 的工具轮数，范围为 1～8，省略时为 8；到达轮数后 Agent 会再请求一次最终回答，该请求仍受全局 request/token 硬上限约束。 --max-run-duration-seconds 限制 Agent 任务阶段的总时长，范围为 1～86400 秒，省略时为 1800 秒；到时会取消当前任务、保存 runStatus=interrupted 检查点并以 124 退出。评测输出会在请求开始/结束和工具完成时原子更新检查点。进程被中断时，JSON 保留 `runStatus: "running"` 或 `"interrupted"`、已完成回答和当前任务的请求/工具轨迹；这类文件只能作为部分运行记录，不能当作完整 X0 基线。SIGINT/SIGTERM 会取消当前请求、写入中断状态并清理隔离数据库与临时配置；外部强制终止时，检查点可能仍标记为 running。
+
 Harness 只允许本地文档/技能/覆盖度/一致性/记忆工具；游戏拆解任务可使用纯本地 `breakdown_game` 骨架工具。它不开放 Tavily、URL 抓取、生图、图片、Agent 派发或文档写入工具，因此不会触发这些额外服务或文档摘要后台模型调用。撰写结果保存在输出 JSON，不落入 fixture 项目。所有 task 固定重复两次，并保存变体名、非秘密模型配置、fixture/manifest 哈希、技能注入模式、请求 token usage 与工具名/顺序/状态/耗时。
 
-本次 harness 只通过 token 预算为 1 的预请求闸门验证，报告显示 `requestCount: 0`；没有发送真实模型请求。截至 2026-09-25，用户指定的本地 fixture 已完成脱敏审核：15 篇文档、4 项当前 KeySettings、4 个固定 Skill 与 3 类任务；生产 fixture loader 和无网络 dry-run 均通过。fixture 留在 Git 忽略的本地目录，没有写入此 PR 或仓库。真实 X0 基线仍待明确 provider/model、temperature、context window、请求数/输出/token/费用上限和结果路径，并由用户显式启动；审核权限不等于模型/API 调用授权。
+截至 2026-09-25，用户指定的本地 fixture 已完成脱敏审核：15 篇文档、4 项当前 KeySettings、4 个固定 Skill 与 3 类任务；正式 validator 和无网络 dry-run 均通过。fixture 留在 Git 忽略的本地目录，没有写入 PR 或仓库。用户随后明确授权用应用当前 Key 运行 X0；live X0 尚未形成六样本基线；早期试跑得到一个空回答，最近一次限额运行留下检查点后触发 25 分钟时限，仅完成 2/6 个 task×repeat 样本，且完成项均为 task-draft。参数、检查点及用量不确定性见 fixture 本地 `REVIEW.md`。本次限额运行记录了 16 次请求启动、15 次返回和 472,693 个本地估算预留 token；这些不是供应商 usage 或费用。API Key 未打印，临时配置目录已清理。X1 仍须等完整、可审核的 X0 基线。
