@@ -175,7 +175,7 @@
 | ------------------ | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | **应用入口**       | [main.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/main.ts)                                     | Electron 应用初始化、窗口管理、生命周期、全局错误处理                                                             |
 | **预加载脚本**     | [preload.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/preload.ts)                               | contextBridge 安全暴露 window.api，禁止暴露通用 ipcRenderer                                                       |
-| **数据库**         | [db.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/db.ts)                                         | SQLite 初始化、迁移、query/queryOne/run 封装、500ms防抖写入                                                       |
+| **数据库**         | [db.ts](../src/main/db.ts) | SQL.js；`PRAGMA user_version` 有序迁移；无版本旧库接管、高版本与迁移失败 fail-fast；query/queryOne/run 封装、500ms 防抖写入 |
 | **IPC 入口**       | [ipc/index.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/index.ts)                           | 统一注册所有 6 个 IPC 子模块                                                                                      |
 | **项目IPC**        | [ipc/project.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/project.ts)                       | 项目 CRUD、当前项目切换                                                                                           |
 | **文档IPC**        | [ipc/document.ts](file:///d:/My%20Project/SOLO/Linggan/src/main/ipc/document.ts)                     | 文档 CRUD、版本历史、版本回滚                                                                                     |
