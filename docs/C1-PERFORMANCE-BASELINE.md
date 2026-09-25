@@ -86,7 +86,7 @@
 
 Worker 备份在这份小数据上的端到端耗时更长，但主事件循环延迟明显更低；应用启动与定时备份当前使用 Worker 路径。同步备份用于对照，不代表产品常规启动路径。SQL.js 快照导出仍发生在主线程，所以 Worker 模式仍观察到约 21 ms 的事件循环延迟。
 
-SQL.js 部分测到数据库初始化；Electron 部分覆盖开发 headless renderer 与可见解包应用的 FCP。已测当前项目规模的隔离数据副本，但尚未测安装器安装后的冷启动分布、模型预热/调用、万级独立 Markdown 文件或原生 Linux 桌面/生产沙箱性能分布；现有 Ubuntu hosted runner 的 AppImage extract-and-run 五轮样本仅用于 CI 诊断，不代表用户机器性能，也不能替代安装后冷启动分布。空项目可见打包应用仅 3 轮、当前项目规模仅 5 轮，不能代表冷启动分布。RSS 只记录操作前后，没有强制 GC，因此不能当作稳态内存泄漏结论。单次基线不设性能回归阈值，也不足以证明需要新增 Worker 或拆分服务。
+SQL.js 部分测到数据库初始化；Electron 部分覆盖开发 headless renderer 与可见解包应用的 FCP。除当前项目规模隔离副本外，现新增 GitHub hosted Windows runner 上 NSIS 安装后 5 轮隔离 profile 启动测量（见文末）；它描述同一 runner 的连续独立进程启动，不代表用户机器分布或 OS 冷启动。仍未测模型预热/调用、万级独立 Markdown 文件或原生 Linux 桌面/生产沙箱性能分布；Ubuntu AppImage extract-and-run 和 Windows NSIS 测量都只是 CI 诊断样本。空项目可见解包应用只有 3 轮、当前项目规模只有 5 轮，不能据此设回归阈值。RSS 只记录操作前后，没有强制 GC，因此不能当作稳态内存泄漏结论。当前数据基线不证明需要新增 Worker 或拆分服务。
 
 ## NSIS 安装版离线启动与卸载检查
 
@@ -107,3 +107,10 @@ SQL.js 部分测到数据库初始化；Electron 部分覆盖开发 headless ren
 同一时间窗口的 System 日志另有主程序 `0x80000003` 未处理异常弹窗记录；Application/WER 未找到对应的应用崩溃事件，无法证明它与 GPU 子进程退出相关，因此作为独立诊断线索保留。系统自带 `sxstrace.exe`，但在当前运行上下文启动跟踪返回 `StartTrace failed`、未生成 ETL；它本身也只用于 Side-by-Side 激活跟踪，不能替代 DLL 运行时加载跟踪。本机未找到 `dumpbin`、`sigcheck`、Dependencies、ProcDump 等工具，未安装新工具，也未结束 Codex 宿主进程或强制清理安装目录。下一步需要在可工作的 Windows loader/runtime trace 环境中捕获 GPU 子进程实际加载失败的 DLL 名称，再决定修复打包依赖还是本机图形驱动环境；在此之前不重跑相同条件的安装启动测量。
 
 2026-09-25 又只读检查了系统 `wpr.exe`：未在录制；内置 GeneralProfile 与 GPU profile 都包含 Kernel Loader 关键词，但详细配置分别声明 968 与 1,634 个 1 MiB 环形缓冲区，且 profile 是广域性能采集，不保证报告失败的 `LoadLibrary` 模块名。没有启动 WPR、生成 ETL 或安装 WPA；因此没有新增运行时加载证据，也不将该探查当作 GPU 故障修复。
+## GitHub Actions Windows NSIS 安装版五轮进程启动样本（2026-09-25）
+
+A3b 的 Windows 安装版 smoke 扩为安装后连续启动 5 次。GitHub Actions run [36106108948](https://github.com/HY031116/Linggan/actions/runs/36106108948) 在 Windows 与 Ubuntu 均通过；Windows 使用 Electron 43.0.0、Node v22.23.2 和 windows-latest hosted runner，完成静默安装、5 轮可见启动及静默卸载。每轮使用新的 APPDATA/LOCALAPPDATA/USERPROFILE 与 Electron user-data-dir，清空模型凭据并禁用 Chromium DNS；因此未读取用户项目或调用模型/联网服务。
+
+进程启动至脚本观测 FCP（ms）的原始值为 2576.1、1823.8、1648.5、1746、1648.1；p50 1746 ms、p95 2576.1 ms。导航至 FCP（ms）为 1432、784、756、812、724；p50 784 ms、p95 1432 ms。五轮均 readyState=complete，lucide/marked/highlight.js/DOMPurify 均加载，88 个图标，远程 DOM 元素与资源请求均为 0，截图为 47,644～47,649 字节；静默卸载通过且安装目录无残留。五轮连续运行共享 runner 的 OS 文件缓存，样本只反映该 hosted runner 的隔离 profile 启动路径，不代表 OS 冷启动、用户机器分布或性能回归阈值。
+
+首次多轮尝试 [36105352770](https://github.com/HY031116/Linggan/actions/runs/36105352770) 在清理 Chromium profile 临时文件时遇到 Windows EBUSY。测量脚本现先终止 Electron/Chromium 进程树，并对隔离临时目录的 EBUSY/EPERM/ENOTEMPTY 清理做有界重试；重跑 [36106108948](https://github.com/HY031116/Linggan/actions/runs/36106108948) 全部通过。该 CI 结果与本机 NSIS GPU 子进程 0xc0000135 是不同环境的证据，不能据此声称本机根因已解决。
