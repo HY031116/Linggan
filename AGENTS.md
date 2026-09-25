@@ -18,7 +18,7 @@
 - **Embedding**: @xenova/transformers（本地向量模型，异步索引）
 - **Config**: js-yaml (YAML 配置文件)
 - **Logging**: Pino + pino-pretty
-- **Markdown**: marked.js + highlight.js (CDN)
+- **Markdown**: marked.js + highlight.js（固定版本、本地随包交付，renderer 不依赖 CDN）
 - **Cancellation**: AbortController（用户可中断 LLM 生成）
 - **Test**: Vitest 4.x（globals 模式，环境 node），CI 通过 GitHub Actions
 - **Lint/Format**: ESLint 8 + @typescript-eslint + Prettier（singleQuote / 100 cols / trailingComma all）

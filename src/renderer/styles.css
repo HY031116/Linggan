@@ -100,9 +100,9 @@
   --color-team-msg-bg: rgba(42, 32, 20, 0.35);
   --color-team-msg-border: rgba(180, 150, 100, 0.12);
 
-  --font-display: 'Fraunces', 'Noto Serif SC', 'Songti SC', Georgia, serif;
-  --font-body: 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+  --font-display: 'Noto Serif SC', 'Songti SC', Georgia, serif;
+  --font-body: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'Fira Code', Consolas, monospace;
 
   --text-xs: 11px;
   --text-sm: 13px;
