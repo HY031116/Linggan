@@ -126,12 +126,12 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
-      - name: Windows NSIS offline install, launch, and uninstall smoke
+      - name: Windows NSIS install, five offline launches, and uninstall
         if: matrix.os == 'windows-latest'
         timeout-minutes: 10
         env:
           LINGGAN_C1_OFFLINE: '1'
-          LINGGAN_C1_RUNS: '1'
+          LINGGAN_C1_RUNS: '5'
           LINGGAN_C1_TIMEOUT_MS: '60000'
         run: |
           $ErrorActionPreference = 'Stop'
