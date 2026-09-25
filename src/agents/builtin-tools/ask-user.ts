@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { generateId } from '../../main/services/id.js';
 import { registerTool, type AgentContext } from '../tools.js';
 import { logger } from '../../utils/logger.js';
+import { publishAppEvent } from '../../services/app-events.js';
 
 /** 用户回答载荷（渲染进程经 chat:answer-ask-user 传回） */
 export interface AskUserAnswer {
@@ -50,28 +51,6 @@ interface PendingAskUser {
 const pendingAsks = new Map<string, PendingAskUser>();
 
 export const ANSWER_EVENT_CHANNEL = 'chat:ask-user';
-
-/**
- * 推送事件到渲染进程；窗口未就绪时安全跳过。
- * 与 team/session.ts 的 emitToRenderer 同一模式：动态 import main 模块 getter 避免循环依赖，
- * 缓存 import promise 防止并发模块加载竞态。
- */
-let mainModulePromise: Promise<typeof import('../../main/main.js')> | null = null;
-const emitToRenderer = (channel: string, payload: unknown): void => {
-  if (!mainModulePromise) {
-    mainModulePromise = import('../../main/main.js');
-    mainModulePromise.catch(() => {
-      mainModulePromise = null;
-    });
-  }
-  void mainModulePromise
-    .then(({ getMainWebContents }) => {
-      const wc = getMainWebContents();
-      if (!wc || wc.isDestroyed()) return;
-      wc.send(channel, payload);
-    })
-    .catch((e) => logger.warn({ error: e, channel }, '推送 ask-user 事件到渲染进程失败'));
-};
 
 /** 活跃提问数量（测试与诊断用） */
 export const pendingAskUserCount = (): number => pendingAsks.size;
@@ -172,7 +151,7 @@ export const requestAskUserReply = async (
       context.signal.addEventListener('abort', onAbort, { once: true });
     }
 
-    emitToRenderer(ANSWER_EVENT_CHANNEL, {
+    publishAppEvent(ANSWER_EVENT_CHANNEL, {
       projectId: context.projectId,
       conversationId: context.conversationId,
       requestId: context.requestId,

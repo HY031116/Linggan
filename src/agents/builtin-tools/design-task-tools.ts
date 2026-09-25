@@ -37,32 +37,14 @@ import { scanExactConflicts } from '../../services/key-settings.js';
 import { getDocumentById, readDocumentContent } from '../../main/services/document.js';
 import { handleToolError } from './shared.js';
 import { logger } from '../../utils/logger.js';
-
-/**
- * 推送事件到渲染进程；窗口未就绪时安全跳过。
- * 与 team/session.ts 的 emitToRenderer 同一模式（缓存 import promise 防模块加载竞态），
- * 任务面板（design-task:changed）与未决问题面板（design-question:changed）据此实时刷新。
- */
-let mainModulePromise: Promise<typeof import('../../main/main.js')> | null = null;
-const emitToRenderer = (channel: string, payload: unknown): void => {
-  if (!mainModulePromise) {
-    mainModulePromise = import('../../main/main.js');
-    mainModulePromise.catch(() => {
-      mainModulePromise = null;
-    });
-  }
-  void mainModulePromise
-    .then(({ getMainWebContents }) => {
-      const wc = getMainWebContents();
-      if (!wc || wc.isDestroyed()) return;
-      wc.send(channel, payload);
-    })
-    .catch((e) => logger.warn({ error: e, channel }, '推送设计任务事件到渲染进程失败'));
-};
+import { publishAppEvent } from '../../services/app-events.js';
 
 /** 广播任务变化（UI 面板刷新信号） */
-const emitTaskChanged = (action: string, taskId: string): void => {
-  emitToRenderer('design-task:changed', { action, taskId });
+const emitTaskChanged = (
+  action: 'create' | 'confirm' | 'advance' | 'resume',
+  taskId: string,
+): void => {
+  publishAppEvent('design-task:changed', { action, taskId });
 };
 
 // ===================== 渲染辅助 =====================
@@ -647,7 +629,7 @@ export const registerDesignTaskTools = (): void => {
           options: (args.options as string[] | undefined) ?? [],
           sourceStage: current?.stage ?? null,
         });
-        emitToRenderer('design-question:changed', { action: 'create', questionId: question.id });
+        publishAppEvent('design-question:changed', { action: 'create', questionId: question.id });
         return {
           success: true,
           content: `未决问题已登记（${question.id}）：${question.question}\n当前方案继续按 [待定] 标注推进，收尾时统一交用户裁决。`,

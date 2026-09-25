@@ -112,12 +112,9 @@ vi.mock('../src/main/services/document.js', () => ({
   readDocumentContent: mockReadDocumentContent,
 }));
 
-// main：emitToRenderer 的动态 import 命中此 mock（工具 handler 推 design-task:changed 事件）
-vi.mock('../src/main/main.js', () => ({
-  getMainWebContents: () => ({
-    send: vi.fn(),
-    isDestroyed: () => false,
-  }),
+const { mockPublishAppEvent } = vi.hoisted(() => ({ mockPublishAppEvent: vi.fn() }));
+vi.mock('../src/services/app-events.js', () => ({
+  publishAppEvent: mockPublishAppEvent,
 }));
 
 vi.mock('../src/utils/logger.js', () => ({
@@ -280,6 +277,10 @@ describe('start_design_task', () => {
     expect(result.content).toContain('S2 搭系统');
     expect(result.content).toContain('confirm_design_task');
     expect(result.content).toContain('未经用户确认不要调用');
+    expect(mockPublishAppEvent).toHaveBeenCalledWith('design-task:changed', {
+      action: 'create',
+      taskId: 'task_1',
+    });
   });
 });
 
