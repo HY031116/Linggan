@@ -51,4 +51,4 @@ npm run run:agent-quality -- `
 
 Harness 只允许本地文档/技能/覆盖度/一致性/记忆工具；游戏拆解任务可使用纯本地 `breakdown_game` 骨架工具。它不开放 Tavily、URL 抓取、生图、图片、Agent 派发或文档写入工具，因此不会触发这些额外服务或文档摘要后台模型调用。撰写结果保存在输出 JSON，不落入 fixture 项目。所有 task 固定重复两次，并保存变体名、非秘密模型配置、fixture/manifest 哈希、技能注入模式、请求 token usage 与工具名/顺序/状态/耗时。
 
-本次 harness 只通过 token 预算为 1 的预请求闸门验证，报告显示 `requestCount: 0`；没有发送真实模型请求。真实 X0 基线仍待用户提供审核后的 fixture 和实际预算参数。
+本次 harness 只通过 token 预算为 1 的预请求闸门验证，报告显示 `requestCount: 0`；没有发送真实模型请求。截至 2026-09-25，用户指定的本地 fixture 已完成脱敏审核：15 篇文档、4 项当前 KeySettings、4 个固定 Skill 与 3 类任务；生产 fixture loader 和无网络 dry-run 均通过。fixture 留在 Git 忽略的本地目录，没有写入此 PR 或仓库。真实 X0 基线仍待明确 provider/model、temperature、context window、请求数/输出/token/费用上限和结果路径，并由用户显式启动；审核权限不等于模型/API 调用授权。
