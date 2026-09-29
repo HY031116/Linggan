@@ -18,6 +18,7 @@ import { getDocumentById, getProjectDocuments } from '../main/services/document.
 // 注意：key-settings.ts 不 import doc-summary.ts，无循环依赖
 import { scanExactConflicts, type ExactMatchConflict } from './key-settings.js';
 import { logger } from '../utils/logger.js';
+import { trackBackgroundTask } from '../utils/background-tasks.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -158,7 +159,9 @@ const rowToSummary = (row: DocSummaryRow): DocSummary => {
 export const extractSummary = async (
   docId: string,
   versionId?: string | null,
+  signal?: AbortSignal,
 ): Promise<DocSummary | null> => {
+  if (signal?.aborted) return null;
   const doc = getDocumentById(docId);
   if (!doc) {
     logger.warn({ docId }, '摘要提取：文档不存在');
@@ -206,7 +209,8 @@ export const extractSummary = async (
       { role: 'user', content: '请提取关键设定摘要。' },
     ];
 
-    const response = await llm.chat(messages, { temperature: 0.2, max_tokens: 2000 });
+    const response = await llm.chat(messages, { temperature: 0.2, max_tokens: 2000, signal });
+    if (signal?.aborted) return null;
     const text = (response.content || '').trim();
     if (!text) {
       logger.warn({ docId }, '摘要提取：LLM 返回空内容');
@@ -268,9 +272,11 @@ export const extractSummary = async (
  * 异步触发摘要提取（不阻塞主流程，失败仅记日志）
  */
 export const triggerSummaryExtraction = (docId: string, versionId?: string | null): void => {
-  extractSummary(docId, versionId).catch((e) =>
+  const controller = new AbortController();
+  const task = extractSummary(docId, versionId, controller.signal).catch((e) =>
     logger.error({ error: e, docId }, '异步摘要提取异常'),
   );
+  trackBackgroundTask(task, () => controller.abort());
 };
 
 /**

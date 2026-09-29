@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "脱敏项目代号",
+    "description": "简短项目背景；删除真实公司/项目身份信息"
+  },
+  "documents": [
+    { "id": "doc-01", "title": "文档 01", "path": "documents/doc-01.md" },
+    { "id": "doc-02", "title": "文档 02", "path": "documents/doc-02.md" },
+    { "id": "doc-03", "title": "文档 03", "path": "documents/doc-03.md" },
+    { "id": "doc-04", "title": "文档 04", "path": "documents/doc-04.md" },
+    { "id": "doc-05", "title": "文档 05", "path": "documents/doc-05.md" },
+    { "id": "doc-06", "title": "文档 06", "path": "documents/doc-06.md" },
+    { "id": "doc-07", "title": "文档 07", "path": "documents/doc-07.md" },
+    { "id": "doc-08", "title": "文档 08", "path": "documents/doc-08.md" },
+    { "id": "doc-09", "title": "文档 09", "path": "documents/doc-09.md" },
+    { "id": "doc-10", "title": "文档 10", "path": "documents/doc-10.md" }
+  ],
+  "keySettings": [
+    {
+      "id": "setting-01",
+      "key": "已审核设定名称",
+      "concept": "stable_concept_id",
+      "value": "实际值",
+      "valueType": "string",
+      "unit": "",
+      "sourceDocumentId": "doc-01",
+      "sourceSection": "来源章节",
+      "sourceQuote": "替换为来源文档中的连续原文",
+      "approved": true
+    }
+  ],
+  "skills": [{ "id": "skill-01", "path": "skills/skill-01.md" }],
+  "tasks": [
+    {
+      "id": "task-draft",
+      "type": "draft",
+      "prompt": "撰写一份新案；替换为脱敏且可复跑的任务文本。",
+      "targetDocumentIds": []
+    },
+    {
+      "id": "task-review",
+      "type": "review",
+      "prompt": "依据指定文档评审；替换为脱敏且可复跑的任务文本。",
+      "targetDocumentIds": ["doc-01"],
+      "reviewCriteria": "列出需要人工复核的要点。"
+    },
+    {
+      "id": "task-breakdown",
+      "type": "breakdown",
+      "prompt": "拆解一款已上线游戏；替换游戏与体验信息。",
+      "targetDocumentIds": []
+    }
+  ]
+}

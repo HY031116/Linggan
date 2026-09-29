@@ -286,7 +286,7 @@ const resolveBuiltinSkillsDir = (): string => {
 
 /**
  * 把内置专家（src/builtin-skills/）播种/同步到 data/skills/。
- * 内置语义 = 随应用分发：按 mtime 增量覆盖（内置文件更新后用户数据目录随之更新）；
+ * 内置语义 = 随应用分发：按内容差异覆盖（内置文件更新后用户数据目录随之更新）；
  * 用户删除的内置专家会在下次启动恢复。用户自建技能（不同 id）不受影响。
  */
 const seedBuiltinSkills = (): void => {
@@ -308,15 +308,20 @@ const seedBuiltinSkills = (): void => {
     const destDir = path.join(skillsDir, entry.name);
     const destFile = path.join(destDir, 'SKILL.md');
     try {
-      const srcMtime = Math.floor(fs.statSync(srcFile).mtimeMs);
-      // mtime 一致 → 已是最新，跳过（避免每次启动重写用户数据目录）
-      if (fs.existsSync(destFile) && Math.floor(fs.statSync(destFile).mtimeMs) === srcMtime) {
+      const srcStat = fs.statSync(srcFile);
+      // 文件系统对 mtime 的精度不同；按内容判断可避免 1ms 舍入差异导致每次启动重写，
+      // 也能在目标文件被修改但 mtime 恰好相同时恢复内置版本。
+      if (
+        fs.existsSync(destFile) &&
+        fs.statSync(destFile).size === srcStat.size &&
+        fs.readFileSync(destFile).equals(fs.readFileSync(srcFile))
+      ) {
         continue;
       }
       fs.mkdirSync(destDir, { recursive: true });
       fs.copyFileSync(srcFile, destFile);
-      // 对齐 mtime，供后续启动的增量对比与 skill-loader 惰性扫描
-      fs.utimesSync(destFile, new Date(srcMtime), new Date(srcMtime));
+      // 与源文件对齐，供 skill-loader 的惰性扫描使用。
+      fs.utimesSync(destFile, srcStat.atime, srcStat.mtime);
       seeded++;
     } catch (error) {
       logger.warn({ error, skillId: entry.name }, '内置专家播种失败，跳过');

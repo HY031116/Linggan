@@ -11,6 +11,8 @@ const modelSwitcherState = {
   expanded: {}, // providerId -> bool
   loading: {}, // providerId -> bool（正在拉取模型列表）
   errors: {}, // providerId -> 拉取失败原因
+  switchError: '', // 最近一次模型切换失败原因（保留在下拉框，避免只闪 toast）
+  switchInFlight: false, // 防止连续点击产生交叉写入与错误的当前模型标签
 };
 
 function getProviderLabel(providerId) {
@@ -43,6 +45,9 @@ async function refreshModelSwitcherLabel() {
     const result = await window.api.config.listSwitchable();
     if (result?.success && result.data) {
       modelSwitcherState.switchable = result.data;
+      modelSwitcherState.modelCache = {};
+      modelSwitcherState.errors = {};
+      modelSwitcherState.switchError = '';
       renderModelSwitcherLabel();
     }
   } catch (_) {
@@ -79,9 +84,11 @@ async function openModelSwitcher() {
     renderModelSwitcherLabel();
     // 当前生效供应商默认展开并拉取模型列表
     const currentProvider = result.data.current?.provider;
-    if (currentProvider && !(currentProvider in modelSwitcherState.expanded)) {
-      modelSwitcherState.expanded[currentProvider] = true;
-      loadProviderModels(currentProvider);
+    if (currentProvider) {
+      if (!(currentProvider in modelSwitcherState.expanded)) {
+        modelSwitcherState.expanded[currentProvider] = true;
+      }
+      if (modelSwitcherState.expanded[currentProvider]) loadProviderModels(currentProvider);
     }
     renderModelDropdown();
   } catch (e) {
@@ -138,27 +145,49 @@ function toggleProviderGroup(providerId) {
 
 async function selectModelOption(providerId, model) {
   const trimmed = (model || '').trim();
+  if (modelSwitcherState.switchInFlight) return;
   if (!trimmed) {
     toast('请输入模型名称，例如 deepseek-chat', 'info');
     return;
   }
+  modelSwitcherState.switchInFlight = true;
+  modelSwitcherState.switchError = '';
+  const dropdown = $('modelDropdown');
+  if (dropdown) dropdown.setAttribute('aria-busy', 'true');
   try {
     const result = await window.api.config.switchModel({ provider: providerId, model: trimmed });
     if (result?.success) {
-      modelSwitcherState.switchable.current = { provider: providerId, model: trimmed };
-      const cached = modelSwitcherState.modelCache[providerId];
-      if (cached && !cached.includes(trimmed)) cached.push(trimmed);
+      const appliedProvider = result.data?.provider || providerId;
+      const appliedModel = result.data?.model || trimmed;
+      modelSwitcherState.switchError = '';
+      modelSwitcherState.switchable.current = { provider: appliedProvider, model: appliedModel };
+      const entry = modelSwitcherState.switchable.providers?.find(
+        (p) => p.provider === appliedProvider,
+      );
+      if (entry) entry.model = appliedModel;
+      const cached = modelSwitcherState.modelCache[appliedProvider];
+      if (cached && !cached.includes(appliedModel)) cached.push(appliedModel);
       renderModelSwitcherLabel();
       closeModelSwitcher();
-      toast(`已切换到 ${getProviderLabel(providerId)} · ${trimmed}`, 'success');
+      toast(
+        `已切换到 ${getProviderLabel(appliedProvider)} · ${appliedModel}（下条消息生效）`,
+        'success',
+      );
       // 仅凭据完整的供应商可切换，hasLLMConfig 不会因此变为 false；与 saveSettings 保持同一刷新链路
       state.hasLLMConfig = true;
       if (typeof updateConfigWarning === 'function') updateConfigWarning();
     } else {
-      toast('切换失败：' + (result?.error || '原因未知，请重试'), 'error');
+      modelSwitcherState.switchError = result?.error || '原因未知，请重试';
+      if (modelSwitcherState.open) renderModelDropdown();
+      toast('切换失败：' + modelSwitcherState.switchError, 'error');
     }
   } catch (e) {
-    toast('切换失败：' + (e?.message || '请检查网络后重试'), 'error');
+    modelSwitcherState.switchError = e?.message || '请检查网络后重试';
+    if (modelSwitcherState.open) renderModelDropdown();
+    toast('切换失败：' + modelSwitcherState.switchError, 'error');
+  } finally {
+    modelSwitcherState.switchInFlight = false;
+    if (dropdown) dropdown.removeAttribute('aria-busy');
   }
 }
 
@@ -189,12 +218,11 @@ function renderProviderGroup(entry, currentProvider, currentModel) {
   let body = '';
   if (expanded) {
     if (modelSwitcherState.loading[providerId]) {
-      body =
-        '<div class="model-group-loading"><div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div></div>';
+      body = `${groupModel ? renderModelOption(providerId, groupModel, isCurrentGroup && groupModel === currentModel) : ''}<div class="model-group-loading"><div class="thinking-indicator"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div></div>`;
     } else if (modelSwitcherState.errors[providerId]) {
-      body = `<div class="model-group-error">${escapeHtml(
+      body = `${groupModel ? renderModelOption(providerId, groupModel, isCurrentGroup && groupModel === currentModel) : ''}<div class="model-group-error">${escapeHtml(
         modelSwitcherState.errors[providerId],
-      )}</div>${renderManualInputRow(providerId)}`;
+      )}</div><button type="button" class="model-group-retry" data-provider="${escapeHtmlAttr(providerId)}">重新拉取</button>${renderManualInputRow(providerId)}`;
     } else {
       const models = modelSwitcherState.modelCache[providerId] || [];
       // 该供应商记录的模型置顶（保证一键切回该供应商），其余按接口返回的字典序
@@ -234,6 +262,12 @@ function renderModelDropdownFooter() {
     </button>`;
 }
 
+function renderModelSwitchError() {
+  return modelSwitcherState.switchError
+    ? `<div class="model-switch-error" role="alert"><strong>模型切换失败</strong><span>${escapeHtml(modelSwitcherState.switchError)}</span><span>当前模型未更改。你可以选择其他模型或检查供应商设置后重试。</span></div>`
+    : '';
+}
+
 function renderModelDropdown() {
   const dropdown = $('modelDropdown');
   const data = modelSwitcherState.switchable;
@@ -244,6 +278,7 @@ function renderModelDropdown() {
 
   if (!providers.length) {
     dropdown.innerHTML = `
+      ${renderModelSwitchError()}
       <div class="model-dropdown-empty">
         <div class="model-dropdown-empty-text">还没有可切换的供应商。</div>
         <div class="model-dropdown-empty-hint">请先在 设置 → AI 服务 中配置 API Key，再回到这里切换模型。</div>
@@ -254,6 +289,7 @@ function renderModelDropdown() {
   }
 
   dropdown.innerHTML =
+    renderModelSwitchError() +
     providers.map((entry) => renderProviderGroup(entry, currentProvider, currentModel)).join('') +
     renderModelDropdownFooter();
   lucide.createIcons();
@@ -277,6 +313,11 @@ function setupModelSwitcher() {
 
   // 事件委托：模型项 / 分组头 / 手动输入 / 底部设置入口
   dropdown.addEventListener('click', (e) => {
+    const retry = e.target.closest('.model-group-retry');
+    if (retry) {
+      loadProviderModels(retry.dataset.provider, { force: true });
+      return;
+    }
     const option = e.target.closest('.model-option');
     if (option) {
       selectModelOption(option.dataset.provider, option.dataset.model);

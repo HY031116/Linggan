@@ -1,6 +1,11 @@
 import type { IpcMain, WebContents } from 'electron';
 import { z } from 'zod';
-import { getLLMProvider, isAbortError, type LLMMessage } from '../../services/llm.js';
+import {
+  createLLMProviderFor,
+  getLLMProvider,
+  isAbortError,
+  type LLMMessage,
+} from '../../services/llm.js';
 import { openContextNotebook } from '../services/context-notebook.js';
 import { runAgentStream } from '../../agents/agent.js';
 import { READ_ONLY_TOOLS, WRITE_TOOLS } from '../../agents/tools.js';
@@ -54,6 +59,7 @@ import {
 } from './chat-shared.js';
 import { handleGddCommandStream, handleGuideModeStream } from './chat-gdd.js';
 import { validateIpcInput } from './validate.js';
+import { chatStreamRequestSchema } from '../../contracts/chat.js';
 import {
   normalizeProjectRelativePath,
   ProjectFileError,
@@ -163,6 +169,15 @@ const handleAgentStream: CommandHandler = async (ctx) => {
         sender,
         '尚未配置识图模型：请在「设置 → 识图模型」中选择一个同时支持视觉输入和 Function Calling 的模型后再发送图片（本次消息未发出，图片仍保留在输入区，配置后可直接重试）。',
         'VISION_NOT_CONFIGURED',
+      );
+    }
+    // 在写入用户消息前检查绑定，避免凭据缺失时留下失败消息并在重试时重复入库。
+    const binding = createLLMProviderFor(vision.provider, vision.model, { required: true });
+    if (!binding.ok) {
+      return respondError(
+        sender,
+        binding.error || '识图模型不可用，请检查设置中的供应商凭据与模型名称',
+        binding.code || 'VISION_BINDING_FAILED',
       );
     }
   }
@@ -290,9 +305,16 @@ const handleAgentStream: CommandHandler = async (ctx) => {
               });
             }
           }
+          if (
+            status.phase === 'tool_call' &&
+            status.toolName === 'create_document' &&
+            status.toolData?.success === false
+          ) {
+            sender.send('document:ai-done', { documentId: null });
+          }
           if (status.phase === 'tool_call' && status.toolData?.documentId) {
             const docId = status.toolData.documentId as string;
-            if (status.toolName === 'create_document') {
+            if (status.toolName === 'create_document' && status.toolData.success !== false) {
               if (!createdDocIds.includes(docId)) {
                 createdDocIds.push(docId);
               }
@@ -332,14 +354,14 @@ const handleAgentStream: CommandHandler = async (ctx) => {
                 });
               }
             } else if (status.toolName === 'update_document') {
-              if (!updatedDocIds.includes(docId)) {
-                updatedDocIds.push(docId);
-              }
               sender.send('document:ai-done', { documentId: docId });
-              sender.send('document:updated', {
-                documentId: docId,
-                title: status.toolData.documentTitle,
-              });
+              if (status.toolData.success !== false) {
+                if (!updatedDocIds.includes(docId)) updatedDocIds.push(docId);
+                sender.send('document:updated', {
+                  documentId: docId,
+                  title: status.toolData.documentTitle,
+                });
+              }
             } else if (
               status.toolName === 'delete_document' &&
               status.toolData?.documentDeleted === true
@@ -452,6 +474,12 @@ const handleAgentStream: CommandHandler = async (ctx) => {
     }
     logger.error({ error }, 'Agent 聊天失败');
     const errMsg = error instanceof Error ? error.message : String(error);
+    // 识图 API 在产生任何工具结果/回答前拒绝请求时，撤回本条消息及其附件关联。
+    // 输入区仍保留草稿，修正模型或凭据后可原样重试，不会留下重复的用户消息。
+    if (hasImages && !fullContent && conv.messages[conv.messages.length - 1]?.role === 'user') {
+      removeLastUserMessage(conv);
+      return respondError(sender, errMsg, 'VISION_REQUEST_FAILED');
+    }
     if (fullContent) {
       addMessage(conv, 'assistant', fullContent);
       return respond(sender, {
@@ -637,22 +665,7 @@ export const registerChatIpc = (ipcMain: IpcMain) => {
   };
 
   ipcMain.handle('chat:stream', async (event, raw) => {
-    const result = validateIpcInput(
-      z
-        .object({
-          message: z.string().max(20000),
-          projectId: z.string().nullable().optional(),
-          conversationId: z.string().nullable().optional(),
-          documentId: z.string().nullable().optional(),
-          requestId: z.string().min(1).max(200),
-          imagePaths: z.array(z.string().min(1).max(500)).max(4).optional(),
-        })
-        .refine((d) => d.message.trim().length > 0 || (d.imagePaths?.length ?? 0) > 0, {
-          message: '消息内容和图片不能同时为空',
-          path: ['message'],
-        }),
-      raw,
-    );
+    const result = validateIpcInput(chatStreamRequestSchema, raw);
     if (!result.success) return result;
     const { message, projectId, conversationId, documentId, requestId, imagePaths } = result.data;
     const pid = projectId || getCurrentProjectId();

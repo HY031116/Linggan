@@ -19,7 +19,7 @@ import path from 'node:path';
 import type { IpcMain } from 'electron';
 import { beforeAll, afterAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import { initDatabase, closeDatabase, run, queryOne } from '../src/main/db.js';
-import { setDataPath, saveConfig } from '../src/config/index.js';
+import { getConfig, setDataPath, saveConfig } from '../src/config/index.js';
 import { registerChatIpc } from '../src/main/ipc/chat.js';
 import {
   getOrCreateConvState,
@@ -108,7 +108,17 @@ const sendChat = (payload: Record<string, unknown>) =>
     ...payload,
   });
 
-const configureVision = () => saveConfig({ vision: { provider: 'openai', model: 'gpt-4o' } });
+const configureVision = () =>
+  saveConfig({
+    llm: {
+      ...getConfig().llm,
+      providers: {
+        ...getConfig().llm.providers,
+        openai: { api_key: 'test-key', base_url: 'https://api.openai.com/v1', model: 'gpt-4o' },
+      },
+    },
+    vision: { provider: 'openai', model: 'gpt-4o' },
+  });
 
 const userMessages = (callIndex: number): LLMMessage[] =>
   (mocks.runAgentStream.mock.calls[callIndex][0] as LLMMessage[]).filter(
@@ -203,6 +213,17 @@ describe('识图模型闸口（fail-closed）', () => {
     expect(result).toMatchObject({ success: false, code: 'VISION_NOT_CONFIGURED' });
   });
 
+  it('识图供应商凭据不完整时在入库前拒发，保留原消息供重试', async () => {
+    saveConfig({ vision: { provider: 'qwen', model: 'qwen-vl-plus' } });
+    const ref = (await uploadImage()).data as { path: string };
+    const result = await sendChat({ message: '看看这张图', imagePaths: [ref.path] });
+
+    expect(result).toMatchObject({ success: false, code: 'NOT_CONFIGURED' });
+    expect(sentPayload('chat:stream-error')[0]).toMatchObject({ code: 'NOT_CONFIGURED' });
+    expect(mocks.runAgentStream).not.toHaveBeenCalled();
+    expect(messageRowCount()).toBe(0);
+  });
+
   it('配置识图模型后整轮路由到视觉模型，并只为本条消息编码像素', async () => {
     configureVision();
     const ref = (await uploadImage()).data as { path: string };
@@ -236,6 +257,19 @@ describe('识图模型闸口（fail-closed）', () => {
       ['conv'],
     );
     expect(att?.path).toBe(ref.path);
+  });
+
+  it('识图 API 在回答前拒绝请求时回滚消息与附件，便于原样重试', async () => {
+    configureVision();
+    const ref = (await uploadImage()).data as { path: string };
+    mocks.runAgentStream.mockRejectedValueOnce(new Error('视觉模型不支持图片输入'));
+
+    const result = await sendChat({ message: '看看这张图', imagePaths: [ref.path] });
+    expect(result).toMatchObject({ success: false, code: 'VISION_REQUEST_FAILED' });
+    expect(messageRowCount()).toBe(0);
+    expect(
+      queryOne<{ count: number }>('SELECT count(*) AS count FROM message_attachments')?.count,
+    ).toBe(0);
   });
 
   it('历史带图消息不重发像素，只在文本末尾追加路径提示', async () => {
@@ -345,6 +379,47 @@ describe('附件持久化与回放', () => {
       path: ref.path,
       mediaType: 'image/png',
     });
+  });
+});
+
+describe('失败工具的文档状态', () => {
+  it('update_document 失败时清理更新中状态且不广播文档已更新', async () => {
+    mocks.runAgentStream.mockImplementation(
+      async (_messages, _context, _onToken, _options, onStatus) => {
+        onStatus({
+          phase: 'tool_start',
+          toolName: 'update_document',
+          toolId: 'call_update',
+          toolData: { arguments: { doc_id: 'doc' } },
+        });
+        onStatus({
+          phase: 'tool_call',
+          toolName: 'update_document',
+          toolId: 'call_update',
+          toolData: { documentId: 'doc', success: false, error: '写入失败' },
+        });
+        return {
+          content: '文档更新失败',
+          toolCalls: 1,
+          iterations: 1,
+          usedTools: ['update_document'],
+          finishReason: 'stop',
+          tokenUsage: {
+            promptTokens: 10,
+            completionTokens: 5,
+            totalTokens: 15,
+            contextWindow: 100000,
+            estimated: true,
+          },
+        };
+      },
+    );
+
+    const result = await sendChat({ message: '修改文档' });
+    expect(result.success).toBe(true);
+    expect(sentPayload('document:ai-done')).toMatchObject([{ documentId: 'doc' }]);
+    expect(sentChannels()).not.toContain('document:updated');
+    expect(result.data?.updatedDocIds).toBeUndefined();
   });
 });
 

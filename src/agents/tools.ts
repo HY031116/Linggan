@@ -115,6 +115,7 @@ export interface ToolResult {
   success: boolean;
   content: string;
   error?: string;
+  code?: string;
   documentId?: string;
   documentTitle?: string;
   projectId?: string;
