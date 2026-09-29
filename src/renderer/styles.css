@@ -100,9 +100,9 @@
   --color-team-msg-bg: rgba(42, 32, 20, 0.35);
   --color-team-msg-border: rgba(180, 150, 100, 0.12);
 
-  --font-display: 'Fraunces', 'Noto Serif SC', 'Songti SC', Georgia, serif;
-  --font-body: 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+  --font-display: 'Noto Serif SC', 'Songti SC', Georgia, serif;
+  --font-body: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'Fira Code', Consolas, monospace;
 
   --text-xs: 11px;
   --text-sm: 13px;
@@ -740,6 +740,33 @@ textarea {
   font-size: var(--text-xs);
   color: var(--color-error-text);
   line-height: 1.5;
+}
+.model-switch-error {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--color-error);
+  background: var(--color-error-bg);
+  color: var(--color-error-text);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.model-group-retry {
+  align-self: flex-start;
+  margin: 0 var(--space-3) var(--space-2);
+  padding: 3px var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-accent);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.model-group-retry:hover {
+  background: var(--color-hover-wash);
 }
 .model-group-empty {
   padding: var(--space-2) var(--space-3);
@@ -1854,7 +1881,7 @@ textarea {
 }
 /* ===== 聊天气泡代码块/标题（2026-09-02 修复风格脱节） =====
    气泡未携带 .markdown-body 类，历史 .message-bubble.markdown-body 规则从未生效；
-   hljs 的 atom-one-dark CDN 主题（.hljs 冷蓝底 #282c34）盖过暖棕 token，
+   atom-one-dark 主题（.hljs 冷蓝底 #282c34）盖过暖棕 token，
    且 addHeadingAnchors 的 # 锚点在 doc-preview 才有 hover 隐藏样式，聊天气泡常驻泄漏。
    此处用确定性选择器统一修复： */
 /* 代码块容器：暖黑底 + 暖棕边框（hljs 的 .hljs background 被下面覆盖） */
@@ -2913,6 +2940,12 @@ button.team-evidence-source:focus-visible {
 .tool-step--done {
   opacity: 0.5;
 }
+.tool-step--failed,
+.tool-step--failed .tool-step-label,
+.tool-step--failed .tool-step-done-icon {
+  color: var(--color-error);
+  opacity: 1;
+}
 .tool-step-icon {
   width: 14px;
   height: 14px;
@@ -2990,9 +3023,25 @@ button.team-evidence-source:focus-visible {
   border-color: var(--color-border);
   color: var(--color-text-secondary);
 }
+.tool-steps-summary-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.tool-steps-summary-error {
+  color: var(--color-error-text);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
 .tool-steps-summary .check {
   color: var(--color-check);
   font-size: 11px;
+}
+.tool-steps-summary--failed,
+.tool-steps-summary--failed .check {
+  color: var(--color-error);
 }
 .tool-steps.collapsed {
   display: none;
@@ -6506,6 +6555,7 @@ button.team-evidence-source:focus-visible {
 .command-item:focus-visible,
 .model-option:focus-visible,
 .model-group-header:focus-visible,
+.model-group-retry:focus-visible,
 .model-dropdown-footer-btn:focus-visible,
 .model-switch-btn:focus-visible,
 .doc-actions-item:focus-visible,
@@ -7856,7 +7906,6 @@ button.team-evidence-source:focus-visible {
   white-space: nowrap;
 }
 
-
 /* ============================================================================
    ask_user 交互问答卡片（主 Agent 向用户提问）
    ============================================================================ */
@@ -7907,7 +7956,8 @@ button.team-evidence-source:focus-visible {
   border-radius: var(--radius-md);
   padding: var(--space-2) var(--space-3);
   cursor: pointer;
-  transition:/n    border-color 0.15s ease-out,
+  transition:
+    /n border-color 0.15s ease-out,
     background 0.15s ease-out;
 }
 .ask-user-card__option:hover {
@@ -7963,10 +8013,10 @@ button.team-evidence-source:focus-visible {
   line-height: 1.6;
   word-break: break-word;
 }
-.ask-user-card[data-ask-state="invalid"] {
+.ask-user-card[data-ask-state='invalid'] {
   opacity: 0.55;
 }
-.ask-user-card[data-ask-state="invalid"] .ask-user-card__header {
+.ask-user-card[data-ask-state='invalid'] .ask-user-card__header {
   color: var(--color-text-tertiary);
 }
 
@@ -7975,11 +8025,21 @@ button.team-evidence-source:focus-visible {
   padding: var(--space-4);
   border-bottom: 1px solid var(--color-border);
 }
-.dt-create-toolbar .ks-empty-hint { margin: var(--space-2) 0; }
-.dt-create-toolbar [hidden] { display: none; }
-.dt-skeleton-preview { margin: var(--space-3) 0; }
-.dt-skeleton-preview ol { padding-left: var(--space-5); }
-.dt-skeleton-preview li { margin-bottom: var(--space-2); }
+.dt-create-toolbar .ks-empty-hint {
+  margin: var(--space-2) 0;
+}
+.dt-create-toolbar [hidden] {
+  display: none;
+}
+.dt-skeleton-preview {
+  margin: var(--space-3) 0;
+}
+.dt-skeleton-preview ol {
+  padding-left: var(--space-5);
+}
+.dt-skeleton-preview li {
+  margin-bottom: var(--space-2);
+}
 /* ==========================================================================
  * 聊天图片附件（2026-09-18）：待发送图片条 / 用户气泡图片 / 项目图片选择浮层 / 识图模型行
  * ========================================================================== */
