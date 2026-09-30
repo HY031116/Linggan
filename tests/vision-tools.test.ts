@@ -170,6 +170,24 @@ describe('list_project_images', () => {
 });
 
 describe('view_image — 配置与绑定（fail-closed）', () => {
+  it('当前模型支持图片时优先使用当前模型，凭据失败也不尝试备用', async () => {
+    mocks.config.llm = {
+      provider: 'qwen',
+      model: 'qwen-vl',
+      model_capabilities: { 'qwen:qwen-vl': { supports_images: true } },
+    };
+    mocks.createLLMProviderFor.mockReturnValue({ provider: null, error: '凭据缺失' });
+    const result = await executeToolCall(
+      makeCall('view_image', { path: 'assets/a.png' }),
+      makeContext(),
+    );
+    expect(result.success).toBe(false);
+    expect(mocks.createLLMProviderFor).toHaveBeenCalledExactlyOnceWith('qwen', 'qwen-vl', {
+      required: true,
+    });
+    expect(mocks.chat).not.toHaveBeenCalled();
+  });
+
   it('识图模型未配置时返回中文配置指引，不触碰视觉 API', async () => {
     mocks.config = { vision: { provider: '', model: '' } };
     const result = await executeToolCall(

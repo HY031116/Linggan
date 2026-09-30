@@ -795,21 +795,21 @@ export const createLLMProviderFor = (
   if (!providerId || !isValidProvider(providerId)) {
     return fail(
       'UNKNOWN_PROVIDER',
-      '识图模型供应商无效，请在设置 → 识图模型中选择支持视觉输入和 Function Calling 的模型',
+      '识图模型供应商无效，请在「设置 → AI 服务」中选择支持图片输入和工具调用的模型',
     );
   }
   const resolved = resolveProviderCredentials(getConfig(), providerId);
   if (!resolved.configured) {
     return fail(
       'NOT_CONFIGURED',
-      '识图模型的供应商凭据不完整，请先在设置 → AI 服务中配置该供应商的 API Key / Base URL，再在「识图模型」中选择模型',
+      '识图模型的供应商凭据不完整，请先在设置 → AI 服务中配置该供应商的 API Key / Base URL，再在「设置 → AI 服务」中选择模型',
     );
   }
   const nextModel = (model || '').trim() || resolved.model;
   if (!nextModel) {
     return fail(
       'NO_MODEL',
-      '未指定识图模型，请在设置 → 识图模型中填写同时支持视觉输入和 Function Calling 的模型名',
+      '未指定识图模型，请在「设置 → AI 服务」中填写同时支持图片输入和工具调用的模型名',
     );
   }
   const provider = new LLMProvider();

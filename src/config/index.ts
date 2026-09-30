@@ -41,6 +41,10 @@ const ConfigSchema = z
             }),
           )
           .default({}),
+        // 按供应商与模型记录用户声明的输入能力，键为 provider:model。
+        model_capabilities: z
+          .record(z.object({ supports_images: z.boolean().default(false) }))
+          .default({}),
         // 每服务商独立凭据 vault：键为 provider id。顶层 api_key/base_url/model 始终镜像"当前生效服务商"的值，
         // llm.ts / testConnection / 环境变量覆盖链路只读顶层字段，不做 vault 解析。
         providers: z
@@ -79,8 +83,8 @@ const ConfigSchema = z
         api_key: z.string().default(''),
       })
       .default({}),
-    // 识图模型：复用所选 Provider 在 llm.providers vault 中的 Key/BaseURL，不单独配置凭据。
-    // provider 为空表示未配置；含图片的消息 fail-closed，绝不静默回退到文本模型。
+    // 备用识图模型：复用所选 Provider 的凭据。当前模型未声明图片能力时使用。
+    // 当前与备用均不可用时 fail-closed，绝不静默回退到文本模型。
     vision: z
       .object({
         provider: z.string().max(50).default(''),

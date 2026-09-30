@@ -2495,6 +2495,35 @@ let providerDrafts = {};
 let lastViewedProvider = '';
 // 非凭据字段（温度/tokens/导出目录/Tavily）的干净基准，在打开设置和保存成功时采集
 let fixedBaseline = null;
+let modelCapabilities = {};
+let modelCapabilitiesBaseline = {};
+let viewedCapabilityKey = '';
+
+function readModelCapabilityDrafts() {
+  const drafts = { ...modelCapabilities };
+  if (
+    viewedCapabilityKey &&
+    ($('cfgSupportsImages').checked || Object.hasOwn(drafts, viewedCapabilityKey))
+  ) {
+    drafts[viewedCapabilityKey] = { supports_images: $('cfgSupportsImages').checked };
+  }
+  return drafts;
+}
+
+function syncModelCapabilityFields() {
+  modelCapabilities = readModelCapabilityDrafts();
+  const model = $('cfgModel').value.trim();
+  viewedCapabilityKey = model ? `${$('cfgProvider').value}:${model}` : '';
+  const checkbox = $('cfgSupportsImages');
+  checkbox.checked = !!modelCapabilities[viewedCapabilityKey]?.supports_images;
+  checkbox.disabled = !model;
+}
+
+function imageCapabilityKeys(capabilities) {
+  return Object.keys(capabilities)
+    .filter((key) => capabilities[key]?.supports_images)
+    .sort();
+}
 
 function getPresetDefaults(providerId) {
   const preset = PROVIDER_PRESETS[providerId] || PROVIDER_PRESETS.custom;
@@ -2554,7 +2583,7 @@ async function populateVisionProviders(cfg) {
   } catch (_) {
     /* 拉取失败保留默认选项 */
   }
-  const options = ['<option value="">未配置（不启用识图）</option>'];
+  const options = ['<option value="">不使用备用模型</option>'];
   const seen = new Set();
   for (const p of providers) {
     if (!p.provider || seen.has(p.provider)) continue;
@@ -2761,6 +2790,7 @@ function fullSettingsState() {
     temperature: $('cfgTemperature').value,
     maxTokens: $('cfgMaxTokens').value,
     contextWindow: $('cfgContextWindow').value,
+    imageCapabilities: imageCapabilityKeys(readModelCapabilityDrafts()),
     exportDir: $('cfgExportDir').value,
     tavily: $('cfgTavilyApiKey').value,
     imageGenProvider: $('cfgImageGenProvider').value,
@@ -2784,6 +2814,7 @@ function cleanSettingsState() {
     temperature: fixedBaseline?.temperature ?? '',
     maxTokens: fixedBaseline?.maxTokens ?? '',
     contextWindow: fixedBaseline?.contextWindow ?? '',
+    imageCapabilities: imageCapabilityKeys(modelCapabilitiesBaseline),
     exportDir: fixedBaseline?.exportDir ?? '',
     tavily: fixedBaseline?.tavily ?? '',
     imageGenProvider: fixedBaseline?.imageGenProvider ?? '',
@@ -2994,6 +3025,7 @@ const PROVIDER_PRESETS = {
 
 /** Provider 选择器联动：切换时更新默认值、intro 卡片、API Key 必填状态 */
 function onProviderChange() {
+  modelCapabilities = readModelCapabilityDrafts();
   const provider = $('cfgProvider').value;
   // 切换时把"切出"服务商的未保存编辑暂存为草稿（回到该服务商时可恢复）
   if (lastViewedProvider && lastViewedProvider !== provider) {
@@ -3036,16 +3068,20 @@ function onProviderChange() {
 
   // 按目标服务商载入各自凭据：草稿 > 磁盘保险库 > 预设默认值
   applyProviderFields(provider);
+  syncModelCapabilityFields();
 
   updateSettingsDirtyState();
 }
 
 function setupSettingsEvents() {
+  $('cfgModel').addEventListener('input', syncModelCapabilityFields);
+  $('cfgModel').addEventListener('change', syncModelCapabilityFields);
   const fields = [
     'cfgProvider',
     'cfgApiKey',
     'cfgBaseUrl',
     'cfgModel',
+    'cfgSupportsImages',
     'cfgTemperature',
     'cfgMaxTokens',
     'cfgContextWindow',
@@ -3106,6 +3142,9 @@ async function loadConfigForSettings() {
         };
       }
       providerDrafts = {};
+      modelCapabilities = structuredClone(cfg.llm?.model_capabilities || {});
+      modelCapabilitiesBaseline = structuredClone(modelCapabilities);
+      viewedCapabilityKey = '';
       lastViewedProvider = '';
       $('cfgProvider').value = activeProvider;
       onProviderChange();
@@ -3196,6 +3235,7 @@ async function saveSettings() {
   // 当前视图保存进该服务商槽位；顶层字段保持"当前生效服务商"镜像（llm.ts / 测试连接 / 环境变量链路不变）
   delete providerDrafts[provider];
   const vaultUpdate = { ...providerVault, [provider]: readProviderFields() };
+  const capabilitiesUpdate = readModelCapabilityDrafts();
   const updates = {
     llm: {
       provider,
@@ -3206,6 +3246,7 @@ async function saveSettings() {
       max_tokens: maxTokens,
       context_window: contextWindow,
       providers: vaultUpdate,
+      model_capabilities: capabilitiesUpdate,
     },
     app: { export_dir: exportDir || null },
     tavily: {
@@ -3225,6 +3266,8 @@ async function saveSettings() {
     const result = await window.api.config.update(updates);
     if (result.success) {
       providerVault = vaultUpdate;
+      modelCapabilities = capabilitiesUpdate;
+      modelCapabilitiesBaseline = structuredClone(capabilitiesUpdate);
       const preset = PROVIDER_PRESETS[provider] || PROVIDER_PRESETS.custom;
       state.hasLLMConfig = preset.requiresAuth ? !!apiKey : true;
       updateConfigWarning();

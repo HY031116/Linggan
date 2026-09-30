@@ -22,22 +22,24 @@ Agent 可以在普通对话里看到用户发送的图片，也可以按需识�
 
 1. 渲染层把文件读成 data URL → `chat:upload-image` → `saveProjectImageDataUrl()` 落盘并返回 `{ path, mediaType, sizeBytes }`；缩略图 chip 立刻可预览。
 2. 发送时 `chat:stream` 携带 `imagePaths`（项目内相对路径数组），`createImageRefs()` 逐张复核：路径规范化 → 越界/符号链接/存在性/大小/内容类型 → 得到可信 `ProjectImageRef`。
-3. 复核通过且识图模型已配置，才写入用户消息并登记 `message_attachments`；任一环节失败都**不写消息**，图片留在输入区可直接重试（错误经 `chat:stream-error` 带 `code` 返回）。
+3. 复核通过且能解析出可用识图模型，才写入用户消息并登记 `message_attachments`；任一环节失败都**不写消息**，图片留在输入区可直接重试（错误经 `chat:stream-error` 带 `code` 返回）。
 
 校验失败一律是中文可执行文案（例如「图片内容与扩展名不匹配」「单条消息最多添加 4 张图片」），符合错误文案公式。
 
 ## 3. fail-closed 识图路由
 
-视觉能力由 `vision.provider` + `vision.model` 独立配置（凭据复用该服务商在 `llm.providers` vault 中的 Key/BaseURL，见 [API.md §7](API.md)）。**核心不变式：宁可失败，不可静默降级到文本模型**——文本模型收到 `image_url` 会礼貌地胡编，用户无法察觉。
+视觉能力在模型相关设置中声明：`llm.model_capabilities` 按 `供应商:模型名` 保存 `{ supports_images: boolean }`，例如 `openai:gpt-4o`。当前模型明确声明支持图片输入时，直接使用当前模型；否则使用可选的备用识图模型 `vision.provider` + `vision.model`（凭据复用该服务商在 `llm.providers` vault 中的 Key/BaseURL，见 [API.md §7](API.md)）。旧配置保留这两个键，原识图模型自动成为备用识图模型，无需重新填写。
+
+含图消息与 `view_image` 共享上述解析顺序。未声明能力的模型按不支持图片处理，不根据模型名称自动启用。「支持图片输入」是用户对模型能力的声明，不能让文本模型获得识图能力；用于整轮 Agent 运行的模型还需支持工具调用。**核心不变式：宁可失败，不可静默降级到文本模型**。
 
 | 场景                             | 行为                                                              |
 | -------------------------------- | ----------------------------------------------------------------- |
-| 未配置 `vision.provider/model`   | 拒发消息，`code = VISION_NOT_CONFIGURED`，指向设置 → 识图模型      |
+| 当前模型未声明支持图片，且未配置完整备用识图模型 | 拒发消息，`code = VISION_NOT_CONFIGURED`，提示在模型设置启用图片输入或配置备用识图模型 |
 | 服务商凭据不全 / 模型名为空      | `createLLMProviderFor(..., { required: true })` 返回错误并中止本轮 |
 | 专家子 Agent 的模型绑定          | 仍沿用旧行为（`required: false`，凭据缺失回退主模型并上板提示）    |
 | 图片走斜杠命令 / 引导模式        | `code = IMAGES_UNSUPPORTED_PATH`，消息不发出                       |
 
-含图片的这一轮**整轮 ReAct** 都路由到视觉模型（`runAgentStream` 的 `providerId`/`model`/`requireProviderBinding: true`），因为工具续轮的回复同样要能理解图片。
+含图片的这一轮**整轮 ReAct** 都使用解析出的识图模型（`runAgentStream` 的 `providerId`/`model`/`requireProviderBinding: true`），因为工具续轮的回复同样要能理解图片。当前模型已声明支持图片但凭据无效时明确报错，不静默改用备用模型。
 
 ## 4. 像素只发一次
 
@@ -76,7 +78,8 @@ Agent 可以在普通对话里看到用户发送的图片，也可以按需识�
 - 输入区：图片按钮选文件、输入框直接粘贴剪贴板图片、以及「从项目图片选择」浮层（`project:list-images`）。`state.pendingImages` 是**项目级**草稿——切换或删除项目时必须清空（跨项目路径无法解析），同项目内切换对话则与输入框文字一样保留草稿。
 - 发送成功才按路径移除草稿；校验失败、闸口拒发、生成报错都保留，用户可原样重试。
 - 历史回放：`chat:history` 的消息带 `attachments`，气泡内渲染缩略图（相对路径经 `resolveAssetSrc` 升级为 `file://`，沿用生图功能的路径白名单，不接受任意路径）。
-- 设置页「识图模型」区块：选择服务商 → 「拉取模型」打开自定义模态列出候选（名称含 `v/vl/4o/omni/vision` 的排在前面并标注，仅作提示不强制）→ 点选或手动输入 → 保存配置生效。禁止使用原生 `prompt()`。
+- 设置页模型相关参数：为当前供应商与模型保存「支持图片输入」开关；切换供应商或模型时回填对应能力，不将开关套用到其他模型。模型快速切换列表为声明支持图片的模型显示图片标识。
+- 设置页「备用识图模型」区块：选择服务商 → 「拉取模型」打开自定义模态列出候选（名称含 `v/vl/4o/omni/vision` 的排在前面并标注，仅作提示不强制）→ 点选或手动输入 → 保存配置生效。禁止使用原生 `prompt()`。
 
 ## 8. 回归测试
 

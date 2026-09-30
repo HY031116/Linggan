@@ -19,7 +19,7 @@ import path from 'node:path';
 import type { IpcMain } from 'electron';
 import { beforeAll, afterAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import { initDatabase, closeDatabase, run, queryOne } from '../src/main/db.js';
-import { setDataPath, saveConfig } from '../src/config/index.js';
+import { setDataPath, saveConfig, getConfig } from '../src/config/index.js';
 import { registerChatIpc } from '../src/main/ipc/chat.js';
 import {
   getOrCreateConvState,
@@ -236,6 +236,31 @@ describe('识图模型闸口（fail-closed）', () => {
       ['conv'],
     );
     expect(att?.path).toBe(ref.path);
+  });
+
+  it('当前模型声明图片能力时整轮使用当前模型，优先于备用识图配置', async () => {
+    const previous = getConfig().llm;
+    saveConfig({
+      llm: {
+        ...previous,
+        provider: 'qwen',
+        model: 'qwen-vl',
+        model_capabilities: { 'qwen:qwen-vl': { supports_images: true } },
+      },
+      vision: { provider: 'openai', model: 'gpt-4o' },
+    });
+    try {
+      const ref = (await uploadImage()).data as { path: string };
+      const result = await sendChat({ message: '看图', imagePaths: [ref.path] });
+      expect(result.success).toBe(true);
+      expect(mocks.runAgentStream.mock.calls[0][3]).toMatchObject({
+        providerId: 'qwen',
+        model: 'qwen-vl',
+        requireProviderBinding: true,
+      });
+    } finally {
+      saveConfig({ llm: previous });
+    }
   });
 
   it('历史带图消息不重发像素，只在文本末尾追加路径提示', async () => {

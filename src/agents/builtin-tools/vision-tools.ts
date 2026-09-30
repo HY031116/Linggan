@@ -1,13 +1,14 @@
 /*
  * 项目图片只读工具：
  * - list_project_images：列出当前项目 assets/ 根目录下的图片
- * - view_image：读取一张项目图片并用专用视觉模型识别/分析
+ * - view_image：读取项目图片，优先使用支持图片的当前模型，否则使用备用识图模型
  *
  * 两者均为 READ_ONLY_TOOLS（Ask/Edit 模式可用），但不进 SUB_AGENT_TOOLS：
  * 避免多个专家并发触发视觉 API 调用，识图统一由主 Agent 汇聚后再派发协作任务。
  */
 import { z } from 'zod';
 import { getConfig } from '../../config/index.js';
+import { resolveVisionModel } from '../../services/vision-model.js';
 import { createLLMProviderFor, type LLMMessage } from '../../services/llm.js';
 import {
   listProjectImages,
@@ -19,7 +20,7 @@ import { registerTool } from '../tools.js';
 import { handleToolError } from './shared.js';
 
 export const VISION_NOT_CONFIGURED_HINT =
-  '识图模型尚未配置：请在「设置 → 识图模型」中选择一个同时支持视觉输入和 Function Calling 的模型（复用该服务商已配置的 API Key / Base URL），配置后即可识别项目图片。';
+  '当前模型未声明支持图片输入，也未配置备用识图模型：请在「设置 → AI 服务」中开启模型的图片输入能力，或配置支持图片输入和工具调用的备用识图模型。';
 
 export const registerVisionTools = (): void => {
   registerTool({
@@ -90,8 +91,8 @@ export const registerVisionTools = (): void => {
       const rawPath = args.path as string;
       const question = (args.question as string | undefined)?.trim();
 
-      const vision = getConfig().vision;
-      if (!vision?.provider || !vision.model?.trim()) {
+      const vision = resolveVisionModel(getConfig());
+      if (!vision) {
         return { success: false, content: '', error: VISION_NOT_CONFIGURED_HINT };
       }
 

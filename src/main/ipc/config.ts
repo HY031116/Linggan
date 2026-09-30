@@ -185,6 +185,7 @@ export const registerConfigIpc = (ipcMain: IpcMain) => {
         success: true,
         data: {
           current: { provider: config.llm.provider, model: config.llm.model },
+          modelCapabilities: config.llm.model_capabilities,
           providers,
         },
       };

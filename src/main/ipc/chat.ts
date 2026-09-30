@@ -6,6 +6,7 @@ import { runAgentStream } from '../../agents/agent.js';
 import { READ_ONLY_TOOLS, WRITE_TOOLS } from '../../agents/tools.js';
 import { getCurrentProjectId } from './project.js';
 import { getConfig } from '../../config/index.js';
+import { resolveVisionModel, type VisionModelBinding } from '../../services/vision-model.js';
 import { logger } from '../../utils/logger.js';
 import {
   clearConversation as clearConv,
@@ -146,6 +147,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
   // ---- 本条消息图片附件（仅普通对话，单条消息级，最多 4 张；先校验再落用户消息）----
   let imageRefs: ProjectImageRef[] = [];
   const hasImages = !!ctx.imagePaths?.length;
+  let visionBinding: VisionModelBinding | null = null;
   if (hasImages) {
     if (!projectId) {
       return respondError(sender, '请先选择一个项目，再发送图片', 'PROJECT_REQUIRED');
@@ -156,12 +158,12 @@ const handleAgentStream: CommandHandler = async (ctx) => {
       const msg = error instanceof Error ? error.message : '图片校验失败';
       return respondError(sender, msg, 'INVALID_IMAGE');
     }
-    // fail-closed：视觉模型未配置时绝不静默回退文本模型，且不写入用户消息（前端保留草稿）。
-    const vision = getConfig().vision;
-    if (!vision?.provider || !vision.model?.trim()) {
+    // fail-closed：当前模型与备用均不可用时拒发，不写入用户消息（前端保留草稿）。
+    visionBinding = resolveVisionModel(getConfig());
+    if (!visionBinding) {
       return respondError(
         sender,
-        '尚未配置识图模型：请在「设置 → 识图模型」中选择一个同时支持视觉输入和 Function Calling 的模型后再发送图片（本次消息未发出，图片仍保留在输入区，配置后可直接重试）。',
+        '当前模型未声明支持图片输入，也未配置备用识图模型：请在「设置 → AI 服务」中开启模型的图片输入能力，或配置支持图片输入和工具调用的备用识图模型（本次消息未发出，图片仍保留在输入区，配置后可直接重试）。',
         'VISION_NOT_CONFIGURED',
       );
     }
@@ -183,11 +185,8 @@ const handleAgentStream: CommandHandler = async (ctx) => {
     manageHistory: true,
   });
 
-  // 含图片的本次运行整轮路由到专用视觉模型（凭据/模型已在上面 fail-closed 校验）。
-  let visionBinding: { provider: string; model: string } | null = null;
+  // 含图片的本次运行整轮使用已解析的当前模型或备用识图模型。
   if (hasImages && projectId) {
-    const vision = getConfig().vision;
-    visionBinding = { provider: vision.provider, model: vision.model.trim() };
     contextMessages = prepareVisionContext(contextMessages, projectId);
   }
   const allowedTools = conv.permissionMode === 'edit' ? WRITE_TOOLS : READ_ONLY_TOOLS;
@@ -226,7 +225,7 @@ const handleAgentStream: CommandHandler = async (ctx) => {
         temperature: 0.7,
         signal,
         allowedTools,
-        // 本次含图片：整轮 ReAct 路由到专用视觉模型（fail-closed，凭据/模型缺失直接中止）。
+        // 本次含图片：整轮 ReAct 使用所选识图模型，凭据缺失时拒绝回退。
         ...(visionBinding
           ? {
               providerId: visionBinding.provider,

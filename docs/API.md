@@ -923,7 +923,7 @@ Markdown 文档附件会切换到 Edit 模式；结构化项目文件附件可�
 
 | 情况                                                 | 返回                                                             |
 | ---------------------------------------------------- | ---------------------------------------------------------------- |
-| 未配置 `vision.provider` / `vision.model`            | `code: 'VISION_NOT_CONFIGURED'`，用户消息不落库，图片留在输入区   |
+| 当前模型未声明支持图片，且备用 `vision.provider` / `vision.model` 配置不完整 | `code: 'VISION_NOT_CONFIGURED'`，用户消息不落库，图片留在输入区 |
 | 图片随斜杠命令、引导模式或专家圆桌发送               | `code: 'IMAGES_UNSUPPORTED_PATH'`                                |
 | 未选择项目                                           | `code: 'PROJECT_REQUIRED'`                                       |
 | 图片不存在、路径越界、内容与扩展名不符、超过 10 MiB  | `code: 'INVALID_IMAGE'`，`error` 为中文可执行文案                 |
@@ -990,6 +990,7 @@ Markdown 文档附件会切换到 Edit 模式；结构化项目文件附件可�
       model: string;          // 模型名称
       temperature: number;    // 温度 (0-1，默认0.7)
       max_tokens: number;     // 最大生成Token（默认32000）
+      model_capabilities: Record<string, { supports_images: boolean }>; // 键为供应商:模型名，缺省视为不支持图片
     },
     app: {
       theme: string;          // 主题: auto / dark（仅支持暗色）
@@ -1005,8 +1006,8 @@ Markdown 文档附件会切换到 Edit 模式；结构化项目文件附件可�
       app_secret?: string;
     },
     vision: {
-      provider: string;       // 识图模型服务商（''=未启用识图；须是已配置完整凭据的服务商）
-      model: string;          // 视觉模型名（''=未配置，含图消息与 view_image 一律 fail-closed 拒发）
+      provider: string;       // 备用识图模型服务商（须是已配置完整凭据的服务商）
+      model: string;          // 备用视觉模型名；当前模型未声明支持图片时使用
     },
     logging: {
       level: string;          // 日志级别: info/debug/warn/error
@@ -1033,6 +1034,7 @@ Markdown 文档附件会切换到 Edit 模式；结构化项目文件附件可�
     model?: string;
     temperature?: number;
     max_tokens?: number;
+    model_capabilities?: Record<string, { supports_images: boolean }>;
   },
   app?: {
     theme?: string;
@@ -1045,8 +1047,8 @@ Markdown 文档附件会切换到 Edit 模式；结构化项目文件附件可�
     app_secret?: string;
   },
   vision?: {
-    provider?: string;   // 识图模型服务商，凭据复用该服务商在 llm.providers 的槽位（不单独配置 Key）
-    model?: string;      // 视觉模型名；'' = 未配置，含图消息与 view_image 一律拒发
+    provider?: string;   // 备用识图模型服务商，凭据复用 llm.providers 槽位（不单独配置 Key）
+    model?: string;      // 备用视觉模型名；'' = 未配置备用模型
   }
 }
 ```
@@ -1058,6 +1060,8 @@ Markdown 文档附件会切换到 Edit 模式；结构化项目文件附件可�
 - `LLM_MODEL`
 
 **响应数据**：同 `config:get`（返回完整配置）
+
+含图消息与 `view_image` 共用模型选择规则：优先使用 `llm.model_capabilities[供应商 + ':' + 模型名].supports_images === true` 的当前模型，否则使用完整配置的备用 `vision.provider/model`。两者均不可用时返回明确配置错误；当前模型已声明支持图片但凭据无效时直接报错。保留旧 `vision` 配置键并将其解释为备用模型，已有配置无需迁移。能力开关是用户声明，不会改变模型本身的能力，也不会自动保证工具调用支持。
 
 ### 7.3 config:testConnection — 测试LLM连接
 
@@ -1094,6 +1098,7 @@ Markdown 文档附件会切换到 Edit 模式；结构化项目文件附件可�
   success: true,
   data: {
     current: { provider: string; model: string },  // 当前生效供应商与模型
+    modelCapabilities: Record<string, { supports_images: boolean }>, // 按供应商:模型名显示识图标识
     providers: [
       { provider: string; model: string; base_url: string }  // model 为该供应商记录的最后使用模型
     ];

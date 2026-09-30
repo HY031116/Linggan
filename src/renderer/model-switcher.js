@@ -32,7 +32,13 @@ function renderModelSwitcherLabel() {
   }
   const model = data.current.model || '';
   labelEl.textContent = model || '模型';
-  btn.title = `当前模型：${getProviderLabel(data.current.provider)} · ${model || '未设置'}`;
+  const supportsImages = modelSupportsImages(data.current.provider, model);
+  btn.title = `当前模型：${getProviderLabel(data.current.provider)} · ${model || '未设置'}${supportsImages ? ' · 支持识图' : ''}`;
+}
+
+function modelSupportsImages(providerId, model) {
+  return !!modelSwitcherState.switchable?.modelCapabilities?.[`${providerId}:${model}`]
+    ?.supports_images;
 }
 
 // 刷新按钮标签与供应商快照（设置保存后由 ui.js 调用，避免标签陈旧）
@@ -167,6 +173,7 @@ function renderModelOption(providerId, model, isActive) {
     <button type="button" class="model-option${isActive ? ' active' : ''}" role="menuitemradio"
       aria-checked="${isActive}" data-provider="${escapeHtmlAttr(providerId)}" data-model="${escapeHtmlAttr(model)}">
       <span class="model-option-name">${escapeHtml(model)}</span>
+      ${modelSupportsImages(providerId, model) ? '<span class="label-badge">识图</span>' : ''}
       ${isActive ? '<i aria-hidden="true" data-lucide="check" class="icon-14"></i>' : ''}
     </button>`;
 }

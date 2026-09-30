@@ -735,6 +735,15 @@
                 autocomplete="off"
               />
             </div>
+            <div class="form-group">
+              <label style="display: flex; align-items: center; gap: 8px">
+                <input type="checkbox" id="cfgSupportsImages" style="width: auto" />
+                当前模型支持图片输入
+              </label>
+              <div class="form-hint">
+                按供应商和模型分别保存。勾选后直接用当前模型识图，请确认它同时支持图片输入和工具调用。
+              </div>
+            </div>
             <details class="settings-advanced">
               <summary class="settings-advanced-toggle">
                 <i
@@ -878,14 +887,16 @@
 
           <!-- 识图模型配置（复用已配置服务商的 Key/BaseURL） -->
           <div class="settings-section" id="visionSettingsSection">
-            <div class="settings-section-title">识图模型（视觉理解）</div>
+            <div class="settings-section-title">备用识图模型（可选）</div>
             <div class="settings-section-desc">
-              发送图片消息或 Agent 使用 view_image 时，会把本次对话路由到这里选择的视觉模型；不单独配置 API Key，复用所选服务商已填写的 Key / Base URL。请选择<b>同时支持视觉输入和 Function Calling</b> 的模型。未配置时仍可上传保存图片，但识图请求会提示先设置。
+              当前模型未声明支持图片输入时，发送图片或回看项目图片会使用这里的备用模型。
+              凭据复用所选服务商的 API Key / Base URL。请选择同时支持图片输入和工具调用的模型。
+              原有识图模型配置会继续作为备用模型使用。
             </div>
             <div class="form-group">
               <label for="cfgVisionProvider">服务商</label>
               <select id="cfgVisionProvider" autocomplete="off">
-                <option value="">未配置（不启用识图）</option>
+                <option value="">不使用备用模型</option>
               </select>
               <div class="form-hint">仅列出已配置完整凭据的服务商。</div>
             </div>
