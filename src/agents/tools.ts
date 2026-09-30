@@ -280,6 +280,7 @@ const parameterToJsonSchema = (param: ToolParameter): Record<string, unknown> =>
 export const executeToolCall = async (
   toolCall: AgentToolCall,
   context: AgentContext,
+  runAllowedTools?: string[],
 ): Promise<ToolResult> => {
   const tool = tools.get(toolCall.name);
 
@@ -311,6 +312,16 @@ export const executeToolCall = async (
       success: false,
       content: `权限不足：当前处于${modeLabel}模式，工具"${toolCall.name}"不可用。${isAskMode ? '请切换到Edit模式后再执行修改操作。' : ''}`,
       error: `工具${toolCall.name}在当前模式下被禁止`,
+    };
+  }
+
+  // This per-run ceiling must only narrow the permission-mode ceiling above. It is
+  // supplied by runAgentStream from the same list used to build the model schema.
+  if (runAllowedTools && !runAllowedTools.includes(toolCall.name)) {
+    return {
+      success: false,
+      content: `工具"${toolCall.name}"不在本次运行白名单中，已拒绝执行。`,
+      error: `工具${toolCall.name}不在本次运行白名单中`,
     };
   }
 

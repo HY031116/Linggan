@@ -45,40 +45,41 @@ vi.mock('../src/config/index.js', () => ({
 
 vi.mock('../src/agents/tools.js', () => ({
   // 必须返回非空数组，否则 agent.ts 第 163 行 hasTools=false 会直接返回不执行工具
-  toolsToFunctionSchema: () => [
-    {
-      type: 'function',
-      function: {
-        name: 'edit_document',
-        description: 'edit',
-        parameters: { type: 'object', properties: {} },
+  toolsToFunctionSchema: (allowedTools?: string[]) =>
+    [
+      {
+        type: 'function',
+        function: {
+          name: 'edit_document',
+          description: 'edit',
+          parameters: { type: 'object', properties: {} },
+        },
       },
-    },
-    {
-      type: 'function',
-      function: {
-        name: 'check_consistency',
-        description: 'check',
-        parameters: { type: 'object', properties: {} },
+      {
+        type: 'function',
+        function: {
+          name: 'check_consistency',
+          description: 'check',
+          parameters: { type: 'object', properties: {} },
+        },
       },
-    },
-    {
-      type: 'function',
-      function: {
-        name: 'get_document',
-        description: 'get',
-        parameters: { type: 'object', properties: {} },
+      {
+        type: 'function',
+        function: {
+          name: 'get_document',
+          description: 'get',
+          parameters: { type: 'object', properties: {} },
+        },
       },
-    },
-    {
-      type: 'function',
-      function: {
-        name: 'search_docs',
-        description: 'search',
-        parameters: { type: 'object', properties: {} },
+      {
+        type: 'function',
+        function: {
+          name: 'search_docs',
+          description: 'search',
+          parameters: { type: 'object', properties: {} },
+        },
       },
-    },
-  ],
+    ].filter((tool) => !allowedTools || allowedTools.includes(tool.function.name)),
   executeToolCall: mockExecuteToolCall,
   getTool: mockGetTool,
   READ_ONLY_TOOLS: ['check_consistency', 'get_document', 'search_docs'],
@@ -366,5 +367,35 @@ describe('B5 sequential 调度 — check_consistency 与 edit_document 同轮', 
       { phase: 'finish', index: 1, kind: 'agent', maxOutputTokens: 321 },
     ]);
     expect(JSON.stringify(telemetry)).not.toContain('document contents');
+  });
+});
+
+describe('runAgentStream — 本次运行工具白名单', () => {
+  it('将有效工具白名单传给执行端，即使模型返回未授权工具调用', async () => {
+    let firstResponse = true;
+    let schemaNames: string[] = [];
+    mockChatStream.mockImplementation(async (_messages, onToken, opts) => {
+      schemaNames = (opts.tools ?? []).map((tool) => tool.function.name);
+      if (firstResponse) {
+        firstResponse = false;
+        return simulateStream(onToken, opts, '', [
+          { id: 'call_web', name: 'web_search', args: { query: 'must be blocked' } },
+        ]);
+      }
+      return simulateStream(onToken, opts, '已拒绝未授权工具', []);
+    });
+    mockExecuteToolCall.mockResolvedValue({ success: false, content: '白名单拒绝' });
+
+    await runAgentStream(
+      [{ role: 'user', content: '仅允许读取文档' }] as LLMMessage[],
+      makeContext(),
+      () => {},
+      { maxIterations: 2, allowedTools: ['get_document'] },
+      () => {},
+    );
+
+    expect(schemaNames).not.toContain('web_search');
+    expect(mockExecuteToolCall).toHaveBeenCalledTimes(1);
+    expect(mockExecuteToolCall.mock.calls[0]?.[2]).toEqual(['get_document']);
   });
 });

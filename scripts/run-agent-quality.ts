@@ -369,13 +369,15 @@ const main = async (): Promise<void> => {
     fs.renameSync(checkpointPath, outputPath);
   };
   try {
+    // Keep the credential in this process only. The isolated config on disk always stores a blank key.
+    process.env.LLM_API_KEY = apiKey || '';
     setDataPath(tempRoot);
     const config = getConfig();
     saveConfig({
       llm: {
         ...config.llm,
         provider,
-        api_key: apiKey || '',
+        api_key: '',
         base_url: normalizedBaseUrl,
         model,
         temperature,
@@ -385,6 +387,9 @@ const main = async (): Promise<void> => {
       },
       tavily: { api_key: '' },
     });
+    // Reload from the sanitized file while applying LLM_API_KEY only in memory.
+    setDataPath(tempRoot);
+    getConfig();
     resetLLMProvider();
     await initDatabase();
     databaseInitialized = true;
@@ -639,6 +644,10 @@ const main = async (): Promise<void> => {
     try {
       if (databaseInitialized) await closeDatabase();
     } finally {
+      process.env.LLM_API_KEY = '';
+      setDataPath(tempRoot);
+      getConfig();
+      resetLLMProvider();
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
   }

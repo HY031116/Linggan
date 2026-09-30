@@ -189,8 +189,18 @@ describe('run-agent-quality budget gate', () => {
     const outputPath = path.join(outputRoot, 'resumed.json');
     const checkpointPath = path.join(outputRoot, 'interrupted.json');
     let requestCount = 0;
-    const server = http.createServer((_request, response) => {
+    let authorizationHeader: string | undefined;
+    let persistedConfigAtRequest: string | undefined;
+    const server = http.createServer((request, response) => {
       requestCount += 1;
+      authorizationHeader = request.headers.authorization;
+      for (const name of fs.readdirSync(os.tmpdir())) {
+        if (!name.startsWith('linggan-agent-eval-')) continue;
+        const configPath = path.join(os.tmpdir(), name, 'config.yaml');
+        if (!fs.existsSync(configPath)) continue;
+        const configText = fs.readFileSync(configPath, 'utf8');
+        if (configText.includes('resume-test-model')) persistedConfigAtRequest = configText;
+      }
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
       response.end(
         `data: ${JSON.stringify({ choices: [{ delta: { content: '续跑样本' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
@@ -291,6 +301,9 @@ describe('run-agent-quality budget gate', () => {
 
       expect(run.code, run.out).toBe(0);
       expect(requestCount).toBe(1);
+      expect(authorizationHeader).toBe('Bearer unit-test-secret');
+      expect(persistedConfigAtRequest).toBeDefined();
+      expect(persistedConfigAtRequest).not.toContain('unit-test-secret');
       const rawOutput = fs.readFileSync(outputPath, 'utf8');
       expect(rawOutput).not.toContain('unit-test-secret');
       const result = JSON.parse(rawOutput) as {

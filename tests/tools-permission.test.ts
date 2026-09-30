@@ -220,6 +220,34 @@ describe('executeToolCall — edit 模式（可写）', () => {
   });
 });
 
+describe('executeToolCall — 本次运行工具白名单', () => {
+  it('编辑权限不允许执行未列入本次白名单的联网只读工具', async () => {
+    const handler = vi.fn(async () => ({ success: true, content: 'web request sent' }));
+    registerTool({ ...makeMockTool('web_search'), handler });
+
+    const result = await executeToolCall(makeToolCall('web_search'), makeContext('edit'), [
+      'get_document',
+    ]);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('白名单');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('白名单不能扩大 Ask 模式权限', async () => {
+    const handler = vi.fn(async () => ({ success: true, content: 'document created' }));
+    registerTool({ ...makeMockTool('create_document'), handler });
+
+    const result = await executeToolCall(makeToolCall('create_document'), makeContext('ask'), [
+      'create_document',
+    ]);
+
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('权限不足');
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
+
 // ============================================================================
 // executeToolCall — 边界情况
 // ============================================================================

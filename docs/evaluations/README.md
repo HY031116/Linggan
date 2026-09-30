@@ -29,7 +29,7 @@ X1/X2 只与同配置的 X0 原始输出比较。所有真实模型调用都是�
 
 ## 显式 opt-in 的 Agent 运行
 
-完成真实样本脱敏审核、确认模型与费用预算后，才运行 live harness。远程 Provider 的 Key 只从 `LINGGAN_EVAL_API_KEY` 环境变量读取，写入独立临时配置后随临时目录删除；应用配置不会由 harness 自动读取。若用户明确授权复用当前应用 Key，本机包装进程可从本地配置文件读取，并只通过子进程的 LINGGAN_EVAL_API_KEY 环境变量交给 harness；不得打印 Key、放进命令行或结果 JSON。其他环境变量不参与。Ollama 可不设 Key。结果文件必须是仓库外的新路径，包含原始模型回答，分享或提交前需人工脱敏。
+完成真实样本脱敏审核、确认模型与费用预算后，才运行 live harness。远程 Provider 的 Key 只从 `LINGGAN_EVAL_API_KEY` 环境变量读取，harness 仅在进程内将其用于 LLM 配置；独立临时配置文件中的 `api_key` 始终为空，避免进程异常终止后在磁盘残留 Key。应用配置不会由 harness 自动读取。若用户明确授权复用当前应用 Key，本机包装进程可从本地配置文件读取，并只通过子进程的 `LINGGAN_EVAL_API_KEY` 环境变量交给 harness；不得打印 Key、放进命令行或结果 JSON。其他环境变量不参与。Ollama 可不设 Key。结果文件必须是仓库外的新路径，包含原始模型回答，分享或提交前需人工脱敏。
 
 ```powershell
 $env:LINGGAN_EVAL_API_KEY = '<用户自行设置，不要写进命令记录或文件>'

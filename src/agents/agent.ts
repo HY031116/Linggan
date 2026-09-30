@@ -40,10 +40,24 @@ const createSanitizedStream = (
     onReasoningToken?: (token: string) => void;
   },
 ) => {
-  return llm.chatStream(messages, onToken, options).then((result) => {
+  const finalMessages: LLMMessage[] = [
+    ...messages,
+    {
+      role: 'user',
+      content:
+        '请现在直接提交最终回答，不再调用任何工具。仅根据已有资料和工具结果回答；缺少证据的内容标为未知，未完成的部分明确说明。优先交付关键结论与依据，控制篇幅，避免重复铺陈。',
+    },
+  ];
+  return llm.chatStream(finalMessages, onToken, { ...options, tools: [] }).then((result) => {
     const stripped = stripDSML(result.content || '');
     if (stripped.length < (result.content || '').length) {
       logger.warn('最终文本流中检测到DSML标记，已兜底清理');
+    }
+    if (result.tool_calls?.length || result.finishReason === 'tool_calls') {
+      throw new Error('最终回答交付失败：模型在禁止工具的回答阶段仍返回工具调用，未继续执行。');
+    }
+    if (!stripped.trim()) {
+      throw new Error('最终回答交付失败：模型未返回有效正文。请缩小任务范围或检查模型输出配置。');
     }
     return { content: stripped, finishReason: result.finishReason };
   });
@@ -514,6 +528,11 @@ export const runAgentStream = async (
 
       finalContent = res.content;
       finalFinishReason = res.finishReason;
+      if (finalFinishReason === 'length') {
+        const notice = '\n\n> 回答达到输出长度上限，内容不完整，请勿视为完整交付。';
+        finalContent += notice;
+        onToken(notice);
+      }
       onStatus?.({ phase: 'done' });
       return {
         content: finalContent,
@@ -545,7 +564,9 @@ export const runAgentStream = async (
       throwIfAborted();
       logger.debug({ tool: tcName }, '执行工具调用');
       const agentTc = { id: tcId, name: tcName, arguments: tcArgs };
-      const result = await abortableToolRun(executeToolCall(agentTc, context));
+      const result = await abortableToolRun(
+        executeToolCall(agentTc, context, effectiveAllowedTools),
+      );
 
       const toolData: Record<string, unknown> = { name: tcName, arguments: tcArgs };
       if (result.documentId) toolData.documentId = result.documentId;
@@ -804,7 +825,7 @@ export const runAgentStream = async (
     }
   }
 
-  if (!finalContent) {
+  if (!finalContent.trim()) {
     throwIfAborted();
     logger.debug('达到最大迭代次数或无最终内容，流式生成回答');
     onStatus?.({ phase: 'responding' });
@@ -819,6 +840,11 @@ export const runAgentStream = async (
     finalFinishReason = res.finishReason;
   }
 
+  if (finalFinishReason === 'length') {
+    const notice = '\n\n> 回答达到输出长度上限，内容不完整，请勿视为完整交付。';
+    finalContent += notice;
+    onToken(notice);
+  }
   onStatus?.({ phase: 'done' });
 
   logger.info(
