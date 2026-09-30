@@ -213,12 +213,12 @@ describe('项目结构化文件边界', () => {
     expect(fs.readdirSync(mocks.projectRoot).some((name) => name.endsWith('.lock'))).toBe(false);
   });
 
-  it('提交前发现写入锁被替换时停止覆盖原文件', async () => {
+  it('提交前发现写入锁令牌被改写时停止覆盖原文件', async () => {
     const target = path.join(mocks.projectRoot, 'lock-owner.json');
     const original = Buffer.from('{"value":0}\n');
     fs.writeFileSync(target, original);
     const before = readProjectFileBuffer('proj_test', 'lock-owner.json');
-    let replacementLock = '';
+    let tamperedLock = '';
 
     await expectProjectFileError(
       () =>
@@ -229,10 +229,9 @@ describe('项目结构化文件边界', () => {
               .readdirSync(mocks.projectRoot)
               .find((name) => /^\.linggan-[0-9a-f]{24}\.lock$/i.test(name));
             expect(lockName).toBeTruthy();
-            replacementLock = path.join(mocks.projectRoot, lockName!);
-            fs.unlinkSync(replacementLock);
+            tamperedLock = path.join(mocks.projectRoot, lockName!);
             fs.writeFileSync(
-              replacementLock,
+              tamperedLock,
               JSON.stringify({
                 pid: process.pid,
                 token: crypto.randomUUID(),
@@ -244,10 +243,47 @@ describe('项目结构化文件边界', () => {
       'FILE_BUSY',
     );
     expect(fs.readFileSync(target)).toEqual(original);
-    expect(fs.existsSync(replacementLock)).toBe(true);
-    fs.unlinkSync(replacementLock);
+    expect(fs.existsSync(tamperedLock)).toBe(true);
+    fs.unlinkSync(tamperedLock);
   });
 
+  it.skipIf(process.platform === 'win32')(
+    '提交前发现写入锁文件被替换时停止覆盖原文件',
+    async () => {
+      const target = path.join(mocks.projectRoot, 'lock-replaced.json');
+      const original = Buffer.from('{"value":0}\n');
+      fs.writeFileSync(target, original);
+      const before = readProjectFileBuffer('proj_test', 'lock-replaced.json');
+      let replacementLock = '';
+
+      await expectProjectFileError(
+        () =>
+          writeProjectFileAtomic('proj_test', 'lock-replaced.json', Buffer.from('{"value":1}\n'), {
+            expectedSha256: before.sha256,
+            validate: () => {
+              const lockName = fs
+                .readdirSync(mocks.projectRoot)
+                .find((name) => /^\.linggan-[0-9a-f]{24}\.lock$/i.test(name));
+              expect(lockName).toBeTruthy();
+              replacementLock = path.join(mocks.projectRoot, lockName!);
+              fs.unlinkSync(replacementLock);
+              fs.writeFileSync(
+                replacementLock,
+                JSON.stringify({
+                  pid: process.pid,
+                  token: crypto.randomUUID(),
+                  createdAt: Date.now(),
+                }),
+              );
+            },
+          }),
+        'FILE_BUSY',
+      );
+      expect(fs.readFileSync(target)).toEqual(original);
+      expect(fs.existsSync(replacementLock)).toBe(true);
+      fs.unlinkSync(replacementLock);
+    },
+  );
   it('长文件名使用固定长度内部名称，并在下次写入清理崩溃遗留临时文件', async () => {
     const relativePath = `${'a'.repeat(210)}.json`;
     const target = path.join(mocks.projectRoot, relativePath);

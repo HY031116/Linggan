@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { query, run } from '../main/db.js';
 import { embed, embedBatch, cosineSimilarity } from './embedding.js';
 import { logger } from '../utils/logger.js';
+import { trackBackgroundTask } from '../utils/background-tasks.js';
 
 interface DocChunk {
   id: string;
@@ -130,6 +131,18 @@ export const indexDocument = async (
     { docId, chunkCount: chunks.length, hasEmbedding: embeddings[0] !== null },
     '文档已索引',
   );
+};
+
+/** 调度并追踪异步文档索引，便于测试在清理 DB 前 drain。 */
+export const scheduleDocumentIndexing = (
+  docId: string,
+  projectId: string,
+  content: string,
+): void => {
+  const task = indexDocument(docId, projectId, content).catch((error) => {
+    logger.error({ error, docId }, '异步索引文档失败');
+  });
+  trackBackgroundTask(task);
 };
 
 /**

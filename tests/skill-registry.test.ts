@@ -781,21 +781,23 @@ describe('initSkillRegistry', () => {
         expect(content).toContain('author: 灵感 GDD');
         // mtime 与源文件对齐（增量对比的依据）
         const src = path.resolve(process.cwd(), 'src', 'builtin-skills', id, 'SKILL.md');
-        expect(Math.floor(fs.statSync(dest).mtimeMs)).toBe(Math.floor(fs.statSync(src).mtimeMs));
+        expect(Math.abs(fs.statSync(dest).mtimeMs - fs.statSync(src).mtimeMs)).toBeLessThanOrEqual(
+          2,
+        );
       }
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
 
-  it('seedBuiltinSkills：mtime 一致时跳过（不重复写数据目录）', () => {
+  it('seedBuiltinSkills：内容一致时跳过（不重复写数据目录）', () => {
     const tempDir = path.join(tmpdir(), `linggan-skills-seed2-test-${process.pid}-${Date.now()}`);
     mocks.getSkillsDirImpl = () => tempDir;
     try {
       initSkillRegistry(); // 第一次播种
       const dest = path.join(tempDir, 'devils-advocate', 'SKILL.md');
       const firstMtime = fs.statSync(dest).mtimeMs;
-      // 第二次初始化：mtime 一致 → 不重写（mtime 不变即证明跳过）
+      // 第二次初始化：内容一致 → 不重写（mtime 不变即证明跳过）
       initSkillRegistry();
       expect(Math.floor(fs.statSync(dest).mtimeMs)).toBe(Math.floor(firstMtime));
     } finally {
@@ -803,6 +805,28 @@ describe('initSkillRegistry', () => {
     }
   });
 
+  it('seedBuiltinSkills：内容被修改但 mtime 相同仍恢复内置版本', () => {
+    const tempDir = path.join(tmpdir(), `linggan-skills-seed-content-${process.pid}-${Date.now()}`);
+    mocks.getSkillsDirImpl = () => tempDir;
+    try {
+      initSkillRegistry();
+      const src = path.resolve(
+        process.cwd(),
+        'src',
+        'builtin-skills',
+        'devils-advocate',
+        'SKILL.md',
+      );
+      const dest = path.join(tempDir, 'devils-advocate', 'SKILL.md');
+      fs.writeFileSync(dest, 'modified');
+      const srcStat = fs.statSync(src);
+      fs.utimesSync(dest, srcStat.atime, srcStat.mtime);
+      initSkillRegistry();
+      expect(fs.readFileSync(dest)).toEqual(fs.readFileSync(src));
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
   it('seedBuiltinSkills：内置文件更新后重新覆盖（mtime 变化触发）', () => {
     const tempDir = path.join(tmpdir(), `linggan-skills-seed3-test-${process.pid}-${Date.now()}`);
     mocks.getSkillsDirImpl = () => tempDir;

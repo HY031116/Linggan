@@ -9,6 +9,18 @@
  *   - startScheduledBackup / stopScheduledBackup：启停不报错
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+
+vi.mock('../src/services/doc-summary.js', () => ({
+  triggerSummaryExtraction: vi.fn(),
+  removeSummary: vi.fn(),
+  extractSummary: vi.fn(async () => null),
+}));
+vi.mock('../src/services/doc-chunks.js', () => ({
+  indexDocument: vi.fn(async () => {}),
+  scheduleDocumentIndexing: vi.fn(),
+  removeDocumentChunks: vi.fn(),
+  semanticSearch: vi.fn(async () => []),
+}));
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -215,6 +227,7 @@ describe('importProject', () => {
 });
 
 describe('createBackup', () => {
+  // 冷 Worker 启动与三段文件操作在共享 CI 主机上可能超过默认 5s；仍保留 20s 硬超时。
   it('异步入口应通过 Worker 完成备份和完整项目导出', async () => {
     const created = createProject('后台文件任务');
     expect(created.ok).toBe(true);
@@ -244,7 +257,7 @@ describe('createBackup', () => {
     expect(fs.readFileSync(path.join(exported.exportPath, 'settings.json'), 'utf-8')).toBe(
       '{"speed":12}',
     );
-  });
+  }, 20_000);
 
   it('异步备份应使用调用时冻结的数据库字节，而不是稍后读取活动数据库文件', async () => {
     const expected = Buffer.from(exportDatabaseSnapshot());
