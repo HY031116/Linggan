@@ -746,6 +746,30 @@
                 高级参数（通常无需修改）
               </summary>
               <div class="settings-advanced-body">
+                <div class="form-group">
+                  <label for="cfgContextWindowPreset">上下文窗口（Token）</label>
+                  <select id="cfgContextWindowPreset" onchange="onContextWindowPresetChange()">
+                    <option value="64000">64k</option>
+                    <option value="125000">125k</option>
+                    <option value="256000">256k</option>
+                    <option value="512000">512k</option>
+                    <option value="1000000">1m</option>
+                    <option value="custom">自定义</option>
+                  </select>
+                  <input
+                    type="number"
+                    id="cfgContextWindow"
+                    aria-label="自定义上下文窗口（Token）"
+                    min="1"
+                    step="1"
+                    value="256000"
+                    autocomplete="off"
+                    style="display: none; margin-top: 8px"
+                  />
+                  <div class="form-hint">
+                    输入与输出的总容量，请按所用模型的实际上下文窗口设置。
+                  </div>
+                </div>
                 <div class="form-row">
                   <div class="form-group flex-1">
                     <label for="cfgTemperature">Temperature（创造性）</label>
@@ -762,17 +786,28 @@
                     <div class="form-hint">值越高回复越有创意，值越低越稳定</div>
                   </div>
                   <div class="form-group flex-1">
-                    <label for="cfgMaxTokens">Max Tokens（最大长度）</label>
+                    <label for="cfgMaxTokensPreset">Max Tokens（最大长度）</label>
+                    <select id="cfgMaxTokensPreset" onchange="onMaxTokensPresetChange()">
+                      <option value="4000">4k</option>
+                      <option value="8000">8k</option>
+                      <option value="16000">16k</option>
+                      <option value="32000" selected>32k</option>
+                      <option value="64000">64k</option>
+                      <option value="128000">128k</option>
+                      <option value="custom">自定义</option>
+                    </select>
                     <input
                       type="number"
                       id="cfgMaxTokens"
-                      min="100"
-                      max="32000"
-                      step="100"
-                      placeholder="8000"
-                      value="8000"
+                      aria-label="自定义最大输出长度（Token）"
+                      min="1"
+                      step="1"
+                      placeholder="32000"
+                      value="32000"
                       autocomplete="off"
+                      style="display: none; margin-top: 8px"
                     />
+                    <div class="form-hint">单次输出上限，实际额度受模型能力与上下文预算限制。</div>
                   </div>
                 </div>
               </div>

@@ -2702,10 +2702,47 @@ function onImageGenProviderChange() {
   }
 }
 
+function onContextWindowPresetChange() {
+  const preset = $('cfgContextWindowPreset').value;
+  const input = $('cfgContextWindow');
+  input.style.display = preset === 'custom' ? '' : 'none';
+  if (preset !== 'custom') input.value = preset;
+  updateSettingsDirtyState();
+}
+
+function loadContextWindowSetting(value) {
+  const preset = $('cfgContextWindowPreset');
+  const input = $('cfgContextWindow');
+  input.value = value;
+  preset.value = Array.from(preset.options).some((option) => option.value === String(value))
+    ? String(value)
+    : 'custom';
+  input.style.display = preset.value === 'custom' ? '' : 'none';
+}
+
+function onMaxTokensPresetChange() {
+  const preset = $('cfgMaxTokensPreset').value;
+  const input = $('cfgMaxTokens');
+  input.style.display = preset === 'custom' ? '' : 'none';
+  if (preset !== 'custom') input.value = preset;
+  updateSettingsDirtyState();
+}
+
+function loadMaxTokensSetting(value) {
+  const preset = $('cfgMaxTokensPreset');
+  const input = $('cfgMaxTokens');
+  input.value = value;
+  preset.value = Array.from(preset.options).some((option) => option.value === String(value))
+    ? String(value)
+    : 'custom';
+  input.style.display = preset.value === 'custom' ? '' : 'none';
+}
+
 function captureFixedBaseline() {
   fixedBaseline = {
     temperature: $('cfgTemperature').value,
     maxTokens: $('cfgMaxTokens').value,
+    contextWindow: $('cfgContextWindow').value,
     exportDir: $('cfgExportDir').value,
     tavily: $('cfgTavilyApiKey').value,
     imageGenProvider: $('cfgImageGenProvider').value,
@@ -2723,6 +2760,7 @@ function fullSettingsState() {
     ...readProviderFields(),
     temperature: $('cfgTemperature').value,
     maxTokens: $('cfgMaxTokens').value,
+    contextWindow: $('cfgContextWindow').value,
     exportDir: $('cfgExportDir').value,
     tavily: $('cfgTavilyApiKey').value,
     imageGenProvider: $('cfgImageGenProvider').value,
@@ -2745,6 +2783,7 @@ function cleanSettingsState() {
     model: clean.model || '',
     temperature: fixedBaseline?.temperature ?? '',
     maxTokens: fixedBaseline?.maxTokens ?? '',
+    contextWindow: fixedBaseline?.contextWindow ?? '',
     exportDir: fixedBaseline?.exportDir ?? '',
     tavily: fixedBaseline?.tavily ?? '',
     imageGenProvider: fixedBaseline?.imageGenProvider ?? '',
@@ -3009,6 +3048,7 @@ function setupSettingsEvents() {
     'cfgModel',
     'cfgTemperature',
     'cfgMaxTokens',
+    'cfgContextWindow',
     'cfgExportDir',
     // Tavily / AI 生图字段：修改后必须点亮保存按钮（此前缺失导致这两区改动保存按钮永远置灰）
     'cfgTavilyApiKey',
@@ -3070,7 +3110,8 @@ async function loadConfigForSettings() {
       $('cfgProvider').value = activeProvider;
       onProviderChange();
       $('cfgTemperature').value = cfg.llm?.temperature ?? 0.7;
-      $('cfgMaxTokens').value = cfg.llm?.max_tokens ?? 8000;
+      loadMaxTokensSetting(cfg.llm?.max_tokens ?? 32000);
+      loadContextWindowSetting(cfg.llm?.context_window ?? 256000);
       $('cfgExportDir').value = cfg.app?.export_dir || '';
       $('cfgTavilyApiKey').value = cfg.tavily?.api_key || '';
       $('cfgImageGenProvider').value = cfg.imageGen?.provider || 'zhipu';
@@ -3139,6 +3180,16 @@ async function testLLMConnection() {
 }
 
 async function saveSettings() {
+  const maxTokens = Number($('cfgMaxTokens').value);
+  if (!Number.isSafeInteger(maxTokens) || maxTokens <= 0) {
+    toast('最大输出长度必须是正整数', 'error');
+    return;
+  }
+  const contextWindow = Number($('cfgContextWindow').value);
+  if (!Number.isSafeInteger(contextWindow) || contextWindow <= 0) {
+    toast('上下文窗口必须是正整数', 'error');
+    return;
+  }
   const provider = $('cfgProvider').value;
   const apiKey = $('cfgApiKey').value.trim();
   const exportDir = $('cfgExportDir').value.trim();
@@ -3152,7 +3203,8 @@ async function saveSettings() {
       api_key: apiKey,
       model: $('cfgModel').value.trim(),
       temperature: parseFloat($('cfgTemperature').value) || 0.7,
-      max_tokens: parseInt($('cfgMaxTokens').value) || 8000,
+      max_tokens: maxTokens,
+      context_window: contextWindow,
       providers: vaultUpdate,
     },
     app: { export_dir: exportDir || null },

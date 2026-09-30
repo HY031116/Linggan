@@ -222,7 +222,7 @@ llm:
   base_url: "https://api.deepseek.com"
   model: "deepseek-chat"
   temperature: 0.7
-  max_tokens: 8000
+  max_tokens: 32000
 
 app:
   theme: auto
@@ -252,7 +252,7 @@ logging:
 | `llm.base_url` | string | `https://api.deepseek.com` | API Base URL |
 | `llm.model` | string | `deepseek-chat` | 模型名称 |
 | `llm.temperature` | number | `0.7` | 温度参数（0-1，越高越随机） |
-| `llm.max_tokens` | number | `8000` | 最大生成 Token 数 |
+| `llm.max_tokens` | number | `32000` | 最大生成 Token 数 |
 
 #### 应用配置
 

@@ -249,22 +249,22 @@ describe('applyModelSwitch', () => {
     const result = applyModelSwitch('zhipu', 'glm-4.6');
     expect(result.success).toBe(true);
     expect(result.contextWindow).toBe(131_072);
-    expect(result.maxOutputTokens).toBe(8000);
+    expect(result.maxOutputTokens).toBe(32000);
 
     const cfg = getConfig();
     expect(cfg.llm.context_window).toBe(131_072);
-    expect(cfg.llm.max_tokens).toBe(8000);
+    expect(cfg.llm.max_tokens).toBe(32000);
   });
 
-  it('切换到 DeepSeek 使用精确预设窗口并保留 8000 输出额度', () => {
+  it('切换到 DeepSeek 使用精确预设窗口并将默认输出额度收紧至模型上限', () => {
     const result = applyModelSwitch('deepseek', 'deepseek-chat');
     expect(result.success).toBe(true);
     expect(result.contextWindow).toBe(131_072);
-    expect(result.maxOutputTokens).toBe(8000);
+    expect(result.maxOutputTokens).toBe(8192);
 
     const cfg = getConfig();
     expect(cfg.llm.context_window).toBe(131_072);
-    expect(cfg.llm.max_tokens).toBe(8000);
+    expect(cfg.llm.max_tokens).toBe(8192);
   });
 
   it('规格联动：切换回小窗口模型（glm-4.6 → 128K）时窗口同步收缩，防止旧大窗口配置撑爆 API', () => {

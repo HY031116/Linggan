@@ -989,7 +989,7 @@ Markdown 文档附件会切换到 Edit 模式；结构化项目文件附件可�
       base_url: string;       // Base URL
       model: string;          // 模型名称
       temperature: number;    // 温度 (0-1，默认0.7)
-      max_tokens: number;     // 最大生成Token（默认8000）
+      max_tokens: number;     // 最大生成Token（默认32000）
     },
     app: {
       theme: string;          // 主题: auto / dark（仅支持暗色）
