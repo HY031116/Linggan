@@ -163,7 +163,7 @@ describe('run-agent-quality budget gate', () => {
           maxIterationsPerTask: number;
         };
         runStatus: string;
-        tasks: Array<{ status: string; error: string }>;
+        tasks: Array<{ status: string; deliveryStatus: string; error: string }>;
       };
       expect(result.config.requestCount).toBe(0);
       expect(result.config.estimatedTokenReservation).toBe(0);
@@ -171,6 +171,7 @@ describe('run-agent-quality budget gate', () => {
       expect(result.runStatus).toBe('partial');
       expect(result.tasks[0]).toMatchObject({
         status: 'failed',
+        deliveryStatus: 'error',
         error: 'Estimated token budget reached before provider request',
       });
     } finally {

@@ -48,7 +48,7 @@ it('连续工具调用及最终兜底回答前都重新预算，原始工具结�
           messages.some((m) => m.tool_calls?.some((call) => call.id === message.tool_call_id)),
         ).toBe(true);
       }
-      if (!options.tools) {
+      if (!options.tools?.length) {
         onToken('完成');
         return { content: '完成', finishReason: 'stop' };
       }
@@ -70,6 +70,8 @@ it('连续工具调用及最终兜底回答前都重新预算，原始工具结�
   );
   expect(result.content).toBe('完成');
   expect(stream).toHaveBeenCalledTimes(9);
+  expect(stream.mock.calls.at(-1)?.[2].tools).toEqual([]);
+  expect(stream.mock.calls.at(-1)?.[0].at(-1)?.content).toContain('不再调用任何工具');
   expect(book.search('完整结果')).toHaveLength(8);
   expect(book.read(book.search('完整结果')[0].id).totalLength).toBe(16000);
 });

@@ -40,8 +40,8 @@ vi.mock('../src/agents/tools.js', () => ({
   executeToolCall: mockExecuteToolCall,
   // B5: mock getTool 返回 undefined（默认 parallel 执行模式）
   getTool: () => undefined,
-  READ_ONLY_TOOLS: new Set(['search_docs']),
-  WRITE_TOOLS: new Set(),
+  READ_ONLY_TOOLS: ['search_docs'],
+  WRITE_TOOLS: ['search_docs'],
   SUB_AGENT_TOOLS: ['search_docs'],
 }));
 
@@ -373,7 +373,7 @@ describe('runAgentStream — ReAct thought 流式回调', () => {
     expect(result.content).toBe('重试后的最终回答');
   });
 
-  it('T7: finishReason === "length" 但无 tool_calls 时走正常回答路径', async () => {
+  it('T7: 纯文本截断保留结束原因并显示不完整提示', async () => {
     // B4 边界用例：max_tokens 截断但 LLM 没有发起任何工具调用（纯文本截断）
     // 此时应走「无工具调用」分支，不应触发截断保护逻辑
     mockChatStream.mockImplementation(async (msgs, onToken) => {
@@ -399,6 +399,68 @@ describe('runAgentStream — ReAct thought 流式回调', () => {
     expect(phases).toContain('responding');
     expect(phases).not.toContain('tool_call');
     expect(mockExecuteToolCall).not.toHaveBeenCalled();
-    expect(result.content).toBe('这是被 max_tokens 截断的回答');
+    expect(result.content).toContain('这是被 max_tokens 截断的回答');
+    expect(result.content).toContain('内容不完整');
+    expect(result.finishReason).toBe('length');
+  });
+  it('最终兜底明确禁止工具并按已有证据交付', async () => {
+    mockChatStream.mockImplementation(async (_msgs, onToken) => {
+      onToken('最终回答');
+      return { content: '最终回答', tool_calls: [], finishReason: 'stop' as const };
+    });
+    const result = await runAgentStream(
+      [{ role: 'user', content: 'hi' }],
+      makeContext(),
+      () => {},
+      { maxIterations: 0 },
+    );
+    const [messages, , options] = mockChatStream.mock.calls[0];
+    expect(messages.at(-1).content).toContain('不再调用任何工具');
+    expect(options.tools).toEqual([]);
+    expect(result.content).toBe('最终回答');
+    expect(mockExecuteToolCall).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { content: '   ', tool_calls: [], finishReason: 'stop' as const },
+    { content: '', tool_calls: [], finishReason: 'tool_calls' as const },
+    {
+      content: '需要工具',
+      tool_calls: [
+        { id: 'bad', type: 'function', function: { name: 'search_docs', arguments: '{}' } },
+      ],
+      finishReason: 'stop' as const,
+    },
+  ])('最终兜底无正文或违规工具调用时不报告完成：$finishReason', async (response) => {
+    mockChatStream.mockResolvedValue(response);
+    const phases: string[] = [];
+    await expect(
+      runAgentStream(
+        [{ role: 'user', content: 'hi' }],
+        makeContext(),
+        () => {},
+        { maxIterations: 0 },
+        (status) => phases.push(status.phase),
+      ),
+    ).rejects.toThrow('最终回答交付失败');
+    expect(phases).not.toContain('done');
+    expect(mockExecuteToolCall).not.toHaveBeenCalled();
+  });
+
+  it('禁工具文本路径的截断正文与流式提示一致', async () => {
+    const tokens: string[] = [];
+    mockChatStream.mockImplementation(async (_msgs, onToken) => {
+      onToken('部分回答');
+      return { content: '部分回答', tool_calls: [], finishReason: 'length' as const };
+    });
+    const result = await runAgentStream(
+      [{ role: 'user', content: 'hi' }],
+      makeContext(),
+      (token) => tokens.push(token),
+      { allowedTools: [] },
+    );
+    expect(result.finishReason).toBe('length');
+    expect(result.content).toContain('内容不完整');
+    expect(tokens.join('')).toBe(result.content);
   });
 });

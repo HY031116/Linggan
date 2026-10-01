@@ -11,6 +11,7 @@ import { resetTools } from '../src/agents/tools.js';
 import { ContextNotebook } from '../src/services/context-notebook.js';
 import { resetLLMProvider } from '../src/services/llm.js';
 import { runAgentStream } from '../src/agents/agent.js';
+import { classifyDeliveryStatus } from './evaluation/delivery-status.js';
 import { setConversationSkills } from '../src/agents/skills/skill-registry.js';
 import { writeSkillFile } from '../src/agents/skills/skill-loader.js';
 import { loadEvaluationFixture } from '../src/services/evaluation-fixture.js';
@@ -588,6 +589,7 @@ const main = async (): Promise<void> => {
           catalogSkillIds,
           systemChars: systemContent.length,
           status: interruptionSignal ? 'interrupted' : 'complete',
+          deliveryStatus: classifyDeliveryStatus(result.content, result.finishReason),
           output: result.content,
           finishReason: result.finishReason,
           iterations: result.iterations,
@@ -612,6 +614,7 @@ const main = async (): Promise<void> => {
           catalogSkillIds,
           systemChars: systemContent.length,
           status: interruptionSignal ? 'interrupted' : 'failed',
+          deliveryStatus: 'error',
           error: redactError(error, apiKey || ''),
           toolTrace: taskTools,
           requests: taskRequests,

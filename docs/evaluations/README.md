@@ -58,3 +58,5 @@ npm run run:agent-quality -- `
 Harness 只允许本地文档/技能/覆盖度/一致性/记忆工具；游戏拆解任务可使用纯本地 `breakdown_game` 骨架工具。它不开放 Tavily、URL 抓取、生图、图片、Agent 派发或文档写入工具，因此不会触发这些额外服务或文档摘要后台模型调用。撰写结果保存在输出 JSON，不落入 fixture 项目。所有 task 固定重复两次，并保存变体名、非秘密模型配置、fixture/manifest 哈希、技能注入模式、请求 token usage 与工具名/顺序/状态/耗时。
 
 截至 2026-09-25，用户指定的本地 fixture 已完成脱敏审核：15 篇文档、4 项当前 KeySettings、4 个固定 Skill 与 3 类任务；正式 validator 和无网络 dry-run 均通过。fixture 留在 Git 忽略的本地目录，没有写入 PR 或仓库。用户随后明确授权用应用当前 Key 运行 X0；live X0 尚未形成六样本基线；早期试跑得到一个空回答，最近一次限额运行留下检查点后触发 25 分钟时限，仅完成 2/6 个 task×repeat 样本，且完成项均为 task-draft。参数、检查点及用量不确定性见 fixture 本地 `REVIEW.md`。本次限额运行记录了 16 次请求启动、15 次返回和 472,693 个本地估算预留 token；这些不是供应商 usage 或费用。API Key 未打印，临时配置目录已清理。X1 仍须等完整、可审核的 X0 基线。
+
+运行结果中 `status=complete` 表示 Agent 调用有返回；必须单独读取 `deliveryStatus`：`complete`、`empty`、`truncated`、`error`。finishReason=length 即使正文附带截断警告也属于不完整；采集齐六条记录不等于六条完整，更不等于质量通过。X0/X1 原始用户资料及回答仅存本机临时隔离目录，不入库。
