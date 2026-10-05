@@ -25,13 +25,13 @@ X0 需要用户提供或审核：
 
 同一模型、温度、fixture、技能集与工具权限下，每道任务每个 variant 运行两次。输出事实，不生成自动“质量分”。人工复核分别记录：发现条数、可回查原文引用数、落到具体玩家情境的条数、读完即可删除的空句数；每条计数须能由原始回答复算。输出可能复述 fixture 内容，提交/分享前需要做脱敏复核。
 
-X1 只与同配置的 X0 原始输出作样本级观察对照。X2 曾中断且原始检查点丢失，不纳入完整基线。X3 使用新合成题目，但当前应用模型已从 Ark 切到 DeepSeek，不能与 X0/X1 作前后效果归因。所有真实模型调用都是显式命令，不加入默认测试或 CI。
+X1 只与同配置的 X0 原始输出作样本级观察对照。X2 曾中断且原始检查点丢失，不纳入完整基线。X3 使用新的纯合成题目，并分别保存了 DeepSeek 的 0/6 partial 尝试和方舟 Agent Plan 的 6/6 完成结果；两者不合并、不用于跨模型优劣或改动因果归因。方舟逐题人工核对和用量见 [`../AGENT-QUALITY.md`](../AGENT-QUALITY.md)。所有真实模型调用都是显式命令，不加入默认测试或 CI。
 
 ## 后续轮次的留档
 
 每轮结束后，将脱敏的运行状态、fixture/manifest 哈希、模型与非秘密预算参数、请求数、供应商 usage（若有）、人工核对结论和未解决问题写入 [`../AGENT-QUALITY.md`](../AGENT-QUALITY.md)。原始回答与隐藏 rubric 留在仓库外；不能只依赖可能过期的临时目录来证明评测结果。中断运行必须标为 `partial`/`interrupted`，单元测试通过不等于真实模型样本通过。
 
-2026-10-05 的 X3 留出 fixture 已通过 validator 和无网络 dry-run；使用应用当前配置 `deepseek / deepseek-v4-flash` 的真实运行因默认沙盒网络阻断及 API 返回 `402 Insufficient Balance` 而停在 0/6 可评分样本。其部分检查点仅用于余额恢复后续跑，详见 [`../AGENT-QUALITY.md`](../AGENT-QUALITY.md)。
+2026-10-05 的 X3 DeepSeek 尝试使用10篇纯合成文档、1项来源可回查的已审核 KeySetting、1个固定 Skill，起草/评审/拆解各一题并重复两次；manifest SHA-256 为 `ddc90ed33211c648194c47ff59b8e8654b6d5cf1503eb1013f883c0327cc951f`。该次因网络权限及随后 API `402 Insufficient Balance` 停在0/6，没有可评分回答，不能作为模型质量失败。2026-10-06 根据用户应用设置截图确认方舟 Agent Plan（`custom / ark-code-latest`）后，在相同 fixture 上新建独立运行，六份输出均完整结束；12次请求，供应商 usage 135,063 tokens，本地估算预留175,795 tokens。结果及独立人工复核记录见 [`../AGENT-QUALITY.md`](../AGENT-QUALITY.md)。原始输出和 rubric 留在系统临时目录，不入库；该定向合成集只支持样本级观察，不代表总体能力或因果提升。
 
 ## 显式 opt-in 的 Agent 运行
 
