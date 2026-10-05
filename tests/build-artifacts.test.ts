@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error The .mjs build utility is exercised directly by its exported functions.
@@ -7,9 +8,7 @@ import { copyBuildAssets } from '../scripts/copy-build-assets.mjs';
 const roots: string[] = [];
 
 const makeBuildFixture = async (omit?: string): Promise<string> => {
-  const fixtureParent = path.join(process.cwd(), '.verification');
-  await fs.mkdir(fixtureParent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(fixtureParent, 'build-fixture-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'linggan-build-fixture-'));
   roots.push(root);
   const files = [
     'src/renderer/index.html',

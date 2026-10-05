@@ -39,15 +39,9 @@ const createSanitizedStream = (
     signal?: AbortSignal;
     onReasoningToken?: (token: string) => void;
   },
+  directive = '请现在直接提交最终回答，不再调用任何工具。仅根据已有资料和工具结果回答；缺少证据的内容标为未知，未完成的部分明确说明。优先交付关键结论与依据，控制篇幅，避免重复铺陈。',
 ) => {
-  const finalMessages: LLMMessage[] = [
-    ...messages,
-    {
-      role: 'user',
-      content:
-        '请现在直接提交最终回答，不再调用任何工具。仅根据已有资料和工具结果回答；缺少证据的内容标为未知，未完成的部分明确说明。优先交付关键结论与依据，控制篇幅，避免重复铺陈。',
-    },
-  ];
+  const finalMessages: LLMMessage[] = [...messages, { role: 'user', content: directive }];
   return llm.chatStream(finalMessages, onToken, { ...options, tools: [] }).then((result) => {
     const stripped = stripDSML(result.content || '');
     if (stripped.length < (result.content || '').length) {
@@ -331,6 +325,7 @@ export const runAgentStream = async (
   const usedTools: string[] = [];
   let finalContent = '';
   let finalFinishReason: FinishReason = null;
+  let finalAssistantMessage: LLMMessage | undefined;
 
   const throwIfAborted = () => {
     if (signal?.aborted) {
@@ -525,30 +520,12 @@ export const runAgentStream = async (
         signal,
         onReasoningToken,
       });
+      throwIfAborted();
 
       finalContent = res.content;
       finalFinishReason = res.finishReason;
-      if (finalFinishReason === 'length') {
-        const notice = '\n\n> 回答达到输出长度上限，内容不完整，请勿视为完整交付。';
-        finalContent += notice;
-        onToken(notice);
-      }
-      onStatus?.({ phase: 'done' });
-      return {
-        content: finalContent,
-        toolCalls: 0,
-        iterations: 0,
-        usedTools: [],
-        finishReason: finalFinishReason,
-        ...(modelBinding ? { modelBinding } : {}),
-        tokenUsage: {
-          promptTokens: totalPromptTokens,
-          completionTokens: totalCompletionTokens,
-          totalTokens: totalPromptTokens + totalCompletionTokens,
-          contextWindow,
-          estimated: true,
-        },
-      };
+      iterations = 0;
+      break;
     }
 
     const toolDefs = new Map<
@@ -703,11 +680,13 @@ export const runAgentStream = async (
       onStatus?.({ phase: 'responding' });
 
       if (streamContent && thoughtEmitted) {
+        finalAssistantMessage = assistantMsg;
         // thought 已通过 onThoughtToken 流式推送，前端收到 responding 后将其提升为最终回答
         // 此处不再重复推 onToken，但仍需清理 DSML（与 emitContentAsStream 路径保持一致）
         finalContent = stripDSML(streamContent);
         finalFinishReason = streamFinishReason;
       } else if (streamContent) {
+        finalAssistantMessage = assistantMsg;
         // 无 thought 流式（onThoughtToken 未配置或本轮无 content token），正常推最终回答
         finalContent = emitContentAsStream(streamContent, onToken);
         finalFinishReason = streamFinishReason;
@@ -719,6 +698,7 @@ export const runAgentStream = async (
           signal,
           onReasoningToken,
         });
+        throwIfAborted();
 
         finalContent = res.content;
         finalFinishReason = res.finishReason;
@@ -835,9 +815,52 @@ export const runAgentStream = async (
       signal,
       onReasoningToken,
     });
+    throwIfAborted();
 
     finalContent = res.content;
     finalFinishReason = res.finishReason;
+  }
+
+  if (finalFinishReason === 'length' && finalContent.trim()) {
+    throwIfAborted();
+    const continuationMessages = agentMessages.map((message) => ({ ...message }));
+    const lastMessage = continuationMessages.at(-1);
+    if (
+      finalAssistantMessage &&
+      agentMessages.at(-1) === finalAssistantMessage &&
+      lastMessage?.role === 'assistant' &&
+      !lastMessage.tool_calls
+    ) {
+      // 用清理过的交付正文替换原始流内容，避免 DSML 被重复带入续写上下文。
+      lastMessage.content = finalContent;
+    } else {
+      continuationMessages.push({ role: 'assistant', content: finalContent });
+    }
+    let continuation: Awaited<ReturnType<typeof createSanitizedStream>> | undefined;
+    try {
+      continuation = await createSanitizedStream(
+        contextLlm,
+        continuationMessages,
+        () => {},
+        { model: effectiveModel, temperature, signal, onReasoningToken },
+        '上一条assistant回答因输出长度限制而中断。请从中断处继续，避免复述已完成内容，不要调用工具；简洁补齐用户请求中尚未回答的部分，并标清未完成或未知内容。',
+      );
+      throwIfAborted();
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      logger.warn(
+        { error: error instanceof Error ? error.message : String(error) },
+        '回答续写未能完成；保留原文并标记不完整',
+      );
+    }
+    if (continuation?.content.trim()) {
+      const separator = '\n\n';
+      finalContent += separator + continuation.content;
+      onToken(separator + continuation.content);
+      if (continuation.finishReason === 'stop') {
+        finalFinishReason = 'stop';
+      }
+    }
   }
 
   if (finalFinishReason === 'length') {

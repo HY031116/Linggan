@@ -27,16 +27,19 @@ vi.mock('../src/config/index.js', () => ({
 }));
 
 vi.mock('../src/agents/tools.js', () => ({
-  toolsToFunctionSchema: () => [
-    {
-      type: 'function',
-      function: {
-        name: 'search_docs',
-        description: 'search',
-        parameters: { type: 'object', properties: {} },
-      },
-    },
-  ],
+  toolsToFunctionSchema: (allowedTools: string[]) =>
+    allowedTools.length > 0
+      ? [
+          {
+            type: 'function',
+            function: {
+              name: 'search_docs',
+              description: 'search',
+              parameters: { type: 'object', properties: {} },
+            },
+          },
+        ]
+      : [],
   executeToolCall: mockExecuteToolCall,
   // B5: mock getTool 返回 undefined（默认 parallel 执行模式）
   getTool: () => undefined,
@@ -449,18 +452,194 @@ describe('runAgentStream — ReAct thought 流式回调', () => {
 
   it('禁工具文本路径的截断正文与流式提示一致', async () => {
     const tokens: string[] = [];
-    mockChatStream.mockImplementation(async (_msgs, onToken) => {
-      onToken('部分回答');
-      return { content: '部分回答', tool_calls: [], finishReason: 'length' as const };
+    let calls = 0;
+    mockChatStream.mockImplementation(async (_msgs, onToken, options) => {
+      calls += 1;
+      expect(options.tools).toEqual([]);
+      if (calls === 1) {
+        onToken('部分回答');
+        return { content: '部分回答', tool_calls: [], finishReason: 'length' as const };
+      }
+      onToken('续写完成');
+      return { content: '续写完成', tool_calls: [], finishReason: 'stop' as const };
     });
     const result = await runAgentStream(
       [{ role: 'user', content: 'hi' }],
       makeContext(),
       (token) => tokens.push(token),
-      { allowedTools: [] },
+      { allowedTools: [], maxLLMRequests: 2 },
     );
-    expect(result.finishReason).toBe('length');
-    expect(result.content).toContain('内容不完整');
+    expect(calls).toBe(2);
+    expect(result.finishReason).toBe('stop');
+    expect(result.content).toContain('部分回答');
+    expect(result.content).toContain('续写完成');
+    expect(result.content).not.toContain('内容不完整');
+    expect(result.iterations).toBe(0);
+    expect(mockExecuteToolCall).not.toHaveBeenCalled();
     expect(tokens.join('')).toBe(result.content);
+  });
+
+  it('在单次续写内完成被长度上限截断的回答', async () => {
+    let calls = 0;
+    mockChatStream.mockImplementation(async (messages, onToken, options) => {
+      calls += 1;
+      if (calls === 1) {
+        onToken('第一部分');
+        return { content: '第一部分', tool_calls: [], finishReason: 'length' as const };
+      }
+      expect(options.tools).toEqual([]);
+      expect(
+        messages.some((message) => message.role === 'assistant' && message.content === '第一部分'),
+      ).toBe(true);
+      expect(messages.at(-1)?.content).toContain('从中断处继续');
+      onToken('第二部分');
+      return { content: '第二部分', tool_calls: [], finishReason: 'stop' as const };
+    });
+    const tokens: string[] = [];
+    const result = await runAgentStream(
+      [{ role: 'user', content: 'hi' }],
+      makeContext(),
+      (token) => tokens.push(token),
+      { maxIterations: 2, maxLLMRequests: 2 },
+    );
+    expect(calls).toBe(2);
+    expect(result.finishReason).toBe('stop');
+    expect(result.content).toContain('第一部分');
+    expect(result.content).toContain('第二部分');
+    expect(result.content).not.toContain('内容不完整');
+    expect(tokens.join('')).toBe(result.content);
+  });
+
+  it('请求上限阻止续写时保留length并显示不完整提示', async () => {
+    mockChatStream.mockImplementation(async (_messages, onToken) => {
+      onToken('第一部分');
+      return { content: '第一部分', tool_calls: [], finishReason: 'length' as const };
+    });
+    const result = await runAgentStream(
+      [{ role: 'user', content: 'hi' }],
+      makeContext(),
+      () => {},
+      { maxIterations: 2, maxLLMRequests: 1 },
+    );
+    expect(mockChatStream).toHaveBeenCalledTimes(1);
+    expect(result.finishReason).toBe('length');
+    expect(result.content).toContain('第一部分');
+    expect(result.content).toContain('内容不完整');
+  });
+
+  it.each([null, 'length', 'content_filter'] as const)(
+    '续写没有正常 stop 结束时仍保留截断状态：%s',
+    async (continuationFinishReason) => {
+      let calls = 0;
+      mockChatStream.mockImplementation(async (_messages, onToken) => {
+        calls += 1;
+        if (calls === 1) {
+          onToken('第一部分');
+          return { content: '第一部分', tool_calls: [], finishReason: 'length' as const };
+        }
+        onToken('续写片段');
+        return {
+          content: '续写片段',
+          tool_calls: [],
+          finishReason: continuationFinishReason,
+        };
+      });
+      const result = await runAgentStream(
+        [{ role: 'user', content: 'hi' }],
+        makeContext(),
+        () => {},
+        { maxIterations: 2, maxLLMRequests: 2 },
+      );
+      expect(result.finishReason).toBe('length');
+      expect(result.content).toContain('第一部分');
+      expect(result.content).toContain('续写片段');
+      expect(result.content).toContain('内容不完整');
+    },
+  );
+
+  it('续写响应在取消边界返回时不会报告完成', async () => {
+    const controller = new AbortController();
+    let calls = 0;
+    mockChatStream.mockImplementation(async (_messages, onToken) => {
+      calls += 1;
+      if (calls === 1) {
+        onToken('第一部分');
+        return { content: '第一部分', tool_calls: [], finishReason: 'length' as const };
+      }
+      controller.abort();
+      return { content: '续写完成', tool_calls: [], finishReason: 'stop' as const };
+    });
+    const phases: string[] = [];
+    await expect(
+      runAgentStream(
+        [{ role: 'user', content: 'hi' }],
+        makeContext(),
+        () => {},
+        { maxIterations: 2, maxLLMRequests: 2, signal: controller.signal },
+        (status) => phases.push(status.phase),
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(phases).not.toContain('done');
+  });
+
+  it('续写上下文使用清理后的原答，避免重复带入DSML尾段', async () => {
+    let calls = 0;
+    mockChatStream.mockImplementation(async (messages, onToken, options) => {
+      calls += 1;
+      if (calls === 1) {
+        onToken('第一部分<|DSML|>内部协议残留');
+        return {
+          content: '第一部分<|DSML|>内部协议残留',
+          tool_calls: [],
+          finishReason: 'length' as const,
+        };
+      }
+
+      expect(options.tools).toEqual([]);
+      const assistantAnswers = messages.filter((message) => message.role === 'assistant');
+      expect(assistantAnswers).toHaveLength(1);
+      expect(assistantAnswers[0].content).toBe('第一部分');
+      expect(assistantAnswers[0].content).not.toContain('DSML');
+      return { content: '续写完成', tool_calls: [], finishReason: 'stop' as const };
+    });
+
+    const result = await runAgentStream(
+      [{ role: 'user', content: 'hi' }],
+      makeContext(),
+      () => {},
+      { maxIterations: 2, maxLLMRequests: 2 },
+    );
+
+    expect(calls).toBe(2);
+    expect(result.content).toBe('第一部分\n\n续写完成');
+  });
+
+  it.each([
+    { name: '无正文后的安全回答', maxIterations: 2, abortOnCall: 2 },
+    { name: '达到迭代上限后的最终回答', maxIterations: 0, abortOnCall: 1 },
+  ])('$name 在响应返回时遇到取消不会报告完成', async ({ maxIterations, abortOnCall }) => {
+    const controller = new AbortController();
+    let calls = 0;
+    mockChatStream.mockImplementation(async (_messages, onToken) => {
+      calls += 1;
+      if (calls === abortOnCall) {
+        controller.abort();
+        onToken('已生成回答');
+        return { content: '已生成回答', tool_calls: [], finishReason: 'stop' as const };
+      }
+      return { content: '', tool_calls: [], finishReason: 'stop' as const };
+    });
+
+    const phases: string[] = [];
+    await expect(
+      runAgentStream(
+        [{ role: 'user', content: 'hi' }],
+        makeContext(),
+        () => {},
+        { maxIterations, signal: controller.signal },
+        (status) => phases.push(status.phase),
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(phases).not.toContain('done');
   });
 });
