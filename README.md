@@ -3,6 +3,10 @@
 [![CI](https://github.com/HY031116/Linggan/actions/workflows/ci.yml/badge.svg)](https://github.com/HY031116/Linggan/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+> **⚠️ 已停止维护（2026-12）**
+>
+> 这是个人实验项目，作者已不再使用，**不计划继续开发，也不保证处理 Issue / PR**。仓库按当前快照保留，仅供学习与参考；CI 可能处于失败状态。如需创作 GDD，建议使用通用 AI Agent 配合你自己的文档工作流。
+
 面向游戏制作人 / 主策划的**本地桌面端 AI 助手**，用于生成、管理和迭代游戏设计文档（GDD）。
 
 - **本地优先**：项目、文档、对话、记忆全部存在本机 SQLite 与 Markdown 文件中，只有调用大模型 API 时才联网。
